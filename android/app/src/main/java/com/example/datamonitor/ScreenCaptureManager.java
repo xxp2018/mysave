@@ -294,12 +294,25 @@ public final class ScreenCaptureManager {
     }
 
     /**
-     * 按归一化选区裁剪，返回新 Bitmap。
-     *
-     * 会给选区外扩容一点（上下 35% 高、左右 5% 宽）：用户框数字时常常框得比较紧，
-     * 上下把笔画切掉一两个像素，识别率就会断崖式下降；外扩后能把完整字形包含进来。
+     * 按归一化选区裁剪（变化检测用），只在选区外扩一点点：上下 35% 高、左右 5% 宽。
+     * 范围越贴近用户框的区域，画面变化的判定越灵敏。
      */
     public Bitmap crop(Bitmap frame, double[] region) {
+        return cropWith(frame, region, 0.05f, 0.35f);
+    }
+
+    /**
+     * 识别专用裁剪：上下各外扩 85% 高（整块高度约选区的 2.7 倍）、左右 10%。
+     *
+     * 用户的选区往往只有屏幕高度的 3%（约 70px），而数字本身有 60~70px 高——
+     * 只外扩 35% 时数字的底部仍被切掉，「0」缺了下半截就会被认成「7」。
+     * 这一版把裁剪范围上下都翻倍，保证整个字形都在图里；变化检测仍用上面的窄裁剪。
+     */
+    public Bitmap cropForRecognize(Bitmap frame, double[] region) {
+        return cropWith(frame, region, 0.10f, 0.85f);
+    }
+
+    private Bitmap cropWith(Bitmap frame, double[] region, float padXf, float padYf) {
         if (frame == null || region == null || region.length < 4) return null;
         int fw = frame.getWidth(), fh = frame.getHeight();
         int x = (int) Math.round(region[0] * fw);
@@ -307,8 +320,8 @@ public final class ScreenCaptureManager {
         int w = Math.max(1, (int) Math.round(region[2] * fw));
         int h = Math.max(1, (int) Math.round(region[3] * fh));
 
-        int padX = Math.max(3, Math.round(w * 0.05f));
-        int padY = Math.max(3, Math.round(h * 0.35f));
+        int padX = Math.max(3, Math.round(w * padXf));
+        int padY = Math.max(3, Math.round(h * padYf));
         x -= padX;
         y -= padY;
         w += padX * 2;
@@ -430,9 +443,12 @@ public final class ScreenCaptureManager {
         Bitmap frame = grabFrame();
         if (frame == null) return;
         if (cb != null) cb.onEvent("frame", "抓帧成功", frame.getWidth() + "×" + frame.getHeight());
+        // 窄裁剪：只用来判断画面有没有变化，范围贴近用户框的选区，最灵敏
         Bitmap crop = crop(frame, region);
-        try { frame.recycle(); } catch (Throwable ignored) {}
-        if (crop == null) return;
+        if (crop == null) {
+            try { frame.recycle(); } catch (Throwable ignored) {}
+            return;
+        }
 
         String[] det = detectChange(crop, algo);
         if (!Boolean.parseBoolean(det[0])) {
@@ -441,6 +457,7 @@ public final class ScreenCaptureManager {
                 cb.onPreview(previewDataUrl(crop), "画面无变化");
             }
             try { crop.recycle(); } catch (Throwable ignored) {}
+            try { frame.recycle(); } catch (Throwable ignored) {}
             return;
         }
 
@@ -453,17 +470,24 @@ public final class ScreenCaptureManager {
                 cb.onPreview(previewDataUrl(crop), "识别失败 · 等待画面变化");
             }
             try { crop.recycle(); } catch (Throwable ignored) {}
+            try { frame.recycle(); } catch (Throwable ignored) {}
             return;
         }
 
-        int[] nums = recognize(crop, endpoint);
+        // 宽裁剪：识别用。上下各外扩一整个选区高度，保证数字不会被选区边缘切掉
+        Bitmap wide = cropForRecognize(frame, region);
+        try { frame.recycle(); } catch (Throwable ignored) {}
+        Bitmap target = wide != null ? wide : crop;
+
+        int[] nums = recognize(target, endpoint);
         if (nums == null) {
             // 识别失败：保留原基准，不阻塞；记下这张图，避免对同一画面反复失败
             lastFailHash = fp;
             if (cb != null) {
                 cb.onEvent("fail", "识别失败 · 保留基准图", detectNote);
-                cb.onPreview(previewDataUrl(crop), "识别失败");
+                cb.onPreview(previewDataUrl(target), "识别失败");
             }
+            if (target != crop) try { target.recycle(); } catch (Throwable ignored) {}
             try { crop.recycle(); } catch (Throwable ignored) {}
             return;
         }
@@ -472,9 +496,10 @@ public final class ScreenCaptureManager {
         updateBaseline(crop, algo);
         if (cb != null) {
             cb.onEvent("ok", "识别成功 · 已保存", detectNote);
-            cb.onPreview(previewDataUrl(crop), "蓝 " + nums[1] + " · 红 " + nums[0]);
+            cb.onPreview(previewDataUrl(target), "蓝 " + nums[1] + " · 红 " + nums[0]);
             cb.onData(nums[0], nums[1], System.currentTimeMillis());
         }
+        if (target != crop) try { target.recycle(); } catch (Throwable ignored) {}
         try { crop.recycle(); } catch (Throwable ignored) {}
     }
 

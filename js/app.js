@@ -224,24 +224,13 @@
     badge.className = 'engine-badge' + (d.running ? ' running' : (d.hasRegion ? ' ready' : ''));
     badge.textContent = d.running ? '采集中' : (d.hasRegion ? '已就绪' : '未就绪');
 
-    $('capRegion').textContent = d.hasRegion && d.region
-      ? 'x' + d.region.x.toFixed(2) + ' y' + d.region.y.toFixed(2) + ' · ' + d.region.w.toFixed(2) + '×' + d.region.h.toFixed(2)
-      : '未设置';
     $('capBaseline').textContent = d.baselineReady ? d.baselineHash : '未建立';
     $('capInterval').textContent = ((d.intervalMs || 10000) / 1000) + ' 秒/帧';
-    $('capOcr').textContent = isNativeMode ? '内置离线识别 (Tesseract)' : '演示识别';
 
     $('cntFrames').textContent = d.frames;
     $('cntSkipped').textContent = d.skipped;
     $('cntRecognized').textContent = d.recognized;
     $('cntFailed').textContent = d.failed;
-
-    var thumb = $('regionThumb');
-    if (d.regionImage) {
-      thumb.innerHTML = '<img src="' + d.regionImage + '" alt="选区">';
-    } else {
-      thumb.textContent = d.hasRegion ? '尚未抓帧' : '未选区';
-    }
 
     var tl = $('captureTimeline');
     if (!d.timeline.length) {

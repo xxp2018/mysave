@@ -294,13 +294,6 @@ svg { width: 20px; height: 20px; fill: currentColor; }
 .engine-badge.ready { background: var(--accent-soft); color: var(--accent); border-color: transparent; }
 .engine-badge.running { background: rgba(47,174,106,.14); color: var(--green); border-color: transparent; }
 .capture-top { display: flex; gap: 12px; align-items: stretch; }
-.region-thumb {
-  width: 76px; min-height: 76px; flex-shrink: 0; border-radius: 9px;
-  border: 1px dashed var(--line); background: var(--panel-2);
-  display: flex; align-items: center; justify-content: center; overflow: hidden;
-  font-size: 10px; color: var(--text-2); text-align: center; padding: 4px;
-}
-.region-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .capture-meta { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: center; }
 
 /* 抓帧实拍：每帧实时更新 */

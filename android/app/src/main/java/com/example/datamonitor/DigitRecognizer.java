@@ -8,25 +8,28 @@ import android.graphics.Paint;
 import com.googlecode.tesseract.android.TessBaseAPI;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
 
 /**
- * 真机离线数字识别（Tesseract）。
+ * 真机离线数字识别（Tesseract + 结构校验）。
  *
  * 现实场景：用户框的是一条横跨「蓝色面板 / 白色牌面 / 红色面板」的窄条，
  * 里面除了要的两个数字，还有「点」字、花色图标、中文「闲/庄」。
  * 这种图用全局阈值（Otsu）二值化必然崩：整块面板会被当成前景。
  *
- * 因此这里走「局部自适应 + 连通域 + 逐字置信筛选」：
- *   1) 每个像素跟「邻域均值」比较，只保留显著偏离局部背景的像素 → 文字笔画。
- *      与底色深浅无关，蓝底白字、红底橙字都能提出来；平滑面板不会被标。
- *   2) 连通域标记，按形状（高度/宽度/面积）筛掉面板边界与大色块。
- *   3) 每个候选字单独放大后交给 Tesseract，只保留「高置信度认成数字」的结果；
- *      「点」「闲」「庄」「花色」被迫认成数字时置信度很低，会被过滤。
- *   4) 在通过的字里挑置信度高且横向相距较远的一对 → 左=蓝、右=红。
- *   5) 全部失败才退回整行识别兜底。
+ * 流程：
+ *   1) 局部自适应二值化：每个像素与「邻域均值 ± K·标准差」比较，只留显著偏离局部背景的像素。
+ *      与底色深浅无关，蓝底白字、红底橙字都能提出来，平滑面板不会被标。
+ *   2) 连通域 + 形状过滤；被画面上下边缘切断的字形直接丢弃（切掉一半的「0」会被认成「7」）。
+ *   3) 每个候选字单独放大后交给 Tesseract，多组预处理（原图/加粗/两种字号、单字/单词模式）投票，
+ *      只保留「高置信度认成数字」的结果。
+ *   4) 结构校验：数孔洞（Euler 数）。8 有 2 个洞；0/6/9/4 有 1 个；1/2/3/5/7 没有洞。
+ *      用孔洞证据纠正 OCR 的经典误判（0↔7、8↔0、6↔9）。
+ *   5) 在通过的字里挑等高、同基线、横向相距较远的一对 → 左=蓝、右=红；几何不自洽则判定失败。
+ *   6) 全部失败才退回整行识别兜底。
  */
 final class DigitRecognizer {
 
@@ -41,7 +44,7 @@ final class DigitRecognizer {
     private static final float LOCAL_K = 1.15f;
     private static final int LOCAL_OFFSET = 6;
     /** 单周期最多尝试识别的候选字数，控制耗时 */
-    private static final int MAX_CANDIDATES = 10;
+    private static final int MAX_CANDIDATES = 14;
 
     static final class Result {
         final int blue;       // 左
@@ -51,6 +54,13 @@ final class DigitRecognizer {
         Result(int blue, int red, int confidence, String via) {
             this.blue = blue; this.red = red; this.confidence = confidence; this.via = via;
         }
+    }
+
+    /** 单个字的识别结果（多组投票 + 孔洞结构） */
+    private static final class GlyphRead {
+        int digit = -1;
+        int conf = 0;
+        int holes = -1;
     }
 
     private DigitRecognizer() {}
@@ -268,6 +278,8 @@ final class DigitRecognizer {
             if (area < 18) continue;
             if (bh < Math.max(7, H / 8)) continue;
             if (bh > H) continue;
+            // 被画面上/下边缘切断的字形是残字（切掉一半的「0」会被认成「7」），一律不用
+            if (minY <= 0 || maxY >= H - 1) continue;
             if (bw < 2 || bw > Math.max(4, (int) (H * 1.4))) continue;
             // 极细长的竖直色带（面板之间、卡牌边框的颜色边界）会被局部阈值提出来，
             // 它不是字：宽高比过大或填充率过低的一律丢掉。
@@ -275,25 +287,31 @@ final class DigitRecognizer {
             if (area / (float) (bw * bh) < 0.09f) continue;
             out.add(new Box(minX, minY, bw, bh, area));
         }
+        // 按「像不像数字」排序：高且窄的优先（数字是窄高的），方形/扁长的卡牌图案往后靠。
+        // 识别用的裁剪比选区高出不少，会带进更多卡牌图案，靠这个排序保证两个数字仍在候选里。
         Collections.sort(out, new Comparator<Box>() {
-            @Override public int compare(Box a, Box b) { return b.area - a.area; }
+            @Override public int compare(Box a, Box b) { return Double.compare(likeness(b), likeness(a)); }
         });
         if (out.size() > MAX_CANDIDATES) return new ArrayList<>(out.subList(0, MAX_CANDIDATES));
         return out;
     }
 
-    // ==================== 选字 + 识别 ====================
+    private static double likeness(Box b) {
+        double aspect = b.w / (double) b.h;
+        boolean narrow = aspect >= 0.18 && aspect <= 0.92;
+        return b.h * (narrow ? 3.0 : 1.0);
+    }
 
-    private static int lastConf = 0;
+    // ==================== 选字 + 识别 ====================
 
     private static Result pickDigits(TessBaseAPI api, boolean[] ink, int W, int H, List<Box> boxes) {
         List<Box> good = new ArrayList<>();
         List<Box> relaxed = new ArrayList<>();
         for (Box b : boxes) {
-            Integer d = readGlyph(api, ink, W, H, b, false);
-            if (d == null) continue;
-            b.digit = d;
-            b.conf = lastConf;
+            GlyphRead g = readBox(api, ink, W, H, b, false);
+            if (g.digit < 0) continue;
+            b.digit = g.digit;
+            b.conf = g.conf;
             if (b.conf >= CONF_ACCEPT) good.add(b);
             else if (b.conf >= CONF_RELAX) relaxed.add(b);
         }
@@ -320,20 +338,215 @@ final class DigitRecognizer {
         Box left = ba.x <= bc.x ? ba : bc;
         Box right = ba.x <= bc.x ? bc : ba;
 
-        // 对最终选中的两个字做一次精细识别（多种切分模式取最优）
-        Integer dl = readGlyph(api, ink, W, H, left, true);
-        int cl = lastConf;
-        Integer dr = readGlyph(api, ink, W, H, right, true);
-        int cr = lastConf;
+        // 几何自洽性检查：两个数字必须等高、同基线、横向拉开。
+        // 不自洽说明配错对了（比如把卡牌花色当成了数字），宁可判定失败也不写错数据。
+        int maxH = Math.max(left.h, right.h);
+        if (Math.abs(left.h - right.h) > Math.max(7, Math.round(maxH * 0.38f))) return null;
+        if (Math.abs(left.y - right.y) > Math.max(7, Math.round(maxH * 0.45f))) return null;
+        if (Math.abs((left.x + left.w / 2) - (right.x + right.w / 2)) < Math.max(10, W / 8)) return null;
 
-        int blue = dl != null ? dl : left.digit;
-        int red = dr != null ? dr : right.digit;
+        // 对最终选中的两个字做一次更用力的识别（多组预处理投票 + 孔洞校验）
+        GlyphRead gl = readBox(api, ink, W, H, left, true);
+        GlyphRead gr = readBox(api, ink, W, H, right, true);
+
+        int blue = gl.digit >= 0 ? gl.digit : left.digit;
+        int red = gr.digit >= 0 ? gr.digit : right.digit;
+        int cl = gl.digit >= 0 ? gl.conf : left.conf;
+        int cr = gr.digit >= 0 ? gr.conf : right.conf;
         int conf = Math.max(0, Math.min(cl, cr));
         return new Result(blue, red, conf, "切字");
     }
 
-    private static Integer readGlyph(TessBaseAPI api, boolean[] ink, int W, int H, Box b, boolean refine) {
+    /**
+     * 认一个字：多种预处理各跑一次 Tesseract 投票，再用「孔洞结构」纠正。
+     *
+     * @param strong 是否使用完整变体集（只对最终选中的两个字开启，省时间）
+     */
+    private static GlyphRead readBox(TessBaseAPI api, boolean[] ink, int W, int H, Box b, boolean strong) {
+        GlyphRead out = new GlyphRead();
         int pad = Math.max(2, Math.round(Math.max(b.w, b.h) * 0.18f));
+
+        // {psm 0=单字 1=单词, 是否加粗, 归一化高度}
+        int[][] combos = strong
+                ? new int[][]{{0, 0, GLYPH_TARGET_H}, {1, 0, GLYPH_TARGET_H}, {0, 1, GLYPH_TARGET_H}, {0, 0, 140}}
+                : new int[][]{{0, 0, GLYPH_TARGET_H}, {0, 0, 140}};
+
+        double[] score = new double[10];
+        int[] cnt = new int[10];
+        int[] csum = new int[10];
+
+        for (int[] c : combos) {
+            Bitmap bmp = buildCanvas(ink, W, H, b, pad, c[1] == 1, c[2]);
+            if (bmp == null) continue;
+            int[] r;
+            try {
+                r = ocrOne(api, bmp, c[0] == 1 ? TessBaseAPI.PageSegMode.PSM_SINGLE_WORD
+                                               : TessBaseAPI.PageSegMode.PSM_SINGLE_CHAR);
+            } finally {
+                try { bmp.recycle(); } catch (Throwable ignored) {}
+            }
+            if (r == null || r[0] < 0 || r[1] < CONF_RELAX) continue;
+            score[r[0]] += r[1];
+            cnt[r[0]]++;
+            csum[r[0]] += r[1];
+        }
+
+        int best = -1;
+        double bestScore = 0;
+        for (int d = 0; d < 10; d++) {
+            if (score[d] > bestScore) { bestScore = score[d]; best = d; }
+        }
+
+        int[] hole = holeInfo(ink, W, H, b);
+        out.holes = hole[0];
+        if (best < 0) {
+            // OCR 全灭时，只有「两个洞」这种铁证才敢直接判 8
+            if (hole[0] >= 2) { out.digit = 8; out.conf = 74; }
+            return out;
+        }
+
+        int voteConf = csum[best] / Math.max(1, cnt[best]);
+        // 多个变体一致同意 → 加一点置信度
+        if (cnt[best] >= 2 && cnt[best] == totalVotes(cnt)) voteConf = Math.min(97, voteConf + 5);
+
+        int digit = best;
+        int conf = voteConf;
+
+        int shapeDigit = shapeDigit(hole, b);
+        if (shapeDigit >= 0) {
+            if (shapeDigit == best) {
+                conf = Math.min(98, conf + 7);
+            } else if (!compatible(best, hole[0]) || voteConf < 82 || totalVotes(cnt) < 2) {
+                // 结构证据与 OCR 冲突，且 OCR 不够自信（或被孔洞证明不可能）→ 信结构
+                digit = shapeDigit;
+                conf = hole[0] >= 2 ? 92 : 76;
+            }
+        }
+        if (!compatible(digit, hole[0])) conf -= 12;
+
+        out.digit = digit;
+        out.conf = Math.max(0, Math.min(99, conf));
+        return out;
+    }
+
+    private static int totalVotes(int[] cnt) {
+        int n = 0;
+        for (int c : cnt) n += c;
+        return n;
+    }
+
+    /** 数字与孔洞数的关系：8=2 个洞；0/6/9/4=1 个；1/2/3/5/7=0 个（4 两种写法都放过） */
+    private static boolean compatible(int d, int holes) {
+        if (holes < 0) return true;
+        if (d == 4) return true;
+        if (holes >= 2) return d == 8;
+        if (holes == 1) return d == 0 || d == 6 || d == 9;
+        return d == 1 || d == 2 || d == 3 || d == 5 || d == 7;
+    }
+
+    /**
+     * 仅凭孔洞几何猜数字：洞很高很宽且居中 → 0；洞偏下 → 6；洞偏上 → 9；两个洞 → 8。
+     * 拿不准返回 -1（交给 OCR 投票）。
+     */
+    private static int shapeDigit(int[] hole, Box b) {
+        int holes = hole[0];
+        if (holes >= 2) return 8;
+        if (holes != 1) return -1;
+        int hh = b.h, hw = b.w;
+        double holeH = hole[1], holeW = hole[2], cy = hole[3];
+        if (holeH >= 0.45 * hh && holeW >= 0.22 * hw) return 0;
+        if (cy >= 0.56 * hh) return 6;
+        if (cy <= 0.44 * hh) return 9;
+        return -1;
+    }
+
+    /**
+     * 数孔洞（Euler 数）：把字形从画面里裁出来， flooded 背景（与边界连通的）之外
+     * 未被填充的区域就是「洞」。返回 {洞数, 最大洞高, 最大洞宽, 最大洞重心y}。
+     */
+    private static int[] holeInfo(boolean[] ink, int W, int H, Box b) {
+        int gw = b.w, gh = b.h;
+        if (gw < 4 || gh < 4) return new int[]{-1, 0, 0, 0};
+        boolean[] fg = new boolean[gw * gh];
+        for (int y = 0; y < gh; y++) {
+            int src = (b.y + y) * W + b.x;
+            for (int x = 0; x < gw; x++) fg[y * gw + x] = ink[src + x];
+        }
+        boolean[] seen = new boolean[gw * gh];
+        int[] stack = new int[gw * gh];
+        // 1) 从边界 flood fill 背景，标记外部空白
+        int sp = 0;
+        for (int x = 0; x < gw; x++) {
+            if (!fg[x]) { seen[x] = true; stack[sp++] = x; }
+            int p = (gh - 1) * gw + x;
+            if (!fg[p] && !seen[p]) { seen[p] = true; stack[sp++] = p; }
+        }
+        for (int y = 0; y < gh; y++) {
+            int p = y * gw;
+            if (!fg[p] && !seen[p]) { seen[p] = true; stack[sp++] = p; }
+            int q = y * gw + gw - 1;
+            if (!fg[q] && !seen[q]) { seen[q] = true; stack[sp++] = q; }
+        }
+        while (sp > 0) {
+            int p = stack[--sp];
+            int py = p / gw, px = p - py * gw;
+            for (int dy = -1; dy <= 1; dy++) {
+                int ny = py + dy;
+                if (ny < 0 || ny >= gh) continue;
+                for (int dx = -1; dx <= 1; dx++) {
+                    int nx = px + dx;
+                    if (nx < 0 || nx >= gw) continue;
+                    int q = ny * gw + nx;
+                    if (!fg[q] && !seen[q]) { seen[q] = true; stack[sp++] = q; }
+                }
+            }
+        }
+        // 2) 剩下的未访问非前景像素就是洞，按连通块统计
+        int minA = Math.max(5, Math.round(gw * gh * 0.005f));
+        int count = 0;
+        int bestH = 0, bestW = 0;
+        double bestCy = 0;
+        for (int start = 0; start < fg.length; start++) {
+            if (fg[start] || seen[start]) continue;
+            int spp = 0;
+            stack[spp++] = start;
+            seen[start] = true;
+            int area = 0, minX = gw, maxX = -1, minY = gh, maxY = -1;
+            long sy = 0;
+            while (spp > 0) {
+                int p = stack[--spp];
+                int py = p / gw, px = p - py * gw;
+                area++;
+                sy += py;
+                if (px < minX) minX = px;
+                if (px > maxX) maxX = px;
+                if (py < minY) minY = py;
+                if (py > maxY) maxY = py;
+                for (int dy = -1; dy <= 1; dy++) {
+                    int ny = py + dy;
+                    if (ny < 0 || ny >= gh) continue;
+                    for (int dx = -1; dx <= 1; dx++) {
+                        int nx = px + dx;
+                        if (nx < 0 || nx >= gw) continue;
+                        int q = ny * gw + nx;
+                        if (!fg[q] && !seen[q]) { seen[q] = true; stack[spp++] = q; }
+                    }
+                }
+            }
+            if (area < minA) continue;
+            count++;
+            int hh = maxY - minY + 1, ww = maxX - minX + 1;
+            if (hh * ww > bestH * bestW) {
+                bestH = hh;
+                bestW = ww;
+                bestCy = sy / (double) area;
+            }
+        }
+        return new int[]{count, bestH, bestW, (int) Math.round(bestCy)};
+    }
+
+    /** 把某个候选字渲染成「放大 + 留白」的黑白图，供 Tesseract 单字识别 */
+    private static Bitmap buildCanvas(boolean[] ink, int W, int H, Box b, int pad, boolean fat, int targetH) {
         int x0 = Math.max(0, b.x - pad);
         int y0 = Math.max(0, b.y - pad);
         int x1 = Math.min(W, b.x + b.w + pad);
@@ -342,48 +555,69 @@ final class DigitRecognizer {
         if (w < 2 || h < 2) return null;
 
         int[] buf = new int[w * h];
+        Arrays.fill(buf, Color.WHITE);
         for (int yy = 0; yy < h; yy++) {
             int src = (y0 + yy) * W + x0;
             int dst = yy * w;
             for (int xx = 0; xx < w; xx++) {
-                buf[dst + xx] = ink[src + xx] ? Color.BLACK : Color.WHITE;
+                if (ink[src + xx]) buf[dst + xx] = Color.BLACK;
+            }
+        }
+        if (fat) {
+            int[] src = buf.clone();
+            for (int yy = 0; yy < h; yy++) {
+                for (int xx = 0; xx < w; xx++) {
+                    if (src[yy * w + xx] != Color.BLACK) continue;
+                    for (int dy = -1; dy <= 1; dy++) {
+                        int ny = yy + dy;
+                        if (ny < 0 || ny >= h) continue;
+                        for (int dx = -1; dx <= 1; dx++) {
+                            int nx = xx + dx;
+                            if (nx < 0 || nx >= w) continue;
+                            buf[ny * w + nx] = Color.BLACK;
+                        }
+                    }
+                }
             }
         }
 
         Bitmap small = null, scaled = null, canvasBmp = null;
         try {
             small = Bitmap.createBitmap(buf, w, h, Bitmap.Config.ARGB_8888);
-            float scale = Math.max(1f, GLYPH_TARGET_H / (float) h);
+            float scale = Math.max(1f, targetH / (float) h);
             int bw = Math.max(8, Math.round(w * scale));
             int bh = Math.max(8, Math.round(h * scale));
-            scaled = Bitmap.createScaledBitmap(small, bw, bh, false);
-            canvasBmp = Bitmap.createBitmap(bw + 32, bh + 32, Bitmap.Config.ARGB_8888);
+            if (scale > 1.02f) {
+                scaled = Bitmap.createScaledBitmap(small, bw, bh, false);
+            }
+            Bitmap body = scaled != null ? scaled : small;
+            canvasBmp = Bitmap.createBitmap(body.getWidth() + 32, body.getHeight() + 32, Bitmap.Config.ARGB_8888);
             Canvas c = new Canvas(canvasBmp);
             c.drawColor(Color.WHITE);
-            c.drawBitmap(scaled, 16, 16, new Paint(Paint.FILTER_BITMAP_FLAG));
+            c.drawBitmap(body, 16, 16, new Paint(Paint.FILTER_BITMAP_FLAG));
+            return canvasBmp;
+        } catch (Throwable t) {
+            if (canvasBmp != null) try { canvasBmp.recycle(); } catch (Throwable ignored) {}
+            return null;
+        } finally {
+            if (scaled != null) try { scaled.recycle(); } catch (Throwable ignored) {}
+            if (small != null) try { small.recycle(); } catch (Throwable ignored) {}
+        }
+    }
 
-            api.setPageSegMode(TessBaseAPI.PageSegMode.PSM_SINGLE_CHAR);
-            api.setImage(canvasBmp);
-            Integer d = firstDigit(api.getUTF8Text());
+    /** 单张图跑一次 Tesseract，返回 {数字, 置信度}；认不出数字返回 null */
+    private static int[] ocrOne(TessBaseAPI api, Bitmap bmp, int psm) {
+        try {
+            api.setPageSegMode(psm);
+            api.setImage(bmp);
+            String text = api.getUTF8Text();
             int conf = api.meanConfidence();
-
-            if (refine && (d == null || conf < 80)) {
-                api.setPageSegMode(TessBaseAPI.PageSegMode.PSM_SINGLE_WORD);
-                api.setImage(canvasBmp);
-                Integer d2 = firstDigit(api.getUTF8Text());
-                int c2 = api.meanConfidence();
-                if (d2 != null && c2 > conf) { d = d2; conf = c2; }
-            }
-
-            lastConf = conf;
+            Integer d = firstDigit(text);
             if (d == null) return null;
-            return conf >= CONF_RELAX ? d : null;
+            return new int[]{d, conf};
         } catch (Throwable t) {
             return null;
         } finally {
-            if (canvasBmp != null) try { canvasBmp.recycle(); } catch (Throwable ignored) {}
-            if (scaled != null) try { scaled.recycle(); } catch (Throwable ignored) {}
-            if (small != null) try { small.recycle(); } catch (Throwable ignored) {}
             try { api.clear(); } catch (Throwable ignored) {}
         }
     }
