@@ -67,6 +67,10 @@ public final class ScreenCaptureManager {
     // 内存基准（不落盘）：dHash 字符串 或 像素灰度数组
     private String baselineHash;
     private byte[] baselinePixels;
+    /** 上一次识别失败的画面指纹：同一张图不再重复识别，避免「一直失败」的循环 */
+    private volatile String lastFailHash;
+    /** 最近一次识别过程说明，用于界面展示与排障 */
+    private volatile String detectNote = "";
     private static final int DHASH_W = 9, DHASH_H = 8;
     private static final int PIXEL_SIZE = 32;
     private static final float PIXEL_THRESHOLD = 10f;
@@ -287,23 +291,39 @@ public final class ScreenCaptureManager {
         }
     }
 
-    /** 按归一化选区裁剪，返回新 Bitmap */
+    /**
+     * 按归一化选区裁剪，返回新 Bitmap。
+     *
+     * 会给选区外扩容一点（上下 35% 高、左右 5% 宽）：用户框数字时常常框得比较紧，
+     * 上下把笔画切掉一两个像素，识别率就会断崖式下降；外扩后能把完整字形包含进来。
+     */
     public Bitmap crop(Bitmap frame, double[] region) {
         if (frame == null || region == null || region.length < 4) return null;
-        int x = (int) Math.round(region[0] * frame.getWidth());
-        int y = (int) Math.round(region[1] * frame.getHeight());
-        int w = Math.max(1, (int) Math.round(region[2] * frame.getWidth()));
-        int h = Math.max(1, (int) Math.round(region[3] * frame.getHeight()));
-        x = Math.max(0, Math.min(x, frame.getWidth() - 1));
-        y = Math.max(0, Math.min(y, frame.getHeight() - 1));
-        w = Math.min(w, frame.getWidth() - x);
-        h = Math.min(h, frame.getHeight() - y);
+        int fw = frame.getWidth(), fh = frame.getHeight();
+        int x = (int) Math.round(region[0] * fw);
+        int y = (int) Math.round(region[1] * fh);
+        int w = Math.max(1, (int) Math.round(region[2] * fw));
+        int h = Math.max(1, (int) Math.round(region[3] * fh));
+
+        int padX = Math.max(3, Math.round(w * 0.05f));
+        int padY = Math.max(3, Math.round(h * 0.35f));
+        x -= padX;
+        y -= padY;
+        w += padX * 2;
+        h += padY * 2;
+
+        x = Math.max(0, x);
+        y = Math.max(0, y);
+        w = Math.min(w, fw - x);
+        h = Math.min(h, fh - y);
+        if (w < 2 || h < 2) return null;
         try { return Bitmap.createBitmap(frame, x, y, w, h); } catch (Throwable t) { return null; }
     }
 
     public void resetBaseline() {
         baselineHash = null;
         baselinePixels = null;
+        lastFailHash = null;
     }
 
     /** 与基准比较；只读，绝不修改基准。首帧无基准视为变化。 */
@@ -377,83 +397,30 @@ public final class ScreenCaptureManager {
     }
 
     /**
-     * 本地离线 OCR：从选区裁剪图识别两个数字。
-     * 规则（与用户约定）：按数字框 x 坐标从左到右排序，第一个=蓝、第二个=红。
-     * 返回 {red, blue}；识别不足两个一位数字返回 null（由调用方保留基准图重试）。
+     * 真机离线识别：交给 DigitRecognizer 做「二值化 → 切字 → 单字识别 → 整行兜底」。
+     * 约定：左侧数字=蓝，右侧数字=红。
+     * 返回 {red, blue}；未稳定识别出两个数字时返回 null，由调用方保留基准图等待重试。
      */
     public int[] recognize(Bitmap crop, String endpoint) {
         if (crop == null || appCtx == null) return null;
         TessBaseAPI api = getTess(appCtx);
         if (api == null) return null;
-        Bitmap ocrImage = crop;
         try {
-            // 放大到合适尺寸再识别，显著提升小数字准确率；加大画布并居中留白
-            int scale = Math.max(1, 120 / Math.max(1, crop.getHeight()));
-            if (scale > 1 && scale <= 8) {
-                Bitmap big = Bitmap.createBitmap(crop.getWidth() * scale, crop.getHeight() * scale, Bitmap.Config.ARGB_8888);
-                android.graphics.Canvas cv = new android.graphics.Canvas(big);
-                cv.drawColor(android.graphics.Color.WHITE);
-                android.graphics.Paint p = new android.graphics.Paint();
-                p.setFilterBitmap(true);
-                cv.drawBitmap(crop, 0, 0, p);
-                ocrImage = big;
+            DigitRecognizer.Result r = DigitRecognizer.recognize(api, crop);
+            if (r == null) {
+                detectNote = "未识别到两个数字（选区可能未覆盖完整数字或对比度不足）";
+                return null;
             }
-            api.setImage(ocrImage);
-            final int[] found = new int[2];
-            final int[] foundX = new int[]{-1, -1};
-            final int[] count = new int[]{0};
-            com.googlecode.tesseract.android.ResultIterator it = api.getResultIterator();
-            if (it != null) {
-                try {
-                    it.begin();
-                    do {
-                        String txt = it.getUTF8Text(TessBaseAPI.PageIteratorLevel.RIL_SYMBOL);
-                        if (txt == null) continue;
-                        String digits = txt.replaceAll("[^0-9]", "");
-                        if (digits.length() < 1) continue;
-                        int d = digits.charAt(0) - '0';
-                        int[] box = it.getBoundingBox(TessBaseAPI.PageIteratorLevel.RIL_SYMBOL);
-                        int x = (box != null && box.length >= 2) ? box[0] : 0;
-                        if (count[0] < 2) {
-                            found[count[0]] = d;
-                            foundX[count[0]] = x;
-                            count[0]++;
-                        } else {
-                            // 若识别到多于两个字符，保留 x 最小的两个
-                            int maxIdx = (foundX[0] >= foundX[1]) ? 0 : 1;
-                            if (x < foundX[maxIdx]) {
-                                found[maxIdx] = d;
-                                foundX[maxIdx] = x;
-                            }
-                        }
-                    } while (it.next(TessBaseAPI.PageIteratorLevel.RIL_SYMBOL));
-                } finally {
-                    try { it.delete(); } catch (Throwable ignored) {}
-                }
-            }
-            if (count[0] < 2) {
-                // 逐字符方式没拿全，退回整行文本再取前两位数字
-                String text = api.getUTF8Text();
-                String digits = text == null ? "" : text.replaceAll("[^0-9]", "");
-                if (digits.length() < 2) {
-                    lastError = "仅识别到 " + digits.length() + " 个数字，需要 2 个";
-                    return null;
-                }
-                return new int[]{digits.charAt(1) - '0', digits.charAt(0) - '0'};
-            }
-            // 按 x 从左到右排序：小 x = 蓝，大 x = 红
-            int blue = found[0], red = found[1];
-            if (foundX[0] > foundX[1]) { blue = found[1]; red = found[0]; }
-            return new int[]{red, blue};
+            detectNote = "蓝 " + r.blue + " / 红 " + r.red + " · 置信 " + r.confidence + " · " + r.via;
+            return new int[]{r.red, r.blue};
         } catch (Throwable t) {
-            lastError = "离线识别失败：" + describe(t);
+            detectNote = "离线识别异常：" + describe(t);
             return null;
         } finally {
-            if (ocrImage != crop) {
-                try { ocrImage.recycle(); } catch (Throwable ignored) {}
-            }
+            try { api.clear(); } catch (Throwable ignored) {}
         }
     }
+
 
     /** 单个采集周期（在服务线程调用） */
     public void tick(double[] region, String algo, String endpoint, Callback cb) {
@@ -472,17 +439,28 @@ public final class ScreenCaptureManager {
             return;
         }
 
-        int[] nums = recognize(crop, endpoint);
-        if (nums == null) {
-            // 识别失败：保留原基准，不阻塞
-            if (cb != null) cb.onEvent("fail", "识别失败 · 保留基准图", "等待下次变化重试");
+        // 同一张画面识别失败过就不再反复识别：等画面真正变化后再重试。
+        // 否则会每 10 秒对同一张图重复失败，日志刷屏且永远恢复不了。
+        String fp = dHash(crop);
+        if (fp.equals(lastFailHash)) {
+            if (cb != null) cb.onEvent("skip", "同一画面识别失败过 · 等待画面变化", detectNote);
             try { crop.recycle(); } catch (Throwable ignored) {}
             return;
         }
 
+        int[] nums = recognize(crop, endpoint);
+        if (nums == null) {
+            // 识别失败：保留原基准，不阻塞；记下这张图，避免对同一画面反复失败
+            lastFailHash = fp;
+            if (cb != null) cb.onEvent("fail", "识别失败 · 保留基准图", detectNote);
+            try { crop.recycle(); } catch (Throwable ignored) {}
+            return;
+        }
+
+        lastFailHash = null;
         updateBaseline(crop, algo);
         if (cb != null) {
-            cb.onEvent("ok", "识别成功 · 已保存", "蓝 " + nums[1] + " / 红 " + nums[0]);
+            cb.onEvent("ok", "识别成功 · 已保存", detectNote);
             cb.onData(nums[0], nums[1], System.currentTimeMillis());
         }
         try { crop.recycle(); } catch (Throwable ignored) {}
