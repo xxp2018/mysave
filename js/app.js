@@ -203,9 +203,6 @@
     $('manualEntry').style.display = s.dataSource === 'manual' ? '' : 'none';
     $('captureInterval').value = s.captureInterval;
     $('hashAlgo').value = s.hashAlgo;
-    $('ocrMode').value = s.ocrMode;
-    $('ocrEndpoint').value = s.ocrEndpoint || '';
-    $('ocrEndpointRow').style.display = s.ocrMode === 'service' ? '' : 'none';
     renderLog();
   }
 
@@ -232,8 +229,7 @@
       : '未设置';
     $('capBaseline').textContent = d.baselineReady ? d.baselineHash : '未建立';
     $('capInterval').textContent = ((d.intervalMs || 10000) / 1000) + ' 秒/帧';
-    $('capOcr').textContent = isNativeMode ? 'PP-OCRv8 本地识别' :
-      (Store.state.settings.ocrMode === 'service' ? 'PP-OCRv8 本地服务' : '演示识别');
+    $('capOcr').textContent = isNativeMode ? '内置离线识别 (Tesseract)' : '演示识别';
 
     $('cntFrames').textContent = d.frames;
     $('cntSkipped').textContent = d.skipped;
@@ -297,7 +293,7 @@
       onData: function (red, blue, time) {
         Engine.pushRecord({
           red: red, blue: blue, time: time || Date.now(),
-          source: 'screen', note: '系统选区OCR · PP-OCRv8'
+          source: 'screen', note: '系统选区 · 离线识别'
         });
       }
     });
@@ -502,20 +498,18 @@
   function nativeStart() {
     var s = Store.state.settings;
     var region = Capture.getRegion();
-    var endpoint = (s.ocrMode === 'service' && s.ocrEndpoint) ? s.ocrEndpoint : '';
     nativeDiag.running = true;
     nativeDiag.intervalMs = (parseInt(s.captureInterval, 10) || 10) * 1000;
     nativeDiag.frames = 0; nativeDiag.skipped = 0;
     nativeDiag.recognized = 0; nativeDiag.failed = 0; nativeDiag.timeline = [];
     Native.setCapturing(true);
     renderStatus(); renderCapture(nativeDiag);
-    Store.log('开始系统级屏幕采集（每 ' + (nativeDiag.intervalMs / 1000) + ' 秒一帧，PP-OCRv8 识别）');
+    Store.log('开始系统级屏幕采集（每 ' + (nativeDiag.intervalMs / 1000) + ' 秒一帧，内置离线识别）');
     renderLog();
     Native.startCapture({
       region: region,
       intervalMs: nativeDiag.intervalMs,
-      algo: s.hashAlgo || 'dhash',
-      ocrEndpoint: endpoint
+      algo: s.hashAlgo || 'dhash'
     }).catch(function (err) {
       nativeDiag.running = false; Native.setCapturing(false);
       renderStatus(); renderCapture(nativeDiag);
@@ -634,16 +628,6 @@
       Store.save();
       Capture.resetBaseline();
       toast('变化检测算法已切换，基准图已重置');
-    });
-    $('ocrMode').addEventListener('change', function (e) {
-      Store.state.settings.ocrMode = e.target.value;
-      Store.save();
-      renderSettings(); renderCapture();
-      toast(e.target.value === 'service' ? '已切换到本地 PP-OCRv8 服务' : '已切换到演示识别');
-    });
-    $('ocrEndpoint').addEventListener('change', function (e) {
-      Store.state.settings.ocrEndpoint = e.target.value.trim();
-      Store.save();
     });
     $('btnAddManual').addEventListener('click', function () {
       var red = parseInt($('manualRed').value, 10);

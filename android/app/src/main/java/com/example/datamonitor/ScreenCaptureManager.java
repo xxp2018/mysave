@@ -18,12 +18,13 @@ import android.util.Base64;
 import android.util.DisplayMetrics;
 import android.view.WindowManager;
 
-import org.json.JSONObject;
+import com.googlecode.tesseract.android.TessBaseAPI;
 
 import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStream;
 import java.io.OutputStream;
-import java.net.HttpURLConnection;
-import java.net.URL;
 import java.nio.ByteBuffer;
 import java.util.concurrent.TimeUnit;
 
@@ -175,6 +176,59 @@ public final class ScreenCaptureManager {
 
     public boolean isReady() { return projection != null && reader != null && virtualDisplay != null; }
 
+    // ============ 本地离线 OCR（Tesseract）============
+    private volatile TessBaseAPI tess;
+    private String tessDataPath;
+
+    /** 把 assets 里的 eng.traineddata 复制到应用私有目录并返回 tessdata 父路径。
+     *  首次调用会复制约 4MB，之后直接复用。 */
+    private synchronized String ensureTessData(Context ctx) {
+        if (tessDataPath != null) return tessDataPath;
+        try {
+            File dir = new File(ctx.getFilesDir(), "tessdata");
+            if (!dir.exists()) dir.mkdirs();
+            File trained = new File(dir, "eng.traineddata");
+            if (!trained.exists() || trained.length() < 1000000) {
+                InputStream in = ctx.getAssets().open("tessdata/eng.traineddata");
+                FileOutputStream out = new FileOutputStream(trained);
+                byte[] buf = new byte[8192];
+                int n;
+                while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                out.flush(); out.close(); in.close();
+            }
+            tessDataPath = ctx.getFilesDir().getAbsolutePath();
+            return tessDataPath;
+        } catch (Throwable t) {
+            lastError = "准备离线识别数据失败：" + describe(t);
+            return null;
+        }
+    }
+
+    /** 获取（必要时初始化）Tesseract 引擎。线程安全，进程内单例。 */
+    private synchronized TessBaseAPI getTess(Context ctx) {
+        if (tess != null) return tess;
+        String path = ensureTessData(ctx);
+        if (path == null) return null;
+        TessBaseAPI api = new TessBaseAPI();
+        try {
+            if (!api.init(path, "eng")) {
+                lastError = "离线识别引擎初始化失败";
+                api.recycle();
+                return null;
+            }
+            // 只认数字，页面分割模式=单行/稀疏文本，提升数字识别率
+            api.setVariable("tessedit_char_whitelist", "0123456789");
+            // 选区里通常是同一行的两个数字，单行模式识别率高于整块模式
+            api.setPageSegMode(TessBaseAPI.PageSegMode.PSM_SINGLE_LINE);
+            tess = api;
+            return tess;
+        } catch (Throwable t) {
+            lastError = "离线识别引擎初始化异常：" + describe(t);
+            try { api.recycle(); } catch (Throwable ignored) {}
+            return null;
+        }
+    }
+
     public synchronized void releaseProjection() {
         try { if (virtualDisplay != null) virtualDisplay.release(); } catch (Throwable ignored) {}
         try { if (reader != null) reader.close(); } catch (Throwable ignored) {}
@@ -322,41 +376,82 @@ public final class ScreenCaptureManager {
         return "data:image/png;base64," + Base64.encodeToString(bos.toByteArray(), Base64.NO_WRAP);
     }
 
-    /** OCR：POST 到本地 PP-OCRv8 服务，返回 {red, blue} 或 null */
+    /**
+     * 本地离线 OCR：从选区裁剪图识别两个数字。
+     * 规则（与用户约定）：按数字框 x 坐标从左到右排序，第一个=蓝、第二个=红。
+     * 返回 {red, blue}；识别不足两个一位数字返回 null（由调用方保留基准图重试）。
+     */
     public int[] recognize(Bitmap crop, String endpoint) {
-        if (crop == null || endpoint == null || endpoint.length() == 0) return null;
-        HttpURLConnection conn = null;
+        if (crop == null || appCtx == null) return null;
+        TessBaseAPI api = getTess(appCtx);
+        if (api == null) return null;
+        Bitmap ocrImage = crop;
         try {
-            JSONObject body = new JSONObject();
-            body.put("image", toDataURL(crop));
-            URL url = new URL(endpoint);
-            conn = (HttpURLConnection) url.openConnection();
-            conn.setRequestMethod("POST");
-            conn.setRequestProperty("Content-Type", "application/json; charset=utf-8");
-            conn.setConnectTimeout(4000);
-            conn.setReadTimeout(8000);
-            conn.setDoOutput(true);
-            OutputStream os = conn.getOutputStream();
-            os.write(body.toString().getBytes("utf-8"));
-            os.flush();
-            os.close();
-            int code = conn.getResponseCode();
-            if (code < 200 || code >= 300) return null;
-            java.io.InputStream is = conn.getInputStream();
-            ByteArrayOutputStream bos = new ByteArrayOutputStream();
-            byte[] buf = new byte[4096];
-            int n;
-            while ((n = is.read(buf)) > 0) bos.write(buf, 0, n);
-            is.close();
-            JSONObject res = new JSONObject(bos.toString("utf-8"));
-            int red = res.getInt("red");
-            int blue = res.getInt("blue");
-            if (red < 0 || red > 9 || blue < 0 || blue > 9) return null;
+            // 放大到合适尺寸再识别，显著提升小数字准确率；加大画布并居中留白
+            int scale = Math.max(1, 120 / Math.max(1, crop.getHeight()));
+            if (scale > 1 && scale <= 8) {
+                Bitmap big = Bitmap.createBitmap(crop.getWidth() * scale, crop.getHeight() * scale, Bitmap.Config.ARGB_8888);
+                android.graphics.Canvas cv = new android.graphics.Canvas(big);
+                cv.drawColor(android.graphics.Color.WHITE);
+                android.graphics.Paint p = new android.graphics.Paint();
+                p.setFilterBitmap(true);
+                cv.drawBitmap(crop, 0, 0, p);
+                ocrImage = big;
+            }
+            api.setImage(ocrImage);
+            final int[] found = new int[2];
+            final int[] foundX = new int[]{-1, -1};
+            final int[] count = new int[]{0};
+            com.googlecode.tesseract.android.ResultIterator it = api.getResultIterator();
+            if (it != null) {
+                try {
+                    it.begin();
+                    do {
+                        String txt = it.getUTF8Text(TessBaseAPI.PageIteratorLevel.RIL_SYMBOL);
+                        if (txt == null) continue;
+                        String digits = txt.replaceAll("[^0-9]", "");
+                        if (digits.length() < 1) continue;
+                        int d = digits.charAt(0) - '0';
+                        int[] box = it.getBoundingBox(TessBaseAPI.PageIteratorLevel.RIL_SYMBOL);
+                        int x = (box != null && box.length >= 2) ? box[0] : 0;
+                        if (count[0] < 2) {
+                            found[count[0]] = d;
+                            foundX[count[0]] = x;
+                            count[0]++;
+                        } else {
+                            // 若识别到多于两个字符，保留 x 最小的两个
+                            int maxIdx = (foundX[0] >= foundX[1]) ? 0 : 1;
+                            if (x < foundX[maxIdx]) {
+                                found[maxIdx] = d;
+                                foundX[maxIdx] = x;
+                            }
+                        }
+                    } while (it.next(TessBaseAPI.PageIteratorLevel.RIL_SYMBOL));
+                } finally {
+                    try { it.delete(); } catch (Throwable ignored) {}
+                }
+            }
+            if (count[0] < 2) {
+                // 逐字符方式没拿全，退回整行文本再取前两位数字
+                String text = api.getUTF8Text();
+                String digits = text == null ? "" : text.replaceAll("[^0-9]", "");
+                if (digits.length() < 2) {
+                    lastError = "仅识别到 " + digits.length() + " 个数字，需要 2 个";
+                    return null;
+                }
+                return new int[]{digits.charAt(1) - '0', digits.charAt(0) - '0'};
+            }
+            // 按 x 从左到右排序：小 x = 蓝，大 x = 红
+            int blue = found[0], red = found[1];
+            if (foundX[0] > foundX[1]) { blue = found[1]; red = found[0]; }
             return new int[]{red, blue};
         } catch (Throwable t) {
+            lastError = "离线识别失败：" + describe(t);
             return null;
         } finally {
-            if (conn != null) conn.disconnect();
+            if (ocrImage != crop) {
+                try { ocrImage.recycle(); } catch (Throwable ignored) {}
+            }
         }
     }
 

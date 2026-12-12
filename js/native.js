@@ -114,8 +114,7 @@
     return p.startCapture({
       region: [region.x, region.y, region.w, region.h].join(','),
       intervalMs: opts.intervalMs || 10000,
-      algo: opts.algo || 'dhash',
-      ocrEndpoint: opts.ocrEndpoint || ''
+      algo: opts.algo || 'dhash'
     }).then(function () {
       capturing = true;
       return true;

@@ -3,6 +3,8 @@
 # Built application files
 *.apk
 *.aar
+# 本地离线 OCR 引擎是编译必需的第三方依赖，需纳入版本控制
+!app/libs/*.aar
 *.ap_
 *.aab
 

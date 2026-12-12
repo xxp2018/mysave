@@ -30,8 +30,22 @@ repositories {
     }
 }
 
+android {
+    // 只保留主流 ABI，避免把 x86/x86_64 的 tesseract 库也打进 APK（体积过大）
+    splits {
+        abi {
+            enable true
+            reset()
+            include 'arm64-v8a', 'armeabi-v7a'
+            universalApk true
+        }
+    }
+}
+
 dependencies {
     implementation fileTree(include: ['*.jar'], dir: 'libs')
+    // 本地离线 OCR 引擎（Tesseract），完全离线、无云端调用
+    implementation(name: 'tesseract4android-4.7.0', ext: 'aar')
     implementation "androidx.appcompat:appcompat:$androidxAppCompatVersion"
     implementation "androidx.coordinatorlayout:coordinatorlayout:$androidxCoordinatorLayoutVersion"
     implementation "androidx.core:core-splashscreen:$coreSplashScreenVersion"
