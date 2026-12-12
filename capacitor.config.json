@@ -1,0 +1,13 @@
+{
+  "appId": "com.example.datamonitor",
+  "appName": "数据监测台",
+  "webDir": "www",
+  "server": {
+    "androidScheme": "https"
+  },
+  "plugins": {
+    "Camera": {
+      "permissions": ["camera"]
+    }
+  }
+}

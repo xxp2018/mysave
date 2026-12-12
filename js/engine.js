@@ -1,0 +1,153 @@
+/* ============ engine.js — 采集时序 / 数据源 ============ */
+(function (global) {
+  'use strict';
+
+  var Store = global.Store;
+  var Stats = global.Stats;
+
+  var running = false;
+  var timer = null;
+  var autoRefreshTimer = null;
+  var onNewData = null;   // 回调：新数据到来后刷新界面
+  var onLog = null;       // 回调：日志刷新
+
+  function now() { return Date.now(); }
+  function fmtTime(ts) {
+    var d = new Date(ts);
+    return ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2) + ':' + ('0' + d.getSeconds()).slice(-2);
+  }
+
+  function emitLog(text) {
+    Store.log(text);
+    if (onLog) onLog();
+  }
+
+  /** 生成一期模拟数据 */
+  function genSimulated() {
+    var red = Math.floor(Math.random() * 10);
+    var blue = Math.floor(Math.random() * 10);
+    return { red: red, blue: blue };
+  }
+
+  /** 尝试从自有软件接口拉取一期数据 */
+  function fetchFromApi(url) {
+    return fetch(url, { cache: 'no-store' }).then(function (r) {
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      return r.json();
+    }).then(function (data) {
+      var red = Number(data.red), blue = Number(data.blue);
+      if (isNaN(red) || isNaN(blue) || red < 0 || red > 9 || blue < 0 || blue > 9) {
+        throw new Error('数据字段不合法');
+      }
+      return { red: red, blue: blue, issue: data.issue || null, time: data.time || now(), source: 'screen' };
+    });
+  }
+
+  /** 录入一期数据（统一入口） */
+  function pushRecord(payload) {
+    var s = Store.state.settings;
+    var red = payload.red, blue = payload.blue;
+    var abnormal = payload.abnormal || false;
+    var result = abnormal ? 'tie' : Stats.judge(red, blue);
+    var issue = payload.issue || ('期 ' + Store.state.settings.nextIssue);
+    if (!payload.issue) Store.nextIssueNo();
+
+    var rec = {
+      id: 'r' + now() + Math.random().toString(36).slice(2, 6),
+      issue: issue,
+      time: payload.time || now(),
+      red: red,
+      blue: blue,
+      result: result,
+      source: payload.source || 'screen',
+      abnormal: abnormal,
+      note: payload.note || ''
+    };
+    Store.addRecord(rec);
+    if (onNewData) onNewData(rec);
+    return rec;
+  }
+
+  /** 单个采集周期 */
+  function tick() {
+    if (!running) return;
+    var s = Store.state.settings;
+
+    if (s.dataSource === 'api' && s.apiUrl) {
+      fetchFromApi(s.apiUrl).then(function (d) {
+        if (running) pushRecord(d);
+      }).catch(function (err) {
+        // 抓取/解析失败：标记异常提醒，不强行录入正常数据
+        emitLog('接口读取失败：' + err.message + '（已跳过本期）');
+        if (onNewData) onNewData(null, { error: '接口读取失败，本期未录入' });
+      });
+      return;
+    }
+
+    // 模拟数据（屏幕采集模式在原型中走模拟源）
+    var d = genSimulated();
+    // 小概率模拟"画面模糊识别失败"，用于演示异常标记
+    var abnormal = Math.random() < 0.04;
+    pushRecord({
+      red: d.red, blue: d.blue,
+      issue: null, time: now(),
+      source: 'screen',
+      abnormal: abnormal,
+      note: abnormal ? '识别模糊/画面异常' : ''
+    });
+    if (abnormal) emitLog('检测到画面模糊，本期标记异常，未计入判定');
+  }
+
+  /** 启动采集：手动触发，主界面保持显示，开始拉取数据 */
+  function start() {
+    if (running) return;
+    var s = Store.state.settings;
+    running = true;
+    emitLog('开始采集（屏幕模式，' + sourceName() + '）');
+    // 等待画面稳定（原型中短暂延迟）后开始读取
+    setTimeout(function () {
+      if (!running) return;
+      var intervalMs = parseInt(s.simInterval, 10) * 1000 || 12000;
+      if (s.dataSource === 'api') intervalMs = parseInt(s.simInterval, 10) * 1000 || 12000;
+      tick();
+      timer = setInterval(tick, intervalMs);
+    }, 900);
+  }
+
+  /** 停止采集 */
+  function stop(reason) {
+    if (!running) return;
+    running = false;
+    if (timer) { clearInterval(timer); timer = null; }
+    emitLog('停止采集' + (reason ? '（' + reason + '）' : ''));
+    if (onNewData) onNewData(null, { stopped: true });
+  }
+
+  function sourceName() {
+    var s = Store.state.settings;
+    return s.dataSource === 'api' ? '自有接口' : s.dataSource === 'manual' ? '手动录入' : '模拟数据';
+  }
+
+  /** 自动规律刷新调度 */
+  function setupAutoRefresh() {
+    if (autoRefreshTimer) { clearInterval(autoRefreshTimer); autoRefreshTimer = null; }
+    var mins = parseInt(Store.state.settings.autoRefresh, 10);
+    if (!mins) return;
+    autoRefreshTimer = setInterval(function () {
+      if (global.Rules && global.Rules.refresh) {
+        global.Rules.refresh(true);
+      }
+    }, mins * 60 * 1000);
+  }
+
+  global.Engine = {
+    start: start,
+    stop: stop,
+    pushRecord: pushRecord,
+    isRunning: function () { return running; },
+    setupAutoRefresh: setupAutoRefresh,
+    fmtTime: fmtTime,
+    onNewData: function (fn) { onNewData = fn; },
+    onLog: function (fn) { onLog = fn; }
+  };
+})(window);

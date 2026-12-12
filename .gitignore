@@ -1,0 +1,30 @@
+# 依赖与构建环境（体积大，不入库）
+node_modules/
+sdk/
+gradle-dist/
+build-temp/
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+www/
+
+# 安装包与截图产物
+*.apk
+final-preview.png
+当前界面-监测页.png
+preview-*.png
+
+# 验证脚本
+verify*.js
+shot.js
+
+# OCR 采集器的本地语言包/依赖
+ocr-collector/vendor/
+
+# WorkBuddy 项目数据
+.workbuddy/
+
+# 系统文件
+.DS_Store
+Thumbs.db

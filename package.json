@@ -1,0 +1,25 @@
+{
+  "name": "data-monitor-app",
+  "version": "1.0.0",
+  "description": "数据监测台 - 历史统计、概率分析与趋势追踪（Web 原型，可打包为移动 App）",
+  "private": true,
+  "scripts": {
+    "start": "npx serve . -l 3000",
+    "serve": "python -m http.server 3000"
+  },
+  "keywords": [
+    "monitor",
+    "statistics",
+    "trend",
+    "pwa"
+  ],
+  "license": "UNLICENSED",
+  "dependencies": {
+    "@capacitor/android": "^6.2.4",
+    "@capacitor/cli": "^6.2.4",
+    "@capacitor/core": "^6.2.4"
+  },
+  "devDependencies": {
+    "playwright": "^1.49.1"
+  }
+}

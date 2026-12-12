@@ -1,0 +1,113 @@
+/* ============ store.js — 本地持久化与全局状态 ============ */
+(function (global) {
+  'use strict';
+
+  var KEY = 'datamonitor.v1';
+
+  var DEFAULTS = {
+    records: [],            // {id, issue, time, red, blue, result, source, abnormal, note}
+    customRules: [],        // 关注的模式码 ['996','997']
+    minedRules: [],         // {code, count, ratio, lastTime}
+    miningMeta: { lastRun: 0, added: 0, removed: 0, changed: 0 },
+    settings: {
+      theme: 'light',       // light | dark | system
+      color: 'red',         // red | blue | purple | teal
+      statRange: '50',      // all | 20 | 50 | 100 | today
+      mode: 'screen',       // 固定为屏幕采集模式
+      dataSource: 'simulate', // simulate | manual | api
+      apiUrl: '',
+      simInterval: '12',
+      autoRefresh: '60',    // 0 | 30 | 60 | 120 分钟
+      nextIssue: 1
+    },
+    logs: []                // {time, text}
+  };
+
+  var state = load();
+
+  function load() {
+    try {
+      var raw = localStorage.getItem(KEY);
+      if (!raw) return JSON.parse(JSON.stringify(DEFAULTS));
+      var parsed = JSON.parse(raw);
+      // 合并默认值，兼容旧数据
+      var merged = JSON.parse(JSON.stringify(DEFAULTS));
+      Object.keys(parsed).forEach(function (k) {
+        if (k === 'settings' && parsed.settings) {
+          Object.assign(merged.settings, parsed.settings);
+        } else {
+          merged[k] = parsed[k];
+        }
+      });
+      return merged;
+    } catch (e) {
+      console.warn('load state failed', e);
+      return JSON.parse(JSON.stringify(DEFAULTS));
+    }
+  }
+
+  function save() {
+    try {
+      localStorage.setItem(KEY, JSON.stringify(state));
+    } catch (e) {
+      console.warn('save state failed', e);
+    }
+  }
+
+  function log(text) {
+    state.logs.unshift({ time: Date.now(), text: text });
+    if (state.logs.length > 200) state.logs.length = 200;
+    save();
+  }
+
+  function addRecord(rec) {
+    rec.id = rec.id || ('r' + Date.now() + Math.random().toString(36).slice(2, 6));
+    state.records.push(rec);
+    save();
+    return rec;
+  }
+
+  function clearRecords() {
+    state.records = [];
+    save();
+  }
+
+  function nextIssueNo() {
+    var n = state.settings.nextIssue || 1;
+    state.settings.nextIssue = n + 1;
+    save();
+    return n;
+  }
+
+  function applyTheme() {
+    var t = state.settings.theme;
+    var actual = t;
+    if (t === 'system') {
+      actual = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+    }
+    document.documentElement.setAttribute('data-theme', actual);
+
+    var colorMap = {
+      red:    { accent: '#e5484d', soft: 'rgba(229,72,77,.12)' },
+      blue:   { accent: '#2f7ef7', soft: 'rgba(47,126,247,.14)' },
+      purple: { accent: '#8b5cf6', soft: 'rgba(139,92,246,.14)' },
+      teal:   { accent: '#14b8a6', soft: 'rgba(20,184,166,.14)' }
+    };
+    var c = colorMap[state.settings.color] || colorMap.red;
+    var root = document.documentElement;
+    root.style.setProperty('--accent', c.accent);
+    root.style.setProperty('--accent-soft', c.soft);
+    var meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.setAttribute('content', actual === 'dark' ? '#0f1219' : '#f2f4f8');
+  }
+
+  global.Store = {
+    get state() { return state; },
+    save: save,
+    log: log,
+    addRecord: addRecord,
+    clearRecords: clearRecords,
+    nextIssueNo: nextIssueNo,
+    applyTheme: applyTheme
+  };
+})(window);

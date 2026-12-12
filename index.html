@@ -1,0 +1,305 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#f5f7fa">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<title>数据监测台</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+
+<!-- ============ 顶部栏 ============ -->
+<header class="topbar" id="topbar">
+  <div class="topbar-title">
+    <span class="logo-dot"></span>
+    <div>
+      <div class="app-name">数据监测台</div>
+      <div class="app-sub" id="headerSub">概率教学 · 独立随机试验演示</div>
+    </div>
+  </div>
+  <div class="status-pill" id="statusPill">
+    <span class="status-dot"></span><span id="statusText">未采集</span>
+  </div>
+</header>
+
+<!-- ============ 采集控制条 ============ -->
+<section class="control-bar" id="controlBar">
+  <div class="collect-label"><span class="status-dot"></span>屏幕采集模式</div>
+  <div class="control-actions">
+    <button class="btn btn-start" id="btnStart">
+      <svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg><span>开始</span>
+    </button>
+    <button class="btn btn-stop" id="btnStop" disabled>
+      <svg viewBox="0 0 24 24"><path d="M6 6h12v12H6z"/></svg><span>停止</span>
+    </button>
+  </div>
+</section>
+
+<!-- ============ 主内容区 ============ -->
+<main class="main">
+  <!-- ---- 监测页 ---- -->
+  <div class="view active" id="view-monitor">
+    <!-- 上半屏：统计结果 -->
+    <section class="panel stats-panel" id="statsPanel">
+      <div class="panel-head">
+        <h2>实时屏幕数据</h2>
+        <div class="latest-meta">
+          <span class="collect-hint">来自目标软件屏幕 · 实时读取 · 历史数据记录</span>
+        </div>
+      </div>
+
+      <!-- 实时读取的目标软件屏幕数据（左蓝右红） -->
+      <div class="issue-row latest">
+        <div class="issue-row-head">
+          <span class="issue-badge">屏幕实时数据</span>
+          <span class="issue-meta">
+            <span id="latestIssue">期号 --</span>
+            <span class="sep">·</span>
+            <span id="latestTime">--:--:--</span>
+          </span>
+        </div>
+        <div class="issue-values">
+          <div class="value-card value-blue">
+            <div class="value-label">蓝色数值</div>
+            <div class="value-num" id="latestBlue">--</div>
+          </div>
+          <div class="value-vs">VS</div>
+          <div class="value-card value-red">
+            <div class="value-label">红色数值</div>
+            <div class="value-num" id="latestRed">--</div>
+          </div>
+          <div class="result-tag" id="latestResult">等待数据</div>
+        </div>
+      </div>
+
+      <!-- 四项概率 -->
+      <div class="prob-head">
+        <h2>出现概率 <span class="range-badge" id="rangeBadge">全部历史</span></h2>
+        <span class="prob-total" id="probTotal">样本 0 期</span>
+      </div>
+      <div class="prob-grid" id="probGrid">
+        <div class="prob-card" data-key="redBig">
+          <div class="prob-name"><span class="dot red"></span>红大</div>
+          <div class="prob-val" id="probRedBig">0.0%</div>
+          <div class="prob-count" id="cntRedBig">0 次</div>
+        </div>
+        <div class="prob-card" data-key="blueBig">
+          <div class="prob-name"><span class="dot blue"></span>蓝大</div>
+          <div class="prob-val" id="probBlueBig">0.0%</div>
+          <div class="prob-count" id="cntBlueBig">0 次</div>
+        </div>
+        <div class="prob-card" data-key="tie">
+          <div class="prob-name"><span class="dot green"></span>和局</div>
+          <div class="prob-val" id="probTie">0.0%</div>
+          <div class="prob-count" id="cntTie">0 次</div>
+        </div>
+        <div class="prob-card" data-key="ultimate6">
+          <div class="prob-name"><span class="dot gold"></span>终极6</div>
+          <div class="prob-val" id="probUltimate6">0.0%</div>
+          <div class="prob-count" id="cntUltimate6">0 次</div>
+        </div>
+      </div>
+
+    </section>
+
+    <!-- 下半屏：趋势图 -->
+    <section class="panel chart-panel" id="chartPanel">
+      <div class="panel-head">
+        <h2>实时趋势</h2>
+        <div class="chart-legend">
+          <span><i class="lg red"></i>红大</span>
+          <span><i class="lg blue"></i>蓝大</span>
+          <span><i class="lg green-line"></i>和局</span>
+          <span><i class="lg gold"></i>终极6</span>
+        </div>
+      </div>
+      <div class="chart-wrap" id="chartWrap">
+        <canvas id="trendCanvas"></canvas>
+        <div class="chart-empty" id="chartEmpty">点击「开始」并采集数据后，趋势将在此显示</div>
+      </div>
+    </section>
+  </div>
+
+  <!-- ---- 历史页 ---- -->
+  <div class="view" id="view-history">
+    <section class="panel">
+      <div class="panel-head">
+        <h2>历史明细</h2>
+        <div class="history-tools">
+          <select id="historyFilter">
+            <option value="all">全部记录</option>
+            <option value="screen">屏幕采集</option>
+            <option value="manual">手动录入</option>
+            <option value="abnormal">仅异常</option>
+          </select>
+          <button class="btn btn-ghost" id="btnExport">导出CSV</button>
+          <button class="btn btn-ghost danger" id="btnClearHistory">清空</button>
+        </div>
+      </div>
+      <div class="history-summary" id="historySummary"></div>
+      <div class="table-wrap">
+        <table class="history-table">
+          <thead>
+            <tr><th>期号</th><th>时间</th><th>红</th><th>蓝</th><th>结果</th><th>来源</th><th>状态</th></tr>
+          </thead>
+          <tbody id="historyBody"></tbody>
+        </table>
+      </div>
+      <div class="load-more-wrap"><button class="btn btn-ghost" id="btnLoadMore">加载更多</button></div>
+    </section>
+  </div>
+
+  <!-- ---- 规律页 ---- -->
+  <div class="view" id="view-rules">
+    <section class="panel">
+      <div class="panel-head">
+        <h2>关注模式</h2>
+      </div>
+      <p class="hint">格式：三位数字，前两位为前两期各自"至少出现的数值"，末位为历史统计中该模式之后出现过的数值。例如 <b>996</b> 用于回溯：前两期每期红蓝中至少出现一个 9 时，历史上一期出现过 6。此为历史复盘标注，不代表未来会发生。多条用英文逗号分隔。</p>
+      <div class="rule-input-row">
+        <input type="text" id="customRuleInput" placeholder="例如：996,997,456">
+        <button class="btn btn-primary" id="btnAddRule">添加</button>
+      </div>
+      <div class="chip-list" id="customRuleList"></div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-head">
+        <h2>历史高频模式挖掘</h2>
+        <div class="refresh-controls">
+          <select id="autoRefresh">
+            <option value="0">关闭自动刷新</option>
+            <option value="30">每 30 分钟</option>
+            <option value="60" selected>每 1 小时</option>
+            <option value="120">每 2 小时</option>
+          </select>
+          <button class="btn btn-primary" id="btnRefreshRules">立即刷新规律</button>
+        </div>
+      </div>
+      <div class="mining-meta" id="miningMeta"></div>
+      <div class="table-wrap">
+        <table class="history-table mined-table">
+          <thead>
+            <tr><th>模式码</th><th>历史次数</th><th>占比</th><th>最近出现</th><th>来源</th></tr>
+          </thead>
+          <tbody id="minedRulesBody"></tbody>
+        </table>
+      </div>
+      <p class="hint small">模式码由历史「前两期特征组合 → 随后一期实际出现的数值」归纳而来，统计已发生事件中高频出现的组合，达到频次门槛方被收录。这是对已采集历史数据的复盘归纳，不预测、不保证未来复现。</p>
+    </section>
+  </div>
+
+  <!-- ---- 设置页 ---- -->
+  <div class="view" id="view-settings">
+    <section class="panel">
+      <div class="panel-head"><h2>外观主题</h2></div>
+      <div class="setting-row">
+        <div class="setting-label">界面模式</div>
+        <div class="segmented" id="themeSeg">
+          <button data-theme="light" class="active">浅色</button>
+          <button data-theme="dark">深色</button>
+          <button data-theme="system">跟随系统</button>
+        </div>
+      </div>
+      <div class="setting-row">
+        <div class="setting-label">主色调</div>
+        <div class="color-options" id="colorOptions">
+          <button class="color-opt active" data-color="red" style="--c:#e5484d"><span></span>红</button>
+          <button class="color-opt" data-color="blue" style="--c:#3b82f6"><span></span>蓝</button>
+          <button class="color-opt" data-color="purple" style="--c:#8b5cf6"><span></span>紫</button>
+          <button class="color-opt" data-color="teal" style="--c:#14b8a6"><span></span>青</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-head"><h2>统计设置</h2></div>
+      <div class="setting-row">
+        <div class="setting-label">样本区间</div>
+        <select id="statRange">
+          <option value="all">全部历史</option>
+          <option value="20">最近 20 期</option>
+          <option value="50" selected>最近 50 期</option>
+          <option value="100">最近 100 期</option>
+          <option value="today">今日</option>
+        </select>
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-head"><h2>数据源</h2></div>
+      <div class="setting-row">
+        <div class="setting-label">接入方式</div>
+        <select id="dataSource">
+          <option value="simulate" selected>内置模拟数据（演示/测试）</option>
+          <option value="manual">手动录入</option>
+          <option value="api">自有软件数据接口</option>
+        </select>
+      </div>
+      <div class="setting-row" id="apiUrlRow" style="display:none">
+        <div class="setting-label">接口地址</div>
+        <input type="text" id="apiUrl" placeholder="https://...  GET 返回 {issue,time,red,blue}">
+      </div>
+      <div class="setting-row" id="simIntervalRow">
+        <div class="setting-label">模拟节奏</div>
+        <select id="simInterval">
+          <option value="5">每 5 秒一期（演示加速）</option>
+          <option value="12" selected>每 12 秒一期</option>
+          <option value="15">每 15 秒一期</option>
+          <option value="20">每 20 秒一期</option>
+        </select>
+      </div>
+      <div class="manual-entry" id="manualEntry" style="display:none">
+        <div class="setting-row"><input type="number" id="manualRed" placeholder="红色数值 0-9" min="0" max="9"></div>
+        <div class="setting-row"><input type="number" id="manualBlue" placeholder="蓝色数值 0-9" min="0" max="9"></div>
+        <button class="btn btn-primary" id="btnAddManual">录入这一期</button>
+      </div>
+      <p class="hint small" id="sourceHint">原型说明：采集统一走屏幕采集模式，数据来自内置模拟数据、手动录入或自有软件接口三种通道。FLAG_SECURE 绕过能力不在本原型中实现。</p>
+    </section>
+
+    <section class="panel">
+      <div class="panel-head"><h2>操作日志</h2></div>
+      <div class="log-box" id="logBox">暂无操作记录</div>
+    </section>
+
+    <section class="panel about-panel">
+      <p>数据监测台 · Web 原型 v1.0</p>
+      <p class="hint small">本工具仅对已采集的历史数据做统计与复盘，不推测未来结果、不构成任何决策建议。请在合法合规范围内使用，仅采集你有权获取的数据。</p>
+    </section>
+  </div>
+</main>
+
+<!-- ============ 底部导航 ============ -->
+<nav class="bottom-nav" id="bottomNav">
+  <button class="nav-item active" data-view="monitor">
+    <svg viewBox="0 0 24 24"><path d="M3 3h8v8H3zm10 0h8v8h-8zM3 13h8v8H3zm10 0h8v8h-8z"/></svg>
+    <span>监测</span>
+  </button>
+  <button class="nav-item" data-view="history">
+    <svg viewBox="0 0 24 24"><path d="M4 4h16v2H4zm0 5h16v2H4zm0 5h16v2H4zm0 5h10v2H4z"/></svg>
+    <span>历史</span>
+  </button>
+  <button class="nav-item" data-view="rules">
+    <svg viewBox="0 0 24 24"><path d="M12 2a5 5 0 015 5c0 2.5-2 3.5-2 5h-6c0-1.5-2-2.5-2-5a5 5 0 015-5zm-2 12h4v2h-4zm0 4h4v2h-4z"/></svg>
+    <span>规律</span>
+  </button>
+  <button class="nav-item" data-view="settings">
+    <svg viewBox="0 0 24 24"><path d="M12 8a4 4 0 100 8 4 4 0 000-8zm8 4c0-.6-.1-1.2-.2-1.7l2-1.5-2-3.4-2.3 1a8 8 0 00-3-1.7L14.2 2h-4.4l-.3 2.7c-1.1.4-2.1 1-3 1.7l-2.3-1-2 3.4 2 1.5a8 8 0 000 3.4l-2 1.5 2 3.4 2.3-1c.9.7 1.9 1.3 3 1.7l.3 2.7h4.4l.3-2.7c1.1-.4 2.1-1 3-1.7l2.3 1 2-3.4-2-1.5c.1-.5.2-1.1.2-1.7z"/></svg>
+    <span>设置</span>
+  </button>
+</nav>
+
+<!-- ============ 提示 ============ -->
+<div class="toast" id="toast"></div>
+
+<script src="js/store.js"></script>
+<script src="js/stats.js"></script>
+<script src="js/chart.js"></script>
+<script src="js/engine.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
