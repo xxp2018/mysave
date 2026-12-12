@@ -1,0 +1,6 @@
+# 本地 PP-OCRv8 识别服务依赖（全部在本机运行，永久免费、无云端付费）
+flask>=2.0
+opencv-python>=4.5
+numpy>=1.21
+paddlepaddle>=2.5
+paddleocr>=2.7

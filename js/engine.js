@@ -102,6 +102,15 @@
   function start() {
     if (running) return;
     var s = Store.state.settings;
+    // 已设置选区：走「选区 → 变化检测 → OCR」采集链路
+    if (global.Capture && global.Capture.hasRegion()) {
+      var captureMs = (parseInt(s.captureInterval, 10) || 10) * 1000;
+      global.Capture.setIntervalMs(captureMs);
+      running = true;
+      global.Capture.start();
+      return;
+    }
+    // 未设置选区：沿用原有模拟 / 接口数据通道
     running = true;
     emitLog('开始采集（屏幕模式，' + sourceName() + '）');
     // 等待画面稳定（原型中短暂延迟）后开始读取
@@ -119,6 +128,7 @@
     if (!running) return;
     running = false;
     if (timer) { clearInterval(timer); timer = null; }
+    if (global.Capture && global.Capture.isRunning()) global.Capture.stop();
     emitLog('停止采集' + (reason ? '（' + reason + '）' : ''));
     if (onNewData) onNewData(null, { stopped: true });
   }

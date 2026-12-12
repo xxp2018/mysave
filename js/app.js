@@ -6,6 +6,7 @@
   var Stats = global.Stats;
   var Chart = global.Chart;
   var Engine = global.Engine;
+  var Capture = global.Capture;
 
   var $ = function (id) { return document.getElementById(id); };
 
@@ -200,6 +201,11 @@
     $('apiUrlRow').style.display = s.dataSource === 'api' ? '' : 'none';
     $('simIntervalRow').style.display = s.dataSource === 'manual' ? 'none' : '';
     $('manualEntry').style.display = s.dataSource === 'manual' ? '' : 'none';
+    $('captureInterval').value = s.captureInterval;
+    $('hashAlgo').value = s.hashAlgo;
+    $('ocrMode').value = s.ocrMode;
+    $('ocrEndpoint').value = s.ocrEndpoint || '';
+    $('ocrEndpointRow').style.display = s.ocrMode === 'service' ? '' : 'none';
     renderLog();
   }
 
@@ -214,6 +220,54 @@
   }
   onLogRefresh = renderLog;
 
+  /* ---------------- 采集引擎诊断 ---------------- */
+  function renderCapture(d) {
+    if (!d) d = Capture.getDiagnostics();
+    var badge = $('engineBadge');
+    badge.className = 'engine-badge' + (d.running ? ' running' : (d.hasRegion ? ' ready' : ''));
+    badge.textContent = d.running ? '采集中' : (d.hasRegion ? '已就绪' : '未就绪');
+
+    $('capRegion').textContent = d.hasRegion
+      ? 'x' + d.region.x.toFixed(2) + ' y' + d.region.y.toFixed(2) + ' · ' + d.region.w.toFixed(2) + '×' + d.region.h.toFixed(2)
+      : '未设置';
+    $('capBaseline').textContent = d.baselineReady ? d.baselineHash : '未建立';
+    $('capInterval').textContent = (d.intervalMs / 1000) + ' 秒/帧';
+    $('capOcr').textContent = Store.state.settings.ocrMode === 'service' ? 'PP-OCRv8 本地服务' : '演示识别';
+
+    $('cntFrames').textContent = d.frames;
+    $('cntSkipped').textContent = d.skipped;
+    $('cntRecognized').textContent = d.recognized;
+    $('cntFailed').textContent = d.failed;
+
+    var thumb = $('regionThumb');
+    if (d.regionImage) {
+      thumb.innerHTML = '<img src="' + d.regionImage + '" alt="选区">';
+    } else {
+      thumb.textContent = d.hasRegion ? '尚未抓帧' : '未选区';
+    }
+
+    var tl = $('captureTimeline');
+    if (!d.timeline.length) {
+      tl.innerHTML = '<div class="tl-empty">选区并开始采集后，逐帧判定记录在此</div>';
+    } else {
+      tl.innerHTML = d.timeline.map(function (e) {
+        return '<div class="tl-item ' + e.type + '">' +
+          '<span class="tl-dot"></span>' +
+          '<div class="tl-body"><div class="tl-text">' + escapeHtml(e.text) + '</div>' +
+          (e.detail ? '<div class="tl-detail">' + escapeHtml(e.detail) + '</div>' : '') + '</div>' +
+          '<span class="tl-time">' + Engine.fmtTime(e.time) + '</span>' +
+          '</div>';
+      }).join('');
+    }
+
+    // 选区按钮状态
+    $('btnSelect').classList.toggle('configured', d.hasRegion);
+  }
+  Capture.init({
+    onEvent: function (d) { renderCapture(d); },
+    onLog: function () { renderLog(); }
+  });
+
   /* ---------------- 状态栏 ---------------- */
   function renderStatus() {
     var running = Engine.isRunning();
@@ -222,7 +276,10 @@
     $('statusText').textContent = running ? '采集中' : '未采集';
     $('btnStart').disabled = running;
     $('btnStop').disabled = !running;
-    $('headerSub').textContent = running ? '采集中 · 屏幕采集' : '历史统计 · 趋势追踪';
+    $('btnStart').title = Capture.hasRegion() ? '按选区链路采集' : '未选区，使用模拟数据';
+    $('headerSub').textContent = running
+      ? (Capture.hasRegion() ? '采集中 · 选区识别' : '采集中 · 屏幕采集')
+      : '历史统计 · 趋势追踪';
   }
 
   /* ---------------- 新数据到来 ---------------- */
@@ -254,13 +311,133 @@
     if (name === 'monitor') Chart.draw(Store.state.records);
   }
 
+  /* ---------------- 选区交互 ---------------- */
+  var sel = {
+    active: false, drawing: false,
+    startX: 0, startY: 0,   // 归一化 0-1
+    cur: null,              // 当前框 {x,y,w,h}
+    existing: null          // 进入时已有选区
+  };
+
+  function openSelector() {
+    var overlay = $('selectOverlay');
+    overlay.hidden = false;
+    var canvas = $('selectCanvas');
+    // 按 canvas 实际像素绘制预览帧
+    Capture.paintPreview(canvas);
+    $('selectGuide').style.display = '';
+    var box = $('selectBox');
+    box.hidden = true;
+    box.innerHTML = '<span class="sb-corner tl"></span><span class="sb-corner tr"></span>' +
+      '<span class="sb-corner bl"></span><span class="sb-corner br"></span><span class="sel-size"></span>';
+
+    sel.cur = Capture.getRegion();
+    sel.existing = sel.cur;
+    if (sel.cur) {
+      drawSelectionBox(sel.cur);
+      $('btnSelectConfirm').disabled = false;
+      $('selectGuide').style.display = 'none';
+    } else {
+      $('btnSelectConfirm').disabled = true;
+    }
+  }
+
+  function closeSelector() {
+    $('selectOverlay').hidden = true;
+  }
+
+  function pointFromEvent(e) {
+    var rect = $('selectCanvas').getBoundingClientRect();
+    var cx = (e.touches ? e.touches[0].clientX : e.clientX) - rect.left;
+    var cy = (e.touches ? e.touches[0].clientY : e.clientY) - rect.top;
+    return {
+      x: Math.min(1, Math.max(0, cx / rect.width)),
+      y: Math.min(1, Math.max(0, cy / rect.height))
+    };
+  }
+
+  function drawSelectionBox(r) {
+    var box = $('selectBox');
+    box.hidden = false;
+    box.style.left = (r.x * 100) + '%';
+    box.style.top = (r.y * 100) + '%';
+    box.style.width = (r.w * 100) + '%';
+    box.style.height = (r.h * 100) + '%';
+    var sizeEl = box.querySelector('.sel-size');
+    if (sizeEl) sizeEl.textContent = Math.round(r.w * 100) + '% × ' + Math.round(r.h * 100) + '%';
+  }
+
+  function onSelectStart(e) {
+    e.preventDefault();
+    var p = pointFromEvent(e);
+    sel.drawing = true;
+    sel.startX = p.x; sel.startY = p.y;
+    $('selectGuide').style.display = 'none';
+    drawSelectionBox({ x: p.x, y: p.y, w: 0, h: 0 });
+  }
+  function onSelectMove(e) {
+    if (!sel.drawing) return;
+    e.preventDefault();
+    var p = pointFromEvent(e);
+    var x = Math.min(sel.startX, p.x), y = Math.min(sel.startY, p.y);
+    var w = Math.abs(p.x - sel.startX), h = Math.abs(p.y - sel.startY);
+    sel.cur = { x: x, y: y, w: w, h: h };
+    drawSelectionBox(sel.cur);
+  }
+  function onSelectEnd(e) {
+    if (!sel.drawing) return;
+    e.preventDefault();
+    sel.drawing = false;
+    var ok = sel.cur && sel.cur.w > 0.02 && sel.cur.h > 0.02;
+    $('btnSelectConfirm').disabled = !ok;
+    if (!ok) { $('selectBox').hidden = true; $('selectGuide').style.display = ''; }
+  }
+  function bindSelector() {
+    var stage = $('selectStage');
+    stage.addEventListener('mousedown', onSelectStart);
+    stage.addEventListener('mousemove', onSelectMove);
+    window.addEventListener('mouseup', onSelectEnd);
+    stage.addEventListener('touchstart', onSelectStart, { passive: false });
+    stage.addEventListener('touchmove', onSelectMove, { passive: false });
+    window.addEventListener('touchend', onSelectEnd, { passive: false });
+
+    $('btnSelectClose').addEventListener('click', closeSelector);
+    $('btnSelectReset').addEventListener('click', function () {
+      Capture.clearRegion();
+      sel.cur = null;
+      $('selectBox').hidden = true;
+      $('btnSelectConfirm').disabled = true;
+      $('selectGuide').style.display = '';
+      renderCapture(); renderStatus();
+      toast('已清除选区');
+    });
+    $('btnSelectConfirm').addEventListener('click', function () {
+      if (!sel.cur || sel.cur.w <= 0.02 || sel.cur.h <= 0.02) { toast('请拖拽框选一个区域'); return; }
+      Capture.setRegion(sel.cur);
+      closeSelector();
+      renderCapture(); renderStatus();
+      toast('选区已保存，可点击「开始」采集');
+    });
+  }
+
   function bindEvents() {
+    bindSelector();
     document.querySelectorAll('.nav-item').forEach(function (b) {
       b.addEventListener('click', function () { switchView(b.dataset.view); });
     });
 
+    $('btnSelect').addEventListener('click', function () {
+      if (Engine.isRunning()) { toast('请先停止采集再选区'); return; }
+      openSelector();
+    });
+
     $('btnStart').addEventListener('click', function () {
-      Engine.start(); renderStatus();
+      if (!Capture.hasRegion()) {
+        toast('请先点击「选区」框选目标数字区域');
+        openSelector();
+        return;
+      }
+      Engine.start(); renderStatus(); renderCapture();
     });
     $('btnStop').addEventListener('click', function () {
       Engine.stop('手动停止'); renderStatus();
@@ -327,6 +504,29 @@
     });
     $('simInterval').addEventListener('change', function (e) {
       Store.state.settings.simInterval = e.target.value;
+      Store.save();
+    });
+    $('captureInterval').addEventListener('change', function (e) {
+      Store.state.settings.captureInterval = e.target.value;
+      Store.save();
+      if (Capture.isRunning()) Capture.setIntervalMs(parseInt(e.target.value, 10) * 1000);
+      renderCapture();
+      toast('轮询周期已更新');
+    });
+    $('hashAlgo').addEventListener('change', function (e) {
+      Store.state.settings.hashAlgo = e.target.value;
+      Store.save();
+      Capture.resetBaseline();
+      toast('变化检测算法已切换，基准图已重置');
+    });
+    $('ocrMode').addEventListener('change', function (e) {
+      Store.state.settings.ocrMode = e.target.value;
+      Store.save();
+      renderSettings(); renderCapture();
+      toast(e.target.value === 'service' ? '已切换到本地 PP-OCRv8 服务' : '已切换到演示识别');
+    });
+    $('ocrEndpoint').addEventListener('change', function (e) {
+      Store.state.settings.ocrEndpoint = e.target.value.trim();
       Store.save();
     });
     $('btnAddManual').addEventListener('click', function () {
@@ -403,6 +603,7 @@
     renderMining();
     renderSettings();
     renderStatus();
+    renderCapture();
     Engine.setupAutoRefresh();
     // 监听系统主题变化
     if (window.matchMedia) {

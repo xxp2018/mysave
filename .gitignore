@@ -14,10 +14,12 @@ www/
 final-preview.png
 当前界面-监测页.png
 preview-*.png
+capture-preview-*.png
 
 # 验证脚本
 verify*.js
 shot.js
+shot-capture.js
 
 # OCR 采集器的本地语言包/依赖
 ocr-collector/vendor/

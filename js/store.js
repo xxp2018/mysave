@@ -18,6 +18,11 @@
       apiUrl: '',
       simInterval: '12',
       autoRefresh: '60',    // 0 | 30 | 60 | 120 分钟
+      captureInterval: '10',// 选区采集轮询秒数
+      hashAlgo: 'dhash',    // dhash | pixel
+      ocrMode: 'mock',      // mock | service
+      ocrEndpoint: '',
+      region: null,         // {x,y,w,h} 归一化选区
       nextIssue: 1
     },
     logs: []                // {time, text}

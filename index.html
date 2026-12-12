@@ -30,6 +30,9 @@
 <section class="control-bar" id="controlBar">
   <div class="collect-label"><span class="status-dot"></span>屏幕采集模式</div>
   <div class="control-actions">
+    <button class="btn btn-select" id="btnSelect">
+      <svg viewBox="0 0 24 24"><path d="M3 3h6v2H5v4H3V3zm12 0h6v6h-2V5h-4V3zM3 15h2v4h4v2H3v-6zm16 0h2v6h-6v-2h4v-4z"/></svg><span>选区</span>
+    </button>
     <button class="btn btn-start" id="btnStart">
       <svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg><span>开始</span>
     </button>
@@ -120,6 +123,34 @@
       <div class="chart-wrap" id="chartWrap">
         <canvas id="trendCanvas"></canvas>
         <div class="chart-empty" id="chartEmpty">点击「开始」并采集数据后，趋势将在此显示</div>
+      </div>
+    </section>
+
+    <!-- 采集引擎诊断 -->
+    <section class="panel capture-panel" id="capturePanel">
+      <div class="panel-head">
+        <h2>采集引擎</h2>
+        <span class="engine-badge" id="engineBadge">未就绪</span>
+      </div>
+      <div class="capture-top">
+        <div class="region-thumb" id="regionThumb">
+          <span id="regionThumbText">未选区</span>
+        </div>
+        <div class="capture-meta">
+          <div class="meta-line"><span>目标选区</span><b id="capRegion">未设置</b></div>
+          <div class="meta-line"><span>基准图</span><b id="capBaseline">未建立</b></div>
+          <div class="meta-line"><span>轮询周期</span><b id="capInterval">10 秒/帧</b></div>
+          <div class="meta-line"><span>识别引擎</span><b id="capOcr">演示识别</b></div>
+        </div>
+      </div>
+      <div class="capture-counters">
+        <div class="cnt"><span class="cnt-num" id="cntFrames">0</span><span class="cnt-label">抓帧</span></div>
+        <div class="cnt"><span class="cnt-num skip" id="cntSkipped">0</span><span class="cnt-label">无变化跳过</span></div>
+        <div class="cnt"><span class="cnt-num ok" id="cntRecognized">0</span><span class="cnt-label">识别保存</span></div>
+        <div class="cnt"><span class="cnt-num fail" id="cntFailed">0</span><span class="cnt-label">识别失败</span></div>
+      </div>
+      <div class="capture-timeline" id="captureTimeline">
+        <div class="tl-empty">选区并开始采集后，逐帧判定记录在此</div>
       </div>
     </section>
   </div>
@@ -262,6 +293,37 @@
     </section>
 
     <section class="panel">
+      <div class="panel-head"><h2>选区采集与识别</h2></div>
+      <div class="setting-row">
+        <div class="setting-label">轮询间隔</div>
+        <select id="captureInterval">
+          <option value="10" selected>每 10 秒一帧</option>
+          <option value="5">每 5 秒（演示加速）</option>
+          <option value="2">每 2 秒（演示加速）</option>
+        </select>
+      </div>
+      <div class="setting-row">
+        <div class="setting-label">变化检测算法</div>
+        <select id="hashAlgo">
+          <option value="dhash" selected>dHash（感知哈希）</option>
+          <option value="pixel">像素差值</option>
+        </select>
+      </div>
+      <div class="setting-row">
+        <div class="setting-label">数字识别引擎</div>
+        <select id="ocrMode">
+          <option value="mock" selected>演示识别（原型）</option>
+          <option value="service">本地服务 · PP-OCRv8</option>
+        </select>
+      </div>
+      <div class="setting-row" id="ocrEndpointRow" style="display:none">
+        <div class="setting-label">本地服务地址</div>
+        <input type="text" id="ocrEndpoint" placeholder="http://127.0.0.1:9000/ocr">
+      </div>
+      <p class="hint small">链路：每周期截取一帧 → 裁剪选区 → 与内存基准图比对。画面无变化则跳过（不调用 OCR、不入内存）；检测到变化才触发识别，成功后更新基准图并带时间戳保存；识别失败保留原基准图，等待下次变化重试。本地服务方案为 OpenCV + PaddleOCR PP-OCRv8，本机运行、永久免费、无云端费用。</p>
+    </section>
+
+    <section class="panel">
       <div class="panel-head"><h2>操作日志</h2></div>
       <div class="log-box" id="logBox">暂无操作记录</div>
     </section>
@@ -293,12 +355,39 @@
   </button>
 </nav>
 
+<!-- ============ 选区弹层 ============ -->
+<div class="select-overlay" id="selectOverlay" hidden>
+  <div class="select-sheet">
+    <div class="select-sheet-head">
+      <div>
+        <div class="select-sheet-title">框选目标数字区域</div>
+        <div class="select-sheet-sub">在下方画面中拖拽矩形，框住要识别的数字</div>
+      </div>
+      <button class="select-close" id="btnSelectClose" aria-label="关闭">&times;</button>
+    </div>
+    <div class="select-stage" id="selectStage">
+      <canvas id="selectCanvas" width="360" height="640"></canvas>
+      <div class="select-box" id="selectBox" hidden>
+        <span class="sb-corner tl"></span><span class="sb-corner tr"></span>
+        <span class="sb-corner bl"></span><span class="sb-corner br"></span>
+      </div>
+      <div class="select-guide" id="selectGuide">按住并拖动框选</div>
+    </div>
+    <div class="select-hint">原型说明：此处为模拟屏幕帧；真实部署时替换为原生截屏画面，后续裁剪 / 变化检测 / OCR 链路不变。</div>
+    <div class="select-sheet-actions">
+      <button class="btn btn-ghost" id="btnSelectReset">清除</button>
+      <button class="btn btn-primary" id="btnSelectConfirm" disabled>保存选区</button>
+    </div>
+  </div>
+</div>
+
 <!-- ============ 提示 ============ -->
 <div class="toast" id="toast"></div>
 
 <script src="js/store.js"></script>
 <script src="js/stats.js"></script>
 <script src="js/chart.js"></script>
+<script src="js/capture.js"></script>
 <script src="js/engine.js"></script>
 <script src="js/app.js"></script>
 </body>
