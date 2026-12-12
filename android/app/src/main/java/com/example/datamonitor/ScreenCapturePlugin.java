@@ -219,18 +219,12 @@ public class ScreenCapturePlugin extends Plugin {
                 pendingPermission = null;
                 return;
             }
-            // 第一步：拿到投影令牌（必须在前台回调里同步做）
-            boolean ok = mgr.init(getBridge().getActivity(), resultCode, data);
-            if (!ok) {
-                JSObject r = new JSObject();
-                r.put("granted", false);
-                r.put("reason", mgr.getLastError());
-                pendingPermission.resolve(r);
-                pendingPermission = null;
-                return;
-            }
-            // 第二步：启动 mediaProjection 前台服务，由服务在 startForeground 之后
-            // 创建 VirtualDisplay（Android 14+ 硬性要求），结果由服务回调 resolve。
+            // Android 14（targetSdk 34）硬性时序（不能再在 Activity 里 getMediaProjection）：
+            //   1) 授权回调里只暂存一次性 token；
+            //   2) 启动 mediaProjection 类型前台服务；
+            //   3) 服务在 startForeground 完成之后才 getMediaProjection + createVirtualDisplay。
+            // 结果与真实错误由 CaptureService 通过 notifyPermissionResult 回传。
+            mgr.setProjectionToken(resultCode, data);
             try {
                 Context ctx = getBridge().getContext();
                 Intent keep = new Intent(ctx, CaptureService.class);

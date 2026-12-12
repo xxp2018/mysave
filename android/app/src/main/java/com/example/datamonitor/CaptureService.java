@@ -36,7 +36,7 @@ public class CaptureService extends Service {
         createChannel();
         Notification n = buildNotification();
         try {
-            if (Build.VERSION.SDK_INT >= 34) {
+            if (Build.VERSION.SDK_INT >= 29) {
                 startForeground(NOTIF_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION);
             } else {
                 startForeground(NOTIF_ID, n);
@@ -46,10 +46,16 @@ public class CaptureService extends Service {
             try { startForeground(NOTIF_ID, n); } catch (Throwable ignored) {}
         }
 
-        // 前台服务已处于前台，此时创建 VirtualDisplay 满足 Android 14+ 要求，
-        // 并把授权结果（含真实错误原因）回传给 JS。
-        boolean displayOk = ScreenCaptureManager.get().ensureDisplay();
-        ScreenCapturePlugin.notifyPermissionResult(displayOk, ScreenCaptureManager.get().getLastError());
+        // Android 14（targetSdk 34）硬性时序：
+        //   1) 上面 startForeground(FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION) 必须已完成；
+        //   2) 之后才能 getMediaProjection()（initFromService 内部）；
+        //   3) 再 createVirtualDisplay()（ensureDisplay 内部）。
+        // 顺序颠倒会在 getMediaProjection 处抛 SecurityException（真机所报错误）。
+        ScreenCaptureManager mgr = ScreenCaptureManager.get();
+        boolean initOk = mgr.initFromService(this);
+        boolean displayOk = initOk && mgr.ensureDisplay();
+        // 把授权/建通道的最终结果与真实错误原因回传给 JS。
+        ScreenCapturePlugin.notifyPermissionResult(displayOk, mgr.getLastError());
 
         String regionStr = intent != null ? intent.getStringExtra(EXTRA_REGION) : null;
         final String[] parts = regionStr != null ? regionStr.split(",") : new String[0];

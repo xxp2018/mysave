@@ -75,16 +75,35 @@ public final class ScreenCaptureManager {
         void onData(int red, int blue, long timeMs);
     }
 
-    /** 第一步：拿到 MediaProjection 令牌与屏幕参数。必须在授权回调里同步执行（令牌有时效）。 */
-    public synchronized boolean init(Context ctx, int resultCode, Intent data) {
+    /** Android 14 起授权 Intent（token）一次性有效，暂存后由前台服务在 startForeground 之后消费。 */
+    private int pendingResultCode = 0;
+    private Intent pendingData = null;
+
+    /** 授权回调里调用：只暂存令牌数据，绝不在这里调用 getMediaProjection。 */
+    public synchronized void setProjectionToken(int resultCode, Intent data) {
+        pendingResultCode = resultCode;
+        pendingData = data;
+    }
+
+    public synchronized boolean hasPendingToken() { return pendingData != null; }
+
+    /**
+     * 建立投影会话：必须由 CaptureService 在
+     * startForeground(FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION) 完成之后调用。
+     * Android 14（targetSdk 34）要求在调用 getMediaProjection() 之前，应用必须已经
+     * 以 mediaProjection 类型进入前台，否则抛 SecurityException（正是真机所报错误）。
+     */
+    public synchronized boolean initFromService(Context ctx) {
         lastError = "";
-        if (projection != null) return true;
+        if (projection != null) return true;   // 已建立，避免重复消费一次性 token
+        if (pendingData == null) { lastError = "授权数据为空（未收到系统授权结果）"; return false; }
         try {
             appCtx = ctx.getApplicationContext();
             MediaProjectionManager mpm = (MediaProjectionManager)
                     appCtx.getSystemService(Context.MEDIA_PROJECTION_SERVICE);
-            projection = mpm.getMediaProjection(resultCode, data);
+            projection = mpm.getMediaProjection(pendingResultCode, pendingData);
             if (projection == null) { lastError = "getMediaProjection 返回 null"; return false; }
+            pendingData = null;   // token 一次性，用完即弃
 
             WindowManager wm = (WindowManager) appCtx.getSystemService(Context.WINDOW_SERVICE);
             DisplayMetrics dm = new DisplayMetrics();
@@ -97,12 +116,13 @@ public final class ScreenCaptureManager {
             captureThread.start();
             captureHandler = new Handler(captureThread.getLooper());
 
-            // Android 14+：注册回调，系统回收投影时清理状态，避免后续抓帧拿到黑屏/空帧
+            // 必须在 createVirtualDisplay 之前注册回调，否则抛 IllegalStateException；
+            // 系统回收投影时清理状态，避免后续抓帧拿到黑屏/空帧。
             projection.registerCallback(new android.media.projection.MediaProjection.Callback() {
                 @Override public void onStop() {
                     synchronized (ScreenCaptureManager.this) {
                         try { if (virtualDisplay != null) virtualDisplay.release(); } catch (Throwable ignored) {}
-                        virtualDisplay = null; reader = null; projection = null;
+                        virtualDisplay = null; reader = null; projection = null; pendingData = null;
                     }
                     ScreenCapturePlugin.emitEvent("stop", "系统已停止屏幕采集", "请重新点击选区授权");
                 }
