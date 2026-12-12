@@ -75,13 +75,19 @@
     } catch (e) {}
   }
 
+  var lastPermissionReason = '';
+
   function requestPermission() {
     var p = getPlugin();
-    if (!p) return Promise.resolve(false);
+    if (!p) { lastPermissionReason = '原生插件不可用'; return Promise.resolve(false); }
     return p.requestPermission().then(function (r) {
       ready = !!(r && r.granted);
+      lastPermissionReason = (r && r.reason) || '';
       return ready;
-    }).catch(function () { return false; });
+    }).catch(function (e) {
+      lastPermissionReason = (e && e.message) || String(e);
+      return false;
+    });
   }
 
   /** 抓取真实屏幕并打开系统级选区界面，返回归一化 region 对象。
@@ -140,6 +146,7 @@
     isCapturing: function () { return capturing; },
     setCapturing: function (v) { capturing = !!v; },
     requestPermission: requestPermission,
+    getPermissionReason: function () { return lastPermissionReason; },
     selectRegion: selectRegion,
     startCapture: startCapture,
     stopCapture: stopCapture,

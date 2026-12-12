@@ -468,7 +468,11 @@
       : (toast('正在请求屏幕采集权限…'), Native.requestPermission());
 
     ensureReady.then(function (granted) {
-      if (!granted) { toast('未获得屏幕采集权限，无法框选其他软件画面', 3200); return; }
+      if (!granted) {
+        var why = Native.getPermissionReason ? Native.getPermissionReason() : '';
+        toast('屏幕采集未就绪：' + (why || '授权未完成，请重试'), 5000);
+        return;
+      }
       // 关键：先让用户把目标软件切到前台、显示要框的数字，再抓帧。
       // 抓帧延迟放在原生侧计时（App 退到后台时 JS 定时器会被冻结，原生不会）。
       var delayMs = 6000;

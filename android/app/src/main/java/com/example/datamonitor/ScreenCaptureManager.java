@@ -54,6 +54,14 @@ public final class ScreenCaptureManager {
     private Handler captureHandler;
 
     private int screenW, screenH, densityDpi;
+    private String lastError = "";
+
+    public String getLastError() { return lastError; }
+
+    private static String describe(Throwable t) {
+        String m = t == null ? null : t.getMessage();
+        return (t == null ? "UnknownError" : t.getClass().getSimpleName()) + (m != null ? ": " + m : "");
+    }
 
     // 内存基准（不落盘）：dHash 字符串 或 像素灰度数组
     private String baselineHash;
@@ -67,15 +75,16 @@ public final class ScreenCaptureManager {
         void onData(int red, int blue, long timeMs);
     }
 
-    /** 用 MediaProjection 授权结果初始化（只调用一次） */
+    /** 第一步：拿到 MediaProjection 令牌与屏幕参数。必须在授权回调里同步执行（令牌有时效）。 */
     public synchronized boolean init(Context ctx, int resultCode, Intent data) {
+        lastError = "";
         if (projection != null) return true;
         try {
             appCtx = ctx.getApplicationContext();
             MediaProjectionManager mpm = (MediaProjectionManager)
                     appCtx.getSystemService(Context.MEDIA_PROJECTION_SERVICE);
             projection = mpm.getMediaProjection(resultCode, data);
-            if (projection == null) return false;
+            if (projection == null) { lastError = "getMediaProjection 返回 null"; return false; }
 
             WindowManager wm = (WindowManager) appCtx.getSystemService(Context.WINDOW_SERVICE);
             DisplayMetrics dm = new DisplayMetrics();
@@ -88,18 +97,63 @@ public final class ScreenCaptureManager {
             captureThread.start();
             captureHandler = new Handler(captureThread.getLooper());
 
+            // Android 14+：注册回调，系统回收投影时清理状态，避免后续抓帧拿到黑屏/空帧
+            projection.registerCallback(new android.media.projection.MediaProjection.Callback() {
+                @Override public void onStop() {
+                    synchronized (ScreenCaptureManager.this) {
+                        try { if (virtualDisplay != null) virtualDisplay.release(); } catch (Throwable ignored) {}
+                        virtualDisplay = null; reader = null; projection = null;
+                    }
+                    ScreenCapturePlugin.emitEvent("stop", "系统已停止屏幕采集", "请重新点击选区授权");
+                }
+            }, captureHandler);
+
             reader = ImageReader.newInstance(screenW, screenH, PixelFormat.RGBA_8888, 2);
-            virtualDisplay = projection.createVirtualDisplay(
-                    "DataMonitorCapture", screenW, screenH, densityDpi,
-                    DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
-                    reader.getSurface(), null, captureHandler);
             return true;
         } catch (Throwable t) {
+            lastError = describe(t);
+            if (projection != null) { try { projection.stop(); } catch (Throwable ignored) {} }
+            projection = null;
             return false;
         }
     }
 
-    public boolean isReady() { return projection != null && reader != null; }
+    /**
+     * 第二步：创建 VirtualDisplay。Android 14（targetSdk 34）要求必须在 mediaProjection
+     * 类型前台服务运行之后调用，否则抛 SecurityException。所以从服务的 onStartCommand 调用。
+     */
+    public synchronized boolean ensureDisplay() {
+        lastError = "";
+        if (projection == null) { lastError = "投影令牌为空（授权未建立）"; return false; }
+        if (virtualDisplay != null) return true;
+        try {
+            if (reader == null) reader = ImageReader.newInstance(screenW, screenH, PixelFormat.RGBA_8888, 2);
+            try {
+                virtualDisplay = projection.createVirtualDisplay(
+                        "DataMonitorCapture", screenW, screenH, densityDpi,
+                        DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
+                        reader.getSurface(), null, captureHandler);
+            } catch (Throwable first) {
+                lastError = "AUTO_MIRROR 失败：" + describe(first);
+                // 某些 ROM 不接受 AUTO_MIRROR，降级为普通虚拟显示再试一次
+                try {
+                    virtualDisplay = projection.createVirtualDisplay(
+                            "DataMonitorCapture", screenW, screenH, densityDpi, 0,
+                            reader.getSurface(), null, captureHandler);
+                } catch (Throwable second) {
+                    lastError = lastError + " / 普通模式失败：" + describe(second);
+                    return false;
+                }
+            }
+            if (virtualDisplay == null) { lastError = lastError.isEmpty() ? "createVirtualDisplay 返回 null" : lastError; return false; }
+            return true;
+        } catch (Throwable t) {
+            lastError = describe(t);
+            return false;
+        }
+    }
+
+    public boolean isReady() { return projection != null && reader != null && virtualDisplay != null; }
 
     public synchronized void releaseProjection() {
         try { if (virtualDisplay != null) virtualDisplay.release(); } catch (Throwable ignored) {}

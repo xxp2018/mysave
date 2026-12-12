@@ -46,12 +46,21 @@ public class CaptureService extends Service {
             try { startForeground(NOTIF_ID, n); } catch (Throwable ignored) {}
         }
 
+        // 前台服务已处于前台，此时创建 VirtualDisplay 满足 Android 14+ 要求，
+        // 并把授权结果（含真实错误原因）回传给 JS。
+        boolean displayOk = ScreenCaptureManager.get().ensureDisplay();
+        ScreenCapturePlugin.notifyPermissionResult(displayOk, ScreenCaptureManager.get().getLastError());
+
         String regionStr = intent != null ? intent.getStringExtra(EXTRA_REGION) : null;
         final String[] parts = regionStr != null ? regionStr.split(",") : new String[0];
         if (parts.length < 4) {
             // 无 region：授权后启动的「保活模式」，仅持有前台通知维持 MediaProjection，
             // 不启动轮询。点「开始」时会带 region 再启动本服务进入采集模式。
             return START_STICKY;
+        }
+        if (!displayOk) {
+            ScreenCapturePlugin.emitEvent("fail", "建立屏幕采集通道失败", ScreenCaptureManager.get().getLastError());
+            return START_NOT_STICKY;
         }
         // 采集模式：若已有轮询线程先停掉，避免重复启动导致多线程抓帧
         running = false;

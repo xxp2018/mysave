@@ -56,6 +56,19 @@ public class ScreenCapturePlugin extends Plugin {
         p.notifyListeners("captureEvent", e, true);
     }
 
+    /** 供前台服务回传授权/建显示的结果（含失败原因） */
+    public static void notifyPermissionResult(final boolean granted, final String reason) {
+        ScreenCapturePlugin p = current;
+        if (p == null) return;
+        PluginCall call = p.pendingPermission;
+        if (call == null) return;
+        p.pendingPermission = null;
+        JSObject r = new JSObject();
+        r.put("granted", granted);
+        r.put("reason", reason == null ? "" : reason);
+        call.resolve(r);
+    }
+
     /** 供前台服务回传识别数据 */
     public static void emitData(int red, int blue, long timeMs) {
         ScreenCapturePlugin p = current;
@@ -198,28 +211,37 @@ public class ScreenCapturePlugin extends Plugin {
         super.handleOnActivityResult(requestCode, resultCode, data);
         if (requestCode == REQ_PROJECTION) {
             if (pendingPermission == null) return;
-            PluginCall call = pendingPermission;
-            pendingPermission = null;
-            if (resultCode == Activity.RESULT_OK && data != null) {
-                boolean ok = mgr.init(getBridge().getActivity(), resultCode, data);
-                if (ok) {
-                    // Android 14+：授权后立刻启动 mediaProjection 类型前台服务，
-                    // 否则用户切到被采集的 App 时，系统会把未绑定前台服务的投影中止。
-                    // 此时 intent 不带 region，服务只持有通知保活，不启动轮询。
-                    try {
-                        Context ctx = getBridge().getContext();
-                        Intent keep = new Intent(ctx, CaptureService.class);
-                        if (Build.VERSION.SDK_INT >= 26) ctx.startForegroundService(keep);
-                        else ctx.startService(keep);
-                    } catch (Throwable ignored) {}
-                }
-                JSObject r = new JSObject();
-                r.put("granted", ok);
-                call.resolve(r);
-            } else {
+            if (resultCode != Activity.RESULT_OK || data == null) {
                 JSObject r = new JSObject();
                 r.put("granted", false);
-                call.resolve(r);
+                r.put("reason", "用户未确认屏幕采集授权");
+                pendingPermission.resolve(r);
+                pendingPermission = null;
+                return;
+            }
+            // 第一步：拿到投影令牌（必须在前台回调里同步做）
+            boolean ok = mgr.init(getBridge().getActivity(), resultCode, data);
+            if (!ok) {
+                JSObject r = new JSObject();
+                r.put("granted", false);
+                r.put("reason", mgr.getLastError());
+                pendingPermission.resolve(r);
+                pendingPermission = null;
+                return;
+            }
+            // 第二步：启动 mediaProjection 前台服务，由服务在 startForeground 之后
+            // 创建 VirtualDisplay（Android 14+ 硬性要求），结果由服务回调 resolve。
+            try {
+                Context ctx = getBridge().getContext();
+                Intent keep = new Intent(ctx, CaptureService.class);
+                if (Build.VERSION.SDK_INT >= 26) ctx.startForegroundService(keep);
+                else ctx.startService(keep);
+            } catch (Throwable t) {
+                JSObject r = new JSObject();
+                r.put("granted", false);
+                r.put("reason", "启动采集服务失败：" + t.getMessage());
+                pendingPermission.resolve(r);
+                pendingPermission = null;
             }
         } else if (requestCode == REQ_SELECT) {
             if (pendingSelect == null) return;
