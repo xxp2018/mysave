@@ -1,0 +1,321 @@
+package com.example.datamonitor;
+
+import android.content.Context;
+import android.content.Intent;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.graphics.Color;
+import android.graphics.PixelFormat;
+import android.hardware.display.DisplayManager;
+import android.hardware.display.VirtualDisplay;
+import android.media.Image;
+import android.media.ImageReader;
+import android.media.projection.MediaProjection;
+import android.media.projection.MediaProjectionManager;
+import android.os.Handler;
+import android.os.HandlerThread;
+import android.util.Base64;
+import android.util.DisplayMetrics;
+import android.view.WindowManager;
+
+import org.json.JSONObject;
+
+import java.io.ByteArrayOutputStream;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.nio.ByteBuffer;
+import java.util.concurrent.TimeUnit;
+
+/**
+ * 屏幕采集核心（进程级单例）。
+ *
+ * 职责：
+ *  1) 持有 MediaProjection 与 ImageReader/VirtualDisplay，抓取当前整屏真实帧；
+ *  2) 按归一化选区裁剪；
+ *  3) 变化检测（dHash 汉明距离 / 像素平均绝对差），无变化跳过、失败保留基准；
+ *  4) OCR：POST 裁剪帧到本机 PP-OCRv8 服务（OpenCV + PaddleOCR，本地免费）；
+ *  5) 识别成功时把结果交给上层（插件）回传 JS。
+ *
+ * 不绕过任何系统安全机制：依赖用户显式授权 MediaProjection，
+ * 受系统保护（FLAG_SECURE）的窗口本身会呈黑色，本工具不做也没有绕过。
+ */
+public final class ScreenCaptureManager {
+
+    private static final ScreenCaptureManager INSTANCE = new ScreenCaptureManager();
+    public static ScreenCaptureManager get() { return INSTANCE; }
+    private ScreenCaptureManager() {}
+
+    private Context appCtx;
+    private MediaProjection projection;
+    private ImageReader reader;
+    private VirtualDisplay virtualDisplay;
+    private HandlerThread captureThread;
+    private Handler captureHandler;
+
+    private int screenW, screenH, densityDpi;
+
+    // 内存基准（不落盘）：dHash 字符串 或 像素灰度数组
+    private String baselineHash;
+    private byte[] baselinePixels;
+    private static final int DHASH_W = 9, DHASH_H = 8;
+    private static final int PIXEL_SIZE = 32;
+    private static final float PIXEL_THRESHOLD = 10f;
+
+    public interface Callback {
+        void onEvent(String type, String text, String detail); // frame/skip/fail/ok
+        void onData(int red, int blue, long timeMs);
+    }
+
+    /** 用 MediaProjection 授权结果初始化（只调用一次） */
+    public synchronized boolean init(Context ctx, int resultCode, Intent data) {
+        if (projection != null) return true;
+        try {
+            appCtx = ctx.getApplicationContext();
+            MediaProjectionManager mpm = (MediaProjectionManager)
+                    appCtx.getSystemService(Context.MEDIA_PROJECTION_SERVICE);
+            projection = mpm.getMediaProjection(resultCode, data);
+            if (projection == null) return false;
+
+            WindowManager wm = (WindowManager) appCtx.getSystemService(Context.WINDOW_SERVICE);
+            DisplayMetrics dm = new DisplayMetrics();
+            wm.getDefaultDisplay().getRealMetrics(dm);
+            screenW = dm.widthPixels;
+            screenH = dm.heightPixels;
+            densityDpi = dm.densityDpi;
+
+            captureThread = new HandlerThread("screen-capture");
+            captureThread.start();
+            captureHandler = new Handler(captureThread.getLooper());
+
+            reader = ImageReader.newInstance(screenW, screenH, PixelFormat.RGBA_8888, 2);
+            virtualDisplay = projection.createVirtualDisplay(
+                    "DataMonitorCapture", screenW, screenH, densityDpi,
+                    DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
+                    reader.getSurface(), null, captureHandler);
+            return true;
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    public boolean isReady() { return projection != null && reader != null; }
+
+    public synchronized void releaseProjection() {
+        try { if (virtualDisplay != null) virtualDisplay.release(); } catch (Throwable ignored) {}
+        try { if (reader != null) reader.close(); } catch (Throwable ignored) {}
+        try { if (projection != null) projection.stop(); } catch (Throwable ignored) {}
+        virtualDisplay = null; reader = null; projection = null;
+        try { if (captureThread != null) captureThread.quitSafely(); } catch (Throwable ignored) {}
+        captureThread = null; captureHandler = null;
+    }
+
+    /** 抓当前屏幕一帧（同步等待，最多约 1.5 秒） */
+    public Bitmap grabFrame() {
+        if (reader == null) return null;
+        for (int i = 0; i < 30; i++) {
+            Image img = null;
+            try { img = reader.acquireLatestImage(); } catch (Throwable ignored) {}
+            if (img != null) {
+                try {
+                    return imageToBitmap(img);
+                } finally {
+                    try { img.close(); } catch (Throwable ignored) {}
+                }
+            }
+            try { Thread.sleep(50); } catch (InterruptedException e) { return null; }
+        }
+        return null;
+    }
+
+    private Bitmap imageToBitmap(Image img) {
+        Image.Plane[] planes = img.getPlanes();
+        if (planes == null || planes.length == 0) return null;
+        ByteBuffer buffer = planes[0].getBuffer();
+        int pixelStride = planes[0].getPixelStride();
+        int rowStride = planes[0].getRowStride();
+        int rowPadding = rowStride - pixelStride * img.getWidth();
+        int bw = img.getWidth() + rowPadding / pixelStride;
+        Bitmap big = Bitmap.createBitmap(bw, img.getHeight(), Bitmap.Config.ARGB_8888);
+        big.copyPixelsFromBuffer(buffer);
+        Bitmap out = Bitmap.createBitmap(big, 0, 0, img.getWidth(), img.getHeight());
+        big.recycle();
+        return out;
+    }
+
+    /** 保存帧到缓存文件，供选区 Activity 显示 */
+    public String saveFrameToCache(Bitmap frame) {
+        if (frame == null || appCtx == null) return null;
+        try {
+            java.io.File f = new java.io.File(appCtx.getCacheDir(), "screen-frame.png");
+            ByteArrayOutputStream bos = new ByteArrayOutputStream();
+            frame.compress(Bitmap.CompressFormat.PNG, 100, bos);
+            java.io.FileOutputStream fos = new java.io.FileOutputStream(f);
+            fos.write(bos.toByteArray());
+            fos.close();
+            return f.getAbsolutePath();
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    /** 按归一化选区裁剪，返回新 Bitmap */
+    public Bitmap crop(Bitmap frame, double[] region) {
+        if (frame == null || region == null || region.length < 4) return null;
+        int x = (int) Math.round(region[0] * frame.getWidth());
+        int y = (int) Math.round(region[1] * frame.getHeight());
+        int w = Math.max(1, (int) Math.round(region[2] * frame.getWidth()));
+        int h = Math.max(1, (int) Math.round(region[3] * frame.getHeight()));
+        x = Math.max(0, Math.min(x, frame.getWidth() - 1));
+        y = Math.max(0, Math.min(y, frame.getHeight() - 1));
+        w = Math.min(w, frame.getWidth() - x);
+        h = Math.min(h, frame.getHeight() - y);
+        try { return Bitmap.createBitmap(frame, x, y, w, h); } catch (Throwable t) { return null; }
+    }
+
+    public void resetBaseline() {
+        baselineHash = null;
+        baselinePixels = null;
+    }
+
+    /** 与基准比较；只读，绝不修改基准。首帧无基准视为变化。 */
+    public String[] detectChange(Bitmap crop, String algo) {
+        if (crop == null) return new String[]{"false", "无图像"};
+        if ("pixel".equals(algo)) {
+            byte[] fp = grayscale(crop, PIXEL_SIZE, PIXEL_SIZE);
+            if (baselinePixels == null) return new String[]{"true", "首帧无基准", "first"};
+            double diff = meanAbsDiff(baselinePixels, fp);
+            return new String[]{String.valueOf(diff > PIXEL_THRESHOLD), "平均像素差 " + String.format("%.1f", diff)};
+        }
+        String h = dHash(crop);
+        if (baselineHash == null) return new String[]{"true", "首帧无基准", "first"};
+        int dist = hamming(baselineHash, h);
+        return new String[]{String.valueOf(dist > 2), "汉明距离 " + dist};
+    }
+
+    /** 只在 OCR 成功后调用 */
+    public void updateBaseline(Bitmap crop, String algo) {
+        if (crop == null) return;
+        if ("pixel".equals(algo)) baselinePixels = grayscale(crop, PIXEL_SIZE, PIXEL_SIZE);
+        else baselineHash = dHash(crop);
+    }
+
+    private byte[] grayscale(Bitmap src, int w, int h) {
+        Bitmap s = Bitmap.createScaledBitmap(src, w, h, true);
+        int[] px = new int[w * h];
+        s.getPixels(px, 0, w, 0, 0, w, h);
+        byte[] out = new byte[w * h];
+        for (int i = 0; i < px.length; i++) {
+            int c = px[i];
+            int r = (c >> 16) & 0xFF, g = (c >> 8) & 0xFF, b = c & 0xFF;
+            out[i] = (byte) ((r * 299 + g * 587 + b * 114) / 1000);
+        }
+        s.recycle();
+        return out;
+    }
+
+    private String dHash(Bitmap src) {
+        byte[] g = grayscale(src, DHASH_W, DHASH_H);
+        StringBuilder sb = new StringBuilder(DHASH_W * DHASH_H);
+        for (int y = 0; y < DHASH_H; y++) {
+            for (int x = 0; x < DHASH_W - 1; x++) {
+                int a = g[y * DHASH_W + x] & 0xFF;
+                int b = g[y * DHASH_W + x + 1] & 0xFF;
+                sb.append(a > b ? '1' : '0');
+            }
+        }
+        return sb.toString();
+    }
+
+    private int hamming(String a, String b) {
+        int n = 0;
+        int len = Math.min(a.length(), b.length());
+        for (int i = 0; i < len; i++) if (a.charAt(i) != b.charAt(i)) n++;
+        return n;
+    }
+
+    private double meanAbsDiff(byte[] a, byte[] b) {
+        int len = Math.min(a.length, b.length);
+        long sum = 0;
+        for (int i = 0; i < len; i++) sum += Math.abs((a[i] & 0xFF) - (b[i] & 0xFF));
+        return len == 0 ? 0 : sum / (double) len;
+    }
+
+    /** 裁剪帧转 dataURL */
+    private String toDataURL(Bitmap crop) {
+        ByteArrayOutputStream bos = new ByteArrayOutputStream();
+        crop.compress(Bitmap.CompressFormat.PNG, 100, bos);
+        return "data:image/png;base64," + Base64.encodeToString(bos.toByteArray(), Base64.NO_WRAP);
+    }
+
+    /** OCR：POST 到本地 PP-OCRv8 服务，返回 {red, blue} 或 null */
+    public int[] recognize(Bitmap crop, String endpoint) {
+        if (crop == null || endpoint == null || endpoint.length() == 0) return null;
+        HttpURLConnection conn = null;
+        try {
+            JSONObject body = new JSONObject();
+            body.put("image", toDataURL(crop));
+            URL url = new URL(endpoint);
+            conn = (HttpURLConnection) url.openConnection();
+            conn.setRequestMethod("POST");
+            conn.setRequestProperty("Content-Type", "application/json; charset=utf-8");
+            conn.setConnectTimeout(4000);
+            conn.setReadTimeout(8000);
+            conn.setDoOutput(true);
+            OutputStream os = conn.getOutputStream();
+            os.write(body.toString().getBytes("utf-8"));
+            os.flush();
+            os.close();
+            int code = conn.getResponseCode();
+            if (code < 200 || code >= 300) return null;
+            java.io.InputStream is = conn.getInputStream();
+            ByteArrayOutputStream bos = new ByteArrayOutputStream();
+            byte[] buf = new byte[4096];
+            int n;
+            while ((n = is.read(buf)) > 0) bos.write(buf, 0, n);
+            is.close();
+            JSONObject res = new JSONObject(bos.toString("utf-8"));
+            int red = res.getInt("red");
+            int blue = res.getInt("blue");
+            if (red < 0 || red > 9 || blue < 0 || blue > 9) return null;
+            return new int[]{red, blue};
+        } catch (Throwable t) {
+            return null;
+        } finally {
+            if (conn != null) conn.disconnect();
+        }
+    }
+
+    /** 单个采集周期（在服务线程调用） */
+    public void tick(double[] region, String algo, String endpoint, Callback cb) {
+        if (!isReady()) return;
+        Bitmap frame = grabFrame();
+        if (frame == null) return;
+        if (cb != null) cb.onEvent("frame", "抓帧成功", frame.getWidth() + "×" + frame.getHeight());
+        Bitmap crop = crop(frame, region);
+        try { frame.recycle(); } catch (Throwable ignored) {}
+        if (crop == null) return;
+
+        String[] det = detectChange(crop, algo);
+        if (!Boolean.parseBoolean(det[0])) {
+            if (cb != null) cb.onEvent("skip", "画面无变化 · 跳过", det.length > 1 ? det[1] : "");
+            try { crop.recycle(); } catch (Throwable ignored) {}
+            return;
+        }
+
+        int[] nums = recognize(crop, endpoint);
+        if (nums == null) {
+            // 识别失败：保留原基准，不阻塞
+            if (cb != null) cb.onEvent("fail", "识别失败 · 保留基准图", "等待下次变化重试");
+            try { crop.recycle(); } catch (Throwable ignored) {}
+            return;
+        }
+
+        updateBaseline(crop, algo);
+        if (cb != null) {
+            cb.onEvent("ok", "识别成功 · 已保存", "蓝 " + nums[1] + " / 红 " + nums[0]);
+            cb.onData(nums[0], nums[1], System.currentTimeMillis());
+        }
+        try { crop.recycle(); } catch (Throwable ignored) {}
+    }
+}

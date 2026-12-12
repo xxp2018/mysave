@@ -222,17 +222,18 @@
 
   /* ---------------- 采集引擎诊断 ---------------- */
   function renderCapture(d) {
-    if (!d) d = Capture.getDiagnostics();
+    if (!d) d = currentDiag();
     var badge = $('engineBadge');
     badge.className = 'engine-badge' + (d.running ? ' running' : (d.hasRegion ? ' ready' : ''));
     badge.textContent = d.running ? '采集中' : (d.hasRegion ? '已就绪' : '未就绪');
 
-    $('capRegion').textContent = d.hasRegion
+    $('capRegion').textContent = d.hasRegion && d.region
       ? 'x' + d.region.x.toFixed(2) + ' y' + d.region.y.toFixed(2) + ' · ' + d.region.w.toFixed(2) + '×' + d.region.h.toFixed(2)
       : '未设置';
     $('capBaseline').textContent = d.baselineReady ? d.baselineHash : '未建立';
-    $('capInterval').textContent = (d.intervalMs / 1000) + ' 秒/帧';
-    $('capOcr').textContent = Store.state.settings.ocrMode === 'service' ? 'PP-OCRv8 本地服务' : '演示识别';
+    $('capInterval').textContent = ((d.intervalMs || 10000) / 1000) + ' 秒/帧';
+    $('capOcr').textContent = isNativeMode ? 'PP-OCRv8 本地识别' :
+      (Store.state.settings.ocrMode === 'service' ? 'PP-OCRv8 本地服务' : '演示识别');
 
     $('cntFrames').textContent = d.frames;
     $('cntSkipped').textContent = d.skipped;
@@ -268,9 +269,48 @@
     onLog: function () { renderLog(); }
   });
 
+  /* ---------------- 原生（Android）系统选区桥接 ---------------- */
+  var Native = global.NativeCapture;
+  var nativeDiag = {
+    running: false, hasRegion: false, region: null, baselineReady: false,
+    baselineHash: '未建立', regionImage: null,
+    frames: 0, skipped: 0, recognized: 0, failed: 0, timeline: []
+  };
+  var isNativeMode = !!(Native && Native.isNative);
+
+  function nativePushTimeline(type, text, detail) {
+    nativeDiag.timeline.unshift({ type: type, text: text, detail: detail || '', time: Date.now() });
+    if (nativeDiag.timeline.length > 12) nativeDiag.timeline.length = 12;
+  }
+  if (Native) {
+    Native.init({
+      onEvent: function (type, text, detail) {
+        nativeDiag.running = Native.isCapturing();
+        if (type === 'frame') nativeDiag.frames++;
+        else if (type === 'skip') { nativeDiag.frames++; nativeDiag.skipped++; nativePushTimeline('skip', text, detail); }
+        else if (type === 'fail') { nativeDiag.frames++; nativeDiag.failed++; nativePushTimeline('fail', text, detail); }
+        else if (type === 'ok') { nativeDiag.frames++; nativeDiag.recognized++; nativeDiag.baselineReady = true; nativeDiag.baselineHash = '基准已建立'; nativePushTimeline('ok', text, detail); }
+        nativeDiag.intervalMs = (parseInt(Store.state.settings.captureInterval, 10) || 10) * 1000;
+        renderCapture(nativeDiag);
+        renderLog();
+      },
+      onData: function (red, blue, time) {
+        Engine.pushRecord({
+          red: red, blue: blue, time: time || Date.now(),
+          source: 'screen', note: '系统选区OCR · PP-OCRv8'
+        });
+      }
+    });
+  }
+
+  /** 统一的诊断数据源：原生模式优先用原生镜像 */
+  function currentDiag() {
+    return isNativeMode ? nativeDiag : Capture.getDiagnostics();
+  }
+
   /* ---------------- 状态栏 ---------------- */
   function renderStatus() {
-    var running = Engine.isRunning();
+    var running = isNativeMode ? nativeDiag.running : Engine.isRunning();
     var pill = $('statusPill');
     pill.classList.toggle('running', running);
     $('statusText').textContent = running ? '采集中' : '未采集';
@@ -278,7 +318,7 @@
     $('btnStop').disabled = !running;
     $('btnStart').title = Capture.hasRegion() ? '按选区链路采集' : '未选区，使用模拟数据';
     $('headerSub').textContent = running
-      ? (Capture.hasRegion() ? '采集中 · 选区识别' : '采集中 · 屏幕采集')
+      ? (isNativeMode ? '采集中 · 系统选区识别' : (Capture.hasRegion() ? '采集中 · 选区识别' : '采集中 · 屏幕采集'))
       : '历史统计 · 趋势追踪';
   }
 
@@ -420,6 +460,69 @@
     });
   }
 
+  /* ---------------- 原生选区 / 采集控制 ---------------- */
+  function nativeSelectRegion() {
+    if (!Capture.hasRegion()) {
+      toast('正在请求屏幕采集权限…');
+    }
+    Native.requestPermission().then(function (granted) {
+      if (!granted) { toast('未获得屏幕采集权限，无法框选其他软件画面', 3200); return; }
+      return Native.selectRegion();
+    }).then(function (region) {
+      if (!region) return;
+      Capture.setRegion(region);          // 复用现有 region 存储，保证 Engine/UI 一致
+      nativeDiag.hasRegion = true;
+      nativeDiag.region = region;
+      nativeDiag.baselineReady = false;
+      nativeDiag.baselineHash = '未建立';
+      nativeDiag.regionImage = null;
+      nativeDiag.frames = 0; nativeDiag.skipped = 0;
+      nativeDiag.recognized = 0; nativeDiag.failed = 0; nativeDiag.timeline = [];
+      renderCapture(nativeDiag); renderStatus();
+      toast('已框选真实屏幕区域，可点击「开始」采集');
+      Store.log('系统选区完成：x' + region.x.toFixed(2) + ' y' + region.y.toFixed(2) +
+        ' ' + region.w.toFixed(2) + '×' + region.h.toFixed(2));
+      renderLog();
+    }).catch(function (err) {
+      var msg = (err && err.message) ? err.message : String(err);
+      if (msg.indexOf('取消') < 0) toast('选区失败：' + msg, 3200);
+    });
+  }
+
+  function nativeStart() {
+    var s = Store.state.settings;
+    var region = Capture.getRegion();
+    var endpoint = (s.ocrMode === 'service' && s.ocrEndpoint) ? s.ocrEndpoint : '';
+    nativeDiag.running = true;
+    nativeDiag.intervalMs = (parseInt(s.captureInterval, 10) || 10) * 1000;
+    nativeDiag.frames = 0; nativeDiag.skipped = 0;
+    nativeDiag.recognized = 0; nativeDiag.failed = 0; nativeDiag.timeline = [];
+    Native.setCapturing(true);
+    renderStatus(); renderCapture(nativeDiag);
+    Store.log('开始系统级屏幕采集（每 ' + (nativeDiag.intervalMs / 1000) + ' 秒一帧，PP-OCRv8 识别）');
+    renderLog();
+    Native.startCapture({
+      region: region,
+      intervalMs: nativeDiag.intervalMs,
+      algo: s.hashAlgo || 'dhash',
+      ocrEndpoint: endpoint
+    }).catch(function (err) {
+      nativeDiag.running = false; Native.setCapturing(false);
+      renderStatus(); renderCapture(nativeDiag);
+      toast('启动采集失败：' + ((err && err.message) || err), 3200);
+    });
+  }
+
+  function nativeStop() {
+    Native.stopCapture().then(function () {
+      nativeDiag.running = false; Native.setCapturing(false);
+      renderStatus(); renderCapture(nativeDiag);
+      Store.log('停止系统级屏幕采集');
+      renderLog();
+      toast('已停止采集');
+    });
+  }
+
   function bindEvents() {
     bindSelector();
     document.querySelectorAll('.nav-item').forEach(function (b) {
@@ -428,18 +531,21 @@
 
     $('btnSelect').addEventListener('click', function () {
       if (Engine.isRunning()) { toast('请先停止采集再选区'); return; }
+      if (isNativeMode) { nativeSelectRegion(); return; }
       openSelector();
     });
 
     $('btnStart').addEventListener('click', function () {
       if (!Capture.hasRegion()) {
         toast('请先点击「选区」框选目标数字区域');
-        openSelector();
+        if (isNativeMode) nativeSelectRegion(); else openSelector();
         return;
       }
+      if (isNativeMode) { nativeStart(); return; }
       Engine.start(); renderStatus(); renderCapture();
     });
     $('btnStop').addEventListener('click', function () {
+      if (isNativeMode) { nativeStop(); return; }
       Engine.stop('手动停止'); renderStatus();
     });
 
