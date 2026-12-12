@@ -15,26 +15,39 @@ import java.util.List;
 /**
  * 真机离线数字识别（Tesseract）。
  *
- * 为什么要自己预处理：
- *   Tesseract 直接吃原始彩色截图，对「深色面板上的浅色数字」「两个数字相隔很远」
- *   「框得比较紧把笔画切掉一点」这几类情况识别率极差。所以这里先做
- *   灰度 → Otsu 二值化（自动判极性）→ 去噪 → 列投影切字 → 每个字单独放大识别，
- *   最后才用整行识别兜底。
+ * 现实场景：用户框的是一条横跨「蓝色面板 / 白色牌面 / 红色面板」的窄条，
+ * 里面除了要的两个数字，还有「点」字、花色图标、中文「闲/庄」。
+ * 这种图用全局阈值（Otsu）二值化必然崩：整块面板会被当成前景。
  *
- * 坐标语义沿用产品约定：左边数字=蓝色，右边数字=红色。
+ * 因此这里走「局部自适应 + 连通域 + 逐字置信筛选」：
+ *   1) 每个像素跟「邻域均值」比较，只保留显著偏离局部背景的像素 → 文字笔画。
+ *      与底色深浅无关，蓝底白字、红底橙字都能提出来；平滑面板不会被标。
+ *   2) 连通域标记，按形状（高度/宽度/面积）筛掉面板边界与大色块。
+ *   3) 每个候选字单独放大后交给 Tesseract，只保留「高置信度认成数字」的结果；
+ *      「点」「闲」「庄」「花色」被迫认成数字时置信度很低，会被过滤。
+ *   4) 在通过的字里挑置信度高且横向相距较远的一对 → 左=蓝、右=红。
+ *   5) 全部失败才退回整行识别兜底。
  */
 final class DigitRecognizer {
 
-    /** 单字识别的最低置信度，低于此值当作没认出来（宁可失败重试，也不写错误数据） */
-    private static final int MIN_CONF = 40;
-    /** 单字归一化后的目标高度（像素），Tesseract 在这个量级最准 */
+    /** 逐字识别可接受的最低置信度 */
+    private static final int CONF_ACCEPT = 68;
+    private static final int CONF_RELAX = 52;
+    /** 单字归一化目标高度（像素） */
     private static final int GLYPH_TARGET_H = 100;
+    /** 局部窗口半径（像素） */
+    private static final int LOCAL_R = 10;
+    /** 局部偏离系数与偏移：经真实框选图调参，offset 过大时细笔画会被切碎（如「2」断成两截） */
+    private static final float LOCAL_K = 1.15f;
+    private static final int LOCAL_OFFSET = 6;
+    /** 单周期最多尝试识别的候选字数，控制耗时 */
+    private static final int MAX_CANDIDATES = 10;
 
     static final class Result {
         final int blue;       // 左
         final int red;        // 右
         final int confidence;
-        final String via;     // 识别路径，用于界面展示/排障
+        final String via;
         Result(int blue, int red, int confidence, String via) {
             this.blue = blue; this.red = red; this.confidence = confidence; this.via = via;
         }
@@ -49,29 +62,41 @@ final class DigitRecognizer {
         int W = crop.getWidth(), H = crop.getHeight();
         if (W < 8 || H < 6) return null;
 
-        Gray g = Gray.from(crop);
-        if (g == null) return null;
+        // 选区很大时先降采样，控制内存与耗时（局部二值化要开整图积分图）
+        Bitmap working = crop;
+        try {
+            long px = (long) W * H;
+            if (px > 1200000L) {
+                float s = (float) Math.sqrt(1200000.0 / px);
+                int nw = Math.max(8, Math.round(W * s));
+                int nh = Math.max(6, Math.round(H * s));
+                working = Bitmap.createScaledBitmap(crop, nw, nh, true);
+                W = nw; H = nh;
+            }
+            Gray g = Gray.from(working);
+            if (g == null) return null;
 
-        boolean[] ink = binarize(g);
-        if (ink == null) return null;
-        denoise(ink, W, H);
-
-        List<Box> boxes = segment(ink, W, H);
-        if (boxes.size() >= 2) {
-            Box[] pair = pickTwo(boxes, W);
-            if (pair != null) {
-                Integer a = readGlyph(api, ink, W, H, pair[0]);
-                Integer b = readGlyph(api, ink, W, H, pair[1]);
-                if (a != null && b != null) {
-                    return new Result(a, b, 80, "切字");
+            boolean[] ink = localInk(g);
+            if (ink != null) {
+                List<Box> boxes = sameLine(components(ink, W, H));
+                if (boxes.size() < 2) {
+                    // 细笔画被切碎时用 1 像素膨胀把断开的笔画接回来，再切一次
+                    boolean[] fat = dilate(ink, W, H);
+                    List<Box> more = sameLine(components(fat, W, H));
+                    if (more.size() > boxes.size()) { ink = fat; boxes = more; }
+                }
+                if (!boxes.isEmpty()) {
+                    Result r = pickDigits(api, ink, W, H, boxes);
+                    if (r != null) return r;
                 }
             }
+            return lineFallback(api, g, ink, W, H);
+        } finally {
+            if (working != crop) try { working.recycle(); } catch (Throwable ignored) {}
         }
-        // 兜底：整行/稀疏文本识别，按文本从左到右取前两位数字
-        return readLine(api, ink, W, H, boxes.size());
     }
 
-    // ==================== 预处理 ====================
+    // ==================== 灰度 ====================
 
     private static final class Gray {
         final int W, H;
@@ -86,8 +111,8 @@ final class DigitRecognizer {
                 int[] out = new int[w * h];
                 for (int i = 0; i < px.length; i++) {
                     int c = px[i];
-                    int r = (c >> 16) & 0xFF, gg = (c >> 8) & 0xFF, b = c & 0xFF;
-                    out[i] = (r * 299 + gg * 587 + b * 114) / 1000;
+                    int r = (c >> 16) & 0xFF, g2 = (c >> 8) & 0xFF, b = c & 0xFF;
+                    out[i] = (r * 299 + g2 * 587 + b * 114) / 1000;
                 }
                 return new Gray(w, h, out);
             } catch (Throwable t) {
@@ -96,55 +121,55 @@ final class DigitRecognizer {
         }
     }
 
-    private static int otsu(int[] gray) {
-        int[] hist = new int[256];
-        for (int v : gray) hist[Math.max(0, Math.min(255, v))]++;
-        int total = gray.length;
-        double sum = 0;
-        for (int i = 0; i < 256; i++) sum += (double) i * hist[i];
-        double sumB = 0;
-        int wB = 0;
-        double best = -1;
-        int bestT = 0;
-        for (int t = 0; t < 256; t++) {
-            wB += hist[t];
-            if (wB == 0) continue;
-            int wF = total - wB;
-            if (wF == 0) break;
-            sumB += (double) t * hist[t];
-            double mB = sumB / wB;
-            double mF = (sum - sumB) / wF;
-            double var = (double) wB * wF * (mB - mF) * (mB - mF);
-            if (var > best) { best = var; bestT = t; }
-        }
-        return bestT;
-    }
+    // ==================== 局部自适应二值化 ====================
 
-    /**
-     * Otsu 二值化并自动判极性：数字是「少数派」像素，
-     * 不管它是深底浅字还是浅底深字，都把数字标成前景。
-     */
-    private static boolean[] binarize(Gray g) {
-        int t = otsu(g.v);
-        int n = g.v.length;
-        int light = 0;
-        for (int v : g.v) if (v > t) light++;
-        int dark = n - light;
-        boolean inkIsLight = light <= dark;
-        int inkCount = Math.min(light, dark);
-        // 前景占比异常：几乎没有墨迹（纯色块）或几乎全是墨迹（对比度不足）
-        if (inkCount < Math.max(12, n / 500)) return null;
-        if (inkCount > n * 6 / 10) return null;
-        boolean[] m = new boolean[n];
-        if (inkIsLight) {
-            for (int i = 0; i < n; i++) m[i] = g.v[i] > t;
-        } else {
-            for (int i = 0; i < n; i++) m[i] = g.v[i] <= t;
+    private static boolean[] localInk(Gray g) {
+        int W = g.W, H = g.H, n = W * H;
+        int sw = W + 1;
+        long[] sum = new long[sw * (H + 1)];
+        long[] sumSq = new long[sw * (H + 1)];
+        for (int y = 1; y <= H; y++) {
+            long rs = 0, rsq = 0;
+            for (int x = 1; x <= W; x++) {
+                int v = g.v[(y - 1) * W + (x - 1)];
+                rs += v;
+                rsq += (long) v * v;
+                int i = y * sw + x;
+                sum[i] = sum[i - sw] + rs;
+                sumSq[i] = sumSq[i - sw] + rsq;
+            }
         }
+
+        boolean[] m = new boolean[n];
+        int inkCount = 0;
+        for (int y = 0; y < H; y++) {
+            int y0 = Math.max(0, y - LOCAL_R), y1 = Math.min(H - 1, y + LOCAL_R);
+            for (int x = 0; x < W; x++) {
+                int x0 = Math.max(0, x - LOCAL_R), x1 = Math.min(W - 1, x + LOCAL_R);
+                long area = (long) (x1 - x0 + 1) * (y1 - y0 + 1);
+                int i00 = y0 * sw + x0;
+                int i11 = (y1 + 1) * sw + (x1 + 1);
+                int i01 = y0 * sw + (x1 + 1);
+                int i10 = (y1 + 1) * sw + x0;
+                long s = sum[i11] - sum[i01] - sum[i10] + sum[i00];
+                long sq = sumSq[i11] - sumSq[i01] - sumSq[i10] + sumSq[i00];
+                double mean = s / (double) area;
+                double var = sq / (double) area - mean * mean;
+                if (var < 0) var = 0;
+                double std = Math.sqrt(var);
+                int v = g.v[y * W + x];
+                if (Math.abs(v - mean) > LOCAL_K * std + LOCAL_OFFSET) {
+                    m[y * W + x] = true;
+                    inkCount++;
+                }
+            }
+        }
+        double ratio = inkCount / (double) n;
+        if (ratio < 0.004 || ratio > 0.55) return null;
+        denoise(m, W, H);
         return m;
     }
 
-    /** 去掉完全孤立的噪点，避免把压缩噪点当成数字 */
     private static void denoise(boolean[] m, int W, int H) {
         boolean[] src = m.clone();
         for (int y = 1; y < H - 1; y++) {
@@ -163,82 +188,152 @@ final class DigitRecognizer {
         }
     }
 
-    // ==================== 切字 ====================
+    // ==================== 连通域 ====================
 
     private static final class Box {
-        int x, y, w, h, area;
-        Box(int x, int y, int w, int h, int area) { this.x = x; this.y = y; this.w = w; this.h = h; this.area = area; }
+        final int x, y, w, h, area;
+        int digit = -1, conf = -1;
+        Box(int x, int y, int w, int h, int area) {
+            this.x = x; this.y = y; this.w = w; this.h = h; this.area = area;
+        }
     }
 
-    /** 列投影：数字之间会有明显空列，据此把左右两个数字分开 */
-    private static List<Box> segment(boolean[] m, int W, int H) {
-        int[] col = new int[W];
+    /** 1 像素膨胀：把被阈值切碎的细笔画接回来 */
+    private static boolean[] dilate(boolean[] m, int W, int H) {
+        boolean[] out = m.clone();
         for (int y = 0; y < H; y++) {
-            int row = y * W;
-            for (int x = 0; x < W; x++) if (m[row + x]) col[x]++;
-        }
-        List<Box> out = new ArrayList<>();
-        int x = 0;
-        while (x < W) {
-            if (col[x] == 0) { x++; continue; }
-            int x0 = x;
-            int gap = 0;
-            int x1 = x;
-            while (x < W) {
-                if (col[x] > 0) { gap = 0; x1 = x; x++; }
-                else if (gap < 2) { gap++; x++; }
-                else break;
-            }
-            int bw = x1 - x0 + 1;
-            if (bw < 2) continue;
-            int y0 = -1, y1 = -1, area = 0;
-            for (int yy = 0; yy < H; yy++) {
-                int row = yy * W;
-                for (int xx = x0; xx <= x1; xx++) {
-                    if (m[row + xx]) {
-                        area++;
-                        if (y0 < 0) y0 = yy;
-                        y1 = yy;
+            for (int x = 0; x < W; x++) {
+                if (!m[y * W + x]) continue;
+                for (int dy = -1; dy <= 1; dy++) {
+                    int ny = y + dy;
+                    if (ny < 0 || ny >= H) continue;
+                    for (int dx = -1; dx <= 1; dx++) {
+                        int nx = x + dx;
+                        if (nx < 0 || nx >= W) continue;
+                        out[ny * W + nx] = true;
                     }
                 }
             }
-            if (y0 < 0) continue;
-            int bh = y1 - y0 + 1;
-            if (bh < Math.max(5, H / 6) || area < 20) continue;
-            out.add(new Box(x0, y0, bw, bh, area));
         }
         return out;
     }
 
-    /** 选出「高度接近、最像同一行两个数字」的两个字形，按 x 从左到右返回 */
-    private static Box[] pickTwo(List<Box> boxes, int W) {
+    /**
+     * 只保留「和最大字高一致」的候选：同一行的数字高度接近，
+     * 而「点」被阈值切出来的碎片高度只有半个字，会在这里被筛掉。
+     */
+    private static List<Box> sameLine(List<Box> boxes) {
+        if (boxes.isEmpty()) return boxes;
         int maxH = 0;
-        for (Box b : boxes) maxH = Math.max(maxH, b.h);
-        List<Box> keep = new ArrayList<>();
-        for (Box b : boxes) {
-            if (b.h >= maxH * 0.55 && b.w <= W * 0.6) keep.add(b);
-        }
-        if (keep.size() < 2) {
-            keep.clear();
-            for (Box b : boxes) if (b.w <= W * 0.6) keep.add(b);
-        }
-        if (keep.size() < 2) return null;
-        if (keep.size() > 2) {
-            Collections.sort(keep, new Comparator<Box>() {
-                @Override public int compare(Box a, Box b) { return b.area - a.area; }
-            });
-            keep = new ArrayList<>(keep.subList(0, 2));
-        }
-        Collections.sort(keep, new Comparator<Box>() {
-            @Override public int compare(Box a, Box b) { return a.x - b.x; }
-        });
-        return new Box[]{keep.get(0), keep.get(1)};
+        for (Box b : boxes) if (b.h > maxH) maxH = b.h;
+        int minH = Math.max(7, Math.round(maxH * 0.55f));
+        List<Box> out = new ArrayList<>();
+        for (Box b : boxes) if (b.h >= minH && b.h <= maxH) out.add(b);
+        return out;
     }
 
-    // ==================== 单字识别 ====================
+    private static List<Box> components(boolean[] m, int W, int H) {
+        List<Box> out = new ArrayList<>();
+        boolean[] seen = new boolean[W * H];
+        int[] stack = new int[Math.max(64, Math.min(W * H, 1 << 20))];
+        for (int start = 0; start < m.length; start++) {
+            if (!m[start] || seen[start]) continue;
+            int sp = 0;
+            stack[sp++] = start;
+            seen[start] = true;
+            int minX = W, minY = H, maxX = -1, maxY = -1, area = 0;
+            while (sp > 0) {
+                int p = stack[--sp];
+                int py = p / W, px = p - py * W;
+                area++;
+                if (px < minX) minX = px;
+                if (px > maxX) maxX = px;
+                if (py < minY) minY = py;
+                if (py > maxY) maxY = py;
+                for (int dy = -1; dy <= 1; dy++) {
+                    int ny = py + dy;
+                    if (ny < 0 || ny >= H) continue;
+                    for (int dx = -1; dx <= 1; dx++) {
+                        int nx = px + dx;
+                        if (nx < 0 || nx >= W) continue;
+                        int q = ny * W + nx;
+                        if (m[q] && !seen[q]) {
+                            seen[q] = true;
+                            if (sp < stack.length) stack[sp++] = q;
+                        }
+                    }
+                }
+            }
+            int bw = maxX - minX + 1, bh = maxY - minY + 1;
+            if (area < 18) continue;
+            if (bh < Math.max(7, H / 8)) continue;
+            if (bh > H) continue;
+            if (bw < 2 || bw > Math.max(4, (int) (H * 1.4))) continue;
+            // 极细长的竖直色带（面板之间、卡牌边框的颜色边界）会被局部阈值提出来，
+            // 它不是字：宽高比过大或填充率过低的一律丢掉。
+            if (bh / (float) bw > 10f) continue;
+            if (area / (float) (bw * bh) < 0.09f) continue;
+            out.add(new Box(minX, minY, bw, bh, area));
+        }
+        Collections.sort(out, new Comparator<Box>() {
+            @Override public int compare(Box a, Box b) { return b.area - a.area; }
+        });
+        if (out.size() > MAX_CANDIDATES) return new ArrayList<>(out.subList(0, MAX_CANDIDATES));
+        return out;
+    }
 
-    private static Integer readGlyph(TessBaseAPI api, boolean[] ink, int W, int H, Box b) {
-        int pad = Math.max(2, Math.round(Math.max(b.w, b.h) * 0.15f));
+    // ==================== 选字 + 识别 ====================
+
+    private static int lastConf = 0;
+
+    private static Result pickDigits(TessBaseAPI api, boolean[] ink, int W, int H, List<Box> boxes) {
+        List<Box> good = new ArrayList<>();
+        List<Box> relaxed = new ArrayList<>();
+        for (Box b : boxes) {
+            Integer d = readGlyph(api, ink, W, H, b, false);
+            if (d == null) continue;
+            b.digit = d;
+            b.conf = lastConf;
+            if (b.conf >= CONF_ACCEPT) good.add(b);
+            else if (b.conf >= CONF_RELAX) relaxed.add(b);
+        }
+        if (good.size() < 2) {
+            for (Box b : relaxed) if (!good.contains(b)) good.add(b);
+        }
+        if (good.size() < 2) return null;
+
+        // 挑一对：置信度之和 + 横向距离（左右两个数字相距较远），
+        // 同时惩罚高度/纵向位置差异（同一行的两个数字应当等高、同基线）
+        Box ba = null, bc = null;
+        double bestScore = -1;
+        for (int i = 0; i < good.size(); i++) {
+            for (int j = i + 1; j < good.size(); j++) {
+                Box p = good.get(i), q = good.get(j);
+                double score = (p.conf + q.conf)
+                        + 0.18 * Math.abs(p.x - q.x)
+                        - 1.6 * Math.abs(p.h - q.h)
+                        - 0.8 * Math.abs(p.y - q.y);
+                if (score > bestScore) { bestScore = score; ba = p; bc = q; }
+            }
+        }
+        if (ba == null) return null;
+        Box left = ba.x <= bc.x ? ba : bc;
+        Box right = ba.x <= bc.x ? bc : ba;
+
+        // 对最终选中的两个字做一次精细识别（多种切分模式取最优）
+        Integer dl = readGlyph(api, ink, W, H, left, true);
+        int cl = lastConf;
+        Integer dr = readGlyph(api, ink, W, H, right, true);
+        int cr = lastConf;
+
+        int blue = dl != null ? dl : left.digit;
+        int red = dr != null ? dr : right.digit;
+        int conf = Math.max(0, Math.min(cl, cr));
+        return new Result(blue, red, conf, "切字");
+    }
+
+    private static Integer readGlyph(TessBaseAPI api, boolean[] ink, int W, int H, Box b, boolean refine) {
+        int pad = Math.max(2, Math.round(Math.max(b.w, b.h) * 0.18f));
         int x0 = Math.max(0, b.x - pad);
         int y0 = Math.max(0, b.y - pad);
         int x1 = Math.min(W, b.x + b.w + pad);
@@ -269,23 +364,20 @@ final class DigitRecognizer {
 
             api.setPageSegMode(TessBaseAPI.PageSegMode.PSM_SINGLE_CHAR);
             api.setImage(canvasBmp);
-            String txt = api.getUTF8Text();
+            Integer d = firstDigit(api.getUTF8Text());
             int conf = api.meanConfidence();
-            Integer d = firstDigit(txt);
 
-            // 单字模式下偶尔会认错（6/8、5/6、1/7 最典型）。置信度不高时换一种切分模式再认一次，
-            // 取置信度更高的结果，比单一模式稳很多。
-            if (conf < 70) {
+            if (refine && (d == null || conf < 80)) {
                 api.setPageSegMode(TessBaseAPI.PageSegMode.PSM_SINGLE_WORD);
                 api.setImage(canvasBmp);
-                String t2 = api.getUTF8Text();
+                Integer d2 = firstDigit(api.getUTF8Text());
                 int c2 = api.meanConfidence();
-                Integer d2 = firstDigit(t2);
                 if (d2 != null && c2 > conf) { d = d2; conf = c2; }
             }
 
+            lastConf = conf;
             if (d == null) return null;
-            return conf >= MIN_CONF ? d : null;
+            return conf >= CONF_RELAX ? d : null;
         } catch (Throwable t) {
             return null;
         } finally {
@@ -298,15 +390,36 @@ final class DigitRecognizer {
 
     // ==================== 整行兜底 ====================
 
-    private static Result readLine(TessBaseAPI api, boolean[] ink, int W, int H, int glyphCount) {
+    private static Result lineFallback(TessBaseAPI api, Gray g, boolean[] ink, int W, int H) {
+        List<boolean[]> masks = new ArrayList<>();
+        if (ink != null) masks.add(ink);
+        int t = otsu(g.v);
+        boolean[] light = new boolean[g.v.length];
+        boolean[] dark = new boolean[g.v.length];
+        for (int i = 0; i < g.v.length; i++) {
+            light[i] = g.v[i] > t;
+            dark[i] = g.v[i] <= t;
+        }
+        masks.add(light);
+        masks.add(dark);
+
+        Result best = null;
+        for (boolean[] m : masks) {
+            Result r = tryLine(api, m, W, H);
+            if (r == null) continue;
+            if (best == null || r.confidence > best.confidence) best = r;
+        }
+        return best;
+    }
+
+    private static Result tryLine(TessBaseAPI api, boolean[] ink, int W, int H) {
         int[] buf = new int[W * H];
         for (int i = 0; i < buf.length; i++) buf[i] = ink[i] ? Color.BLACK : Color.WHITE;
-
         Bitmap small = null, scaled = null, canvasBmp = null;
         try {
             small = Bitmap.createBitmap(buf, W, H, Bitmap.Config.ARGB_8888);
             float scale = Math.max(1f, 96f / H);
-            int bw = Math.max(16, Math.round(W * scale));
+            int bw = Math.max(16, Math.min(4000, Math.round(W * scale)));
             int bh = Math.max(16, Math.round(H * scale));
             scaled = Bitmap.createScaledBitmap(small, bw, bh, false);
             canvasBmp = Bitmap.createBitmap(bw + 32, bh + 32, Bitmap.Config.ARGB_8888);
@@ -314,18 +427,18 @@ final class DigitRecognizer {
             c.drawColor(Color.WHITE);
             c.drawBitmap(scaled, 16, 16, new Paint(Paint.FILTER_BITMAP_FLAG));
 
-            String text = runOcr(api, canvasBmp, TessBaseAPI.PageSegMode.PSM_SINGLE_LINE);
-            String digits = onlyDigits(text);
+            api.setPageSegMode(TessBaseAPI.PageSegMode.PSM_SINGLE_LINE);
+            api.setImage(canvasBmp);
+            String digits = onlyDigits(api.getUTF8Text());
             int conf = api.meanConfidence();
             if (digits.length() < 2) {
-                String sparse = runOcr(api, canvasBmp, TessBaseAPI.PageSegMode.PSM_SPARSE_TEXT);
-                String d2 = onlyDigits(sparse);
-                if (d2.length() >= 2) { digits = d2; conf = api.meanConfidence(); }
+                api.setPageSegMode(TessBaseAPI.PageSegMode.PSM_SPARSE_TEXT);
+                api.setImage(canvasBmp);
+                digits = onlyDigits(api.getUTF8Text());
+                conf = api.meanConfidence();
             }
             if (digits.length() < 2) return null;
-            int blue = digits.charAt(0) - '0';
-            int red = digits.charAt(1) - '0';
-            return new Result(blue, red, Math.max(conf, 0), glyphCount > 0 ? "整行" : "整行(无切字)");
+            return new Result(digits.charAt(0) - '0', digits.charAt(1) - '0', conf, "整行兜底");
         } catch (Throwable t) {
             return null;
         } finally {
@@ -336,15 +449,28 @@ final class DigitRecognizer {
         }
     }
 
-    private static String runOcr(TessBaseAPI api, Bitmap bmp, int psm) {
-        try {
-            api.setPageSegMode(psm);
-            api.setImage(bmp);
-            String t = api.getUTF8Text();
-            return t == null ? "" : t;
-        } catch (Throwable t) {
-            return "";
+    private static int otsu(int[] gray) {
+        int[] hist = new int[256];
+        for (int v : gray) hist[Math.max(0, Math.min(255, v))]++;
+        int total = gray.length;
+        double sum = 0;
+        for (int i = 0; i < 256; i++) sum += (double) i * hist[i];
+        double sumB = 0;
+        int wB = 0;
+        double best = -1;
+        int bestT = 0;
+        for (int t = 0; t < 256; t++) {
+            wB += hist[t];
+            if (wB == 0) continue;
+            int wF = total - wB;
+            if (wF == 0) break;
+            sumB += (double) t * hist[t];
+            double mB = sumB / wB;
+            double mF = (sum - sumB) / wF;
+            double var = (double) wB * wF * (mB - mF) * (mB - mF);
+            if (var > best) { best = var; bestT = t; }
         }
+        return bestT;
     }
 
     private static String onlyDigits(String s) {

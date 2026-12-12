@@ -78,6 +78,8 @@ public final class ScreenCaptureManager {
     public interface Callback {
         void onEvent(String type, String text, String detail); // frame/skip/fail/ok
         void onData(int red, int blue, long timeMs);
+        /** 每帧裁剪出的识别区域实拍（data:image/jpeg;base64,...），用于界面实时预览 */
+        void onPreview(String dataUrl, String caption);
     }
 
     /** Android 14 起授权 Intent（token）一次性有效，暂存后由前台服务在 startForeground 之后消费。 */
@@ -434,7 +436,10 @@ public final class ScreenCaptureManager {
 
         String[] det = detectChange(crop, algo);
         if (!Boolean.parseBoolean(det[0])) {
-            if (cb != null) cb.onEvent("skip", "画面无变化 · 跳过", det.length > 1 ? det[1] : "");
+            if (cb != null) {
+                cb.onEvent("skip", "画面无变化 · 跳过", det.length > 1 ? det[1] : "");
+                cb.onPreview(previewDataUrl(crop), "画面无变化");
+            }
             try { crop.recycle(); } catch (Throwable ignored) {}
             return;
         }
@@ -443,7 +448,10 @@ public final class ScreenCaptureManager {
         // 否则会每 10 秒对同一张图重复失败，日志刷屏且永远恢复不了。
         String fp = dHash(crop);
         if (fp.equals(lastFailHash)) {
-            if (cb != null) cb.onEvent("skip", "同一画面识别失败过 · 等待画面变化", detectNote);
+            if (cb != null) {
+                cb.onEvent("skip", "同一画面识别失败过 · 等待画面变化", detectNote);
+                cb.onPreview(previewDataUrl(crop), "识别失败 · 等待画面变化");
+            }
             try { crop.recycle(); } catch (Throwable ignored) {}
             return;
         }
@@ -452,7 +460,10 @@ public final class ScreenCaptureManager {
         if (nums == null) {
             // 识别失败：保留原基准，不阻塞；记下这张图，避免对同一画面反复失败
             lastFailHash = fp;
-            if (cb != null) cb.onEvent("fail", "识别失败 · 保留基准图", detectNote);
+            if (cb != null) {
+                cb.onEvent("fail", "识别失败 · 保留基准图", detectNote);
+                cb.onPreview(previewDataUrl(crop), "识别失败");
+            }
             try { crop.recycle(); } catch (Throwable ignored) {}
             return;
         }
@@ -461,8 +472,30 @@ public final class ScreenCaptureManager {
         updateBaseline(crop, algo);
         if (cb != null) {
             cb.onEvent("ok", "识别成功 · 已保存", detectNote);
+            cb.onPreview(previewDataUrl(crop), "蓝 " + nums[1] + " · 红 " + nums[0]);
             cb.onData(nums[0], nums[1], System.currentTimeMillis());
         }
         try { crop.recycle(); } catch (Throwable ignored) {}
+    }
+
+    /** 把当前识别区域压成小尺寸 JPEG 的 dataURL，供界面每帧实时预览（约 10–30KB） */
+    private String previewDataUrl(Bitmap src) {
+        if (src == null) return null;
+        Bitmap scaled = null;
+        try {
+            int maxW = 640;
+            if (src.getWidth() > maxW) {
+                int h = Math.max(1, Math.round(src.getHeight() * maxW / (float) src.getWidth()));
+                scaled = Bitmap.createScaledBitmap(src, maxW, h, true);
+            }
+            Bitmap target = scaled != null ? scaled : src;
+            ByteArrayOutputStream bos = new ByteArrayOutputStream();
+            target.compress(Bitmap.CompressFormat.JPEG, 75, bos);
+            return "data:image/jpeg;base64," + Base64.encodeToString(bos.toByteArray(), Base64.NO_WRAP);
+        } catch (Throwable t) {
+            return null;
+        } finally {
+            if (scaled != null) try { scaled.recycle(); } catch (Throwable ignored) {}
+        }
     }
 }

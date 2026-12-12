@@ -80,6 +80,16 @@ public class ScreenCapturePlugin extends Plugin {
         p.notifyListeners("captureData", d, true);
     }
 
+    /** 供前台服务回传每帧识别区域实拍（界面实时预览） */
+    public static void emitPreview(String dataUrl, String caption) {
+        ScreenCapturePlugin p = current;
+        if (p == null || dataUrl == null) return;
+        JSObject o = new JSObject();
+        o.put("image", dataUrl);
+        o.put("caption", caption == null ? "" : caption);
+        p.notifyListeners("capturePreview", o, true);
+    }
+
     @PluginMethod
     public void requestPermission(PluginCall call) {
         // 已经授权过则直接返回，避免重复弹系统授权框

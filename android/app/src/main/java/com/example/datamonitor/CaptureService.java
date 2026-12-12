@@ -98,6 +98,10 @@ public class CaptureService extends Service {
                                     public void onData(int red, int blue, long timeMs) {
                                         ScreenCapturePlugin.emitData(red, blue, timeMs);
                                     }
+                                    @Override
+                                    public void onPreview(String dataUrl, String caption) {
+                                        ScreenCapturePlugin.emitPreview(dataUrl, caption);
+                                    }
                                 });
                     } catch (Throwable ignored) {}
                     try { Thread.sleep(interval); } catch (InterruptedException e) { break; }

@@ -143,6 +143,16 @@
           <div class="meta-line"><span>识别引擎</span><b id="capOcr">演示识别</b></div>
         </div>
       </div>
+      <div class="frame-live" id="frameLive">
+        <div class="frame-live-head">
+          <span class="frame-live-title">抓帧实拍（每帧更新）</span>
+          <span class="frame-live-note" id="frameNote">等待抓帧…</span>
+        </div>
+        <div class="frame-live-body" id="frameBody">
+          <span class="frame-live-empty" id="frameEmpty">开始采集后，这里实时显示每帧抓到的识别区域</span>
+          <img id="frameImg" alt="抓帧画面" hidden>
+        </div>
+      </div>
       <div class="capture-counters">
         <div class="cnt"><span class="cnt-num" id="cntFrames">0</span><span class="cnt-label">抓帧</span></div>
         <div class="cnt"><span class="cnt-num skip" id="cntSkipped">0</span><span class="cnt-label">无变化跳过</span></div>

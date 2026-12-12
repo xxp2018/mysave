@@ -25,6 +25,7 @@
 
   var onEvent = null;         // function(type,text,detail)
   var onData = null;          // function(red,blue,time)
+  var onPreview = null;       // function(dataUrl,caption)
 
   // Capacitor 6 原生桥只注入 window.Capacitor.isNativePlatform/nativePromise/addListener 等底层方法，
   // registerPlugin() 由 @capacitor/core 这个 JS 包提供，本项目是纯 <script> 标签未加载该包，
@@ -60,6 +61,7 @@
     opts = opts || {};
     onEvent = opts.onEvent || null;
     onData = opts.onData || null;
+    onPreview = opts.onPreview || null;
     if (!isNative) return;
     var p = getPlugin();
     if (!p) return;
@@ -71,6 +73,9 @@
       });
       p.addListener('captureData', function (d) {
         if (onData) onData(d.red, d.blue, d.time);
+      });
+      p.addListener('capturePreview', function (d) {
+        if (onPreview) onPreview(d.image, d.caption);
       });
     } catch (e) {}
   }

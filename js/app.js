@@ -278,6 +278,23 @@
     nativeDiag.timeline.unshift({ type: type, text: text, detail: detail || '', time: Date.now() });
     if (nativeDiag.timeline.length > 12) nativeDiag.timeline.length = 12;
   }
+
+  /* 抓帧实拍：每帧把原生裁剪出的识别区域实时显示出来 */
+  function renderFramePreview(dataUrl, caption) {
+    var img = $('frameImg'), empty = $('frameEmpty'), note = $('frameNote');
+    if (!img || !dataUrl) return;
+    img.src = dataUrl;
+    img.hidden = false;
+    if (empty) empty.hidden = true;
+    if (note) note.textContent = caption || '';
+    nativeDiag.regionImage = dataUrl;
+  }
+  function resetFramePreview() {
+    var img = $('frameImg'), empty = $('frameEmpty'), note = $('frameNote');
+    if (img) { img.hidden = true; img.removeAttribute('src'); }
+    if (empty) empty.hidden = false;
+    if (note) note.textContent = '等待抓帧…';
+  }
   if (Native) {
     Native.init({
       onEvent: function (type, text, detail) {
@@ -295,6 +312,9 @@
           red: red, blue: blue, time: time || Date.now(),
           source: 'screen', note: '系统选区 · 离线识别'
         });
+      },
+      onPreview: function (dataUrl, caption) {
+        renderFramePreview(dataUrl, caption);
       }
     });
   }
@@ -502,6 +522,7 @@
     nativeDiag.intervalMs = (parseInt(s.captureInterval, 10) || 10) * 1000;
     nativeDiag.frames = 0; nativeDiag.skipped = 0;
     nativeDiag.recognized = 0; nativeDiag.failed = 0; nativeDiag.timeline = [];
+    resetFramePreview();
     Native.setCapturing(true);
     renderStatus(); renderCapture(nativeDiag);
     Store.log('开始系统级屏幕采集（每 ' + (nativeDiag.intervalMs / 1000) + ' 秒一帧，内置离线识别）');
