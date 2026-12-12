@@ -49,8 +49,15 @@ public class CaptureService extends Service {
         String regionStr = intent != null ? intent.getStringExtra(EXTRA_REGION) : null;
         final String[] parts = regionStr != null ? regionStr.split(",") : new String[0];
         if (parts.length < 4) {
-            stopSelf();
-            return START_NOT_STICKY;
+            // 无 region：授权后启动的「保活模式」，仅持有前台通知维持 MediaProjection，
+            // 不启动轮询。点「开始」时会带 region 再启动本服务进入采集模式。
+            return START_STICKY;
+        }
+        // 采集模式：若已有轮询线程先停掉，避免重复启动导致多线程抓帧
+        running = false;
+        if (pollThread != null) {
+            try { pollThread.interrupt(); } catch (Throwable ignored) {}
+            pollThread = null;
         }
         final double[] region = new double[4];
         for (int i = 0; i < 4; i++) {

@@ -462,12 +462,18 @@
 
   /* ---------------- 原生选区 / 采集控制 ---------------- */
   function nativeSelectRegion() {
-    if (!Capture.hasRegion()) {
-      toast('正在请求屏幕采集权限…');
-    }
-    Native.requestPermission().then(function (granted) {
+    // 已授权则直接进入抓帧流程，避免每次都弹系统授权框
+    var ensureReady = Native.isReady()
+      ? Promise.resolve(true)
+      : (toast('正在请求屏幕采集权限…'), Native.requestPermission());
+
+    ensureReady.then(function (granted) {
       if (!granted) { toast('未获得屏幕采集权限，无法框选其他软件画面', 3200); return; }
-      return Native.selectRegion();
+      // 关键：先让用户把目标软件切到前台、显示要框的数字，再抓帧。
+      // 抓帧延迟放在原生侧计时（App 退到后台时 JS 定时器会被冻结，原生不会）。
+      var delayMs = 6000;
+      toast('请在 6 秒内切到目标软件并显示数字，随后自动抓屏框选', 6000);
+      return Native.selectRegion({ delayMs: delayMs });
     }).then(function (region) {
       if (!region) return;
       Capture.setRegion(region);          // 复用现有 region 存储，保证 Engine/UI 一致

@@ -26,7 +26,7 @@ import com.getcapacitor.annotation.CapacitorPlugin;
  *   captureEvent { type, text, detail }  帧/跳过/失败/成功诊断
  *   captureData  { red, blue, time }     识别成功的数据（JS 侧写入历史）
  */
-@CapacitorPlugin(name = "ScreenCapture")
+@CapacitorPlugin(name = "ScreenCapture", requestCodes = {7001, 7002})
 public class ScreenCapturePlugin extends Plugin {
 
     private static final int REQ_PROJECTION = 7001;
@@ -69,34 +69,62 @@ public class ScreenCapturePlugin extends Plugin {
 
     @PluginMethod
     public void requestPermission(PluginCall call) {
+        // 已经授权过则直接返回，避免重复弹系统授权框
+        if (mgr.isReady()) {
+            JSObject r = new JSObject();
+            r.put("granted", true);
+            call.resolve(r);
+            return;
+        }
         pendingPermission = call;
         Activity a = getBridge().getActivity();
         MediaProjectionManager mpm = (MediaProjectionManager)
                 a.getSystemService(Context.MEDIA_PROJECTION_SERVICE);
         Intent intent = mpm.createScreenCaptureIntent();
-        a.startActivityForResult(intent, REQ_PROJECTION);
+        // 必须用 Capacitor 的 startActivityForResult，它会保存 call 并在
+        // 进程被重建时恢复；直接 activity.startActivityForResult 会导致结果无法路由回插件。
+        startActivityForResult(call, intent, REQ_PROJECTION);
     }
 
     @PluginMethod
-    public void selectRegion(PluginCall call) {
+    public void selectRegion(final PluginCall call) {
         if (!mgr.isReady()) {
             call.reject("尚未获得屏幕采集权限，请先调用 requestPermission()");
             return;
         }
+        final int delayMs = Math.max(0, call.getInt("delayMs", 0));
         pendingSelect = call;
-        android.graphics.Bitmap frame = mgr.grabFrame();
-        if (frame == null) {
-            call.reject("抓取屏幕帧失败");
-            return;
-        }
-        String path = mgr.saveFrameToCache(frame);
-        if (path == null) {
-            call.reject("保存屏幕帧失败");
-            return;
-        }
-        Intent i = new Intent(getBridge().getActivity(), RegionSelectActivity.class);
-        i.putExtra(RegionSelectActivity.EXTRA_FRAME_PATH, path);
-        getBridge().getActivity().startActivityForResult(i, REQ_SELECT);
+        // 抓帧放到工作线程：delayMs 给用户时间把目标软件切到前台并显示数字，
+        // 到时再抓帧，抓到的就是目标软件画面而不是本 App 自己。
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                if (delayMs > 0) {
+                    try { Thread.sleep(delayMs); } catch (InterruptedException e) { return; }
+                }
+                final android.graphics.Bitmap frame = mgr.grabFrame();
+                if (frame == null) {
+                    getBridge().getActivity().runOnUiThread(new Runnable() {
+                        @Override public void run() { call.reject("抓取屏幕帧失败"); }
+                    });
+                    return;
+                }
+                final String path = mgr.saveFrameToCache(frame);
+                if (path == null) {
+                    getBridge().getActivity().runOnUiThread(new Runnable() {
+                        @Override public void run() { call.reject("保存屏幕帧失败"); }
+                    });
+                    return;
+                }
+                getBridge().getActivity().runOnUiThread(new Runnable() {
+                    @Override public void run() {
+                        Intent i = new Intent(getBridge().getActivity(), RegionSelectActivity.class);
+                        i.putExtra(RegionSelectActivity.EXTRA_FRAME_PATH, path);
+                        startActivityForResult(call, i, REQ_SELECT);
+                    }
+                });
+            }
+        }, "region-grab").start();
     }
 
     @PluginMethod
@@ -174,6 +202,17 @@ public class ScreenCapturePlugin extends Plugin {
             pendingPermission = null;
             if (resultCode == Activity.RESULT_OK && data != null) {
                 boolean ok = mgr.init(getBridge().getActivity(), resultCode, data);
+                if (ok) {
+                    // Android 14+：授权后立刻启动 mediaProjection 类型前台服务，
+                    // 否则用户切到被采集的 App 时，系统会把未绑定前台服务的投影中止。
+                    // 此时 intent 不带 region，服务只持有通知保活，不启动轮询。
+                    try {
+                        Context ctx = getBridge().getContext();
+                        Intent keep = new Intent(ctx, CaptureService.class);
+                        if (Build.VERSION.SDK_INT >= 26) ctx.startForegroundService(keep);
+                        else ctx.startService(keep);
+                    } catch (Throwable ignored) {}
+                }
                 JSObject r = new JSObject();
                 r.put("granted", ok);
                 call.resolve(r);

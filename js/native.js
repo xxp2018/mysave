@@ -26,10 +26,32 @@
   var onEvent = null;         // function(type,text,detail)
   var onData = null;          // function(red,blue,time)
 
+  // Capacitor 6 原生桥只注入 window.Capacitor.isNativePlatform/nativePromise/addListener 等底层方法，
+  // registerPlugin() 由 @capacitor/core 这个 JS 包提供，本项目是纯 <script> 标签未加载该包，
+  // 因此不能直接 registerPlugin，改用原生注入的 nativePromise / addListener 直接按插件名调用。
+  var PLUGIN = 'ScreenCapture';
+
+  function call(method, options) {
+    if (!isNative || !C || typeof C.nativePromise !== 'function') {
+      return Promise.reject(new Error('原生桥不可用'));
+    }
+    return C.nativePromise(PLUGIN, method, options || {});
+  }
+
   function getPlugin() {
-    if (!isNative || !C) return null;
+    if (!isNative || !C || typeof C.nativePromise !== 'function') return null;
     if (!plugin) {
-      try { plugin = C.registerPlugin('ScreenCapture'); } catch (e) { plugin = null; }
+      plugin = {
+        requestPermission: function () { return call('requestPermission', {}); },
+        selectRegion: function () { return call('selectRegion', {}); },
+        startCapture: function (o) { return call('startCapture', o || {}); },
+        stopCapture: function () { return call('stopCapture', {}); },
+        getStatus: function () { return call('getStatus', {}); },
+        addListener: function (eventName, cb) {
+          if (!C || typeof C.addListener !== 'function') return null;
+          return C.addListener(PLUGIN, eventName, cb);
+        }
+      };
     }
     return plugin;
   }
@@ -62,11 +84,13 @@
     }).catch(function () { return false; });
   }
 
-  /** 抓取当前真实屏幕并打开系统级选区界面，返回归一化 region 对象 */
-  function selectRegion() {
+  /** 抓取真实屏幕并打开系统级选区界面，返回归一化 region 对象。
+   *  delayMs：延迟抓帧毫秒数，给用户时间切到目标软件显示数字（原生侧计时，后台有效）。 */
+  function selectRegion(opts) {
     var p = getPlugin();
     if (!p) return Promise.reject(new Error('原生插件不可用'));
-    return p.selectRegion().then(function (r) {
+    opts = opts || {};
+    return p.selectRegion({ delayMs: opts.delayMs || 0 }).then(function (r) {
       var s = r && r.region;
       if (!s) throw new Error('选区返回为空');
       var a = String(s).split(',');
