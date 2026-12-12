@@ -229,14 +229,21 @@ final class DigitRecognizer {
     }
 
     /**
-     * 只保留「和最大字高一致」的候选：同一行的数字高度接近，
+     * 只保留「高度和这一行主流字高一致」的候选：同一行的数字高度接近，
      * 而「点」被阈值切出来的碎片高度只有半个字，会在这里被筛掉。
+     *
+     * 用中位数而不是最大高度当基准：宽裁剪会带进大块卡牌图案，
+     * 若按最大高度算，「点」的碎片和数字会被一起误杀。
      */
     private static List<Box> sameLine(List<Box> boxes) {
         if (boxes.isEmpty()) return boxes;
-        int maxH = 0;
-        for (Box b : boxes) if (b.h > maxH) maxH = b.h;
-        int minH = Math.max(7, Math.round(maxH * 0.55f));
+        int n = boxes.size();
+        int[] hs = new int[n];
+        for (int i = 0; i < n; i++) hs[i] = boxes.get(i).h;
+        Arrays.sort(hs);
+        int median = hs[n / 2];
+        int minH = Math.max(7, Math.round(median * 0.50f));
+        int maxH = Math.max(minH + 1, Math.round(median * 2.0f));
         List<Box> out = new ArrayList<>();
         for (Box b : boxes) if (b.h >= minH && b.h <= maxH) out.add(b);
         return out;
