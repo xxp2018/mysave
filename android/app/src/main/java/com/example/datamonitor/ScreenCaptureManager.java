@@ -5,6 +5,7 @@ import android.content.Intent;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Color;
+import android.graphics.Rect;
 import android.graphics.PixelFormat;
 import android.hardware.display.DisplayManager;
 import android.hardware.display.VirtualDisplay;
@@ -297,8 +298,13 @@ public final class ScreenCaptureManager {
         }
     }
 
+    /** 抓帧预览：用户框了多大就显示多大，零外扩，严格等于选区 */
+    public Bitmap cropExact(Bitmap frame, double[] region) {
+        return cropWith(frame, region, 0f, 0f);
+    }
+
     /**
-     * 按归一化选区裁剪（变化检测用），只在选区外扩一点点：上下 35% 高、左右 5% 宽。
+     * 变化检测用：上下 35% 高、左右 5% 宽。
      * 范围越贴近用户框的区域，画面变化的判定越灵敏。
      */
     public Bitmap crop(Bitmap frame, double[] region) {
@@ -307,25 +313,41 @@ public final class ScreenCaptureManager {
 
     /**
      * 识别专用裁剪：上下各外扩 85% 高（整块高度约选区的 2.7 倍）、左右 10%。
-     *
-     * 用户的选区往往只有屏幕高度的 3%（约 70px），而数字本身有 60~70px 高——
-     * 只外扩 35% 时数字的底部仍被切掉，「0」缺了下半截就会被认成「7」。
-     * 这一版把裁剪范围上下都翻倍，保证整个字形都在图里；变化检测仍用上面的窄裁剪。
+     * 选区常常只有屏幕高度的 3%（约 70px），只外扩 35% 时数字底部仍被切掉。
+     * 注意：这只是给 OCR 的「上下文」，界面预览永远用 cropExact()，不会变大。
      */
     public Bitmap cropForRecognize(Bitmap frame, double[] region) {
         return cropWith(frame, region, 0.10f, 0.85f);
     }
 
+    /** 用户框选区域在「识别宽裁剪」里的相对位置，供 ML Kit 只在框内找数字 */
+    public Rect exactRectInWide(double[] region, int frameW, int frameH) {
+        Rect wide = cropRect(frameW, frameH, region, 0.10f, 0.85f);
+        Rect exact = cropRect(frameW, frameH, region, 0f, 0f);
+        if (wide == null || exact == null) return null;
+        Rect rel = new Rect(exact.left - wide.left, exact.top - wide.top,
+                exact.right - wide.left, exact.bottom - wide.top);
+        if (!rel.intersect(0, 0, wide.width(), wide.height())) return null;
+        return rel;
+    }
+
     private Bitmap cropWith(Bitmap frame, double[] region, float padXf, float padYf) {
-        if (frame == null || region == null || region.length < 4) return null;
-        int fw = frame.getWidth(), fh = frame.getHeight();
+        if (frame == null) return null;
+        Rect r = cropRect(frame.getWidth(), frame.getHeight(), region, padXf, padYf);
+        if (r == null) return null;
+        try { return Bitmap.createBitmap(frame, r.left, r.top, r.width(), r.height()); }
+        catch (Throwable t) { return null; }
+    }
+
+    private Rect cropRect(int fw, int fh, double[] region, float padXf, float padYf) {
+        if (region == null || region.length < 4) return null;
         int x = (int) Math.round(region[0] * fw);
         int y = (int) Math.round(region[1] * fh);
         int w = Math.max(1, (int) Math.round(region[2] * fw));
         int h = Math.max(1, (int) Math.round(region[3] * fh));
 
-        int padX = Math.max(3, Math.round(w * padXf));
-        int padY = Math.max(3, Math.round(h * padYf));
+        int padX = padXf <= 0 ? 0 : Math.max(3, Math.round(w * padXf));
+        int padY = padYf <= 0 ? 0 : Math.max(3, Math.round(h * padYf));
         x -= padX;
         y -= padY;
         w += padX * 2;
@@ -336,7 +358,7 @@ public final class ScreenCaptureManager {
         w = Math.min(w, fw - x);
         h = Math.min(h, fh - y);
         if (w < 2 || h < 2) return null;
-        try { return Bitmap.createBitmap(frame, x, y, w, h); } catch (Throwable t) { return null; }
+        return new Rect(x, y, x + w, y + h);
     }
 
     public void resetBaseline() {
@@ -420,35 +442,90 @@ public final class ScreenCaptureManager {
     }
 
     /**
-     * 单区离线识别：每个选区只认一个数字。idx 0=蓝（左框），1=红（右框）。
-     * 返回 -1 表示失败，调用方保留该选区原基准图等待下次变化重试。
+     * 单区识别（两层机制）：
+     *   第一层：ML Kit 本地 OCR 读数字；
+     *   第二层：同一帧换三种预处理各读一次，三次结果完全一致才算稳定；
+     *           出现 2/8/2 这类不一致，判定「需复核」，本帧不写入数据。
+     * ML Kit 引擎不可用时退化为 Tesseract 三次校验，规则相同。
+     * idx 0=蓝（左框），1=红（右框）；-1 表示失败。
      */
-    public int recognizeDigit(Bitmap crop, int idx) {
-        if (crop == null || appCtx == null) return -1;
+    public int recognizeDigit(Bitmap crop, Rect exact, int idx) {
         String name = idx == 0 ? "蓝" : "红";
-        TessBaseAPI api = getTess(appCtx);
-        if (api == null) { detectNote[idx] = "OCR 引擎未就绪"; return -1; }
-        try {
-            DigitRecognizer.SingleResult r = DigitRecognizer.recognizeDigit(api, crop);
-            if (r == null) {
-                detectNote[idx] = name + "：未识别到数字（选区可能未覆盖完整数字或对比度不足）";
-                return -1;
+        if (crop == null) { detectNote[idx] = name + "：裁剪失败"; return -1; }
+        if (exact == null) exact = new Rect(0, 0, crop.getWidth(), crop.getHeight());
+
+        if (MlKitDigitRecognizer.available()) {
+            MlKitDigitRecognizer.Variant v0 = MlKitDigitRecognizer.original(crop, exact);
+            MlKitDigitRecognizer.Variant v1 = MlKitDigitRecognizer.contrast(crop, exact);
+            MlKitDigitRecognizer.Variant v2 = MlKitDigitRecognizer.upscaled(crop, exact, 1.6f);
+            int[] trio = new int[]{-1, -1, -1};
+            try {
+                trio[0] = MlKitDigitRecognizer.read(v0);
+                trio[1] = MlKitDigitRecognizer.read(v1);
+                trio[2] = MlKitDigitRecognizer.read(v2);
+            } catch (Throwable t) {
+                detectNote[idx] = name + "：ML Kit 异常 " + describe(t);
+            } finally {
+                recycleVariant(v1, crop);
+                recycleVariant(v2, crop);
             }
-            detectNote[idx] = name + " " + r.digit + " · 置信 " + r.confidence + " · " + r.via;
-            return r.digit;
-        } catch (Throwable t) {
-            detectNote[idx] = name + "：离线识别异常：" + describe(t);
+            if (trio[0] >= 0 && trio[0] == trio[1] && trio[1] == trio[2]) {
+                detectNote[idx] = name + " " + trio[0] + " · 三次校验一致";
+                return trio[0];
+            }
+            detectNote[idx] = name + "：" + fmtTrio(trio) + " · 需复核";
             return -1;
+        }
+
+        // 兜底：ML Kit 引擎不可用时，Tesseract 也按三次一致性校验
+        TessBaseAPI api = appCtx == null ? null : getTess(appCtx);
+        if (api == null) { detectNote[idx] = "OCR 引擎未就绪"; return -1; }
+        MlKitDigitRecognizer.Variant[] vs = new MlKitDigitRecognizer.Variant[]{
+                MlKitDigitRecognizer.original(crop, exact),
+                MlKitDigitRecognizer.contrast(crop, exact),
+                MlKitDigitRecognizer.upscaled(crop, exact, 1.5f)
+        };
+        int[] trio = new int[]{-1, -1, -1};
+        try {
+            for (int i = 0; i < vs.length; i++) {
+                DigitRecognizer.SingleResult r = DigitRecognizer.recognizeDigit(api, vs[i].bmp);
+                if (r != null) trio[i] = r.digit;
+            }
+        } catch (Throwable t) {
+            detectNote[idx] = name + "：离线识别异常 " + describe(t);
         } finally {
+            for (int i = 1; i < vs.length; i++) recycleVariant(vs[i], crop);
             try { api.clear(); } catch (Throwable ignored) {}
         }
+        if (trio[0] >= 0 && trio[0] == trio[1] && trio[1] == trio[2]) {
+            detectNote[idx] = name + " " + trio[0] + " · 三次校验一致 (Tesseract)";
+            return trio[0];
+        }
+        detectNote[idx] = name + "：" + fmtTrio(trio) + " · 需复核";
+        return -1;
+    }
+
+    /** original() 借用的是传入的 bitmap，只有我们自己新建的变体才回收 */
+    private static void recycleVariant(MlKitDigitRecognizer.Variant v, Bitmap borrowed) {
+        if (v != null && v.bmp != null && v.bmp != borrowed) {
+            try { v.bmp.recycle(); } catch (Throwable ignored) {}
+        }
+    }
+
+    private static String fmtTrio(int[] trio) {
+        StringBuilder sb = new StringBuilder("三次结果 ");
+        for (int i = 0; i < trio.length; i++) {
+            if (i > 0) sb.append('/');
+            sb.append(trio[i] < 0 ? "?" : String.valueOf(trio[i]));
+        }
+        return sb.toString();
     }
 
 
     /**
      * 单个采集周期（在服务线程调用）。
      * 双选区：0=蓝（左框）、1=红（右框）。每帧各做一次变化检测与识别，
-     * 只有两个选区都拿到有效数字、且本次至少有一边变化时，才回传一条记录。
+     * 只有「本帧两个选区都通过三次校验」才回传一条记录；任一边失败或没变化都不写。
      */
     public void tick(double[][] regions, String algo, String endpoint, Callback cb) {
         if (!isReady() || regions == null || regions.length < 2) return;
@@ -456,54 +533,51 @@ public final class ScreenCaptureManager {
         if (frame == null) return;
         if (cb != null) cb.onEvent("frame", "抓帧成功", frame.getWidth() + "×" + frame.getHeight());
 
+        detectNote[0] = "";
+        detectNote[1] = "";
         String[] urls = new String[]{null, null};
         String[] captions = new String[]{"等待抓帧", "等待抓帧"};
+        int[] cycleValue = new int[]{-1, -1};   // 只认本帧结果，绝不沿用上一帧的旧值
         boolean changed = false;
-        boolean ok = true;
 
         for (int i = 0; i < 2; i++) {
             String name = i == 0 ? "蓝" : "红";
+
+            // 抓帧预览：严格等于用户框选的大小，不加任何外扩
+            Bitmap exact = cropExact(frame, regions[i]);
+            urls[i] = previewDataUrl(exact);
+            if (exact != null) try { exact.recycle(); } catch (Throwable ignored) {}
+
             Bitmap narrow = crop(frame, regions[i]);
-            if (narrow == null) {
-                captions[i] = name + "：裁剪失败";
-                ok = false;
-                continue;
-            }
+            if (narrow == null) { captions[i] = name + "：裁剪失败"; continue; }
+
             String[] det = detectChange(narrow, algo, i);
             if (!Boolean.parseBoolean(det[0])) {
-                // 没变化就不认、不更新基准；直接把窄裁剪图显示出来
-                urls[i] = previewDataUrl(narrow);
                 captions[i] = name + "：无变化";
                 try { narrow.recycle(); } catch (Throwable ignored) {}
                 continue;
             }
             changed = true;
             String fp = dHash(narrow);
-            Bitmap target = narrow;
-            boolean recycleTarget = false;
             if (fp.equals(lastFailHash[i])) {
-                // 同一张画面已经失败过就不再重复识别，等画面真正变化
-                captions[i] = name + "：同一画面失败过 · 等变化";
-                ok = false;
-            } else {
-                // 识别专用宽裁剪：上下外扩，防止数字被选区边缘切掉
-                Bitmap wide = cropForRecognize(frame, regions[i]);
-                target = wide != null ? wide : narrow;
-                recycleTarget = target != narrow;
-                int digit = recognizeDigit(target, i);
-                if (digit >= 0) {
-                    lastValue[i] = digit;
-                    lastFailHash[i] = null;
-                    updateBaseline(narrow, algo, i);
-                    captions[i] = name + " " + digit + " · 已识别";
-                } else {
-                    lastFailHash[i] = fp;
-                    ok = false;
-                    captions[i] = name + "：识别失败";
-                }
+                captions[i] = name + "：同一画面需复核 · 等变化";
+                try { narrow.recycle(); } catch (Throwable ignored) {}
+                continue;
             }
-            urls[i] = previewDataUrl(target);
-            if (recycleTarget) try { target.recycle(); } catch (Throwable ignored) {}
+
+            Bitmap wide = cropForRecognize(frame, regions[i]);
+            Rect exactInWide = exactRectInWide(regions[i], frame.getWidth(), frame.getHeight());
+            int digit = recognizeDigit(wide, exactInWide, i);
+            if (digit >= 0) {
+                cycleValue[i] = digit;
+                lastValue[i] = digit;
+                lastFailHash[i] = null;
+                updateBaseline(narrow, algo, i);
+            } else {
+                lastFailHash[i] = fp;
+            }
+            captions[i] = detectNote[i];
+            if (wide != null) try { wide.recycle(); } catch (Throwable ignored) {}
             try { narrow.recycle(); } catch (Throwable ignored) {}
         }
 
@@ -514,36 +588,27 @@ public final class ScreenCaptureManager {
             if (cb != null) cb.onEvent("skip", "两个选区均无变化 · 跳过", "等下一个周期");
             return;
         }
-        if (!ok || lastValue[0] < 0 || lastValue[1] < 0) {
-            if (cb != null) cb.onEvent("fail", "识别失败 · 保留原基准",
+        if (cycleValue[0] < 0 || cycleValue[1] < 0) {
+            if (cb != null) cb.onEvent("fail", "需复核 · 本帧未写入",
                     detectNote[0] + " | " + detectNote[1]);
             return;
         }
         // left=蓝、right=红；回调沿用 red,blue 的顺序
         if (cb != null) {
-            cb.onEvent("ok", "识别成功 · 已保存", "蓝 " + lastValue[0] + " / 红 " + lastValue[1]);
-            cb.onData(lastValue[1], lastValue[0], System.currentTimeMillis());
+            cb.onEvent("ok", "识别成功 · 已保存", "蓝 " + cycleValue[0] + " / 红 " + cycleValue[1] + " · 三次校验一致");
+            cb.onData(cycleValue[1], cycleValue[0], System.currentTimeMillis());
         }
     }
 
-    /** 把当前识别区域压成小尺寸 JPEG 的 dataURL，供界面每帧实时预览（约 10–30KB） */
+    /** 把「与选区等大」的原图压成 JPEG dataURL 供界面实时预览，不做任何缩放/外扩 */
     private String previewDataUrl(Bitmap src) {
         if (src == null) return null;
-        Bitmap scaled = null;
         try {
-            int maxW = 640;
-            if (src.getWidth() > maxW) {
-                int h = Math.max(1, Math.round(src.getHeight() * maxW / (float) src.getWidth()));
-                scaled = Bitmap.createScaledBitmap(src, maxW, h, true);
-            }
-            Bitmap target = scaled != null ? scaled : src;
             ByteArrayOutputStream bos = new ByteArrayOutputStream();
-            target.compress(Bitmap.CompressFormat.JPEG, 75, bos);
+            src.compress(Bitmap.CompressFormat.JPEG, 82, bos);
             return "data:image/jpeg;base64," + Base64.encodeToString(bos.toByteArray(), Base64.NO_WRAP);
         } catch (Throwable t) {
             return null;
-        } finally {
-            if (scaled != null) try { scaled.recycle(); } catch (Throwable ignored) {}
         }
     }
 }
