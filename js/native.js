@@ -5,8 +5,8 @@
  *
  * 原生插件 ScreenCapture 暴露：
  *   requestPermission()          {granted}
- *   selectRegion()               {region:"x,y,w,h"}   —— 抓真实屏幕 + 系统级选区
- *   startCapture({region, intervalMs, algo, ocrEndpoint})
+ *   selectRegion()               {blue:{x,y,w,h}, red:{x,y,w,h}} —— 一次框两个区
+ *   startCapture({blueRegion, redRegion, intervalMs, algo})
  *   stopCapture()
  *   getStatus()                  {ready, running}
  * 事件：
@@ -26,6 +26,7 @@
   var onEvent = null;         // function(type,text,detail)
   var onData = null;          // function(red,blue,time)
   var onPreview = null;       // function(dataUrl,caption)
+  var onPreviewPair = null;   // function(blueUrl,redUrl,blueCaption,redCaption)
 
   // Capacitor 6 原生桥只注入 window.Capacitor.isNativePlatform/nativePromise/addListener 等底层方法，
   // registerPlugin() 由 @capacitor/core 这个 JS 包提供，本项目是纯 <script> 标签未加载该包，
@@ -62,6 +63,7 @@
     onEvent = opts.onEvent || null;
     onData = opts.onData || null;
     onPreview = opts.onPreview || null;
+    onPreviewPair = opts.onPreviewPair || null;
     if (!isNative) return;
     var p = getPlugin();
     if (!p) return;
@@ -76,6 +78,9 @@
       });
       p.addListener('capturePreview', function (d) {
         if (onPreview) onPreview(d.image, d.caption);
+      });
+      p.addListener('capturePreviewPair', function (d) {
+        if (onPreviewPair) onPreviewPair(d.blue, d.red, d.blueCaption, d.redCaption);
       });
     } catch (e) {}
   }
@@ -95,7 +100,16 @@
     });
   }
 
-  /** 抓取真实屏幕并打开系统级选区界面，返回归一化 region 对象。
+  /** 解析 "x,y,w,h"；原生返回 "x,y,w,h;x,y,w,h"（蓝;红） */
+  function parseRect(s) {
+    var a = String(s || '').split(',');
+    if (a.length < 4) return null;
+    var r = { x: +a[0], y: +a[1], w: +a[2], h: +a[3] };
+    if (!isFinite(r.x) || !isFinite(r.y) || !isFinite(r.w) || !isFinite(r.h)) return null;
+    return r;
+  }
+
+  /** 抓取真实屏幕并打开系统级双选区界面，返回 {blue, red} 两个归一化矩形。
    *  delayMs：延迟抓帧毫秒数，给用户时间切到目标软件显示数字（原生侧计时，后台有效）。 */
   function selectRegion(opts) {
     var p = getPlugin();
@@ -104,9 +118,11 @@
     return p.selectRegion({ delayMs: opts.delayMs || 0 }).then(function (r) {
       var s = r && r.region;
       if (!s) throw new Error('选区返回为空');
-      var a = String(s).split(',');
-      if (a.length < 4) throw new Error('选区格式错误');
-      return { x: +a[0], y: +a[1], w: +a[2], h: +a[3] };
+      var parts = String(s).split(';');
+      if (parts.length < 2) throw new Error('需要蓝、红两个选区');
+      var blue = parseRect(parts[0]), red = parseRect(parts[1]);
+      if (!blue || !red) throw new Error('选区格式错误');
+      return { blue: blue, red: red };
     });
   }
 
@@ -115,9 +131,13 @@
     var p = getPlugin();
     if (!p) return Promise.reject(new Error('原生插件不可用'));
     opts = opts || {};
-    var region = opts.region || {};
+    function fmt(r) {
+      r = r || {};
+      return [r.x || 0, r.y || 0, r.w || 0, r.h || 0].join(',');
+    }
     return p.startCapture({
-      region: [region.x, region.y, region.w, region.h].join(','),
+      blueRegion: fmt(opts.blueRegion),
+      redRegion: fmt(opts.redRegion),
       intervalMs: opts.intervalMs || 10000,
       algo: opts.algo || 'dhash'
     }).then(function () {

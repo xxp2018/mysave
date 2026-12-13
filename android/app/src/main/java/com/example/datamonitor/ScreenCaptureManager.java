@@ -64,13 +64,15 @@ public final class ScreenCaptureManager {
         return (t == null ? "UnknownError" : t.getClass().getSimpleName()) + (m != null ? ": " + m : "");
     }
 
-    // 内存基准（不落盘）：dHash 字符串 或 像素灰度数组
-    private String baselineHash;
-    private byte[] baselinePixels;
+    // 内存基准（不落盘）：两个选区各自一套。索引 0=蓝（左框），1=红（右框）
+    private final String[] baselineHash = new String[2];
+    private final byte[][] baselinePixels = new byte[2][];
     /** 上一次识别失败的画面指纹：同一张图不再重复识别，避免「一直失败」的循环 */
-    private volatile String lastFailHash;
+    private final String[] lastFailHash = new String[2];
     /** 最近一次识别过程说明，用于界面展示与排障 */
-    private volatile String detectNote = "";
+    private final String[] detectNote = new String[]{"", ""};
+    /** 两个选区最后一次成功识别出的数字；只有两边都有值才写入一条记录 */
+    private final int[] lastValue = new int[]{-1, -1};
     private static final int DHASH_W = 9, DHASH_H = 8;
     private static final int PIXEL_SIZE = 32;
     private static final float PIXEL_THRESHOLD = 10f;
@@ -80,6 +82,8 @@ public final class ScreenCaptureManager {
         void onData(int red, int blue, long timeMs);
         /** 每帧裁剪出的识别区域实拍（data:image/jpeg;base64,...），用于界面实时预览 */
         void onPreview(String dataUrl, String caption);
+        /** 双选区每帧实拍：蓝框、红框各一张，界面左右并排显示 */
+        void onPreviewPair(String blueUrl, String redUrl, String blueCaption, String redCaption);
     }
 
     /** Android 14 起授权 Intent（token）一次性有效，暂存后由前台服务在 startForeground 之后消费。 */
@@ -336,31 +340,35 @@ public final class ScreenCaptureManager {
     }
 
     public void resetBaseline() {
-        baselineHash = null;
-        baselinePixels = null;
-        lastFailHash = null;
+        for (int i = 0; i < 2; i++) {
+            baselineHash[i] = null;
+            baselinePixels[i] = null;
+            lastFailHash[i] = null;
+            detectNote[i] = "";
+            lastValue[i] = -1;
+        }
     }
 
-    /** 与基准比较；只读，绝不修改基准。首帧无基准视为变化。 */
-    public String[] detectChange(Bitmap crop, String algo) {
+    /** 与指定选区（0=蓝, 1=红）的基准比较；只读，绝不修改基准。首帧无基准视为变化。 */
+    public String[] detectChange(Bitmap crop, String algo, int idx) {
         if (crop == null) return new String[]{"false", "无图像"};
         if ("pixel".equals(algo)) {
             byte[] fp = grayscale(crop, PIXEL_SIZE, PIXEL_SIZE);
-            if (baselinePixels == null) return new String[]{"true", "首帧无基准", "first"};
-            double diff = meanAbsDiff(baselinePixels, fp);
+            if (baselinePixels[idx] == null) return new String[]{"true", "首帧无基准", "first"};
+            double diff = meanAbsDiff(baselinePixels[idx], fp);
             return new String[]{String.valueOf(diff > PIXEL_THRESHOLD), "平均像素差 " + String.format("%.1f", diff)};
         }
         String h = dHash(crop);
-        if (baselineHash == null) return new String[]{"true", "首帧无基准", "first"};
-        int dist = hamming(baselineHash, h);
+        if (baselineHash[idx] == null) return new String[]{"true", "首帧无基准", "first"};
+        int dist = hamming(baselineHash[idx], h);
         return new String[]{String.valueOf(dist > 2), "汉明距离 " + dist};
     }
 
     /** 只在 OCR 成功后调用 */
-    public void updateBaseline(Bitmap crop, String algo) {
+    public void updateBaseline(Bitmap crop, String algo, int idx) {
         if (crop == null) return;
-        if ("pixel".equals(algo)) baselinePixels = grayscale(crop, PIXEL_SIZE, PIXEL_SIZE);
-        else baselineHash = dHash(crop);
+        if ("pixel".equals(algo)) baselinePixels[idx] = grayscale(crop, PIXEL_SIZE, PIXEL_SIZE);
+        else baselineHash[idx] = dHash(crop);
     }
 
     private byte[] grayscale(Bitmap src, int w, int h) {
@@ -412,95 +420,110 @@ public final class ScreenCaptureManager {
     }
 
     /**
-     * 真机离线识别：交给 DigitRecognizer 做「二值化 → 切字 → 单字识别 → 整行兜底」。
-     * 约定：左侧数字=蓝，右侧数字=红。
-     * 返回 {red, blue}；未稳定识别出两个数字时返回 null，由调用方保留基准图等待重试。
+     * 单区离线识别：每个选区只认一个数字。idx 0=蓝（左框），1=红（右框）。
+     * 返回 -1 表示失败，调用方保留该选区原基准图等待下次变化重试。
      */
-    public int[] recognize(Bitmap crop, String endpoint) {
-        if (crop == null || appCtx == null) return null;
+    public int recognizeDigit(Bitmap crop, int idx) {
+        if (crop == null || appCtx == null) return -1;
+        String name = idx == 0 ? "蓝" : "红";
         TessBaseAPI api = getTess(appCtx);
-        if (api == null) return null;
+        if (api == null) { detectNote[idx] = "OCR 引擎未就绪"; return -1; }
         try {
-            DigitRecognizer.Result r = DigitRecognizer.recognize(api, crop);
+            DigitRecognizer.SingleResult r = DigitRecognizer.recognizeDigit(api, crop);
             if (r == null) {
-                detectNote = "未识别到两个数字（选区可能未覆盖完整数字或对比度不足）";
-                return null;
+                detectNote[idx] = name + "：未识别到数字（选区可能未覆盖完整数字或对比度不足）";
+                return -1;
             }
-            detectNote = "蓝 " + r.blue + " / 红 " + r.red + " · 置信 " + r.confidence + " · " + r.via;
-            return new int[]{r.red, r.blue};
+            detectNote[idx] = name + " " + r.digit + " · 置信 " + r.confidence + " · " + r.via;
+            return r.digit;
         } catch (Throwable t) {
-            detectNote = "离线识别异常：" + describe(t);
-            return null;
+            detectNote[idx] = name + "：离线识别异常：" + describe(t);
+            return -1;
         } finally {
             try { api.clear(); } catch (Throwable ignored) {}
         }
     }
 
 
-    /** 单个采集周期（在服务线程调用） */
-    public void tick(double[] region, String algo, String endpoint, Callback cb) {
-        if (!isReady()) return;
+    /**
+     * 单个采集周期（在服务线程调用）。
+     * 双选区：0=蓝（左框）、1=红（右框）。每帧各做一次变化检测与识别，
+     * 只有两个选区都拿到有效数字、且本次至少有一边变化时，才回传一条记录。
+     */
+    public void tick(double[][] regions, String algo, String endpoint, Callback cb) {
+        if (!isReady() || regions == null || regions.length < 2) return;
         Bitmap frame = grabFrame();
         if (frame == null) return;
         if (cb != null) cb.onEvent("frame", "抓帧成功", frame.getWidth() + "×" + frame.getHeight());
-        // 窄裁剪：只用来判断画面有没有变化，范围贴近用户框的选区，最灵敏
-        Bitmap crop = crop(frame, region);
-        if (crop == null) {
-            try { frame.recycle(); } catch (Throwable ignored) {}
-            return;
-        }
 
-        String[] det = detectChange(crop, algo);
-        if (!Boolean.parseBoolean(det[0])) {
-            if (cb != null) {
-                cb.onEvent("skip", "画面无变化 · 跳过", det.length > 1 ? det[1] : "");
-                cb.onPreview(previewDataUrl(crop), "画面无变化");
+        String[] urls = new String[]{null, null};
+        String[] captions = new String[]{"等待抓帧", "等待抓帧"};
+        boolean changed = false;
+        boolean ok = true;
+
+        for (int i = 0; i < 2; i++) {
+            String name = i == 0 ? "蓝" : "红";
+            Bitmap narrow = crop(frame, regions[i]);
+            if (narrow == null) {
+                captions[i] = name + "：裁剪失败";
+                ok = false;
+                continue;
             }
-            try { crop.recycle(); } catch (Throwable ignored) {}
-            try { frame.recycle(); } catch (Throwable ignored) {}
-            return;
-        }
-
-        // 同一张画面识别失败过就不再反复识别：等画面真正变化后再重试。
-        // 否则会每 10 秒对同一张图重复失败，日志刷屏且永远恢复不了。
-        String fp = dHash(crop);
-        if (fp.equals(lastFailHash)) {
-            if (cb != null) {
-                cb.onEvent("skip", "同一画面识别失败过 · 等待画面变化", detectNote);
-                cb.onPreview(previewDataUrl(crop), "识别失败 · 等待画面变化");
+            String[] det = detectChange(narrow, algo, i);
+            if (!Boolean.parseBoolean(det[0])) {
+                // 没变化就不认、不更新基准；直接把窄裁剪图显示出来
+                urls[i] = previewDataUrl(narrow);
+                captions[i] = name + "：无变化";
+                try { narrow.recycle(); } catch (Throwable ignored) {}
+                continue;
             }
-            try { crop.recycle(); } catch (Throwable ignored) {}
-            try { frame.recycle(); } catch (Throwable ignored) {}
-            return;
+            changed = true;
+            String fp = dHash(narrow);
+            Bitmap target = narrow;
+            boolean recycleTarget = false;
+            if (fp.equals(lastFailHash[i])) {
+                // 同一张画面已经失败过就不再重复识别，等画面真正变化
+                captions[i] = name + "：同一画面失败过 · 等变化";
+                ok = false;
+            } else {
+                // 识别专用宽裁剪：上下外扩，防止数字被选区边缘切掉
+                Bitmap wide = cropForRecognize(frame, regions[i]);
+                target = wide != null ? wide : narrow;
+                recycleTarget = target != narrow;
+                int digit = recognizeDigit(target, i);
+                if (digit >= 0) {
+                    lastValue[i] = digit;
+                    lastFailHash[i] = null;
+                    updateBaseline(narrow, algo, i);
+                    captions[i] = name + " " + digit + " · 已识别";
+                } else {
+                    lastFailHash[i] = fp;
+                    ok = false;
+                    captions[i] = name + "：识别失败";
+                }
+            }
+            urls[i] = previewDataUrl(target);
+            if (recycleTarget) try { target.recycle(); } catch (Throwable ignored) {}
+            try { narrow.recycle(); } catch (Throwable ignored) {}
         }
 
-        // 宽裁剪：识别用。上下各外扩一整个选区高度，保证数字不会被选区边缘切掉
-        Bitmap wide = cropForRecognize(frame, region);
         try { frame.recycle(); } catch (Throwable ignored) {}
-        Bitmap target = wide != null ? wide : crop;
+        if (cb != null) cb.onPreviewPair(urls[0], urls[1], captions[0], captions[1]);
 
-        int[] nums = recognize(target, endpoint);
-        if (nums == null) {
-            // 识别失败：保留原基准，不阻塞；记下这张图，避免对同一画面反复失败
-            lastFailHash = fp;
-            if (cb != null) {
-                cb.onEvent("fail", "识别失败 · 保留基准图", detectNote);
-                cb.onPreview(previewDataUrl(target), "识别失败");
-            }
-            if (target != crop) try { target.recycle(); } catch (Throwable ignored) {}
-            try { crop.recycle(); } catch (Throwable ignored) {}
+        if (!changed) {
+            if (cb != null) cb.onEvent("skip", "两个选区均无变化 · 跳过", "等下一个周期");
             return;
         }
-
-        lastFailHash = null;
-        updateBaseline(crop, algo);
-        if (cb != null) {
-            cb.onEvent("ok", "识别成功 · 已保存", detectNote);
-            cb.onPreview(previewDataUrl(target), "蓝 " + nums[1] + " · 红 " + nums[0]);
-            cb.onData(nums[0], nums[1], System.currentTimeMillis());
+        if (!ok || lastValue[0] < 0 || lastValue[1] < 0) {
+            if (cb != null) cb.onEvent("fail", "识别失败 · 保留原基准",
+                    detectNote[0] + " | " + detectNote[1]);
+            return;
         }
-        if (target != crop) try { target.recycle(); } catch (Throwable ignored) {}
-        try { crop.recycle(); } catch (Throwable ignored) {}
+        // left=蓝、right=红；回调沿用 red,blue 的顺序
+        if (cb != null) {
+            cb.onEvent("ok", "识别成功 · 已保存", "蓝 " + lastValue[0] + " / 红 " + lastValue[1]);
+            cb.onData(lastValue[1], lastValue[0], System.currentTimeMillis());
+        }
     }
 
     /** 把当前识别区域压成小尺寸 JPEG 的 dataURL，供界面每帧实时预览（约 10–30KB） */

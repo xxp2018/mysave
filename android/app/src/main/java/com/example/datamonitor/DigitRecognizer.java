@@ -56,6 +56,16 @@ final class DigitRecognizer {
         }
     }
 
+    /** 单区模式：每个选区只识别一个数字（左框=蓝、右框=红） */
+    static final class SingleResult {
+        final int digit;
+        final int confidence;
+        final String via;
+        SingleResult(int digit, int confidence, String via) {
+            this.digit = digit; this.confidence = confidence; this.via = via;
+        }
+    }
+
     /** 单个字的识别结果（多组投票 + 孔洞结构） */
     private static final class GlyphRead {
         int digit = -1;
@@ -103,6 +113,101 @@ final class DigitRecognizer {
             return lineFallback(api, g, ink, W, H);
         } finally {
             if (working != crop) try { working.recycle(); } catch (Throwable ignored) {}
+        }
+    }
+
+    /**
+     * 单区识别：一个选区里只有一个数字（另一个数字在另一个选区里）。
+     * 因此不做「配对」，只在候选字里挑置信度最高的一个，再与整图兜底比较。
+     */
+    static SingleResult recognizeDigit(TessBaseAPI api, Bitmap crop) {
+        if (api == null || crop == null) return null;
+        int W = crop.getWidth(), H = crop.getHeight();
+        if (W < 8 || H < 6) return null;
+
+        Bitmap working = crop;
+        try {
+            long px = (long) W * H;
+            if (px > 1200000L) {
+                float s = (float) Math.sqrt(1200000.0 / px);
+                int nw = Math.max(8, Math.round(W * s));
+                int nh = Math.max(6, Math.round(H * s));
+                working = Bitmap.createScaledBitmap(crop, nw, nh, true);
+                W = nw; H = nh;
+            }
+            Gray g = Gray.from(working);
+            if (g == null) return null;
+
+            boolean[] ink = localInk(g);
+            SingleResult best = null;
+            if (ink != null) {
+                List<Box> boxes = sameLine(components(ink, W, H));
+                if (boxes.size() < 1) {
+                    boolean[] fat = dilate(ink, W, H);
+                    List<Box> more = sameLine(components(fat, W, H));
+                    if (more.size() > boxes.size()) { ink = fat; boxes = more; }
+                }
+                if (!boxes.isEmpty()) {
+                    // 先用轻量变体筛出最像数字的 3 个候选，再用完整变体集精认
+                    List<Box> top = new ArrayList<>();
+                    for (Box b : boxes) {
+                        GlyphRead r = readBox(api, ink, W, H, b, false);
+                        if (r.digit < 0) continue;
+                        b.digit = r.digit;
+                        b.conf = r.conf;
+                        top.add(b);
+                    }
+                    Collections.sort(top, new Comparator<Box>() {
+                        @Override public int compare(Box a, Box b) { return b.conf - a.conf; }
+                    });
+                    int limit = Math.min(top.size(), 3);
+                    for (int i = 0; i < limit; i++) {
+                        Box b = top.get(i);
+                        GlyphRead r = readBox(api, ink, W, H, b, true);
+                        if (r.digit < 0) continue;
+                        if (best == null || r.conf > best.confidence) {
+                            best = new SingleResult(r.digit, r.conf, "单区切字");
+                        }
+                    }
+                    if (best != null && best.confidence >= CONF_ACCEPT) return best;
+                }
+            }
+
+            // 兜底：整图（局部阈值 / 亮字 / 暗字）放大后按单字/单词模式认一次
+            List<boolean[]> masks = new ArrayList<>();
+            if (ink != null) masks.add(ink);
+            int t = otsu(g.v);
+            boolean[] light = new boolean[g.v.length], dark = new boolean[g.v.length];
+            for (int i = 0; i < g.v.length; i++) {
+                light[i] = g.v[i] > t;
+                dark[i] = g.v[i] <= t;
+            }
+            masks.add(light);
+            masks.add(dark);
+            for (boolean[] m : masks) {
+                for (int psm : new int[]{TessBaseAPI.PageSegMode.PSM_SINGLE_CHAR,
+                        TessBaseAPI.PageSegMode.PSM_SINGLE_WORD}) {
+                    int[] r = ocrWhole(api, m, W, H, psm);
+                    if (r == null || r[1] < 45) continue;
+                    if (best == null || r[1] > best.confidence) {
+                        best = new SingleResult(r[0], r[1], "单区整图兜底");
+                    }
+                }
+            }
+            return best;
+        } finally {
+            if (working != crop) try { working.recycle(); } catch (Throwable ignored) {}
+        }
+    }
+
+    /** 把整张掩膜当成「一个字」放大后交给 Tesseract */
+    private static int[] ocrWhole(TessBaseAPI api, boolean[] mask, int W, int H, int psm) {
+        Bitmap bmp = buildCanvas(mask, W, H, new Box(0, 0, W, H, 0), 2, false, 100);
+        if (bmp == null) return null;
+        try {
+            return ocrOne(api, bmp, psm);
+        } finally {
+            try { bmp.recycle(); } catch (Throwable ignored) {}
         }
     }
 

@@ -17,8 +17,8 @@ import com.getcapacitor.annotation.CapacitorPlugin;
  *
  * JS 接口：
  *   requestPermission()          -> { granted:boolean }   请求 MediaProjection 屏幕采集授权
- *   selectRegion()               -> { region:"x,y,w,h" }  抓取当前整屏并打开系统级选区
- *   startCapture(options)        -> 启动前台服务轮询采集（region, intervalMs, algo, ocrEndpoint）
+ *   selectRegion()               -> { region:"x,y,w,h;x,y,w,h" }  一次框两个区（蓝;红）
+ *   startCapture(options)        -> 启动前台服务轮询采集（blueRegion, redRegion, intervalMs, algo）
  *   stopCapture()                -> 停止采集服务
  *   getStatus()                  -> { ready, running }
  *
@@ -90,6 +90,19 @@ public class ScreenCapturePlugin extends Plugin {
         p.notifyListeners("capturePreview", o, true);
     }
 
+    /** 双选区每帧实拍：蓝、红两张图一次回传，界面左右并排显示 */
+    public static void emitPreviewPair(String blueUrl, String redUrl,
+                                       String blueCaption, String redCaption) {
+        ScreenCapturePlugin p = current;
+        if (p == null) return;
+        JSObject o = new JSObject();
+        o.put("blue", blueUrl == null ? "" : blueUrl);
+        o.put("red", redUrl == null ? "" : redUrl);
+        o.put("blueCaption", blueCaption == null ? "" : blueCaption);
+        o.put("redCaption", redCaption == null ? "" : redCaption);
+        p.notifyListeners("capturePreviewPair", o, true);
+    }
+
     @PluginMethod
     public void requestPermission(PluginCall call) {
         // 已经授权过则直接返回，避免重复弹系统授权框
@@ -156,9 +169,14 @@ public class ScreenCapturePlugin extends Plugin {
             call.reject("尚未获得屏幕采集权限");
             return;
         }
-        String rs = call.getString("region");
-        if (rs == null) { call.reject("缺少选区参数"); return; }
-        if (parseRegion(rs) == null) { call.reject("选区参数格式错误"); return; }
+        String blue = call.getString("blueRegion");
+        String red = call.getString("redRegion");
+        if (blue == null || red == null) { call.reject("缺少选区参数（需要蓝、红两个选区）"); return; }
+        if (parseRegion(blue) == null || parseRegion(red) == null) {
+            call.reject("选区参数格式错误");
+            return;
+        }
+        String rs = blue + ";" + red;
 
         String algo = call.getString("algo", "dhash");
         String endpoint = call.getString("ocrEndpoint", "");
@@ -205,6 +223,7 @@ public class ScreenCapturePlugin extends Plugin {
         call.resolve(r);
     }
 
+    /**  compat: 解析单个 "x,y,w,h" */
     private double[] parseRegion(String s) {
         try {
             String[] p = s.split(",");

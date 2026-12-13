@@ -7,6 +7,7 @@ import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
+import android.graphics.Path;
 import android.graphics.RectF;
 import android.os.Bundle;
 import android.view.Gravity;
@@ -21,10 +22,11 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 
 /**
- * 系统级选区界面。
+ * 系统级双选区界面。
  *
- * 显示由 MediaProjection 抓取的「当前整屏真实画面」Bitmap，用户在其上拖拽矩形，
- * 框住另一个 App 中的数字区域，点「确认选区」后返回归一化坐标（0~1）。
+ * 显示由 MediaProjection 抓取的「当前整屏真实画面」Bitmap，用户在其上拖出两个矩形：
+ *   左框 = 蓝色数字，右框 = 红色数字。
+ * 点「确认两个选区」后返回归一化坐标："x,y,w,h;x,y,w,h"（分号前蓝、分号后红）。
  *
  * 截图是在授予 MediaProjection 权限后由原生服务抓取的真实屏幕帧，
  * 因此画面内容就是用户此刻看到的另一 App 界面，而不是本软件内部画面。
@@ -32,10 +34,14 @@ import android.widget.TextView;
 public class RegionSelectActivity extends Activity {
 
     public static final String EXTRA_FRAME_PATH = "framePath";
-    public static final String EXTRA_RESULT_RECT = "rect"; // "x,y,w,h" 归一化
+    public static final String EXTRA_RESULT_RECT = "rect"; // "x,y,w,h;x,y,w,h" 蓝;红
+
+    private static final int BLUE = 0;
+    private static final int RED = 1;
 
     private Bitmap frameBitmap;
     private SelectionView selectionView;
+    private TextView hint;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -50,7 +56,6 @@ public class RegionSelectActivity extends Activity {
             return;
         }
 
-        // 根布局：帧图 + 选区覆盖层 + 底部操作栏
         FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(Color.BLACK);
 
@@ -64,8 +69,7 @@ public class RegionSelectActivity extends Activity {
         root.addView(selectionView, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
 
-        TextView hint = new TextView(this);
-        hint.setText("真实屏幕已暂停在此帧 · 拖拽框住数字区域（可拖四角微调）");
+        hint = new TextView(this);
         hint.setTextColor(Color.WHITE);
         hint.setTextSize(13);
         hint.setBackgroundColor(Color.parseColor("#CC111827"));
@@ -76,35 +80,61 @@ public class RegionSelectActivity extends Activity {
         hp.topMargin = 48;
         root.addView(hint, hp);
 
-        // 底部操作栏
         LinearLayout bar = new LinearLayout(this);
         bar.setOrientation(LinearLayout.HORIZONTAL);
-        bar.setGravity(Gravity.CENTER);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
         bar.setBackgroundColor(Color.parseColor("#111827"));
-        bar.setPadding(0, 24, 0, 24);
-        Button cancel = new Button(this);
-        cancel.setText("取消");
-        Button confirm = new Button(this);
-        confirm.setText("确认选区");
-        confirm.setBackgroundColor(Color.parseColor("#2F7EF7"));
-        confirm.setTextColor(Color.WHITE);
-        LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(0,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        bp.setMargins(24, 0, 24, 0);
-        bar.addView(cancel, bp);
-        bar.addView(confirm, new LinearLayout.LayoutParams(bp));
+        bar.setPadding(12, 20, 12, 20);
+
+        Button cancel = button("取消", Color.parseColor("#374151"));
+        Button pickBlue = button("重选蓝框", Color.parseColor("#1D4ED8"));
+        Button pickRed = button("重选红框", Color.parseColor("#B91C1C"));
+        Button confirm = button("确认两个选区", Color.parseColor("#2F7EF7"));
+
+        bar.addView(cancel, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 0.75f));
+        bar.addView(pickBlue, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        bar.addView(pickRed, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        bar.addView(confirm, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1.25f));
+
         cancel.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { setResult(RESULT_CANCELED); finish(); }
+        });
+        pickBlue.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { selectionView.setActive(BLUE); }
+        });
+        pickRed.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { selectionView.setActive(RED); }
         });
         confirm.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { confirm(); }
         });
-        FrameLayout.LayoutParams barp = new FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT,
-                Gravity.BOTTOM);
-        root.addView(bar, barp);
 
+        root.addView(bar, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.BOTTOM));
         setContentView(root);
+        updateHint();
+    }
+
+    private Button button(String text, int bg) {
+        Button b = new Button(this);
+        b.setText(text);
+        b.setTextSize(13f);
+        b.setBackgroundColor(bg);
+        b.setTextColor(Color.WHITE);
+        b.setPadding(4, 8, 4, 8);
+        return b;
+    }
+
+    private void updateHint() {
+        if (hint == null || selectionView == null) return;
+        String active = selectionView.active == BLUE ? "蓝（左）" : "红（右）";
+        hint.setText("正在编辑：" + active + " · 在空白处拖拽可重画该框，点框内可移动、拖四角可缩放\n"
+                + "左框识别为蓝，右框识别为红；确认后每帧分别检测、分别识别");
     }
 
     private Bitmap decodeFrame(String path) {
@@ -118,29 +148,39 @@ public class RegionSelectActivity extends Activity {
         }
     }
 
-    /** 覆盖层：暗化遮罩 + 可拖拽选框 + 四角控制点 */
+    /** 覆盖层：双选区暗化 + 可拖拽方框 + 四角控制点 */
     private class SelectionView extends View {
-        private final Paint dim = new Paint();
-        private final Paint box = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint dim = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint bluePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint redPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint corner = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint label = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private RectF imgRect = new RectF();
-        private RectF sel = new RectF();
+        private final RectF imgRect = new RectF();
+        private final RectF[] sel = new RectF[]{new RectF(), new RectF()};
         private RectF downSel;
+        private int active = BLUE;
         private int mode = 0; // 0 none 1 move 2 lt 3 rt 4 lb 5 rb
         private float downX, downY;
-        private static final float HANDLE = 48f;
+        private static final float HANDLE = 44f;
 
         SelectionView(Activity a) {
             super(a);
             dim.setColor(Color.parseColor("#B3000000"));
-            box.setStyle(Paint.Style.STROKE);
-            box.setStrokeWidth(6f);
-            box.setColor(Color.parseColor("#5AA0FF"));
+            dim.setStyle(Paint.Style.FILL);
+            bluePaint.setStyle(Paint.Style.STROKE);
+            bluePaint.setColor(Color.parseColor("#5AA0FF"));
+            redPaint.setStyle(Paint.Style.STROKE);
+            redPaint.setColor(Color.parseColor("#FF6B6B"));
             corner.setStyle(Paint.Style.FILL);
             corner.setColor(Color.WHITE);
             label.setColor(Color.WHITE);
-            label.setTextSize(34f);
+            label.setTextSize(30f);
+        }
+
+        void setActive(int v) {
+            active = v;
+            updateHint();
+            invalidate();
         }
 
         @Override
@@ -151,39 +191,59 @@ public class RegionSelectActivity extends Activity {
             float scale = Math.min(vw / (float) frameBitmap.getWidth(), vh / (float) frameBitmap.getHeight());
             float w = frameBitmap.getWidth() * scale, h = frameBitmap.getHeight() * scale;
             imgRect.set((vw - w) / 2f, (vh - h) / 2f, (vw + w) / 2f, (vh + h) / 2f);
-            if (sel.isEmpty()) {
-                float cx = imgRect.centerX();
-                float cy = imgRect.top + imgRect.height() * 0.40f;
-                float bw = imgRect.width() * 0.60f;
-                float bh = imgRect.height() * 0.18f;
-                sel.set(cx - bw / 2f, cy - bh / 2f, cx + bw / 2f, cy + bh / 2f);
+            if (sel[BLUE].isEmpty()) {
+                // 初始给左右两个默认框，用户直接拖到数字上即可，不必从零画起
+                float y0 = imgRect.top + imgRect.height() * 0.34f;
+                float y1 = imgRect.top + imgRect.height() * 0.56f;
+                float third = imgRect.width() / 3f;
+                sel[BLUE].set(imgRect.left + third * 0.35f, y0,
+                        imgRect.left + third * 1.25f, y1);
+                sel[RED].set(imgRect.left + third * 1.75f, y0,
+                        imgRect.left + third * 2.65f, y1);
+                clamp(sel[BLUE]);
+                clamp(sel[RED]);
             }
         }
 
         @Override
         protected void onDraw(Canvas c) {
             super.onDraw(c);
-            // 四块遮罩，绕开选区
-            c.drawRect(imgRect.left, imgRect.top, imgRect.right, sel.top, dim);
-            c.drawRect(imgRect.left, sel.bottom, imgRect.right, imgRect.bottom, dim);
-            c.drawRect(imgRect.left, sel.top, sel.left, sel.bottom, dim);
-            c.drawRect(sel.right, sel.top, imgRect.right, sel.bottom, dim);
-            c.drawRect(sel, box);
+            // 用 EVEN_ODD 路径一次挖出两个洞，避免多框时四块遮罩互相覆盖
+            Path p = new Path();
+            p.addRect(imgRect, Path.Direction.CW);
+            p.addRect(sel[BLUE], Path.Direction.CW);
+            p.addRect(sel[RED], Path.Direction.CW);
+            p.setFillType(Path.FillType.EVEN_ODD);
+            c.drawPath(p, dim);
+
+            drawBox(c, sel[BLUE], bluePaint, "蓝");
+            drawBox(c, sel[RED], redPaint, "红");
+        }
+
+        private void drawBox(Canvas c, RectF r, Paint paint, String name) {
+            paint.setStrokeWidth(active == BLUE && paint == bluePaint
+                    || active == RED && paint == redPaint ? 8f : 4f);
+            c.drawRect(r, paint);
             float hw = HANDLE / 2f;
-            c.drawRect(sel.left - hw, sel.top - hw, sel.left + hw, sel.top + hw, corner);
-            c.drawRect(sel.right - hw, sel.top - hw, sel.right + hw, sel.top + hw, corner);
-            c.drawRect(sel.left - hw, sel.bottom - hw, sel.left + hw, sel.bottom + hw, corner);
-            c.drawRect(sel.right - hw, sel.bottom - hw, sel.right + hw, sel.bottom + hw, corner);
-            c.drawText(Math.round(sel.width()) + " × " + Math.round(sel.height()),
-                    sel.left, sel.top - 18, label);
+            c.drawRect(r.left - hw, r.top - hw, r.left + hw, r.top + hw, corner);
+            c.drawRect(r.right - hw, r.top - hw, r.right + hw, r.top + hw, corner);
+            c.drawRect(r.left - hw, r.bottom - hw, r.left + hw, r.bottom + hw, corner);
+            c.drawRect(r.right - hw, r.bottom - hw, r.right + hw, r.bottom + hw, corner);
+            c.drawText(name + " " + Math.round(r.width()) + "×" + Math.round(r.height()),
+                    r.left, r.top - 16, label);
         }
 
         private int hit(float x, float y) {
-            if (Math.abs(x - sel.left) <= HANDLE && Math.abs(y - sel.top) <= HANDLE) return 2;
-            if (Math.abs(x - sel.right) <= HANDLE && Math.abs(y - sel.top) <= HANDLE) return 3;
-            if (Math.abs(x - sel.left) <= HANDLE && Math.abs(y - sel.bottom) <= HANDLE) return 4;
-            if (Math.abs(x - sel.right) <= HANDLE && Math.abs(y - sel.bottom) <= HANDLE) return 5;
-            if (sel.contains(x, y)) return 1;
+            // 先判当前编辑框，两个框重叠时才不会被另一个抢走
+            int[] order = active == BLUE ? new int[]{BLUE, RED} : new int[]{RED, BLUE};
+            for (int i : order) {
+                RectF r = sel[i];
+                if (Math.abs(x - r.left) <= HANDLE && Math.abs(y - r.top) <= HANDLE) return i * 10 + 2;
+                if (Math.abs(x - r.right) <= HANDLE && Math.abs(y - r.top) <= HANDLE) return i * 10 + 3;
+                if (Math.abs(x - r.left) <= HANDLE && Math.abs(y - r.bottom) <= HANDLE) return i * 10 + 4;
+                if (Math.abs(x - r.right) <= HANDLE && Math.abs(y - r.bottom) <= HANDLE) return i * 10 + 5;
+                if (r.contains(x, y)) return i * 10 + 1;
+            }
             return 0;
         }
 
@@ -192,40 +252,57 @@ public class RegionSelectActivity extends Activity {
             float x = e.getX(), y = e.getY();
             switch (e.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN:
-                    mode = hit(x, y);
-                    if (mode == 0) { mode = 5; sel.set(x, y, x + 1, y + 1); }
-                    downX = x; downY = y;
-                    downSel = new RectF(sel);
+                    int h = hit(x, y);
+                    if (h == 0) {
+                        // 空白处：重画当前编辑的框
+                        mode = 5;
+                        sel[active].set(x, y, x + 1, y + 1);
+                    } else {
+                        active = h / 10;
+                        mode = h % 10;
+                        updateHint();
+                    }
+                    downX = x;
+                    downY = y;
+                    downSel = new RectF(sel[active]);
+                    invalidate();
                     break;
                 case MotionEvent.ACTION_MOVE:
                     float dx = x - downX, dy = y - downY;
-                    if (mode == 1) sel.set(downSel.left + dx, downSel.top + dy, downSel.right + dx, downSel.bottom + dy);
-                    else if (mode == 2) { sel.left = Math.min(x, downSel.right - 24); sel.top = Math.min(y, downSel.bottom - 24); }
-                    else if (mode == 3) { sel.right = Math.max(x, downSel.left + 24); sel.top = Math.min(y, downSel.bottom - 24); }
-                    else if (mode == 4) { sel.left = Math.min(x, downSel.right - 24); sel.bottom = Math.max(y, downSel.top + 24); }
-                    else if (mode == 5) { sel.right = Math.max(x, downSel.left + 24); sel.bottom = Math.max(y, downSel.top + 24); }
-                    clamp(); invalidate();
+                    RectF r = sel[active];
+                    if (mode == 1) r.set(downSel.left + dx, downSel.top + dy, downSel.right + dx, downSel.bottom + dy);
+                    else if (mode == 2) { r.left = Math.min(x, downSel.right - 24); r.top = Math.min(y, downSel.bottom - 24); }
+                    else if (mode == 3) { r.right = Math.max(x, downSel.left + 24); r.top = Math.min(y, downSel.bottom - 24); }
+                    else if (mode == 4) { r.left = Math.min(x, downSel.right - 24); r.bottom = Math.max(y, downSel.top + 24); }
+                    else if (mode == 5) { r.right = Math.max(x, downSel.left + 24); r.bottom = Math.max(y, downSel.top + 24); }
+                    clamp(r);
+                    invalidate();
                     break;
                 case MotionEvent.ACTION_UP:
-                    mode = 0; invalidate();
+                    mode = 0;
+                    invalidate();
                     break;
             }
             return true;
         }
 
-        private void clamp() {
-            sel.left = Math.max(imgRect.left, Math.min(sel.left, imgRect.right - 24));
-            sel.right = Math.max(imgRect.left + 24, Math.min(sel.right, imgRect.right));
-            sel.top = Math.max(imgRect.top, Math.min(sel.top, imgRect.bottom - 24));
-            sel.bottom = Math.max(imgRect.top + 24, Math.min(sel.bottom, imgRect.bottom));
+        private void clamp(RectF r) {
+            r.left = Math.max(imgRect.left, Math.min(r.left, imgRect.right - 24));
+            r.right = Math.max(imgRect.left + 24, Math.min(r.right, imgRect.right));
+            r.top = Math.max(imgRect.top, Math.min(r.top, imgRect.bottom - 24));
+            r.bottom = Math.max(imgRect.top + 24, Math.min(r.bottom, imgRect.bottom));
         }
 
         String normalized() {
+            return norm(sel[BLUE]) + ";" + norm(sel[RED]);
+        }
+
+        private String norm(RectF r) {
             float scale = Math.min(getWidth() / (float) frameBitmap.getWidth(), getHeight() / (float) frameBitmap.getHeight());
             float w = frameBitmap.getWidth() * scale, h = frameBitmap.getHeight() * scale;
             float ox = (getWidth() - w) / 2f, oy = (getHeight() - h) / 2f;
             return String.format("%.4f,%.4f,%.4f,%.4f",
-                    (sel.left - ox) / w, (sel.top - oy) / h, sel.width() / w, sel.height() / h);
+                    (r.left - ox) / w, (r.top - oy) / h, r.width() / w, r.height() / h);
         }
     }
 

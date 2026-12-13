@@ -140,12 +140,24 @@
       </div>
       <div class="frame-live" id="frameLive">
         <div class="frame-live-head">
-          <span class="frame-live-title">抓帧实拍（每帧更新）</span>
-          <span class="frame-live-note" id="frameNote">等待抓帧…</span>
+          <span class="frame-live-title">抓帧实拍 · 蓝 / 红（每帧更新）</span>
+          <span class="frame-live-note">左右两个选区各认一个数字</span>
         </div>
-        <div class="frame-live-body" id="frameBody">
-          <span class="frame-live-empty" id="frameEmpty">开始采集后，这里实时显示每帧抓到的识别区域</span>
-          <img id="frameImg" alt="抓帧画面" hidden>
+        <div class="frame-pair">
+          <div class="frame-cell">
+            <div class="frame-cell-head blue"><b>蓝 · 左选区</b><span id="frameBlueNote">等待抓帧…</span></div>
+            <div class="frame-cell-body">
+              <span class="frame-live-empty" id="frameBlueEmpty">开始采集后显示左侧选区</span>
+              <img id="frameBlueImg" alt="蓝色选区抓帧" hidden>
+            </div>
+          </div>
+          <div class="frame-cell">
+            <div class="frame-cell-head red"><b>红 · 右选区</b><span id="frameRedNote">等待抓帧…</span></div>
+            <div class="frame-cell-body">
+              <span class="frame-live-empty" id="frameRedEmpty">开始采集后显示右侧选区</span>
+              <img id="frameRedImg" alt="红色选区抓帧" hidden>
+            </div>
+          </div>
         </div>
       </div>
       <div class="capture-counters">

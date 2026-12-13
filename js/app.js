@@ -257,7 +257,7 @@
   /* ---------------- 原生（Android）系统选区桥接 ---------------- */
   var Native = global.NativeCapture;
   var nativeDiag = {
-    running: false, hasRegion: false, region: null, baselineReady: false,
+    running: false, hasRegion: false, region: null, regions: null, baselineReady: false,
     baselineHash: '未建立', regionImage: null,
     frames: 0, skipped: 0, recognized: 0, failed: 0, timeline: []
   };
@@ -268,21 +268,31 @@
     if (nativeDiag.timeline.length > 12) nativeDiag.timeline.length = 12;
   }
 
-  /* 抓帧实拍：每帧把原生裁剪出的识别区域实时显示出来 */
-  function renderFramePreview(dataUrl, caption) {
-    var img = $('frameImg'), empty = $('frameEmpty'), note = $('frameNote');
-    if (!img || !dataUrl) return;
-    img.src = dataUrl;
-    img.hidden = false;
-    if (empty) empty.hidden = true;
-    if (note) note.textContent = caption || '';
-    nativeDiag.regionImage = dataUrl;
+  /* 抓帧实拍：蓝、红两个选区每帧各一张，左右并排显示 */
+  function renderFramePreview(blueUrl, redUrl, blueCaption, redCaption) {
+    var pairs = [
+      ['frameBlueImg', 'frameBlueEmpty', 'frameBlueNote', blueUrl, blueCaption],
+      ['frameRedImg', 'frameRedEmpty', 'frameRedNote', redUrl, redCaption]
+    ];
+    pairs.forEach(function (p) {
+      var img = $(p[0]), empty = $(p[1]), note = $(p[2]);
+      if (img && p[3]) { img.src = p[3]; img.hidden = false; }
+      if (empty) empty.hidden = !!(img && p[3]);
+      if (note) note.textContent = p[4] || '';
+    });
+    nativeDiag.regionImage = blueUrl || redUrl || null;
   }
   function resetFramePreview() {
-    var img = $('frameImg'), empty = $('frameEmpty'), note = $('frameNote');
-    if (img) { img.hidden = true; img.removeAttribute('src'); }
-    if (empty) empty.hidden = false;
-    if (note) note.textContent = '等待抓帧…';
+    ['frameBlueImg', 'frameRedImg'].forEach(function (id) {
+      var img = $(id);
+      if (img) { img.hidden = true; img.removeAttribute('src'); }
+    });
+    ['frameBlueEmpty', 'frameRedEmpty'].forEach(function (id) {
+      var el = $(id); if (el) el.hidden = false;
+    });
+    ['frameBlueNote', 'frameRedNote'].forEach(function (id) {
+      var el = $(id); if (el) el.textContent = '等待抓帧…';
+    });
   }
   if (Native) {
     Native.init({
@@ -302,8 +312,8 @@
           source: 'screen', note: '系统选区 · 离线识别'
         });
       },
-      onPreview: function (dataUrl, caption) {
-        renderFramePreview(dataUrl, caption);
+      onPreviewPair: function (blueUrl, redUrl, blueCaption, redCaption) {
+        renderFramePreview(blueUrl, redUrl, blueCaption, redCaption);
       }
     });
   }
@@ -481,22 +491,23 @@
       // 关键：先让用户把目标软件切到前台、显示要框的数字，再抓帧。
       // 抓帧延迟放在原生侧计时（App 退到后台时 JS 定时器会被冻结，原生不会）。
       var delayMs = 6000;
-      toast('请在 6 秒内切到目标软件并显示数字，随后自动抓屏框选', 6000);
+      toast('请在 6 秒内切到目标软件并显示两个数字，随后自动抓屏框选（蓝/红各一框）', 6000);
       return Native.selectRegion({ delayMs: delayMs });
-    }).then(function (region) {
-      if (!region) return;
-      Capture.setRegion(region);          // 复用现有 region 存储，保证 Engine/UI 一致
+    }).then(function (pair) {
+      if (!pair || !pair.blue || !pair.red) return;
+      Capture.setRegion(pair.blue);       // 复用现有 region 存储，保证 Engine/UI 一致
       nativeDiag.hasRegion = true;
-      nativeDiag.region = region;
+      nativeDiag.region = pair.blue;
+      nativeDiag.regions = pair;
       nativeDiag.baselineReady = false;
       nativeDiag.baselineHash = '未建立';
       nativeDiag.regionImage = null;
       nativeDiag.frames = 0; nativeDiag.skipped = 0;
       nativeDiag.recognized = 0; nativeDiag.failed = 0; nativeDiag.timeline = [];
       renderCapture(nativeDiag); renderStatus();
-      toast('已框选真实屏幕区域，可点击「开始」采集');
-      Store.log('系统选区完成：x' + region.x.toFixed(2) + ' y' + region.y.toFixed(2) +
-        ' ' + region.w.toFixed(2) + '×' + region.h.toFixed(2));
+      toast('蓝、红两个选区已框好，可点击「开始」采集');
+      function fmt(r) { return 'x' + r.x.toFixed(2) + ' y' + r.y.toFixed(2) + ' ' + r.w.toFixed(2) + '×' + r.h.toFixed(2); }
+      Store.log('系统双选区完成 · 蓝：' + fmt(pair.blue) + ' · 红：' + fmt(pair.red));
       renderLog();
     }).catch(function (err) {
       var msg = (err && err.message) ? err.message : String(err);
@@ -506,7 +517,10 @@
 
   function nativeStart() {
     var s = Store.state.settings;
-    var region = Capture.getRegion();
+    if (!nativeDiag.regions || !nativeDiag.regions.blue || !nativeDiag.regions.red) {
+      toast('请先框选蓝、红两个选区');
+      return;
+    }
     nativeDiag.running = true;
     nativeDiag.intervalMs = (parseInt(s.captureInterval, 10) || 10) * 1000;
     nativeDiag.frames = 0; nativeDiag.skipped = 0;
@@ -514,10 +528,11 @@
     resetFramePreview();
     Native.setCapturing(true);
     renderStatus(); renderCapture(nativeDiag);
-    Store.log('开始系统级屏幕采集（每 ' + (nativeDiag.intervalMs / 1000) + ' 秒一帧，内置离线识别）');
+    Store.log('开始系统级双选区采集（每 ' + (nativeDiag.intervalMs / 1000) + ' 秒一帧，蓝/红分别识别）');
     renderLog();
     Native.startCapture({
-      region: region,
+      blueRegion: nativeDiag.regions.blue,
+      redRegion: nativeDiag.regions.red,
       intervalMs: nativeDiag.intervalMs,
       algo: s.hashAlgo || 'dhash'
     }).catch(function (err) {

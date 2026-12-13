@@ -15,6 +15,7 @@ final-preview.png
 当前界面-监测页.png
 preview-*.png
 capture-preview-*.png
+*.miora
 
 # 验证脚本
 verify*.js

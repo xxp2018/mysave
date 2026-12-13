@@ -58,8 +58,9 @@ public class CaptureService extends Service {
         ScreenCapturePlugin.notifyPermissionResult(displayOk, mgr.getLastError());
 
         String regionStr = intent != null ? intent.getStringExtra(EXTRA_REGION) : null;
-        final String[] parts = regionStr != null ? regionStr.split(",") : new String[0];
-        if (parts.length < 4) {
+        // 双选区："x,y,w,h;x,y,w,h"（分号前蓝、分号后红）
+        final String[] segs = regionStr != null ? regionStr.split(";") : new String[0];
+        if (segs.length < 2) {
             // 无 region：授权后启动的「保活模式」，仅持有前台通知维持 MediaProjection，
             // 不启动轮询。点「开始」时会带 region 再启动本服务进入采集模式。
             return START_STICKY;
@@ -74,9 +75,17 @@ public class CaptureService extends Service {
             try { pollThread.interrupt(); } catch (Throwable ignored) {}
             pollThread = null;
         }
-        final double[] region = new double[4];
-        for (int i = 0; i < 4; i++) {
-            try { region[i] = Double.parseDouble(parts[i]); } catch (Throwable t) { region[i] = 0; }
+        final double[][] regions = new double[2][4];
+        for (int s2 = 0; s2 < 2; s2++) {
+            String[] parts = segs[s2].split(",");
+            if (parts.length < 4) {
+                ScreenCapturePlugin.emitEvent("fail", "选区参数不完整", "需要蓝、红两个选区各 4 个数字");
+                return START_NOT_STICKY;
+            }
+            for (int i = 0; i < 4; i++) {
+                try { regions[s2][i] = Double.parseDouble(parts[i]); }
+                catch (Throwable t) { regions[s2][i] = 0; }
+            }
         }
         final String algo = intent.getStringExtra(EXTRA_ALGO);
         final String endpoint = intent.getStringExtra(EXTRA_ENDPOINT);
@@ -88,7 +97,7 @@ public class CaptureService extends Service {
             public void run() {
                 while (running) {
                     try {
-                        ScreenCaptureManager.get().tick(region, algo, endpoint,
+                        ScreenCaptureManager.get().tick(regions, algo, endpoint,
                                 new ScreenCaptureManager.Callback() {
                                     @Override
                                     public void onEvent(String type, String text, String detail) {
@@ -101,6 +110,11 @@ public class CaptureService extends Service {
                                     @Override
                                     public void onPreview(String dataUrl, String caption) {
                                         ScreenCapturePlugin.emitPreview(dataUrl, caption);
+                                    }
+                                    @Override
+                                    public void onPreviewPair(String blueUrl, String redUrl,
+                                                              String blueCaption, String redCaption) {
+                                        ScreenCapturePlugin.emitPreviewPair(blueUrl, redUrl, blueCaption, redCaption);
                                     }
                                 });
                     } catch (Throwable ignored) {}
