@@ -1,6 +1,6 @@
 {
   "appId": "com.example.datamonitor",
-  "appName": "数据监测台",
+  "appName": "预测系统",
   "webDir": "www",
   "server": {
     "androidScheme": "https"

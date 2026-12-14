@@ -1,7 +1,7 @@
 {
   "name": "data-monitor-app",
   "version": "1.0.0",
-  "description": "数据监测台 - 历史统计、概率分析与趋势追踪（Web 原型，可打包为移动 App）",
+  "description": "预测系统 - 历史统计、概率分析与趋势追踪（Web 原型，可打包为移动 App）",
   "private": true,
   "scripts": {
     "start": "npx serve . -l 3000",

@@ -81,6 +81,21 @@
     save();
   }
 
+  /** 用备份数据整体替换当前状态（导入用），逐字段合并默认值以避免缺字段 */
+  function replaceState(data) {
+    if (!data || typeof data !== 'object') throw new Error('备份格式错误');
+    var next = JSON.parse(JSON.stringify(DEFAULTS));
+    Object.keys(next).forEach(function (k) {
+      if (k === 'settings' && data.settings) Object.assign(next.settings, data.settings);
+      else if (k === 'prediction' && data.prediction) Object.assign(next.prediction, data.prediction);
+      else if (data[k] !== undefined) next[k] = data[k];
+    });
+    if (!Array.isArray(next.records)) next.records = [];
+    state = next;
+    save();
+    return next.records.length;
+  }
+
   function nextIssueNo() {
     var n = state.settings.nextIssue || 1;
     state.settings.nextIssue = n + 1;
@@ -116,6 +131,7 @@
     log: log,
     addRecord: addRecord,
     clearRecords: clearRecords,
+    replaceState: replaceState,
     nextIssueNo: nextIssueNo,
     applyTheme: applyTheme
   };

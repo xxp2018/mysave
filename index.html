@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#f5f7fa">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
-<title>数据监测台</title>
+<title>预测系统</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="stylesheet" href="css/style.css">
 </head>
@@ -17,7 +17,7 @@
   <div class="topbar-title">
     <span class="logo-dot"></span>
     <div>
-      <div class="app-name">数据监测台</div>
+      <div class="app-name">预测系统</div>
       <div class="app-sub" id="headerSub">概率教学 · 独立随机试验演示</div>
     </div>
   </div>
@@ -85,15 +85,15 @@
         <span class="prob-total" id="probTotal">样本 0 期</span>
       </div>
       <div class="prob-grid" id="probGrid">
-        <div class="prob-card" data-key="redBig">
-          <div class="prob-name"><span class="dot red"></span>红大</div>
-          <div class="prob-val" id="probRedBig">0.0%</div>
-          <div class="prob-count" id="cntRedBig">0 次</div>
-        </div>
         <div class="prob-card" data-key="blueBig">
           <div class="prob-name"><span class="dot blue"></span>蓝大</div>
           <div class="prob-val" id="probBlueBig">0.0%</div>
           <div class="prob-count" id="cntBlueBig">0 次</div>
+        </div>
+        <div class="prob-card" data-key="redBig">
+          <div class="prob-name"><span class="dot red"></span>红大</div>
+          <div class="prob-val" id="probRedBig">0.0%</div>
+          <div class="prob-count" id="cntRedBig">0 次</div>
         </div>
         <div class="prob-card" data-key="tie">
           <div class="prob-name"><span class="dot green"></span>和局</div>
@@ -116,10 +116,10 @@
         <div class="forecast-main">
           <div class="forecast-pick" id="forecastPick">--</div>
           <div class="forecast-side">
-            <div class="forecast-prob-row"><span class="dot red"></span>红大 <b id="forecastRedProb">0.0%</b></div>
-            <div class="forecast-bar"><i id="forecastRedBar" class="bar-red"></i></div>
             <div class="forecast-prob-row"><span class="dot blue"></span>蓝大 <b id="forecastBlueProb">0.0%</b></div>
             <div class="forecast-bar"><i id="forecastBlueBar" class="bar-blue"></i></div>
+            <div class="forecast-prob-row"><span class="dot red"></span>红大 <b id="forecastRedProb">0.0%</b></div>
+            <div class="forecast-bar"><i id="forecastRedBar" class="bar-red"></i></div>
           </div>
           <div class="forecast-digits" id="forecastDigits">高频数字 --</div>
         </div>
@@ -140,8 +140,8 @@
       <div class="panel-head">
         <h2>实时趋势</h2>
         <div class="chart-legend">
-          <span><i class="lg red"></i>红大</span>
           <span><i class="lg blue"></i>蓝大</span>
+          <span><i class="lg red"></i>红大</span>
           <span><i class="lg green"></i>和局</span>
           <span><i class="lg gold"></i>终极6</span>
         </div>
@@ -210,7 +210,8 @@
             <option value="manual">手动录入</option>
             <option value="abnormal">仅异常</option>
           </select>
-          <button class="btn btn-ghost" id="btnExport">导出CSV</button>
+          <button class="btn btn-ghost" id="btnExport">导出备份</button>
+          <button class="btn btn-ghost" id="btnImport">导入数据</button>
           <button class="btn btn-ghost danger" id="btnClearHistory">清空</button>
         </div>
       </div>
@@ -218,7 +219,7 @@
       <div class="table-wrap">
         <table class="history-table">
           <thead>
-            <tr><th>期号</th><th>时间</th><th>红</th><th>蓝</th><th>结果</th><th>来源</th><th>状态</th></tr>
+            <tr><th>期号</th><th>时间</th><th>蓝</th><th>红</th><th>结果</th><th>来源</th><th>状态</th></tr>
           </thead>
           <tbody id="historyBody"></tbody>
         </table>
@@ -338,8 +339,8 @@
         </select>
       </div>
       <div class="manual-entry" id="manualEntry" style="display:none">
-        <div class="setting-row"><input type="number" id="manualRed" placeholder="红色数值 0-9" min="0" max="9"></div>
         <div class="setting-row"><input type="number" id="manualBlue" placeholder="蓝色数值 0-9" min="0" max="9"></div>
+        <div class="setting-row"><input type="number" id="manualRed" placeholder="红色数值 0-9" min="0" max="9"></div>
         <button class="btn btn-primary" id="btnAddManual">录入这一期</button>
       </div>
       <p class="hint small" id="sourceHint">原型说明：采集统一走屏幕采集模式，数据来自内置模拟数据、手动录入或自有软件接口三种通道。FLAG_SECURE 绕过能力不在本原型中实现。</p>
@@ -375,7 +376,7 @@
     </section>
 
     <section class="panel about-panel">
-      <p>数据监测台 · Web 原型 v1.0</p>
+      <p>预测系统 · Web 原型 v1.0</p>
       <p class="hint small">本工具仅对已采集的历史数据做统计与复盘，不推测未来结果、不构成任何决策建议。请在合法合规范围内使用，仅采集你有权获取的数据。</p>
     </section>
   </div>

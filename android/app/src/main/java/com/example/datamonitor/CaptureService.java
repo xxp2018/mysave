@@ -143,7 +143,7 @@ public class CaptureService extends Service {
             b = new Notification.Builder(this);
         }
         b.setSmallIcon(android.R.drawable.ic_menu_view)
-                .setContentTitle("数据监测台")
+                .setContentTitle("预测系统")
                 .setContentText("正在采集屏幕选区数据")
                 .setOngoing(true);
         return b.build();

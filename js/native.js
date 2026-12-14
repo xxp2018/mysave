@@ -163,8 +163,61 @@
     }).catch(function () { return { ready: ready, running: capturing }; });
   }
 
+  // ---- 历史数据文件导出/导入（原生 SAF 文件选择器；浏览器降级 download/file input） ----
+  var DATA_PLUGIN = 'DataFile';
+  function dataCall(method, options) {
+    if (!isNative || !C || typeof C.nativePromise !== 'function') {
+      return Promise.reject(new Error('原生桥不可用'));
+    }
+    return C.nativePromise(DATA_PLUGIN, method, options || {});
+  }
+
+  /** 导出文本文件到用户选择的位置；content=文本内容, fileName=建议文件名, mimeType=MIME */
+  function exportFile(content, fileName, mimeType) {
+    if (!isNative) {
+      // 浏览器降级：Blob + a.download
+      return new Promise(function (resolve, reject) {
+        try {
+          var blob = new Blob([content], { type: (mimeType || 'text/plain') + ';charset=utf-8' });
+          var url = URL.createObjectURL(blob);
+          var a = document.createElement('a');
+          a.href = url; a.download = fileName || 'backup.txt';
+          document.body.appendChild(a); a.click(); document.body.removeChild(a);
+          setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+          resolve({ ok: true, name: fileName });
+        } catch (e) { reject(e); }
+      });
+    }
+    return dataCall('exportFile', {
+      content: content, fileName: fileName || 'backup.txt', mimeType: mimeType || 'text/plain'
+    });
+  }
+
+  /** 导入：打开系统文件选择器，读取选中文件文本；返回 {content, name} */
+  function importFile() {
+    if (!isNative) {
+      return new Promise(function (resolve, reject) {
+        var input = document.createElement('input');
+        input.type = 'file';
+        input.accept = '.json,.csv,.txt,application/json,text/csv,text/plain';
+        input.onchange = function () {
+          var file = input.files && input.files[0];
+          if (!file) { reject(new Error('未选择文件')); return; }
+          var reader = new FileReader();
+          reader.onload = function () { resolve({ content: String(reader.result || ''), name: file.name }); };
+          reader.onerror = function () { reject(new Error('读取文件失败')); };
+          reader.readAsText(file, 'UTF-8');
+        };
+        input.click();
+      });
+    }
+    return dataCall('importFile', {});
+  }
+
   global.NativeCapture = {
     isNative: isNative,
+    exportFile: exportFile,
+    importFile: importFile,
     init: init,
     isReady: function () { return ready; },
     isCapturing: function () { return capturing; },

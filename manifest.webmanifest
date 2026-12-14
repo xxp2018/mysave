@@ -1,5 +1,5 @@
 {
-  "name": "数据监测台",
+  "name": "预测系统",
   "short_name": "监测台",
   "description": "历史数据统计、概率分析与趋势追踪工具",
   "start_url": "./index.html",

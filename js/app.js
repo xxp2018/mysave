@@ -199,8 +199,8 @@
       return '<tr>' +
         '<td>' + escapeHtml(r.issue || '-') + '</td>' +
         '<td>' + Engine.fmtTime(r.time) + '</td>' +
-        '<td class="r-num">' + r.red + '</td>' +
         '<td class="b-num">' + r.blue + '</td>' +
+        '<td class="r-num">' + r.red + '</td>' +
         '<td><span class="tag ' + resCls + '">' + resLabel + '</span></td>' +
         '<td>' + srcLabel + '</td>' +
         '<td>' + (r.abnormal ? '<span class="tag abnormal">需核对</span>' : '<span class="tag ok">正常</span>') + '</td>' +
@@ -678,7 +678,8 @@
       renderAll(); renderHistory();
       toast('历史数据已清空');
     });
-    $('btnExport').addEventListener('click', exportCSV);
+    $('btnExport').addEventListener('click', exportBackup);
+    $('btnImport').addEventListener('click', importBackup);
 
     // 规则
     $('btnAddRule').addEventListener('click', addRules);
@@ -780,28 +781,100 @@
     toast('已添加 ' + added + ' 个模式' + (invalid ? '，' + invalid + ' 个格式无效' : ''));
   }
 
-  function exportCSV() {
-    var recs = Store.state.records;
-    if (!recs.length) { toast('暂无数据可导出'); return; }
-    var rows = [['期号', '时间戳', '时间', '红', '蓝', '结果', '来源', '异常', '备注']];
-    recs.forEach(function (r) {
-      rows.push([
-        r.issue, r.time, new Date(r.time).toLocaleString('zh-CN'),
-        r.red, r.blue, r.abnormal ? '异常' : Stats.RESULT[r.result].label,
-        r.source, r.abnormal ? '是' : '否', r.note || ''
-      ]);
+  /** 导出全量备份：历史记录 + 关注规则 + 预测统计 + 下一期号，JSON 格式，真机走系统文件选择器 */
+  function exportBackup() {
+    var state = Store.state;
+    if (!state.records.length) { toast('暂无数据可导出'); return; }
+    var backup = {
+      app: '预测系统',
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      records: state.records,
+      customRules: state.customRules,
+      minedRules: state.minedRules,
+      prediction: state.prediction,
+      nextIssue: state.settings.nextIssue
+    };
+    var text = JSON.stringify(backup, null, 2);
+    var name = '预测系统备份_' + new Date().toISOString().slice(0, 10) + '.json';
+    toast('正在打开保存界面…', 2000);
+    Native.exportFile(text, name, 'application/json').then(function (r) {
+      Store.log('已导出备份 ' + state.records.length + ' 条记录');
+      toast('已导出 ' + state.records.length + ' 条记录', 2500);
+    }).catch(function (err) {
+      var msg = (err && err.message) || String(err);
+      if (msg.indexOf('取消') < 0) toast('导出失败：' + msg);
     });
-    var csv = '\uFEFF' + rows.map(function (row) {
-      return row.map(function (cell) { return '"' + String(cell).replace(/"/g, '""') + '"'; }).join(',');
-    }).join('\r\n');
-    var blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
-    var url = URL.createObjectURL(blob);
-    var a = document.createElement('a');
-    a.href = url;
-    a.download = '监测数据_' + new Date().toISOString().slice(0, 10) + '.csv';
-    document.body.appendChild(a); a.click(); document.body.removeChild(a);
-    URL.revokeObjectURL(url);
-    toast('已导出 ' + recs.length + ' 条记录');
+  }
+
+  /** 导入：支持本 App 的 JSON 备份；也兼容旧的 CSV（取蓝/红两列） */
+  function importBackup() {
+    Native.importFile().then(function (r) {
+      var text = r && r.content;
+      if (!text) { toast('文件内容为空'); return; }
+      var added = 0, mode = '';
+      var trimmed = text.replace(/^\uFEFF/, '').trim();
+      if (trimmed.charAt(0) === '{') {
+        // JSON 全量备份
+        var data;
+        try { data = JSON.parse(trimmed); }
+        catch (e) { toast('备份文件解析失败，格式不是有效 JSON'); return; }
+        if (!data || !Array.isArray(data.records)) { toast('备份文件里没有记录数据'); return; }
+        if (!confirm('将用备份中的 ' + data.records.length + ' 条记录替换当前数据，确定继续？')) return;
+        var nextIssue = data.nextIssue;
+        added = Store.replaceState(data);
+        if (nextIssue !== undefined) Store.state.settings.nextIssue = nextIssue;
+        mode = 'JSON 备份';
+      } else if (trimmed.indexOf(',') >= 0) {
+        // CSV 兼容：表头 期号,时间戳,时间,蓝,红,结果,来源,异常,备注（也兼容旧版 红,蓝 顺序）
+        var lines = trimmed.split(/\r?\n/).filter(function (l) { return l.trim(); });
+        if (lines.length < 2) { toast('CSV 没有数据行'); return; }
+        function cells(line) {
+          var out = [], cur = '', q = false;
+          for (var i = 0; i < line.length; i++) {
+            var c = line.charAt(i);
+            if (c === '"') { if (q && line.charAt(i + 1) === '"') { cur += '"'; i++; } else q = !q; }
+            else if (c === ',' && !q) { out.push(cur); cur = ''; }
+            else cur += c;
+          }
+          out.push(cur); return out;
+        }
+        var head = cells(lines[0]);
+        var blueIdx = head.indexOf('蓝'), redIdx = head.indexOf('红');
+        // 旧版备份表头是「红,蓝」：若未显式给出蓝列，按红在前、蓝在后的旧顺序推断
+        var legacyOrder = blueIdx < 0 || redIdx < 0;
+        var recs = [];
+        for (var i = 1; i < lines.length; i++) {
+          var c = cells(lines[i]);
+          var red = parseInt(legacyOrder ? c[3] : c[redIdx], 10);
+          var blue = parseInt(legacyOrder ? c[4] : c[blueIdx], 10);
+          if (isNaN(red) || isNaN(blue) || red < 0 || red > 9 || blue < 0 || blue > 9) continue;
+          var tm = parseInt(c[1], 10); if (isNaN(tm)) tm = Date.now();
+          recs.push({
+            id: 'imp' + i + '_' + tm, issue: c[0] || ('期' + i), time: tm,
+            red: red, blue: blue,
+            result: red === blue ? 'tie' : (red === 6 && blue < red ? 'ultimate6' : (red > blue ? 'redBig' : 'blueBig')),
+            source: 'manual', abnormal: false, note: ''
+          });
+        }
+        if (!recs.length) { toast('CSV 中没有可导入的有效数据'); return; }
+        if (!confirm('将从 CSV 导入 ' + recs.length + ' 条记录并追加到现有数据，确定继续？')) return;
+        recs.forEach(function (rec) { Store.addRecord(rec); });
+        added = recs.length;
+        mode = 'CSV';
+      } else {
+        toast('不支持的文件格式，请选择 JSON 备份或 CSV');
+        return;
+      }
+      Store.state.prediction.pending = null;   // 导入后重新建立预测，避免校验错位
+      Store.save();
+      Store.log('导入' + mode + ' ' + added + ' 条记录');
+      renderAll(); renderHistory();
+      toast('已导入 ' + added + ' 条记录', 2500);
+    }).catch(function (err) {
+      var msg = (err && err.message) || String(err);
+      if (msg.indexOf('取消') < 0) toast('导入失败：' + msg);
+    });
   }
 
   function escapeHtml(s) {
