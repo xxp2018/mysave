@@ -431,6 +431,10 @@
   /**
    * 结算上一期预测：pending.afterIndex 指向「被预测那一期」在 records 里的下标。
    * 新记录到达后，用该期真实结果核对「预测概率大的一方」是否命中。
+   * 返回：true=已结算 / false=还没到验证期 / 'hold'=和局或异常期，预测保持不变。
+   *
+   * 和局（tie）是打平，既不算命中也不算未中：不增加校验分母、不写命中历史、
+   * 也不改变当前预测方向——把验证目标顺延到下一期，沿用原预测继续验证。
    */
   function settle(state) {
     var p = state.prediction && state.prediction.pending;
@@ -438,31 +442,33 @@
     var recs = state.records || [];
     if (recs.length <= p.afterIndex) return false;
     var actual = recs[p.afterIndex];
-    var hit = false, side = 'tie';
-    if (!actual.abnormal) {
-      side = SIDE[actual.result] || 'tie';
-      hit = (side === p.pick);
-      state.prediction.total++;
-      if (hit) state.prediction.correct++;
-      state.prediction.history.unshift({
-        time: Date.now(),
-        pick: p.pick,
-        pickProb: p.pickProb,
-        red: actual.red,
-        blue: actual.blue,
-        actual: side,
-        actualLabel: actual.result,
-        hit: hit,
-        strength: p.strength,
-        issue: actual.issue || ''
-      });
-      if (state.prediction.history.length > 60) state.prediction.history.length = 60;
+    // 和局 / 异常期：打平，保持原预测不变，顺延验证目标
+    if (actual.result === 'tie' || actual.abnormal) {
+      p.afterIndex++;
+      return 'hold';
     }
+    var side = SIDE[actual.result] || 'tie';
+    var hit = (side === p.pick);
+    state.prediction.total++;
+    if (hit) state.prediction.correct++;
+    state.prediction.history.unshift({
+      time: Date.now(),
+      pick: p.pick,
+      pickProb: p.pickProb,
+      red: actual.red,
+      blue: actual.blue,
+      actual: side,
+      actualLabel: actual.result,
+      hit: hit,
+      strength: p.strength,
+      issue: actual.issue || ''
+    });
+    if (state.prediction.history.length > 60) state.prediction.history.length = 60;
     state.prediction.pending = null;
     return true;
   }
 
-  /** 生成对下一期的预测，并登记 pending 等待下一期核对 */
+  /** 生成对下一期的预测，并登记 pending 等待下一期核对；同时缓存完整结果供和局时保持显示 */
   function forecast(state) {
     var result = analyze(state.records);
     if (!state.prediction) state.prediction = { correct: 0, total: 0, history: [], pending: null };
@@ -473,7 +479,13 @@
       strength: result.strength,
       time: Date.now()
     };
+    state.prediction.lastForecast = result;
     return result;
+  }
+
+  /** 和局时保持预测不变：沿用上一次 forecast 的完整结果，不重新分析 */
+  function currentForecast(state) {
+    return (state.prediction && state.prediction.lastForecast) || forecast(state);
   }
 
   function accuracy(state) {
@@ -492,6 +504,7 @@
     analyze: analyze,
     settle: settle,
     forecast: forecast,
+    currentForecast: currentForecast,
     accuracy: accuracy
   };
 })(window);

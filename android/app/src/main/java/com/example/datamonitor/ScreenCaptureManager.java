@@ -536,8 +536,11 @@ public final class ScreenCaptureManager {
 
     /**
      * 单个采集周期（在服务线程调用）。
-     * 双选区：0=蓝（左框）、1=红（右框）。每帧各做一次变化检测与识别，
-     * 只有「本帧两个选区都通过三次校验」才回传一条记录；任一边失败或没变化都不写。
+     * 双选区：0=蓝（左框）、1=红（右框）。
+     * 关键：先对两边各自做变化检测，只要「任一边有变化」，就从同一个当前帧
+     * 重新识别两边——不再因为某边显示「无变化」而跳过它。否则会出现
+     * 「一边识别出数字、另一边没识别」，凑不齐一对，整条数据无法写入。
+     * 只有「两边都没变化」才跳过整个周期。
      */
     public void tick(double[][] regions, String algo, String endpoint, Callback cb) {
         if (!isReady() || regions == null || regions.length < 2) return;
@@ -550,8 +553,10 @@ public final class ScreenCaptureManager {
         String[] urls = new String[]{null, null};
         String[] captions = new String[]{"等待抓帧", "等待抓帧"};
         int[] cycleValue = new int[]{-1, -1};   // 只认本帧结果，绝不沿用上一帧的旧值
-        boolean changed = false;
+        boolean[] changed = new boolean[2];
+        Bitmap[] narrows = new Bitmap[2];
 
+        // 第一步：两边都做「抓帧预览 + 变化检测」，先不识别
         for (int i = 0; i < 2; i++) {
             String name = i == 0 ? "蓝" : "红";
 
@@ -560,56 +565,61 @@ public final class ScreenCaptureManager {
             urls[i] = previewDataUrl(exact);
             if (exact != null) try { exact.recycle(); } catch (Throwable ignored) {}
 
-            Bitmap narrow = crop(frame, regions[i]);
-            if (narrow == null) { captions[i] = name + "：裁剪失败"; continue; }
-
-            String[] det = detectChange(narrow, algo, i);
-            if (!Boolean.parseBoolean(det[0])) {
-                captions[i] = name + "：无变化";
-                try { narrow.recycle(); } catch (Throwable ignored) {}
-                continue;
-            }
-            changed = true;
-            String fp = dHash(narrow);
-            if (fp.equals(lastFailHash[i])) {
-                captions[i] = name + "：同一画面需复核 · 等变化";
-                try { narrow.recycle(); } catch (Throwable ignored) {}
-                continue;
-            }
-
-            Bitmap wide = cropForRecognize(frame, regions[i]);
-            Rect exactInWide = exactRectInWide(regions[i], frame.getWidth(), frame.getHeight());
-            int digit = recognizeDigit(wide, exactInWide, i);
-            if (digit >= 0) {
-                cycleValue[i] = digit;
-                lastValue[i] = digit;
-                lastFailHash[i] = null;
-                updateBaseline(narrow, algo, i);
-            } else {
-                lastFailHash[i] = fp;
-            }
-            captions[i] = detectNote[i];
-            if (wide != null) try { wide.recycle(); } catch (Throwable ignored) {}
-            try { narrow.recycle(); } catch (Throwable ignored) {}
+            narrows[i] = crop(frame, regions[i]);
+            if (narrows[i] == null) { captions[i] = name + "：裁剪失败"; continue; }
+            String[] det = detectChange(narrows[i], algo, i);
+            changed[i] = Boolean.parseBoolean(det[0]);
         }
 
+        boolean anyChanged = changed[0] || changed[1];
+        if (!anyChanged) {
+            // 两边都没变化：整个周期跳过，不识别、不更新任何基准
+            if (narrows[0] != null) captions[0] = "蓝：无变化";
+            if (narrows[1] != null) captions[1] = "红：无变化";
+            if (cb != null) cb.onEvent("skip", "两个选区均无变化 · 跳过", "等下一个周期");
+        } else {
+            // 任一边有变化 → 两边都从「同一帧」重新识别（联动）：
+            // 这样红蓝来自同一时刻，且不会因为某边显示「无变化」就缺一个值。
+            // 即使某边画面未变，重读一次也是安全的——同一个数字识别结果一致。
+            for (int i = 0; i < 2; i++) {
+                String name = i == 0 ? "蓝" : "红";
+                if (narrows[i] == null) continue;
+
+                Bitmap wide = cropForRecognize(frame, regions[i]);
+                Rect exactInWide = exactRectInWide(regions[i], frame.getWidth(), frame.getHeight());
+                int digit = recognizeDigit(wide, exactInWide, i);
+                if (digit >= 0) {
+                    cycleValue[i] = digit;
+                    lastValue[i] = digit;
+                    lastFailHash[i] = null;
+                    updateBaseline(narrows[i], algo, i);
+                } else {
+                    lastFailHash[i] = dHash(narrows[i]);
+                }
+                // 联动识别（自身没变化但被另一边带着重读）在状态里标注清楚
+                captions[i] = detectNote[i] + (changed[i] ? "" : " · 联动识别");
+                if (wide != null) try { wide.recycle(); } catch (Throwable ignored) {}
+            }
+
+            if (cycleValue[0] < 0 || cycleValue[1] < 0) {
+                // 三取二仍拿不到数字：本帧不写入，等画面再变化时重试
+                if (cb != null) cb.onEvent("fail", "需复核 · 本帧未写入",
+                        detectNote[0] + " | " + detectNote[1]);
+            } else {
+                // left=蓝、right=红；回调沿用 red,blue 的顺序
+                if (cb != null) {
+                    cb.onEvent("ok", "识别成功 · 已保存",
+                            "蓝 " + cycleValue[0] + " / 红 " + cycleValue[1] + " · 三取二校验");
+                    cb.onData(cycleValue[1], cycleValue[0], System.currentTimeMillis());
+                }
+            }
+        }
+
+        for (int i = 0; i < 2; i++) {
+            if (narrows[i] != null) try { narrows[i].recycle(); } catch (Throwable ignored) {}
+        }
         try { frame.recycle(); } catch (Throwable ignored) {}
         if (cb != null) cb.onPreviewPair(urls[0], urls[1], captions[0], captions[1]);
-
-        if (!changed) {
-            if (cb != null) cb.onEvent("skip", "两个选区均无变化 · 跳过", "等下一个周期");
-            return;
-        }
-        if (cycleValue[0] < 0 || cycleValue[1] < 0) {
-            if (cb != null) cb.onEvent("fail", "需复核 · 本帧未写入",
-                    detectNote[0] + " | " + detectNote[1]);
-            return;
-        }
-        // left=蓝、right=红；回调沿用 red,blue 的顺序
-        if (cb != null) {
-            cb.onEvent("ok", "识别成功 · 已保存", "蓝 " + cycleValue[0] + " / 红 " + cycleValue[1] + " · 三次校验一致");
-            cb.onData(cycleValue[1], cycleValue[0], System.currentTimeMillis());
-        }
     }
 
     /** 把「与选区等大」的原图压成 JPEG dataURL 供界面实时预览，不做任何缩放/外扩 */

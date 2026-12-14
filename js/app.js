@@ -111,9 +111,10 @@
       if (card) { card.classList.remove('flash'); void card.offsetWidth; card.classList.add('flash'); }
     });
 
-    // 六算法推测：先结算上一期是否命中，再对下一期重新推测
+    // 六算法推测：先结算上一期是否命中，再对下一期重新推测。
+    // 和局（settled==='hold'）是打平：不参与命中统计，预测保持不变，只顺延验证目标。
     var settled = Predict.settle(state);
-    var f = Predict.forecast(state);
+    var f = (settled === 'hold') ? Predict.currentForecast(state) : Predict.forecast(state);
     Store.save();
     renderForecast(f, settled);
   }
@@ -162,7 +163,11 @@
             '<span class="' + (h.hit ? 'fh-hit' : 'fh-miss') + '">' + (h.hit ? '命中' : '未中') + '</span></div>';
         }).join('')
       : (acc.total > 0 ? '已有 ' + acc.total + ' 期校验记录，等待明细累积' : '暂无命中记录，采集两期后开始校验');
-    if (settled) Store.log('预测校验：' + (acc.correct ? '累计命中 ' + acc.correct + '/' + acc.total : '本期未命中'));
+    if (settled === 'hold') {
+      Store.log('本期为和局 · 打平不参与校验，预测保持不变');
+    } else if (settled) {
+      Store.log('预测校验：' + (acc.correct ? '累计命中 ' + acc.correct + '/' + acc.total : '本期未命中'));
+    }
   }
 
   function renderAll() {
