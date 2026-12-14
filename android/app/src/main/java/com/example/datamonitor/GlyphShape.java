@@ -25,7 +25,9 @@ import java.util.List;
  *      亮字/暗字两种极性都试，谁的判读更自信就用谁；
  *   2) 连通域 + 碎片合并，剔除贴边的大块背景、过宽的块；
  *   3) 只挑「置信度接近最高」的字里最左边那个（数字总在「点」的左边）；
- *   4) 用闭合环的数量与位置判数字：0 一个居中大环、6 环偏上、9 环偏下、8 两个环、4 没有环。
+ *   4) 用闭合环的数量与位置判数字：0 一个居中大环、**9 环偏上、6 环偏下**（9 就是 6 的上下翻转）、
+ *      8 两个环、4 没有环（个别字体 4 的三角孔也是环，用模板匹配排除）；
+ *   5) 没有环的 2/3/5/7 交给模板匹配（18×24 覆盖率网格与三种粗体模板比 IoU）。
  *
  * 这套规则用真机截图的「8点」「0点」两种选区（紧框/松框）实际跑过，结果稳定。
  */
@@ -46,6 +48,8 @@ final class GlyphShape {
         int digit = -1;            // 结构判读的数字，-1 = 不敢判
         int confidence = 0;        // 0..100
         int matchDigit = -1;       // 模板匹配的数字
+        int matchSecond = -1;      // 模板匹配第二像的数字
+        float[] per = null;        // 每个数字的最佳相似度（0..9）
         float matchScore = 0f;     // 与最佳模板的相似度（0..1）
         float matchMargin = 0f;    // 最佳与次佳的差
         boolean[] inkRef;          // 这张掩码来自哪一版极性（仅内部用）
@@ -477,17 +481,22 @@ final class GlyphShape {
         float[][][] tpl = templates();
         if (g.mask == null) return;
         float[] v = grid(g.mask, g.w, 0, 0, g.w, g.h);
-        float s1 = -1f, s2 = -1f;
-        int d1 = -1;
+        float[] per = new float[10];
         for (int d = 0; d <= 9; d++) {
             float m = -1f;
             for (float[] t : tpl[d]) m = Math.max(m, iou(v, t));
-            if (m < 0) continue;
-            if (m > s1) { s2 = s1; s1 = m; d1 = d; }
-            else if (m > s2) { s2 = m; }
+            per[d] = m;
+        }
+        int d1 = -1, d2 = -1;
+        float s1 = -1f, s2 = -1f;
+        for (int d = 0; d <= 9; d++) {
+            if (per[d] > s1) { s2 = s1; d2 = d1; s1 = per[d]; d1 = d; }
+            else if (per[d] > s2) { s2 = per[d]; d2 = d; }
         }
         if (d1 < 0) return;
         g.matchDigit = d1;
+        g.matchSecond = d2;
+        g.per = per;
         g.matchScore = s1;
         g.matchMargin = Math.max(0f, s1 - Math.max(0f, s2));
     }
@@ -510,26 +519,52 @@ final class GlyphShape {
      *   1：又窄又实心
      * 都不满足时返回 -1，把决定权交回 OCR 投票。
      */
+    /**
+     * 结构判读（闭合环 + 模板匹配互相校验）。
+     *
+     * 关键事实（之前搞反了，导致红 9 被读成红 6）：
+     *   **9 的环在上面、6 的环在下面**（9 = 6 上下翻转），0 的环居中。
+     *   真机「9点」实测：环质心 cy=0.33（偏上）、环面积占字框 0.175、模板 9 相似度 0.80（次佳差 0.13）。
+     *
+     * 另一处坑：亮字深底时，「暗极性」那一路会把数字周围的一圈背景当成墨迹，围出一个
+     * 假环（环里正是数字本身），从而被误判成「居中大环 = 0」。所以判环前先看笔画占比
+     * fill —— 真数字 0.4~0.65，光晕环只有 0.1~0.2，低于 0.28 就不认环。
+     *
+     * 判读顺序（越靠前越可信）：
+     *   ① 两个环 → 8；
+     *   ② 一个环 + 模板明确是 0/6/9 → 采模板（环只做佐证）；
+     *   ③ 一个环 + 环居中且够大 → 0（但若模板的次佳是 4 且几乎打平，说明是「4 的三角孔」，不给意见）；
+     *   ④ 一个环 + 环偏上 → 9、偏下 → 6（置信 72，低于覆写 OCR 的 78，只作旁证）；
+     *   ⑤ 没有环 → 模板明确就用模板（2/3/5/7 只能靠它）。
+     */
     private static void classify(Glyph g) {
         double aspect = g.w / (double) Math.max(1, g.h);
         boolean sure = g.matchDigit >= 0 && g.matchScore >= 0.58f && g.matchMargin >= 0.05f;
+        // 笔画占比太低 = 反极性得到的「数字外圈光晕」，不是字
+        boolean solid = g.fill >= 0.28;
 
-        if (g.holes >= 2) {
+        if (g.holes >= 2 && solid) {
             g.digit = 8;
             g.confidence = g.holeRatio > 0.03 ? 84 : 70;
             return;
         }
-        if (g.holes == 1) {
-            boolean big = g.holeRatio >= 0.14;
-            boolean centeredX = Math.abs(g.holeCx - 0.5) <= 0.26;
-            if (big && centeredX && g.holeCy >= 0.40 && g.holeCy <= 0.62) {
-                g.digit = 0;
-                g.confidence = g.holeRatio >= 0.24 ? 88 : 80;
+        if (g.holes == 1 && solid) {
+            if (sure && (g.matchDigit == 0 || g.matchDigit == 6 || g.matchDigit == 9)) {
+                g.digit = g.matchDigit;
+                g.confidence = 62 + Math.min(26, Math.round(g.matchMargin * 120));
                 return;
             }
-            if (g.holeCy < 0.42) { g.digit = 6; g.confidence = 62; return; }
-            if (g.holeCy > 0.58) { g.digit = 9; g.confidence = 62; return; }
-            if (big && centeredX) { g.digit = 0; g.confidence = 76; return; }
+            boolean centeredX = Math.abs(g.holeCx - 0.5) <= 0.26;
+            boolean centeredY = g.holeCy >= 0.38 && g.holeCy <= 0.62;
+            if (g.holeRatio >= 0.20 && centeredX && centeredY) {
+                // 4 的三角孔也是一个环：模板 0 与 4 咬得很近时不硬判成 0
+                if (sure && g.matchSecond == 4 && g.matchMargin < 0.06f) return;
+                g.digit = 0;
+                g.confidence = 80;
+                return;
+            }
+            if (g.holeCy < 0.44) { g.digit = 9; g.confidence = 72; return; }
+            if (g.holeCy > 0.56) { g.digit = 6; g.confidence = 72; return; }
             return;
         }
         // 没有环：模板匹配说了算

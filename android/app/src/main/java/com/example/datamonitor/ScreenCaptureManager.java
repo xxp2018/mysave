@@ -560,6 +560,35 @@ public final class ScreenCaptureManager {
             how = shapeHow(glyph);
         }
 
+        // 结构性事实否决 OCR（三处都很保守，只在证据很硬时才动手）：
+        //   ① 模板里「最佳数字」明显比「OCR 给的那个数字」更像（领先 ≥0.10 且最佳 ≥0.70）：
+        //      真机「9点」实测 9=0.80、6=0.52 → 差 0.28，就是这一步把 6 纠回 9；
+        //      8↔3、2↔3 这类形近误读也是同一机制；
+        //   ② 6 / 9 的环位置是硬事实（9 的环在上、6 的环在下），OCR 反了就换回来；
+        //   ③ 两个闭合环：1/2/4/5/7 不可能有两个环 → 判 8。
+        if (picked >= 0 && glyph != null && glyph.matchDigit >= 0 && glyph.matchDigit != picked
+                && glyph.per != null && glyph.matchScore >= 0.70f
+                && glyph.per[glyph.matchDigit] - glyph.per[picked] >= 0.10f) {
+            how = "字形模板推翻OCR(" + picked + "→" + glyph.matchDigit + ")";
+            picked = glyph.matchDigit;
+        }
+        if (picked >= 0 && glyph != null && glyph.holes == 1 && glyph.holeRatio >= 0.10
+                && glyph.per != null) {
+            // 只在环的位置很极端、且模板不反对时才换（避免把某个字体里环偏低的 9 改成 6）
+            if (picked == 6 && glyph.holeCy < 0.40 && glyph.per[9] >= glyph.per[6]) {
+                how = "字形环位推翻OCR(6→9，环在字的上半)";
+                picked = 9;
+            } else if (picked == 9 && glyph.holeCy > 0.60 && glyph.per[6] >= glyph.per[9]) {
+                how = "字形环位推翻OCR(9→6，环在字的下半)";
+                picked = 6;
+            }
+        }
+        if (picked >= 0 && glyph != null && glyph.holes >= 2 && glyph.confidence >= 80
+                && "12457".indexOf((char) ('0' + picked)) >= 0) {
+            how = "字形双环推翻OCR(" + picked + "→8)";
+            picked = 8;
+        }
+
         if (picked >= 0) {
             detectNote[idx] = name + " " + picked + " · " + how + " " + fmtVals(vals, attempts);
             return picked;
@@ -585,7 +614,10 @@ public final class ScreenCaptureManager {
     private static String shapeHow(GlyphShape.Glyph g) {
         if (g == null) return "字形校验";
         if (g.holes >= 2) return "字形校验(双环=8)";
-        if (g.holes == 1) return g.digit == 0 ? "字形校验(居中单环=0)" : "字形校验(单环)";
+        if (g.holes == 1 && g.digit == 0) return "字形校验(居中单环=0)";
+        if (g.holes == 1 && g.digit >= 0) {
+            return "字形校验(单环+" + (g.holeCy < 0.5 ? "环偏上" : "环偏下") + "=" + g.digit + ")";
+        }
         if (g.matchDigit >= 0) return "字形校验(模板像" + g.matchDigit + ")";
         return "字形校验";
     }
