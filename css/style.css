@@ -67,6 +67,8 @@ svg { width: 20px; height: 20px; fill: currentColor; }
 }
 .topbar-title { display: flex; align-items: center; gap: 10px; }
 .logo-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 4px var(--accent-soft); }
+/* 标题前的财神图标（替代原来的小红点） */
+.brand-icon { width: 32px; height: 32px; border-radius: 10px; display: block; object-fit: cover; flex-shrink: 0; box-shadow: 0 2px 6px rgba(20,30,60,.14); }
 .app-name { font-weight: 700; font-size: 16px; letter-spacing: .3px; }
 .app-sub { font-size: 11px; color: var(--text-2); margin-top: 1px; }
 .status-pill {
@@ -90,16 +92,29 @@ svg { width: 20px; height: 20px; fill: currentColor; }
   background: var(--panel);
   border-bottom: 1px solid var(--line);
 }
-.collect-label { display: inline-flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 600; color: var(--text); }
-.collect-label .status-dot { background: var(--accent); }
-.control-actions { display: flex; gap: 8px; }
+.collect-label { display: inline-flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 600; color: var(--text); white-space: nowrap; flex-shrink: 0; }
+.collect-label .status-dot { background: var(--accent); flex-shrink: 0; }
+.collect-label .cl-text { white-space: nowrap; }
+/* 「屏幕采集」后面的问号：点开显示使用方法 */
+.help-btn {
+  width: 17px; height: 17px; border-radius: 50%; padding: 0; flex-shrink: 0;
+  border: 1.2px solid var(--text-2); background: transparent; color: var(--text-2);
+  font-size: 11px; font-weight: 800; line-height: 1; cursor: pointer;
+  display: inline-flex; align-items: center; justify-content: center;
+  font-family: inherit; margin-left: 1px;
+}
+.help-btn:active { transform: scale(.9); background: var(--accent-soft); color: var(--accent); border-color: var(--accent); }
+.control-actions { display: flex; gap: 8px; flex-shrink: 0; }
+.control-actions .btn { flex: 0 0 auto; padding: 9px 12px; }
 .btn {
   display: inline-flex; align-items: center; justify-content: center; gap: 5px;
   border: 0; border-radius: 9px; padding: 9px 15px;
   font-size: 13px; font-weight: 700; cursor: pointer; transition: all .15s;
   font-family: inherit;
+  white-space: nowrap;   /* 选区 / 开始 / 停止 不允许竖排换行 */
 }
-.btn svg { width: 15px; height: 15px; }
+.btn span { white-space: nowrap; }
+.btn svg { width: 15px; height: 15px; flex-shrink: 0; }
 .btn:disabled { opacity: .45; cursor: not-allowed; }
 .btn-select { background: var(--panel-2); color: var(--accent); border: 1px solid var(--accent); }
 .btn-select:active { transform: scale(.96); }
@@ -305,6 +320,9 @@ svg { width: 20px; height: 20px; fill: currentColor; }
 .lg.red { background: var(--red); } .lg.blue { background: var(--blue); }
 .lg.green { background: transparent; border: 1.5px solid var(--green); }
 .lg.gold { border: 1.5px solid var(--gold); background: transparent; }
+/* 和：不再单独成圈，而是在上一期结果圈上横穿一条绿线 */
+.lg.tie { position: relative; background: transparent; border: 1.5px solid var(--text-2); opacity: .75; }
+.lg.tie::after { content: ''; position: absolute; left: -3px; right: -3px; top: 50%; height: 1.6px; margin-top: -0.8px; background: var(--green); border-radius: 1px; }
 .chart-wrap { position: relative; width: 100%; overflow-x: auto; overflow-y: hidden; border-radius: 10px; background: var(--chart-bg); border: 1px solid var(--line); }
 #trendCanvas { display: block; }
 .chart-empty { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; text-align: center; padding: 20px; font-size: 12px; color: var(--text-2); }
@@ -489,6 +507,32 @@ svg { width: 20px; height: 20px; fill: currentColor; }
 .select-hint { font-size: 10px; color: var(--text-2); line-height: 1.6; margin-top: 10px; }
 .select-sheet-actions { display: flex; gap: 8px; margin-top: 12px; }
 .select-sheet-actions .btn { flex: 1; }
+
+/* ============ 使用方法弹窗 ============ */
+.help-overlay { z-index: 220; }
+.help-sheet { max-width: 430px; }
+.help-steps { list-style: none; display: flex; flex-direction: column; gap: 10px; margin: 4px 0 0; padding: 0; }
+.help-steps > li { background: var(--panel-2); border: 1px solid var(--line); border-radius: 12px; padding: 11px 12px; }
+.help-steps b { display: block; font-size: 13px; color: var(--text); margin-bottom: 5px; }
+.help-steps p { font-size: 12px; line-height: 1.68; color: var(--text-2); }
+.help-steps p + p { margin-top: 6px; }
+.help-steps em { font-style: normal; font-weight: 700; }
+.help-steps .hl-blue { color: var(--blue); }
+.help-steps .hl-red { color: var(--red); }
+.help-steps .tip { font-size: 11px; line-height: 1.7; padding-left: 8px; border-left: 2px solid var(--line); }
+.help-note { margin-top: 12px; padding: 11px 12px; border-radius: 12px; background: var(--accent-soft); }
+.help-note b { font-size: 12px; color: var(--accent); }
+.help-note p { font-size: 11px; line-height: 1.7; color: var(--text-2); margin-top: 4px; }
+
+/* 窄屏：三个按钮压紧，但绝不竖排 */
+@media (max-width: 380px) {
+  .control-bar { padding: 0 10px; }
+  .collect-label { font-size: 12px; gap: 5px; }
+  .control-actions { gap: 5px; }
+  .control-actions .btn { padding: 8px 9px; font-size: 12px; gap: 3px; }
+  .control-actions .btn svg { width: 13px; height: 13px; }
+  .brand-icon { width: 28px; height: 28px; border-radius: 9px; }
+}
 
 @media (min-width: 560px) {
   .prob-val { font-size: 22px; }

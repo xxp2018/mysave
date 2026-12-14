@@ -739,6 +739,19 @@
       Engine.stop('手动停止'); renderStatus();
     });
 
+    // 屏幕采集后面的问号：打开使用方法弹窗
+    var helpOverlay = $('helpOverlay');
+    if ($('btnHelp') && helpOverlay) {
+      $('btnHelp').addEventListener('click', function () { helpOverlay.hidden = false; });
+      ['btnHelpClose', 'btnHelpOk'].forEach(function (id) {
+        var el = $(id);
+        if (el) el.addEventListener('click', function () { helpOverlay.hidden = true; });
+      });
+      helpOverlay.addEventListener('click', function (e) {
+        if (e.target === helpOverlay) helpOverlay.hidden = true;
+      });
+    }
+
     // 历史
     $('historyFilter').addEventListener('change', renderHistory);
     $('btnLoadMore').addEventListener('click', function () { historyLimit += 50; renderHistory(); });

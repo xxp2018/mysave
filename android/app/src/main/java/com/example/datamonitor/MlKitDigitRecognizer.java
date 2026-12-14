@@ -308,19 +308,18 @@ final class MlKitDigitRecognizer {
                     for (Text.Element el : line.getElements()) {
                         String s = el.getText();
                         if (s == null) continue;
-                        // 只认「一个元素里恰好一个数字」的情况；两位数/夹字的一律视为歧义
-                        int digit = -1, count = 0;
+                        // 只认「恰好一个数字」的元素：允许它旁边粘着中文（如「0点」「O点」），
+                        // 但不允许再夹别的拉丁字母/数字，避免把 "S8" 这类当成一个数。
+                        // 之前要求「元素里全是数字」时，「0」被 ML Kit 读成字母 O 又和「点」
+                        // 合成一个元素，就整条被丢掉了——这正是红 0 总是识别失败的根因。
+                        int digit = -1, count = 0, others = 0;
                         for (int i = 0; i < s.length(); i++) {
                             char c = s.charAt(i);
-                            if (c >= '0' && c <= '9') { digit = c - '0'; count++; }
+                            int d = digitOf(c);
+                            if (d >= 0) { digit = d; count++; }
+                            else if (c < 128 && Character.isLetterOrDigit(c)) others++;
                         }
-                        if (count == 0 && s.length() == 1) {
-                            // 拉丁模型偶尔把数字读成形近字母；只映射最不容易歧义的几个，
-                            // 再靠外层「三次完全一致」把误映射拦住。
-                            int d = lookAlike(s.charAt(0));
-                            if (d >= 0) { digit = d; count = 1; }
-                        }
-                        if (count != 1) continue;
+                        if (count != 1 || others > 0) continue;
                         Rect r = el.getBoundingBox();
                         if (r == null) continue;
                         if (r.height() < minH) continue;
@@ -337,32 +336,47 @@ final class MlKitDigitRecognizer {
             if (found.size() == 1) return found.get(0);
             if (found.size() > 1) return -1;
 
-            // 兜底：整段文本里只有一个数字（有些字体会把数字和中文合成一个 block）
+            // 兜底：整段文本里只有一个数字（有些字体会把数字和中文合成一个 block，
+            // 例如「0点」整体成一个元素，「0」还被读成字母 O 或 Ø）
             String all = text.getText();
-            int d = -1, n = 0;
+            int d = -1, n = 0, others = 0;
             if (all != null) {
                 for (int i = 0; i < all.length(); i++) {
                     char c = all.charAt(i);
-                    int val = -1;
-                    if (c >= '0' && c <= '9') val = c - '0';
-                    else if (all.length() == 1) val = lookAlike(c);
+                    int val = digitOf(c);
                     if (val >= 0) { d = val; n++; }
+                    else if (c < 128 && Character.isLetterOrDigit(c)) others++;
                 }
             }
-            return n == 1 ? d : -1;
+            return (n == 1 && others == 0) ? d : -1;
         } catch (Throwable t) {
             return -1;
         }
     }
 
-    /** 只有这几个字母在屏幕数字场景里基本不会是别的意思；靠三次一致再兜一层 */
+    /** 字符 → 数字：半角/全角数字，以及屏幕上常见的形近字母（0 最容易被读成 O / Ø / Θ） */
+    private static int digitOf(char c) {
+        if (c >= '0' && c <= '9') return c - '0';
+        if (c >= '０' && c <= '９') return c - '０';   // 全角数字
+        return lookAlike(c);
+    }
+
+    /** 只有这几个字符在屏幕数字场景里基本不会是别的意思；靠多次一致再兜一层 */
     private static int lookAlike(char c) {
         switch (c) {
-            case 'O': case 'o': return 0;
-            case 'I': case 'l': case 'i': return 1;
-            case 'Z': case 'z': return 2;
-            case 'S': case 's': return 5;
-            case 'B': return 8;
+            case 'O': case 'o': case 'Q':
+            case 'Ø': case 'ø': case 'Θ': case 'θ': case 'Ф': case 'ф':
+                return 0;
+            case 'I': case 'l': case 'i': case '|':
+                return 1;
+            case 'Z': case 'z':
+                return 2;
+            case 'S': case 's':
+                return 5;
+            case 'B':
+                return 8;
+            case 'g': case 'q':
+                return 9;
             default: return -1;
         }
     }

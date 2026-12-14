@@ -442,13 +442,15 @@ public final class ScreenCaptureManager {
     }
 
     /**
-     * 单区识别（三层机制）：
+     * 单区识别（多引擎 + 多变异）：
      *   第 0 层（预处理）：裁出选区上下文 → 灰度化 → 局部自适应阈值二值化 → 白底黑字，
      *            消除蓝底/红底/高光带来的整体亮度波动，只留数字轮廓，再送 OCR。
-     *   第 1 层（多变异辨识）：同一帧按三种预处理各读一次——①二值化 ②灰度拉伸 ③放大 1.6 倍；
+     *   第 1 层（多变异辨识）：同一帧按三种预处理各读一次——①二值化 ②灰度拉伸 ③二值化并把字放大 2.2 倍；
      *   第 2 层（决策）：两票相同即采纳；三次里只有一次成功就采纳那一次；
      *            三次全部失败或互相矛盾，再补采第四次（原始彩色图）重判。
-     * ML Kit 引擎不可用时退化为 Tesseract，规则相同。
+     *   第 3 层（换引擎兜底）：仍然判不出来时，把二值化图与灰度拉伸图交给 Tesseract 再读两路，
+     *            与 ML Kit 的结果一起投票。**「0」最容易在 ML Kit 里被读成字母 O 或干脆不返回**，
+     *            这一步是红/蓝 0 的专用保险（Tesseract 带数字白名单，对空心圆环非常稳）。
      * idx 0=蓝（左框），1=红（右框）；-1 表示失败。
      */
     public int recognizeDigit(Bitmap crop, Rect exact, int idx) {
@@ -457,61 +459,76 @@ public final class ScreenCaptureManager {
         final Rect ex = exact == null ? new Rect(0, 0, crop.getWidth(), crop.getHeight()) : exact;
 
         boolean mlKit = MlKitDigitRecognizer.available();
+        // Tesseract 只在 ML Kit 判不出来时才初始化：初始化要读 4MB 语言包，不能拖慢正常帧
         TessBaseAPI api = mlKit ? null : (appCtx == null ? null : getTess(appCtx));
         if (!mlKit && api == null) { detectNote[idx] = "OCR 引擎未就绪"; return -1; }
 
-        int[] vals = new int[]{-1, -1, -1, -1};
+        int[] vals = new int[]{-1, -1, -1, -1, -1, -1};
         int attempts = 0;
         int picked = -1;
         try {
-            // 第一轮：二值化 / 灰度拉伸 / 放大；若没结论，第二轮补采原始图
-            for (int round = 0; round < 2; round++) {
-                int from = round == 0 ? 0 : 3;
-                int to = round == 0 ? 3 : 4;
-                for (int i = from; i < to; i++) {
-                    MlKitDigitRecognizer.Variant v = buildVariant(crop, ex, i);
-                    vals[i] = readOnce(v, mlKit, api);
-                    attempts++;
-                    recycleVariant(v, crop);
+            // 第一轮：二值化 / 灰度拉伸 / 二值化放大
+            for (int i = 0; i < 3; i++) vals[attempts++] = attempt(crop, ex, i, mlKit, api);
+            picked = decide(vals, attempts, true);
+
+            // 补采：原始彩色图
+            if (picked == NEED_EXTRA) {
+                vals[attempts++] = attempt(crop, ex, 3, mlKit, api);
+                picked = decide(vals, attempts, true);
+            }
+
+            // 换引擎兜底：ML Kit 把 0 读成 O / 不返回时，用 Tesseract 再读两路一起投票
+            if (picked == NEED_EXTRA) {
+                if (api == null && appCtx != null) api = getTess(appCtx);
+                if (api != null) {
+                    for (int i = 4; i < 6; i++) vals[attempts++] = attempt(crop, ex, i, mlKit, api);
                 }
-                picked = decide(vals, attempts);
-                if (picked != NEED_EXTRA) break;
+                picked = decide(vals, attempts, false);
             }
         } catch (Throwable t) {
             detectNote[idx] = name + "：识别异常 " + describe(t);
         } finally {
-            if (!mlKit && api != null) { try { api.clear(); } catch (Throwable ignored) {} }
+            if (api != null) { try { api.clear(); } catch (Throwable ignored) {} }
         }
 
-        String engine = mlKit ? "" : " (Tesseract)";
         if (picked >= 0) {
             detectNote[idx] = name + " " + picked + " · " + pickLabel(vals, attempts, picked)
-                    + " " + fmtVals(vals, attempts) + engine;
+                    + " " + fmtVals(vals, attempts);
             return picked;
         }
-        detectNote[idx] = name + "：" + fmtVals(vals, attempts) + " · 需复核" + engine;
+        detectNote[idx] = name + "：" + fmtVals(vals, attempts) + " · 需复核";
         return -1;
     }
 
-    /** 预处理变异：0 二值化（主） / 1 灰度拉伸 / 2 放大 / 3 原始彩色（补采） */
-    private MlKitDigitRecognizer.Variant buildVariant(Bitmap crop, Rect ex, int i) {
-        switch (i) {
-            case 0: return MlKitDigitRecognizer.binarized(crop, ex);
-            case 1: return MlKitDigitRecognizer.contrast(crop, ex);
-            case 2: return MlKitDigitRecognizer.upscaled(crop, ex, 1.6f);
-            default: return MlKitDigitRecognizer.original(crop, ex);
-        }
-    }
-
-    /** 读一个变异；引擎异常按「本次没读出来」处理，不中断整体流程 */
-    private int readOnce(MlKitDigitRecognizer.Variant v, boolean mlKit, TessBaseAPI api) {
-        if (v == null || v.bmp == null) return -1;
+    /**
+     * 第 i 路读一次：
+     *   0 二值化（主）/ 1 灰度拉伸 / 2 二值化+放大 2.2 倍 / 3 原始彩色 /
+     *   4 二值化交 Tesseract / 5 灰度拉伸交 Tesseract
+     * ML Kit 不可用时 0~3 也交给 Tesseract，保证只有一个引擎也能跑。
+     */
+    private int attempt(Bitmap crop, Rect ex, int i, boolean mlKit, TessBaseAPI api) {
+        boolean useTess = i >= 4 || !mlKit;
+        MlKitDigitRecognizer.Variant v = buildVariant(crop, ex, i % 4);
         try {
-            if (mlKit) return MlKitDigitRecognizer.read(v);
+            if (v == null || v.bmp == null) return -1;
+            if (!useTess) return MlKitDigitRecognizer.read(v);
+            if (api == null) return -1;
             DigitRecognizer.SingleResult r = DigitRecognizer.recognizeDigit(api, v.bmp);
             return r == null ? -1 : r.digit;
         } catch (Throwable t) {
             return -1;
+        } finally {
+            recycleVariant(v, crop);
+        }
+    }
+
+    /** 预处理变异：0 二值化 / 1 灰度拉伸 / 2 二值化放大 2.2 倍 / 3 原始彩色 */
+    private MlKitDigitRecognizer.Variant buildVariant(Bitmap crop, Rect ex, int i) {
+        switch (i) {
+            case 0: return MlKitDigitRecognizer.binarized(crop, ex);
+            case 1: return MlKitDigitRecognizer.contrast(crop, ex);
+            case 2: return MlKitDigitRecognizer.binarized(crop, ex, 2.2f, 8);
+            default: return MlKitDigitRecognizer.original(crop, ex);
         }
     }
 
@@ -527,11 +544,11 @@ public final class ScreenCaptureManager {
 
     /**
      * 投票决策：
-     *   ① 某个数字拿到 ≥2 票 → 采纳（三取二，或补采后凑够两票）；
+     *   ① 某个数字拿到 ≥2 票 → 采纳（三取二，或补采/换引擎后凑够两票）；
      *   ② 只有一次读成功（其余都是 ?）→ 直接采纳那一次；
-     *   ③ 全都失败、或几次结果互不相同（互相矛盾）→ 前三次还能补采就返回 NEED_EXTRA。
+     *   ③ 全都失败、或几次结果互不相同（互相矛盾）→ 还有路可走就返回 NEED_EXTRA。
      */
-    private static int decide(int[] vals, int n) {
+    private static int decide(int[] vals, int n, boolean more) {
         int[] cnt = new int[10];
         int distinct = 0, only = -1;
         for (int i = 0; i < n && i < vals.length; i++) {
@@ -543,21 +560,31 @@ public final class ScreenCaptureManager {
         for (int d = 0; d <= 9; d++) {
             if (cnt[d] > bestN) { bestN = cnt[d]; best = d; }
         }
-        if (bestN >= 2) return best;
+        if (bestN >= 2) {
+            // 两个数字票数相同（如 ML Kit 读 8 两票、Tesseract 读 0 两票）说明引擎互相矛盾，
+            // 这种情况宁可判「需复核」也不写一条错数据
+            int tied = 0;
+            for (int d = 0; d <= 9; d++) if (cnt[d] == bestN) tied++;
+            if (tied > 1) return more ? NEED_EXTRA : -1;
+            return best;
+        }
         if (distinct == 1) return only;
-        return n >= 4 ? -1 : NEED_EXTRA;
+        return more ? NEED_EXTRA : -1;
     }
 
     /** 采纳依据的说明文案 */
     private static String pickLabel(int[] vals, int n, int picked) {
         int c = 0;
         for (int i = 0; i < n && i < vals.length; i++) if (vals[i] == picked) c++;
-        if (c >= 2) return n > 3 ? "补采后两票" : "三取二";
-        return n > 3 ? "第四次采纳" : "单次采纳";
+        if (c >= 2) return n > 4 ? "换引擎复核一致" : (n > 3 ? "补采后两票" : "三取二");
+        return "单次采纳";
     }
 
+    private static final String[] CN_NUM = {"零", "一", "二", "三", "四", "五", "六", "七", "八", "九", "十"};
+
     private static String fmtVals(int[] vals, int n) {
-        StringBuilder sb = new StringBuilder(n > 3 ? "四次结果 " : "三次结果 ");
+        String head = (n >= 0 && n < CN_NUM.length ? CN_NUM[n] : String.valueOf(n)) + "次结果 ";
+        StringBuilder sb = new StringBuilder(head);
         for (int i = 0; i < n && i < vals.length; i++) {
             if (i > 0) sb.append('/');
             sb.append(vals[i] < 0 ? "?" : String.valueOf(vals[i]));
@@ -641,7 +668,7 @@ public final class ScreenCaptureManager {
                 // left=蓝、right=红；回调沿用 red,blue 的顺序
                 if (cb != null) {
                     cb.onEvent("ok", "识别成功 · 已保存",
-                            "蓝 " + cycleValue[0] + " / 红 " + cycleValue[1] + " · 二值化识别");
+                            "蓝 " + cycleValue[0] + " / 红 " + cycleValue[1] + " · 多路校验");
                     cb.onData(cycleValue[1], cycleValue[0], System.currentTimeMillis());
                 }
             }

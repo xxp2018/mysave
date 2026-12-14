@@ -23,24 +23,33 @@
 
   /**
    * 将「每期读取的结果」排布成绘制指令。
-   * 四种结果——红大/蓝大/和局/终极6——每一期都各画一个圈，按时间从左到右排列。
-   * 连续同类向下叠加（最多 6 行），超过则换列，保持紧凑。
+   * 红大/蓝大/终极6 各占一个圈，按时间从左到右排列；连续同类向下叠加（最多 6 行），
+   * 超过则换列，保持紧凑。
+   *
+   * 和局不单独占格：它不产生新圈，只在「当前最后一个结果圈」上叠一条绿色横线
+   * （cells[].ties 计数）。连续多期和 → 同一个圈上叠多条横线，等间距铺开不重合。
+   * 因此和局也不打断连续性判断：红大 / 和 / 红大 仍算连续同类，向下叠加。
    */
   function layout(records) {
-    var cells = [];      // {col,row,result}
+    var cells = [];      // {col,row,result,ties}
     var col = 0, row = 0;
     var lastType = null;
 
     records.forEach(function (r) {
       var res = r && r.result;
-      if (['redBig', 'blueBig', 'tie', 'ultimate6'].indexOf(res) < 0) return; // 异常/未知不画
+      if (res === 'tie') {
+        // 和局：不占格，叠在上一个结果圈上；前面还没有圈（最早几期就和）时无圈可叠，忽略
+        if (cells.length) cells[cells.length - 1].ties++;
+        return;
+      }
+      if (['redBig', 'blueBig', 'ultimate6'].indexOf(res) < 0) return; // 异常/未知不画
       if (lastType === res && row < MAX_ROWS - 1) {
         row++; // 连续同类向下叠加
       } else {
         col++; // 换结果或超 6 格 → 向右新开一列
         row = 0;
       }
-      cells.push({ col: col, row: row, result: res });
+      cells.push({ col: col, row: row, result: res, ties: 0 });
       lastType = res;
     });
 
@@ -95,14 +104,13 @@
       }
     }
 
-    // 每期结果的圈：红大=红圈、蓝大=蓝圈、和局=绿圈(内横线)、终极6=金圈(内6)
+    // 每期结果的圈：红大=红圈、蓝大=蓝圈、终极6=金圈(内6)；有和局则叠绿横线
     lay.cells.forEach(function (cell) {
       var cx = PAD + cell.col * COL_W + (CELL - GAP) / 2;
       var cy = PAD + cell.row * CELL + (CELL - GAP) / 2;
 
       var color = red;
       if (cell.result === 'blueBig') color = blue;
-      else if (cell.result === 'tie') color = green;
       else if (cell.result === 'ultimate6') color = gold;
 
       ctx.beginPath();
@@ -111,18 +119,20 @@
       ctx.fill();
       ctx.strokeStyle = color; ctx.lineWidth = 2; ctx.stroke();
 
+      // 和局标记：在这一期圈上横穿绿线（连续和就是多条，互不重合）
+      if (cell.ties > 0) drawTieLines(cx, cy, cell.ties, green);
+
       if (cell.result === 'ultimate6') {
-        // 金圈 + 数字 6
-        ctx.fillStyle = color;
+        // 金圈 + 数字 6（放在横线之后再画，避免被绿线盖住看不清）
         ctx.font = 'bold 12px -apple-system, sans-serif';
         ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        if (cell.ties > 0) {
+          ctx.lineWidth = 3.2;
+          ctx.strokeStyle = chartBg;
+          ctx.strokeText('6', cx, cy + 1);
+        }
+        ctx.fillStyle = color;
         ctx.fillText('6', cx, cy + 1);
-      } else if (cell.result === 'tie') {
-        // 和局：绿圈内画一条横线表示「和」
-        ctx.beginPath();
-        ctx.moveTo(cx - 5, cy);
-        ctx.lineTo(cx + 5, cy);
-        ctx.strokeStyle = color; ctx.lineWidth = 1.6; ctx.stroke();
       }
       // 红大 / 蓝大：空心圈，颜色区分
     });
@@ -141,10 +151,34 @@
       ctx.setLineDash([]);
     }
 
-    emptyEl.style.display = recs.length ? 'none' : 'flex';
+    emptyEl.style.display = lay.cells.length ? 'none' : 'flex';
 
     // 数据超出可视区时自动滚动到最新（最右）
     wrap.scrollLeft = dataCols > visibleCols ? wrap.scrollWidth : 0;
+  }
+
+  /**
+   * 在结果圈上画「和」的绿色横线。
+   * n 条线沿竖向等间距铺开（n=1 走直径正中），线宽随间距自动收窄，
+   * 保证相邻两条之间始终留出缝隙——连续出现和时是「连续横穿、且互不重合」。
+   * 每条线的长度取该高度上的弦长再加一点出圈，越靠上下越短，不会画出圈外太远。
+   */
+  function drawTieLines(cx, cy, n, color) {
+    if (n <= 0) return;
+    var span = 2 * (RADIUS - 1.4);                       // 竖向可分布高度（圈内）
+    var step = n > 1 ? Math.min(4.4, span / (n - 1)) : 0; // 相邻两线的中心距
+    var lw = n === 1 ? 2 : Math.min(1.8, Math.max(1, step * 0.62)); // 线宽 < 间距 → 不重合
+    ctx.strokeStyle = color;
+    ctx.lineWidth = lw;
+    ctx.lineCap = 'round';
+    for (var i = 0; i < n; i++) {
+      var dy = (i - (n - 1) / 2) * step;
+      var half = Math.sqrt(Math.max(RADIUS * RADIUS - dy * dy, 1)) + 1.1;
+      ctx.beginPath();
+      ctx.moveTo(cx - half, cy + dy);
+      ctx.lineTo(cx + half, cy + dy);
+      ctx.stroke();
+    }
   }
 
   function hexA(hex, a) {

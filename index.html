@@ -15,7 +15,7 @@
 <!-- ============ 顶部栏 ============ -->
 <header class="topbar" id="topbar">
   <div class="topbar-title">
-    <span class="logo-dot"></span>
+    <img class="brand-icon" src="icons/icon-192.png" alt="财神">
     <div>
       <div class="app-name">预测系统</div>
       <div class="app-sub" id="headerSub">概率教学 · 独立随机试验演示</div>
@@ -28,7 +28,10 @@
 
 <!-- ============ 采集控制条 ============ -->
 <section class="control-bar" id="controlBar">
-  <div class="collect-label"><span class="status-dot"></span>屏幕采集模式</div>
+  <div class="collect-label">
+    <span class="status-dot"></span><span class="cl-text">屏幕采集</span>
+    <button class="help-btn" id="btnHelp" type="button" aria-label="使用方法">?</button>
+  </div>
   <div class="control-actions">
     <button class="btn btn-select" id="btnSelect">
       <svg viewBox="0 0 24 24"><path d="M3 3h6v2H5v4H3V3zm12 0h6v6h-2V5h-4V3zM3 15h2v4h4v2H3v-6zm16 0h2v6h-6v-2h4v-4z"/></svg><span>选区</span>
@@ -165,23 +168,6 @@
 
     </section>
 
-    <!-- 下半屏：趋势图 -->
-    <section class="panel chart-panel" id="chartPanel">
-      <div class="panel-head">
-        <h2>实时趋势</h2>
-        <div class="chart-legend">
-          <span><i class="lg blue"></i>蓝大</span>
-          <span><i class="lg red"></i>红大</span>
-          <span><i class="lg green"></i>和局</span>
-          <span><i class="lg gold"></i>终极6</span>
-        </div>
-      </div>
-      <div class="chart-wrap" id="chartWrap">
-        <canvas id="trendCanvas"></canvas>
-        <div class="chart-empty" id="chartEmpty">点击「开始」并采集数据后，趋势将在此显示</div>
-      </div>
-    </section>
-
     <!-- 采集引擎诊断 -->
     <section class="panel capture-panel" id="capturePanel">
       <div class="panel-head">
@@ -224,6 +210,23 @@
       </div>
       <div class="capture-timeline" id="captureTimeline">
         <div class="tl-empty">选区并开始采集后，逐帧判定记录在此</div>
+      </div>
+    </section>
+
+    <!-- 页面最下面：实时趋势图 -->
+    <section class="panel chart-panel" id="chartPanel">
+      <div class="panel-head">
+        <h2>实时趋势</h2>
+        <div class="chart-legend">
+          <span><i class="lg blue"></i>蓝大</span>
+          <span><i class="lg red"></i>红大</span>
+          <span><i class="lg tie"></i>和（叠在上一圈）</span>
+          <span><i class="lg gold"></i>终极6</span>
+        </div>
+      </div>
+      <div class="chart-wrap" id="chartWrap">
+        <canvas id="trendCanvas"></canvas>
+        <div class="chart-empty" id="chartEmpty">点击「开始」并采集数据后，趋势将在此显示</div>
       </div>
     </section>
   </div>
@@ -454,6 +457,46 @@
     <div class="select-sheet-actions">
       <button class="btn btn-ghost" id="btnSelectReset">清除</button>
       <button class="btn btn-primary" id="btnSelectConfirm" disabled>保存选区</button>
+    </div>
+  </div>
+</div>
+
+<!-- ============ 使用方法弹窗 ============ -->
+<div class="select-overlay help-overlay" id="helpOverlay" hidden>
+  <div class="select-sheet help-sheet">
+    <div class="select-sheet-head">
+      <div>
+        <div class="select-sheet-title">屏幕采集 · 使用方法</div>
+        <div class="select-sheet-sub">三步走：选区 → 开始 → 停止</div>
+      </div>
+      <button class="select-close" id="btnHelpClose" aria-label="关闭">&times;</button>
+    </div>
+
+    <ol class="help-steps">
+      <li>
+        <b>1. 选区（先框蓝，再框红）</b>
+        <p>点「选区」进入系统级框选界面，画面会停在你当前的屏幕上。先把 <em class="hl-blue">左边蓝框</em> 对准蓝方数字，再把 <em class="hl-red">右边红框</em> 对准红方数字，两个框都框好后保存。</p>
+        <p class="tip">框只框数字本身，不要框到旁边的「点」字或卡牌花纹；框太小会把笔画切掉，框太大容易读进别的数字。框好以后预览图就是选框大小，可以先看预览确认。</p>
+      </li>
+      <li>
+        <b>2. 开始</b>
+        <p>回到本程序点「开始」，会弹出「允许录制或投放屏幕」的系统授权，点允许后开始采集。</p>
+        <p class="tip">采集期间请停留在目标软件的开奖 / 结果页，不要退出或锁屏；画面每次变化会自动抓帧识别，读到一对红蓝数字就存一条记录。</p>
+      </li>
+      <li>
+        <b>3. 停止</b>
+        <p>点「停止」结束采集，屏幕录制授权同时释放。数据会保留在「历史」里，可随时导出备份。</p>
+        <p class="tip">下面「采集引擎」里的两张抓帧实拍会自动刷新，并显示每次识别的依据；如果经常出现「需复核」，说明框选位置偏了或数字被遮挡，重新选区即可。</p>
+      </li>
+    </ol>
+
+    <div class="help-note">
+      <b>小提示</b>
+      <p>同一帧会做三次不同预处理各读一次，两次读到同一个数字才采纳；只有一次成功就直接用那一次，三次都失败会自动补采第四次。若还判不出来，会换第二个识别引擎（带数字白名单）再读两路一起投票——「0」这种空心数字最容易认错，靠这一步兜住。若目标过程为公平独立随机，历史规律无法提高未来命中率，本工具仅用于复盘观察。</p>
+    </div>
+
+    <div class="select-sheet-actions">
+      <button class="btn btn-primary" id="btnHelpOk">我知道了</button>
     </div>
   </div>
 </div>
