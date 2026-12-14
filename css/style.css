@@ -226,8 +226,9 @@ svg { width: 20px; height: 20px; fill: currentColor; }
 .forecast-history { margin-top: 8px; font-size: 10px; color: var(--text-2); line-height: 1.7; }
 .forecast-history .fh-item { display: flex; align-items: center; gap: 6px; padding: 3px 0; border-bottom: 1px dashed var(--line); }
 .forecast-history .fh-item:last-child { border-bottom: 0; }
-.forecast-history .fh-hit { color: var(--green); font-weight: 700; }
-.forecast-history .fh-miss { color: var(--red); font-weight: 700; }
+.forecast-history .fh-hit { color: var(--red); font-weight: 700; }
+.forecast-history .fh-miss { color: var(--green); font-weight: 700; }
+.forecast-history .fh-tie { color: var(--green); font-weight: 700; }
 
 /* ============ 趋势图 ============ */
 .chart-panel .panel-head { margin-bottom: 10px; }

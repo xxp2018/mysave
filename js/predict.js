@@ -433,8 +433,8 @@
    * 新记录到达后，用该期真实结果核对「预测概率大的一方」是否命中。
    * 返回：true=已结算 / false=还没到验证期 / 'hold'=和局或异常期，预测保持不变。
    *
-   * 和局（tie）是打平，既不算命中也不算未中：不增加校验分母、不写命中历史、
-   * 也不改变当前预测方向——把验证目标顺延到下一期，沿用原预测继续验证。
+   * 和局（tie）是打平：向历史写一条「和」记录用于展示，但既不算命中也不算未中，
+   * 不增加校验分母，也不改变当前预测方向——把验证目标顺延到下一期，沿用原预测继续验证。
    */
   function settle(state) {
     var p = state.prediction && state.prediction.pending;
@@ -444,6 +444,22 @@
     var actual = recs[p.afterIndex];
     // 和局 / 异常期：打平，保持原预测不变，顺延验证目标
     if (actual.result === 'tie' || actual.abnormal) {
+      // 和局只写展示记录，不进入 total/correct 准确率统计；异常期不写记录。
+      if (actual.result === 'tie') {
+        state.prediction.history.unshift({
+          time: Date.now(),
+          pick: p.pick,
+          pickProb: p.pickProb,
+          red: actual.red,
+          blue: actual.blue,
+          actual: 'tie',
+          actualLabel: 'tie',
+          isTie: true,
+          strength: p.strength,
+          issue: actual.issue || ''
+        });
+        if (state.prediction.history.length > 60) state.prediction.history.length = 60;
+      }
       p.afterIndex++;
       return 'hold';
     }

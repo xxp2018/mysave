@@ -156,11 +156,16 @@
     $('forecastHistory').innerHTML = hist.length
       ? hist.slice(0, 8).map(function (h) {
           var pickName = h.pick === 'red' ? '红大' : '蓝大';
-          var actualName = h.actual === 'red' ? '红大' : (h.actual === 'blue' ? '蓝大' : '和局');
+          var isTie = h.isTie === true || h.actual === 'tie' || h.actualLabel === 'tie' || h.hit === null;
+          // 和局显示绿色「和」，既不算命中也不算未命中，不参与准确率统计
+          var actualName = isTie ? '和' : (h.actual === 'red' ? '红大' : (h.actual === 'blue' ? '蓝大' : '和局'));
+          var statusCls = isTie ? 'fh-tie' : (h.hit ? 'fh-hit' : 'fh-miss');
+          var statusText = isTie ? '和' : (h.hit ? '命中' : '未命中');
+          var actualCls = isTie ? ' class="fh-tie"' : '';
           return '<div class="fh-item"><span>' + escapeHtml(h.issue || '--') + '</span>' +
             '<span>预测 ' + pickName + ' ' + (h.pickProb * 100).toFixed(0) + '%</span>' +
-            '<span>实际 ' + actualName + '（' + h.red + '·' + h.blue + '）</span>' +
-            '<span class="' + (h.hit ? 'fh-hit' : 'fh-miss') + '">' + (h.hit ? '命中' : '未中') + '</span></div>';
+            '<span' + actualCls + '>实际 ' + actualName + '（' + h.red + '·' + h.blue + '）</span>' +
+            '<span class="' + statusCls + '">' + statusText + '</span></div>';
         }).join('')
       : (acc.total > 0 ? '已有 ' + acc.total + ' 期校验记录，等待明细累积' : '暂无命中记录，采集两期后开始校验');
     if (settled === 'hold') {
