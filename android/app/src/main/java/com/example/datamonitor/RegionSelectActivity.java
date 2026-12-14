@@ -35,6 +35,7 @@ public class RegionSelectActivity extends Activity {
 
     public static final String EXTRA_FRAME_PATH = "framePath";
     public static final String EXTRA_RESULT_RECT = "rect"; // "x,y,w,h;x,y,w,h" 蓝;红
+    public static final String EXTRA_INITIAL_RECT = "initialRect"; // 上次选区，作为默认两个框
 
     private static final int BLUE = 0;
     private static final int RED = 1;
@@ -42,6 +43,8 @@ public class RegionSelectActivity extends Activity {
     private Bitmap frameBitmap;
     private SelectionView selectionView;
     private TextView hint;
+    private String initialRect;
+    private boolean loadedFromMemory;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -51,6 +54,7 @@ public class RegionSelectActivity extends Activity {
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
 
         String path = getIntent().getStringExtra(EXTRA_FRAME_PATH);
+        initialRect = getIntent().getStringExtra(EXTRA_INITIAL_RECT);
         frameBitmap = decodeFrame(path);
         if (frameBitmap == null) {
             setResult(RESULT_CANCELED);
@@ -135,7 +139,10 @@ public class RegionSelectActivity extends Activity {
     private void updateHint() {
         if (hint == null || selectionView == null) return;
         String active = selectionView.active == BLUE ? "蓝（左）" : "红（右）";
-        hint.setText("正在编辑：" + active + " · 在空白处拖拽可重画该框，点框内可移动、拖四角可缩放\n"
+        String first = loadedFromMemory
+                ? "已载入上次选区，直接确认即可；位置偏了拖动框微调\n"
+                : "";
+        hint.setText(first + "正在编辑：" + active + " · 在空白处拖拽可重画该框，点框内可移动、拖四角可缩放\n"
                 + "左框识别为蓝，右框识别为红；确认后每帧分别检测、分别识别");
     }
 
@@ -193,8 +200,14 @@ public class RegionSelectActivity extends Activity {
             float scale = Math.min(vw / (float) frameBitmap.getWidth(), vh / (float) frameBitmap.getHeight());
             float w = frameBitmap.getWidth() * scale, h = frameBitmap.getHeight() * scale;
             imgRect.set((vw - w) / 2f, (vh - h) / 2f, (vw + w) / 2f, (vh + h) / 2f);
+            // 优先把两个框摆在上次确认过的坐标上，直接按「确认两个选区」就能沿用
+            if (sel[BLUE].isEmpty() && loadInitialRect(initialRect)) {
+                loadedFromMemory = true;
+                updateHint();
+                invalidate();
+            }
             if (sel[BLUE].isEmpty()) {
-                // 初始给左右两个默认框，用户直接拖到数字上即可，不必从零画起
+                // 没有记忆：给左右两个默认框，用户直接拖到数字上即可，不必从零画起
                 float y0 = imgRect.top + imgRect.height() * 0.34f;
                 float y1 = imgRect.top + imgRect.height() * 0.56f;
                 float third = imgRect.width() / 3f;
@@ -286,6 +299,39 @@ public class RegionSelectActivity extends Activity {
                     break;
             }
             return true;
+        }
+
+        /** 把 "x,y,w,h;x,y,w,h" 的归一化坐标还原成屏幕上的两个框 */
+        private boolean loadInitialRect(String s) {
+            if (s == null || s.isEmpty()) return false;
+            try {
+                String[] parts = s.split(";");
+                if (parts.length < 2) return false;
+                RectF[] boxes = new RectF[2];
+                for (int i = 0; i < 2; i++) {
+                    String[] a = parts[i].split(",");
+                    if (a.length < 4) return false;
+                    float x = Float.parseFloat(a[0]);
+                    float y = Float.parseFloat(a[1]);
+                    float w = Float.parseFloat(a[2]);
+                    float h = Float.parseFloat(a[3]);
+                    if (Float.isNaN(x) || Float.isNaN(y) || Float.isNaN(w) || Float.isNaN(h)
+                            || Float.isInfinite(x) || Float.isInfinite(y)
+                            || Float.isInfinite(w) || Float.isInfinite(h)
+                            || w <= 0 || h <= 0) return false;
+                    boxes[i] = new RectF(
+                            imgRect.left + x * imgRect.width(),
+                            imgRect.top + y * imgRect.height(),
+                            imgRect.left + (x + w) * imgRect.width(),
+                            imgRect.top + (y + h) * imgRect.height());
+                    clamp(boxes[i]);
+                }
+                sel[BLUE].set(boxes[0]);
+                sel[RED].set(boxes[1]);
+                return true;
+            } catch (Throwable t) {
+                return false;
+            }
         }
 
         private void clamp(RectF r) {

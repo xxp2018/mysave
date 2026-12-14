@@ -24,7 +24,8 @@
       hashAlgo: 'dhash',    // dhash | pixel
       ocrMode: 'mock',      // mock | service
       ocrEndpoint: '',
-      region: null,         // {x,y,w,h} 归一化选区
+      region: null,         // {x,y,w,h} 归一化选区（浏览器演示 / 兼容旧逻辑）
+      regions: null,        // {blue:{x,y,w,h}, red:{x,y,w,h}} 系统级双选区，重启 App 后沿用
       nextIssue: 1
     },
     logs: []                // {time, text}

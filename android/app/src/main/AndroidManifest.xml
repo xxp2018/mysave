@@ -59,4 +59,6 @@
     <uses-permission android:name="android.permission.VIBRATE" />
     <!-- 采集期间保持屏幕常亮（切到目标软件时不熄屏） -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- 选区倒计时浮层：切到目标软件后在本应用之上显示 6 秒倒数（需用户在系统设置里手动开启） -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
 </manifest>

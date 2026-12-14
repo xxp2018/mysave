@@ -57,8 +57,11 @@ public final class ScreenCaptureManager {
 
     private int screenW, screenH, densityDpi;
     private String lastError = "";
+    /** 上一次严格抓帧是否只拿到全黑画面（供上层给出准确提示） */
+    private volatile boolean lastGrabWasBlack = false;
 
     public String getLastError() { return lastError; }
+    public boolean wasLastGrabBlack() { return lastGrabWasBlack; }
 
     private static String describe(Throwable t) {
         String m = t == null ? null : t.getMessage();
@@ -249,15 +252,101 @@ public final class ScreenCaptureManager {
         captureThread = null; captureHandler = null;
     }
 
-    /** 抓当前屏幕一帧（同步等待，最多约 1.5 秒） */
-    public Bitmap grabFrame() {
+    /** 抓当前屏幕一帧（同步等待，最多约 1.5 秒）。采集循环用，直接取队列里的最新一帧。 */
+    public Bitmap grabFrame() { return grabFrame(false); }
+
+    /**
+     * 抓帧。
+     *
+     * fresh=true 用于「选区」：必须拿到**此刻**的屏幕，而不是队列里积压的旧帧。
+     *
+     * 为什么需要这个参数：ImageReader 容量只有 2（maxImages=2）。VirtualDisplay 从授权
+     * 那一刻就被 CaptureService 建好并持续投帧，而选区抓帧要等 delayMs（默认 6 秒）才发生，
+     * 这期间没人消费。队列满了之后 producer 被阻塞，队列里始终留着**最早入队的那两帧**
+     * ——也就是授权弹窗关闭、App 切换动画期间的画面，某些时刻恰好是全黑的。
+     * 直接 acquireLatestImage 拿到的「最新一帧」其实是这几秒前的那两帧，于是出现
+     * 「明明已经切到目标软件了，截出来的却是黑屏」的随机现象。
+     *
+     * 解法：先把积压帧排空（producer 立刻会提交新帧）→ 等一下 → 再取 → 若仍全黑则重试，
+     * 仍取不到有效帧时返回 null，由上层提示原因，而不是丢一张黑图给用户去框。
+     */
+    /** 抓帧串行锁：采集轮询线程与「选区」工作线程不能同时消费同一个 ImageReader */
+    private final Object grabLock = new Object();
+
+    public Bitmap grabFrame(boolean fresh) {
+        synchronized (grabLock) {
+            try {
+                return grabFrameLocked(fresh);
+            } catch (Throwable t) {
+                lastError = "抓帧异常：" + describe(t);
+                lastGrabWasBlack = false;
+                return null;
+            }
+        }
+    }
+
+    private Bitmap grabFrameLocked(boolean fresh) {
         if (reader == null) return null;
-        for (int i = 0; i < 30; i++) {
+        lastGrabWasBlack = false;
+        if (!fresh) {
+            for (int i = 0; i < 30; i++) {
+                Image img = null;
+                try { img = reader.acquireLatestImage(); } catch (Throwable ignored) {}
+                if (img != null) {
+                    try {
+                        return imageToBitmap(img);
+                    } finally {
+                        try { img.close(); } catch (Throwable ignored) {}
+                    }
+                }
+                try { Thread.sleep(50); } catch (InterruptedException e) { return null; }
+            }
+            return null;
+        }
+
+        // === 严格模式：排空旧帧，取真正的当前画面 ===
+        boolean sawBlack = false;
+        for (int round = 0; round < 3; round++) {
+            drainFrames();
+            // 队列腾空后 producer 会立刻提交新帧，给它一点时间进来
+            try { Thread.sleep(round == 0 ? 180 : 240); } catch (InterruptedException e) { return null; }
+            Bitmap cur = acquireOne(600);
+            if (cur == null) continue;
+            if (!isNearlyBlack(cur)) {
+                return cur;
+            }
+            sawBlack = true;
+            try { cur.recycle(); } catch (Throwable ignored) {}
+        }
+        if (sawBlack) {
+            lastGrabWasBlack = true;
+            lastError = "抓到全黑画面：目标应用可能禁止截屏（FLAG_SECURE，直播/彩票类常见），"
+                    + "或屏幕正处于切换动画中";
+        }
+        return null;
+    }
+
+    /** 清空 ImageReader 队列：把积压的旧帧全部取出并释放，让 producer 能继续投新帧 */
+    private void drainFrames() {
+        if (reader == null) return;
+        for (int i = 0; i < 4; i++) {
+            Image old = null;
+            try { old = reader.acquireLatestImage(); } catch (Throwable ignored) {}
+            if (old == null) return;
+            try { old.close(); } catch (Throwable ignored) {}
+        }
+    }
+
+    /** 在 tries 毫秒内尝试取一帧 */
+    private Bitmap acquireOne(int tries) {
+        int loops = Math.max(1, tries / 50);
+        for (int i = 0; i < loops; i++) {
             Image img = null;
             try { img = reader.acquireLatestImage(); } catch (Throwable ignored) {}
             if (img != null) {
                 try {
-                    return imageToBitmap(img);
+                    Bitmap b = imageToBitmap(img);
+                    if (b != null) return b;
                 } finally {
                     try { img.close(); } catch (Throwable ignored) {}
                 }
@@ -267,19 +356,47 @@ public final class ScreenCaptureManager {
         return null;
     }
 
+    /**
+     * 纯黑判断：按步长采样，平均亮度与峰值都极低才算黑。
+     * 两个条件都卡，避免把夜间深色主题、黑底界面误判成黑屏。
+     */
+    private boolean isNearlyBlack(Bitmap b) {
+        if (b == null) return true;
+        int w = b.getWidth(), h = b.getHeight();
+        if (w <= 0 || h <= 0) return true;
+        int stepX = Math.max(1, w / 48), stepY = Math.max(1, h / 48);
+        long sum = 0; int peak = 0; int n = 0;
+        for (int y = 0; y < h; y += stepY) {
+            for (int x = 0; x < w; x += stepX) {
+                int c = b.getPixel(x, y);
+                int r = (c >> 16) & 0xff, g = (c >> 8) & 0xff, bl = c & 0xff;
+                int lum = (r * 77 + g * 150 + bl * 29) >> 8;
+                sum += lum; n++;
+                if (lum > peak) peak = lum;
+            }
+        }
+        if (n == 0) return true;
+        return (sum / n) < 6 && peak < 24;
+    }
+
     private Bitmap imageToBitmap(Image img) {
-        Image.Plane[] planes = img.getPlanes();
-        if (planes == null || planes.length == 0) return null;
-        ByteBuffer buffer = planes[0].getBuffer();
-        int pixelStride = planes[0].getPixelStride();
-        int rowStride = planes[0].getRowStride();
-        int rowPadding = rowStride - pixelStride * img.getWidth();
-        int bw = img.getWidth() + rowPadding / pixelStride;
-        Bitmap big = Bitmap.createBitmap(bw, img.getHeight(), Bitmap.Config.ARGB_8888);
-        big.copyPixelsFromBuffer(buffer);
-        Bitmap out = Bitmap.createBitmap(big, 0, 0, img.getWidth(), img.getHeight());
-        big.recycle();
-        return out;
+        try {
+            Image.Plane[] planes = img.getPlanes();
+            if (planes == null || planes.length == 0) return null;
+            ByteBuffer buffer = planes[0].getBuffer();
+            int pixelStride = planes[0].getPixelStride();
+            int rowStride = planes[0].getRowStride();
+            int rowPadding = rowStride - pixelStride * img.getWidth();
+            int bw = img.getWidth() + rowPadding / pixelStride;
+            Bitmap big = Bitmap.createBitmap(bw, img.getHeight(), Bitmap.Config.ARGB_8888);
+            big.copyPixelsFromBuffer(buffer);
+            Bitmap out = Bitmap.createBitmap(big, 0, 0, img.getWidth(), img.getHeight());
+            big.recycle();
+            return out;
+        } catch (Throwable t) {
+            lastError = "转换屏幕帧失败：" + describe(t);
+            return null;
+        }
     }
 
     /** 保存帧到缓存文件，供选区 Activity 显示 */

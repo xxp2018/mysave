@@ -3,8 +3,11 @@ package com.example.datamonitor;
 import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.media.projection.MediaProjectionManager;
+import android.net.Uri;
 import android.os.Build;
+import android.provider.Settings;
 
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
@@ -17,10 +20,11 @@ import com.getcapacitor.annotation.CapacitorPlugin;
  *
  * JS 接口：
  *   requestPermission()          -> { granted:boolean }   请求 MediaProjection 屏幕采集授权
- *   selectRegion()               -> { region:"x,y,w,h;x,y,w,h" }  一次框两个区（蓝;红）
+ *   selectRegion(options)        -> { region:"x,y,w,h;x,y,w,h" }  一次框两个区（蓝;红）
+ *                                  options.initialRect 可传上次坐标作为默认框；结果写入 SharedPreferences
  *   startCapture(options)        -> 启动前台服务轮询采集（blueRegion, redRegion, intervalMs, algo）
  *   stopCapture()                -> 停止采集服务
- *   getStatus()                  -> { ready, running }
+ *   getStatus()                  -> { ready, running, region:"x,y,w,h;x,y,w,h" }
  *
  * 事件（addListener）：
  *   captureEvent { type, text, detail }  帧/跳过/失败/成功诊断
@@ -31,6 +35,8 @@ public class ScreenCapturePlugin extends Plugin {
 
     private static final int REQ_PROJECTION = 7001;
     private static final int REQ_SELECT = 7002;
+    private static final String PREFS = "predict_regions";
+    private static final String KEY_LAST_REGION = "last_region";
 
     private static volatile ScreenCapturePlugin current;
 
@@ -129,38 +135,113 @@ public class ScreenCapturePlugin extends Plugin {
             return;
         }
         final int delayMs = Math.max(0, call.getInt("delayMs", 0));
+        // 上次选区：JS 传 initialRect 优先，没传就用原生持久化里的那份
+        String initial = call.getString("initialRect", "");
+        if (initial == null || initial.isEmpty()) initial = lastRegion();
+        final String initialRect = initial == null ? "" : initial;
         pendingSelect = call;
+        // 倒计时浮层：切到目标软件后屏幕顶部显示「6→1」，让用户知道还有多久抓帧。
+        // 未授予「显示在其他应用上层」权限时返回 null，流程照常继续、不阻断。
+        // 注意：本方法运行在 Capacitor 的插件后台线程，浮层内部会自己切到主线程操作窗口。
+        final CountdownOverlay overlay = delayMs >= 1000
+                ? CountdownOverlay.show(getBridge().getContext(),
+                        Math.max(1, delayMs / 1000), "秒后抓屏 · 别切回本软件", null)
+                : null;
         // 抓帧放到工作线程：delayMs 给用户时间把目标软件切到前台并显示数字，
         // 到时再抓帧，抓到的就是目标软件画面而不是本 App 自己。
         new Thread(new Runnable() {
             @Override
             public void run() {
-                if (delayMs > 0) {
-                    try { Thread.sleep(delayMs); } catch (InterruptedException e) { return; }
-                }
-                final android.graphics.Bitmap frame = mgr.grabFrame();
-                if (frame == null) {
-                    getBridge().getActivity().runOnUiThread(new Runnable() {
-                        @Override public void run() { call.reject("抓取屏幕帧失败"); }
-                    });
-                    return;
-                }
-                final String path = mgr.saveFrameToCache(frame);
-                if (path == null) {
-                    getBridge().getActivity().runOnUiThread(new Runnable() {
-                        @Override public void run() { call.reject("保存屏幕帧失败"); }
-                    });
-                    return;
-                }
-                getBridge().getActivity().runOnUiThread(new Runnable() {
-                    @Override public void run() {
-                        Intent i = new Intent(getBridge().getActivity(), RegionSelectActivity.class);
-                        i.putExtra(RegionSelectActivity.EXTRA_FRAME_PATH, path);
-                        startActivityForResult(call, i, REQ_SELECT);
+                try {
+                    if (delayMs > 0) {
+                        try { Thread.sleep(delayMs); } catch (InterruptedException e) { return; }
                     }
-                });
+                    // 抓帧前先收起浮层，别让它盖在选区界面上
+                    if (overlay != null) overlay.dismiss();
+                    // 严格抓帧：先排空 ImageReader 里积压的旧帧，再取「此刻」的画面，
+                    // 并拒绝全黑帧。否则会拿到 VirtualDisplay 刚建好那两帧（授权弹窗/切换动画），
+                    // 表现就是「已经切到目标软件了，截出来却是黑屏」。
+                    final android.graphics.Bitmap frame = mgr.grabFrame(true);
+                    if (frame == null) {
+                        final String why = mgr.wasLastGrabBlack()
+                                ? "抓到全黑画面：目标应用可能禁止截屏，或屏幕正在切换；请停在目标页面稍等 1 秒再点「选区」"
+                                : ("抓取屏幕帧失败" + (mgr.getLastError() == null || mgr.getLastError().isEmpty()
+                                    ? "" : "：" + mgr.getLastError()));
+                        rejectOnUi(call, why);
+                        return;
+                    }
+                    final String path = mgr.saveFrameToCache(frame);
+                    if (path == null) {
+                        rejectOnUi(call, "保存屏幕帧失败");
+                        return;
+                    }
+                    Activity act = getBridge() != null ? getBridge().getActivity() : null;
+                    if (act == null) {
+                        rejectOnUi(call, "应用不在前台，请回到本软件后重试");
+                        return;
+                    }
+                    act.runOnUiThread(new Runnable() {
+                        @Override public void run() {
+                            try {
+                                Activity a = getBridge() != null ? getBridge().getActivity() : null;
+                                if (a == null) { rejectOnUi(call, "应用不在前台，请回到本软件后重试"); return; }
+                                Intent i = new Intent(a, RegionSelectActivity.class);
+                                i.putExtra(RegionSelectActivity.EXTRA_FRAME_PATH, path);
+                                i.putExtra(RegionSelectActivity.EXTRA_INITIAL_RECT, initialRect);
+                                startActivityForResult(call, i, REQ_SELECT);
+                            } catch (Throwable t) {
+                                rejectOnUi(call, "打开选区界面失败：" + t.getMessage());
+                            }
+                        }
+                    });
+                } catch (Throwable t) {
+                    // 工作线程里绝不能让异常逃出去：未捕获异常会直接杀掉整个进程（闪退）
+                    rejectOnUi(call, "选区抓帧异常：" + (t.getMessage() == null ? t.getClass().getSimpleName() : t.getMessage()));
+                } finally {
+                    // 任何退出路径都不留浮层（dismiss 可重复调用）
+                    if (overlay != null) overlay.dismiss();
+                }
             }
         }, "region-grab").start();
+    }
+
+    /** 在主线程安全地 reject 插件调用；Activity 已销毁等情况下退化为直接 reject，不再抛异常 */
+    private void rejectOnUi(final PluginCall call, final String msg) {
+        if (call == null) return;
+        try {
+            Activity a = getBridge() != null ? getBridge().getActivity() : null;
+            if (a != null) {
+                a.runOnUiThread(new Runnable() {
+                    @Override public void run() {
+                        try { call.reject(msg); } catch (Throwable ignored) {}
+                    }
+                });
+            } else {
+                call.reject(msg);
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    /** 悬浮倒计时的权限状态：{ granted } */
+    @PluginMethod
+    public void getOverlayStatus(PluginCall call) {
+        JSObject r = new JSObject();
+        r.put("granted", CountdownOverlay.canShow(getBridge().getContext()));
+        call.resolve(r);
+    }
+
+    /** 跳系统「显示在其他应用上层」设置页，让用户手动开启 */
+    @PluginMethod
+    public void openOverlaySettings(PluginCall call) {
+        try {
+            Intent i = new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                    Uri.parse("package:" + getBridge().getContext().getPackageName()));
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            getBridge().getContext().startActivity(i);
+            call.resolve();
+        } catch (Throwable t) {
+            call.reject("无法打开悬浮窗设置：" + t.getMessage());
+        }
     }
 
     @PluginMethod
@@ -220,7 +301,28 @@ public class ScreenCapturePlugin extends Plugin {
         JSObject r = new JSObject();
         r.put("ready", mgr.isReady());
         r.put("running", capturing);
+        r.put("region", lastRegion());
         call.resolve(r);
+    }
+
+    /** 原生侧选区记忆：即使 WebView 的 localStorage 被清掉，坐标也还在 */
+    private String lastRegion() {
+        try {
+            return getBridge().getContext()
+                    .getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                    .getString(KEY_LAST_REGION, "");
+        } catch (Throwable t) {
+            return "";
+        }
+    }
+
+    private void saveLastRegion(String rect) {
+        if (rect == null) return;
+        try {
+            getBridge().getContext()
+                    .getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                    .edit().putString(KEY_LAST_REGION, rect).apply();
+        } catch (Throwable ignored) {}
     }
 
     /**  compat: 解析单个 "x,y,w,h" */
@@ -272,6 +374,7 @@ public class ScreenCapturePlugin extends Plugin {
             pendingSelect = null;
             if (resultCode == Activity.RESULT_OK && data != null) {
                 String rect = data.getStringExtra(RegionSelectActivity.EXTRA_RESULT_RECT);
+                if (rect != null && !rect.isEmpty()) saveLastRegion(rect);
                 JSObject r = new JSObject();
                 r.put("region", rect);
                 call.resolve(r);

@@ -5,10 +5,12 @@
  *
  * 原生插件 ScreenCapture 暴露：
  *   requestPermission()          {granted}
- *   selectRegion()               {blue:{x,y,w,h}, red:{x,y,w,h}} —— 一次框两个区
+ *   selectRegion({delayMs, initialRect})  —— 一次框两个区，initialRect 为上次选区默认框
  *   startCapture({blueRegion, redRegion, intervalMs, algo})
  *   stopCapture()
- *   getStatus()                  {ready, running}
+ *   getStatus()                  {ready, running, region:"x,y,w,h;x,y,w,h"}
+ *   getOverlayStatus()           {granted}  —— 是否有「显示在其他应用上层」权限（倒计时浮层）
+ *   openOverlaySettings()        —— 跳系统设置页开启该权限
  * 事件：
  *   captureEvent {type,text,detail}
  *   captureData  {red,blue,time}
@@ -45,10 +47,12 @@
     if (!plugin) {
       plugin = {
         requestPermission: function () { return call('requestPermission', {}); },
-        selectRegion: function () { return call('selectRegion', {}); },
+        selectRegion: function (o) { return call('selectRegion', o || {}); },
         startCapture: function (o) { return call('startCapture', o || {}); },
         stopCapture: function () { return call('stopCapture', {}); },
         getStatus: function () { return call('getStatus', {}); },
+        getOverlayStatus: function () { return call('getOverlayStatus', {}); },
+        openOverlaySettings: function () { return call('openOverlaySettings', {}); },
         addListener: function (eventName, cb) {
           if (!C || typeof C.addListener !== 'function') return null;
           return C.addListener(PLUGIN, eventName, cb);
@@ -109,20 +113,29 @@
     return r;
   }
 
+  /** 解析 "x,y,w,h;x,y,w,h" 为 {blue, red}；坐标不合法返回 null */
+  function parseRegionPair(s) {
+    var parts = String(s || '').split(';');
+    if (parts.length < 2) return null;
+    var blue = parseRect(parts[0]), red = parseRect(parts[1]);
+    if (!blue || !red || blue.w <= 0 || blue.h <= 0 || red.w <= 0 || red.h <= 0) return null;
+    return { blue: blue, red: red };
+  }
+
   /** 抓取真实屏幕并打开系统级双选区界面，返回 {blue, red} 两个归一化矩形。
-   *  delayMs：延迟抓帧毫秒数，给用户时间切到目标软件显示数字（原生侧计时，后台有效）。 */
+   *  delayMs：延迟抓帧毫秒数，给用户时间切到目标软件显示数字（原生侧计时，后台有效）。
+   *  initialRect：上次选区 "x,y,w,h;x,y,w,h"，传入后框选界面直接把两个框摆在旧位置。 */
   function selectRegion(opts) {
     var p = getPlugin();
     if (!p) return Promise.reject(new Error('原生插件不可用'));
     opts = opts || {};
-    return p.selectRegion({ delayMs: opts.delayMs || 0 }).then(function (r) {
-      var s = r && r.region;
-      if (!s) throw new Error('选区返回为空');
-      var parts = String(s).split(';');
-      if (parts.length < 2) throw new Error('需要蓝、红两个选区');
-      var blue = parseRect(parts[0]), red = parseRect(parts[1]);
-      if (!blue || !red) throw new Error('选区格式错误');
-      return { blue: blue, red: red };
+    return p.selectRegion({
+      delayMs: opts.delayMs || 0,
+      initialRect: opts.initialRect || ''
+    }).then(function (r) {
+      var pair = parseRegionPair(r && r.region);
+      if (!pair) throw new Error('选区返回为空或格式错误');
+      return pair;
     });
   }
 
@@ -159,8 +172,9 @@
     return p.getStatus().then(function (r) {
       ready = !!(r && r.ready);
       capturing = !!(r && r.running);
-      return { ready: ready, running: capturing };
-    }).catch(function () { return { ready: ready, running: capturing }; });
+      // 原生 SharedPreferences 里存的上次选区，作为 localStorage 被清空时的兜底
+      return { ready: ready, running: capturing, region: (r && r.region) || '' };
+    }).catch(function () { return { ready: ready, running: capturing, region: '' }; });
   }
 
   // ---- 历史数据文件导出/导入（原生 SAF 文件选择器；浏览器降级 download/file input） ----
@@ -214,6 +228,24 @@
     return dataCall('importFile', {});
   }
 
+  // ---- 选区倒计时浮层（SYSTEM_ALERT_WINDOW）----
+
+  /** 是否已获得「显示在其他应用上层」权限；非原生环境视为 false */
+  function getOverlayStatus() {
+    var p = getPlugin();
+    if (!p) return Promise.resolve({ granted: false });
+    return p.getOverlayStatus()
+      .then(function (r) { return { granted: !!(r && r.granted) }; })
+      .catch(function () { return { granted: false }; });
+  }
+
+  /** 跳到系统「显示在其他应用上层」设置页 */
+  function openOverlaySettings() {
+    var p = getPlugin();
+    if (!p) return Promise.resolve(false);
+    return p.openOverlaySettings().then(function () { return true; }).catch(function () { return false; });
+  }
+
   global.NativeCapture = {
     isNative: isNative,
     exportFile: exportFile,
@@ -225,8 +257,11 @@
     requestPermission: requestPermission,
     getPermissionReason: function () { return lastPermissionReason; },
     selectRegion: selectRegion,
+    parseRegionPair: parseRegionPair,
     startCapture: startCapture,
     stopCapture: stopCapture,
-    getStatus: getStatus
+    getStatus: getStatus,
+    getOverlayStatus: getOverlayStatus,
+    openOverlaySettings: openOverlaySettings
   };
 })(window);

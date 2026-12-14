@@ -420,6 +420,10 @@ svg { width: 20px; height: 20px; fill: currentColor; }
 .setting-row:last-child { border-bottom: 0; }
 .setting-label { font-size: 13px; color: var(--text); flex-shrink: 0; }
 .setting-row select { min-width: 150px; }
+.setting-desc { font-size: 11px; line-height: 1.55; color: var(--text-2); flex: 1; text-align: right; }
+.region-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; }
+.region-actions .btn { font-size: 11px; padding: 6px 12px; height: auto; }
+.region-actions .btn:disabled { opacity: .45; }
 .segmented { display: flex; background: var(--panel-2); border-radius: 9px; padding: 3px; border: 1px solid var(--line); }
 .segmented button { border: 0; background: transparent; color: var(--text-2); font-size: 12px; padding: 6px 11px; border-radius: 7px; cursor: pointer; font-family: inherit; }
 .segmented button.active { background: var(--panel); color: var(--text); box-shadow: 0 1px 3px rgba(0,0,0,.08); font-weight: 600; }

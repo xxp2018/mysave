@@ -425,7 +425,49 @@
     $('manualEntry').style.display = s.dataSource === 'manual' ? '' : 'none';
     $('captureInterval').value = s.captureInterval;
     $('hashAlgo').value = s.hashAlgo;
+    renderRegionSetting();
     renderLog();
+  }
+
+  /** 设置页「选区记忆」：显示上次坐标，控制重新框选 / 清除 */
+  function renderRegionSetting() {
+    var note = $('regionSavedNote');
+    if (!note) return;
+    var pair = savedRegions();
+    note.textContent = pair
+      ? '已记住上次选区：' + regionPairText(pair) + '。点「选区」会带着这套坐标重新框选（可微调），确认后覆盖。'
+      : '尚未保存选区。首次框选后坐标会一直保留（重启 App 也有效）。';
+    var btn = $('btnReselect');
+    if (btn) btn.disabled = !isNativeMode;
+    var clr = $('btnClearRegion');
+    if (clr) clr.disabled = !pair;
+    renderOverlaySetting();
+  }
+
+  /** 设置页「倒计时浮层」：显示悬浮窗权限状态；未开启时给「去开启」按钮 */
+  function renderOverlaySetting() {
+    var note = $('overlayNote');
+    var btn = $('btnOverlayPerm');
+    if (!note || !btn) return;
+    if (!isNativeMode) {
+      note.textContent = '点「选区」后，切到目标软件时会在屏幕顶部显示 6 秒倒数（仅安装版可用）。';
+      btn.hidden = true;
+      return;
+    }
+    if (!Native.getOverlayStatus) {
+      btn.hidden = true;
+      return;
+    }
+    Native.getOverlayStatus().then(function (r) {
+      overlayGranted = !!(r && r.granted);
+      if (overlayGranted) {
+        note.textContent = '已开启：点「选区」后切到目标软件，屏幕顶部会显示 6 秒倒数（不挡数字、不拦截触摸），到点自动抓屏。';
+        btn.hidden = true;
+      } else {
+        note.textContent = '未开启：开启后点「选区」时，切到目标软件会在屏幕顶部看到 6 秒倒数；不开启也能用，只是看不到进度。';
+        btn.hidden = false;
+      }
+    }).catch(function () { btn.hidden = true; });
   }
 
   var onLogRefresh = null;
@@ -484,6 +526,79 @@
     frames: 0, skipped: 0, recognized: 0, failed: 0, timeline: []
   };
   var isNativeMode = !!(Native && Native.isNative);
+  /** 悬浮倒计时权限的缓存（未知时按已开启处理，避免误报） */
+  var overlayGranted = true;
+
+  /* ---- 选区记忆：把蓝/红两个归一化矩形存进 settings.regions，重启后仍沿用 ---- */
+  function savedRegions() {
+    var r = Store.state.settings.regions;
+    if (!r || !r.blue || !r.red) return null;
+    function ok(v) {
+      return v && isFinite(v.x) && isFinite(v.y) && isFinite(v.w) && isFinite(v.h) && v.w > 0 && v.h > 0;
+    }
+    return ok(r.blue) && ok(r.red) ? { blue: r.blue, red: r.red } : null;
+  }
+  function rememberRegions(pair) {
+    Store.state.settings.regions = pair
+      ? { blue: { x: pair.blue.x, y: pair.blue.y, w: pair.blue.w, h: pair.blue.h },
+          red:  { x: pair.red.x,  y: pair.red.y,  w: pair.red.w,  h: pair.red.h } }
+      : null;
+    Store.save();
+    renderRegionSetting();
+  }
+  function regionPairText(pair) {
+    function fmt(r) { return 'x' + r.x.toFixed(2) + ' y' + r.y.toFixed(2) + ' ' + r.w.toFixed(2) + '×' + r.h.toFixed(2); }
+    return pair ? ('蓝 ' + fmt(pair.blue) + ' · 红 ' + fmt(pair.red)) : '';
+  }
+  /** 把一对选区装进诊断镜像，让「开始」和状态栏立刻可用 */
+  function applyRegions(pair) {
+    if (!pair) return;
+    Capture.setRegion(pair.blue);       // 复用现有 region 存储，保证 Engine/UI 一致
+    nativeDiag.hasRegion = true;
+    nativeDiag.region = pair.blue;
+    nativeDiag.regions = pair;
+    nativeDiag.baselineReady = false;
+    nativeDiag.baselineHash = '未建立';
+    nativeDiag.regionImage = null;
+    renderCapture(nativeDiag); renderStatus();
+  }
+  /** 启动恢复：localStorage 优先，其次原生 SharedPreferences 兜底。
+   *  同时用 getStatus() 同步 ready 状态——重启后 MediaProjection 授权不会自动恢复，
+   *  JS 侧必须知道「还没授权」，点开始时才能重新弹系统授权框。 */
+  function restoreRegions() {
+    var pair = savedRegions();
+    if (pair) applyRegions(pair);
+    if (!isNativeMode || !Native || !Native.getStatus) return;
+    Native.getStatus().then(function (s) {
+      if (savedRegions()) return;      // getStatus 也刷新了 ready，不影响已装的选区
+      var fromNative = s && s.region && Native.parseRegionPair
+        ? Native.parseRegionPair(s.region) : null;
+      if (!fromNative) {
+        // 备份里没有选区记忆时，别让内存里旧的框继续生效
+        nativeDiag.hasRegion = false; nativeDiag.region = null; nativeDiag.regions = null;
+        renderCapture(nativeDiag); renderStatus();
+        return;
+      }
+      rememberRegions(fromNative);
+      applyRegions(fromNative);
+    }).catch(function () {});
+  }
+
+  /** 确保 MediaProjection 已授权：重启 App 后授权会失效，这里会重新弹系统授权框 */
+  function ensureNativePermission() {
+    if (!isNativeMode || Native.isReady()) return Promise.resolve(true);
+    toast('正在请求屏幕采集权限，请在系统弹窗中点「允许」…', 3200);
+    return Native.requestPermission().then(function (granted) {
+      if (!granted) {
+        var why = Native.getPermissionReason ? Native.getPermissionReason() : '';
+        toast('屏幕采集未就绪：' + (why || '授权未完成，请重试'), 5000);
+      }
+      return !!granted;
+    }).catch(function (e) {
+      toast('屏幕采集授权失败：' + ((e && e.message) || e), 4200);
+      return false;
+    });
+  }
 
   function nativePushTimeline(type, text, detail) {
     nativeDiag.timeline.unshift({ type: type, text: text, detail: detail || '', time: Date.now() });
@@ -690,11 +805,12 @@
     $('btnSelectClose').addEventListener('click', closeSelector);
     $('btnSelectReset').addEventListener('click', function () {
       Capture.clearRegion();
+      Store.state.settings.regions = null; Store.save();
       sel.cur = null;
       $('selectBox').hidden = true;
       $('btnSelectConfirm').disabled = true;
       $('selectGuide').style.display = '';
-      renderCapture(); renderStatus();
+      renderCapture(); renderStatus(); renderRegionSetting();
       toast('已清除选区');
     });
     $('btnSelectConfirm').addEventListener('click', function () {
@@ -707,38 +823,44 @@
   }
 
   /* ---------------- 原生选区 / 采集控制 ---------------- */
-  function nativeSelectRegion() {
-    // 已授权则直接进入抓帧流程，避免每次都弹系统授权框
-    var ensureReady = Native.isReady()
-      ? Promise.resolve(true)
-      : (toast('正在请求屏幕采集权限…'), Native.requestPermission());
-
-    ensureReady.then(function (granted) {
-      if (!granted) {
-        var why = Native.getPermissionReason ? Native.getPermissionReason() : '';
-        toast('屏幕采集未就绪：' + (why || '授权未完成，请重试'), 5000);
-        return;
-      }
+  /** 点「选区」：每次都重新授权 + 抓帧框选，旧坐标作为默认框带进框选界面 */
+  function nativeSelectRegion(force) {
+    var last = savedRegions();
+    // 每次点选区都走授权 + 抓帧框选流程，不再「直接沿用」旧框。
+    // 旧坐标只作为 initialRect 传给框选界面，摆成默认框，用户确认/微调后覆盖。
+    // 先向原生同步一次状态：采集中点选区会先停服务，系统可能同时收回 MediaProjection 授权，
+    // 同步后 ensureNativePermission 才能判断是否需要重新弹授权框。
+    var sync = Native.getStatus ? Native.getStatus().catch(function () {}) : Promise.resolve();
+    sync.then(function () { return ensureNativePermission(); }).then(function (granted) {
+      if (!granted) return;
       // 关键：先让用户把目标软件切到前台、显示要框的数字，再抓帧。
       // 抓帧延迟放在原生侧计时（App 退到后台时 JS 定时器会被冻结，原生不会）。
       var delayMs = 6000;
-      toast('请在 6 秒内切到目标软件并显示两个数字，随后自动抓屏框选（蓝/红各一框）', 6000);
-      return Native.selectRegion({ delayMs: delayMs });
+      // 有悬浮窗权限时，原生会在屏幕顶部显示 6→1 的倒数；这里同步刷新一次权限缓存
+      var tail = overlayGranted ? '' : '（未开「显示在其他应用上层」，看不到倒数）';
+      toast((last
+        ? '请切到目标软件并停留 6 秒，到点自动抓屏；上次的蓝/红框已摆好'
+        : '请切到目标软件并停留 6 秒，让两个数字显示出来，到点自动抓屏') + tail, 6000);
+      if (Native.getOverlayStatus) {
+        Native.getOverlayStatus().then(function (r) {
+          overlayGranted = !!(r && r.granted);
+        }).catch(function () {});
+      }
+      // 把上次坐标交给原生：框选界面里两个框直接出现在旧位置，不必从零画起
+      var initialRect = last
+        ? [last.blue.x, last.blue.y, last.blue.w, last.blue.h].join(',') + ';' +
+          [last.red.x, last.red.y, last.red.w, last.red.h].join(',')
+        : '';
+      return Native.selectRegion({ delayMs: delayMs, initialRect: initialRect });
     }).then(function (pair) {
       if (!pair || !pair.blue || !pair.red) return;
-      Capture.setRegion(pair.blue);       // 复用现有 region 存储，保证 Engine/UI 一致
-      nativeDiag.hasRegion = true;
-      nativeDiag.region = pair.blue;
-      nativeDiag.regions = pair;
-      nativeDiag.baselineReady = false;
-      nativeDiag.baselineHash = '未建立';
-      nativeDiag.regionImage = null;
+      rememberRegions(pair);
+      applyRegions(pair);
       nativeDiag.frames = 0; nativeDiag.skipped = 0;
       nativeDiag.recognized = 0; nativeDiag.failed = 0; nativeDiag.timeline = [];
-      renderCapture(nativeDiag); renderStatus();
-      toast('蓝、红两个选区已框好，可点击「开始」采集');
-      function fmt(r) { return 'x' + r.x.toFixed(2) + ' y' + r.y.toFixed(2) + ' ' + r.w.toFixed(2) + '×' + r.h.toFixed(2); }
-      Store.log('系统双选区完成 · 蓝：' + fmt(pair.blue) + ' · 红：' + fmt(pair.red));
+      renderCapture(nativeDiag);
+      toast('蓝、红两个选区已框好并记住；点「开始」可直接采集', 3200);
+      Store.log('系统双选区完成 · ' + regionPairText(pair));
       renderLog();
     }).catch(function (err) {
       var msg = (err && err.message) ? err.message : String(err);
@@ -752,6 +874,17 @@
       toast('请先框选蓝、红两个选区');
       return;
     }
+    // 关键修复：重启 App 后系统收回 MediaProjection 授权，旧选区还在但采集权限没了。
+    // 点「开始」时若未授权，先走一次系统授权，再启动采集服务，否则会报「尚未获得屏幕采集权限」。
+    // 先向原生同步状态，避免 JS 缓存的 ready 过期（例如停止采集后系统已收回投影）。
+    var sync = Native.getStatus ? Native.getStatus().catch(function () {}) : Promise.resolve();
+    sync.then(function () { return ensureNativePermission(); }).then(function (granted) {
+      if (!granted) return;
+      startCaptureNow(s);
+    });
+  }
+
+  function startCaptureNow(s) {
     nativeDiag.running = true;
     nativeDiag.intervalMs = (parseInt(s.captureInterval, 10) || 10) * 1000;
     nativeDiag.frames = 0; nativeDiag.skipped = 0;
@@ -783,16 +916,82 @@
     });
   }
 
+  /** 进选区前若正在采集则自动停止。模拟模式看 Engine，原生模式看 Native.isCapturing() */
+  function stopCaptureBeforeSelect() {
+    if (isNativeMode) {
+      if (!Native.isCapturing()) return Promise.resolve();
+      return Native.stopCapture().then(function () {
+        nativeDiag.running = false; Native.setCapturing(false);
+        renderStatus(); renderCapture(nativeDiag);
+        Store.log('选区前自动停止采集'); renderLog();
+        toast('已自动停止采集，进入选区');
+      }).catch(function () {});
+    }
+    if (!Engine.isRunning()) return Promise.resolve();
+    Engine.stop('选区前自动停止');
+    renderStatus(); renderCapture();
+    toast('已自动停止采集，进入选区');
+    return Promise.resolve();
+  }
+
   function bindEvents() {
     bindSelector();
     document.querySelectorAll('.nav-item').forEach(function (b) {
       b.addEventListener('click', function () { switchView(b.dataset.view); });
     });
 
-    $('btnSelect').addEventListener('click', function () {
-      if (Engine.isRunning()) { toast('请先停止采集再选区'); return; }
-      if (isNativeMode) { nativeSelectRegion(); return; }
-      openSelector();
+    var selectBtn = $('btnSelect');
+    selectBtn.addEventListener('click', function () {
+      stopCaptureBeforeSelect().then(function () {
+        if (isNativeMode) { nativeSelectRegion(selectBtn.dataset.force === '1'); selectBtn.dataset.force = ''; return; }
+        openSelector();
+      });
+    });
+    // 长按 = 重新框选：保留旧坐标作为默认框，仍可进系统级界面微调
+    var pressTimer = null;
+    function beginPress() {
+      if (!isNativeMode) return;
+      clearTimeout(pressTimer);
+      pressTimer = setTimeout(function () {
+        selectBtn.dataset.force = '1';
+        toast('松开后进入重新框选（已带上次的框）', 1200);
+      }, 600);
+    }
+    function endPress() {
+      clearTimeout(pressTimer);
+      // click 通常紧随 touchend；留一段缓冲后清掉标记，避免长按取消后影响下次普通点击
+      setTimeout(function () { selectBtn.dataset.force = ''; }, 1000);
+    }
+    selectBtn.addEventListener('touchstart', beginPress, { passive: true });
+    ['touchend', 'touchcancel', 'touchmove'].forEach(function (ev) {
+      selectBtn.addEventListener(ev, endPress, { passive: true });
+    });
+    selectBtn.addEventListener('contextmenu', function (e) {
+      if (!isNativeMode) return;
+      e.preventDefault();
+      stopCaptureBeforeSelect().then(function () { nativeSelectRegion(true); });
+    });
+
+    // 设置页：重新框选 / 清除记忆
+    if ($('btnReselect')) $('btnReselect').addEventListener('click', function () {
+      stopCaptureBeforeSelect().then(function () {
+        if (isNativeMode) nativeSelectRegion(true); else openSelector();
+      });
+    });
+    if ($('btnClearRegion')) $('btnClearRegion').addEventListener('click', function () {
+      rememberRegions(null);
+      Capture.clearRegion();
+      nativeDiag.hasRegion = false; nativeDiag.region = null; nativeDiag.regions = null;
+      renderCapture(); renderStatus();
+      toast('已清除选区记忆，下次点「选区」需重新框选');
+    });
+    if ($('btnOverlayPerm')) $('btnOverlayPerm').addEventListener('click', function () {
+      if (!isNativeMode || !Native.openOverlaySettings) return;
+      Native.openOverlaySettings().then(function (ok) {
+        if (ok) toast('请在系统设置里允许「显示在其他应用上层」，返回后即可看到倒计时', 4200);
+      });
+      // 用户从系统设置返回后会重新渲染设置页，这里延迟刷新一次状态
+      setTimeout(renderOverlaySetting, 1200);
     });
 
     $('btnStart').addEventListener('click', function () {
@@ -1023,7 +1222,7 @@
       Store.state.prediction.pending = null;   // 导入后重新建立预测，避免校验错位
       Store.save();
       Store.log('导入' + mode + ' ' + added + ' 条记录');
-      renderAll(); renderHistory();
+      renderAll(); renderHistory(); renderSettings(); restoreRegions();
       toast('已导入 ' + added + ' 条记录', 2500);
     }).catch(function (err) {
       var msg = (err && err.message) || String(err);
@@ -1050,6 +1249,7 @@
     renderSettings();
     renderStatus();
     renderCapture();
+    restoreRegions();   // 重启 App 后把上次蓝/红选区装回诊断镜像，「开始」可直接用
     Engine.setupAutoRefresh();
     // 监听系统主题变化
     if (window.matchMedia) {
