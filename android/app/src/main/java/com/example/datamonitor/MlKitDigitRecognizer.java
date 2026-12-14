@@ -111,6 +111,183 @@ final class MlKitDigitRecognizer {
     }
 
     /**
+     * 灰度 + 局部自适应阈值二值化（主识别变体）。
+     *
+     * 屏幕上的数字常压在蓝底、红底、高光渐变或者半透明遮罩上，同一帧里背景亮度
+     * 可能从 40 跳到 210。全局阈值（Otsu / 固定 128）在这种图上必然崩：不是把整块
+     * 面板当字，就是把数字吃掉。这里用积分图算每个像素的邻域均值当局部阈值，
+     * 亮度只跟自己周围比，颜色波动带来的整体偏亮/偏暗就被抵消了。
+     *
+     * 极性（亮字压暗底 / 暗字压亮底）由选区外环的背景亮度判断：背景暗→取比周围
+     * 亮的像素当笔画，背景亮→取比周围暗的。判定后仍用前景占比兜底，比例离谱就翻极性。
+     * 阈值自适应：前景占比 >55%（整片背景被误判）就抬高阈值；<5% 就降一点，避免字被吃掉。
+     * 输出统一「白底黑字」，并去掉孤立噪点。
+     *
+     * scale > 1 时先放大再做阈值，小字（选区高度只有几十像素）笔画更连续。
+     */
+    static Variant binarized(Bitmap wide, Rect exact, float scale, int kPct) {
+        if (wide == null) return new Variant(wide, exact);
+        Bitmap base = wide;
+        Rect ex = exact;
+        try {
+            if (scale > 1.001f) {
+                int nw = Math.max(8, Math.round(wide.getWidth() * scale));
+                int nh = Math.max(8, Math.round(wide.getHeight() * scale));
+                base = Bitmap.createScaledBitmap(wide, nw, nh, true);
+                if (exact != null) {
+                    Rect r = new Rect(Math.round(exact.left * scale), Math.round(exact.top * scale),
+                            Math.round(exact.right * scale), Math.round(exact.bottom * scale));
+                    r.intersect(0, 0, nw, nh);
+                    ex = r;
+                }
+            }
+            int w = base.getWidth(), h = base.getHeight();
+            int total = w * h;
+            if (w < 4 || h < 4) return new Variant(base, ex == null ? exact : ex);
+
+            int[] px = new int[total];
+            base.getPixels(px, 0, w, 0, 0, w, h);
+
+            // 1) 灰度化（人眼亮度权重）
+            int[] lum = new int[total];
+            for (int y = 0; y < h; y++) {
+                for (int x = 0; x < w; x++) {
+                    int c = px[y * w + x];
+                    lum[y * w + x] = (((c >> 16) & 0xFF) * 299 + ((c >> 8) & 0xFF) * 587 + (c & 0xFF) * 114) / 1000;
+                }
+            }
+
+            // 2) 邻域半径：跟字高挂钩（约为字高的 1/3），窗口太小会被笔画自身带偏
+            int refH = ex != null && ex.height() > 0 ? ex.height() : h;
+            int radius = Math.round(Math.max(4f, Math.min(refH * 0.34f, 48f)));
+
+            // 3) 积分图（按 radius 做边界复制填充）。不填充的话窗口在图像边缘会被截断，
+            //    边缘几行像素的邻域均值天然偏高/偏低，二值化后就是一条黑色噪点带。
+            int pad = radius;
+            int pw = w + 2 * pad, ph = h + 2 * pad;
+            long[] integral = new long[(pw + 1) * (ph + 1)];
+            for (int py = 0; py < ph; py++) {
+                int sy = py - pad;
+                if (sy < 0) sy = 0; else if (sy >= h) sy = h - 1;
+                long rowSum = 0;
+                int rowBase = (py + 1) * (pw + 1);
+                int prevBase = py * (pw + 1);
+                for (int pxx = 0; pxx < pw; pxx++) {
+                    int sx = pxx - pad;
+                    if (sx < 0) sx = 0; else if (sx >= w) sx = w - 1;
+                    rowSum += lum[sy * w + sx];
+                    integral[rowBase + pxx + 1] = integral[prevBase + pxx + 1] + rowSum;
+                }
+            }
+
+            // 4) 有符号偏差（%）：正 = 比周围亮，负 = 比周围暗
+            int[] sdev = new int[total];
+            int stride = pw + 1;
+            for (int y = 0; y < h; y++) {
+                int cy = y + pad;
+                int rTop = cy - radius, rBot = cy + radius + 1;
+                for (int x = 0; x < w; x++) {
+                    int cx = x + pad;
+                    int cL = cx - radius, cR = cx + radius + 1;
+                    long sum = integral[rBot * stride + cR]
+                            - integral[rTop * stride + cR]
+                            - integral[rBot * stride + cL]
+                            + integral[rTop * stride + cL];
+                    int area = (2 * radius + 1) * (2 * radius + 1);
+                    double mean = sum / (double) area;
+                    int i = y * w + x;
+                    sdev[i] = (int) Math.round((lum[i] - mean) * 100.0 / Math.max(8.0, mean));
+                }
+            }
+
+            // 4) 极性：看选区外环（背景）是深还是浅
+            int bgLum = ringLum(lum, w, h, ex);
+            boolean brightText;
+            if (bgLum >= 0 && bgLum <= 96) brightText = true;        // 深色底 → 亮色笔画
+            else if (bgLum >= 170) brightText = false;               // 浅色底 → 深色笔画
+            else brightText = true;                                  // 中间地带先按亮字试
+
+            // 5) 阈值自适应
+            int k = Math.max(3, kPct);
+            int fgN = countFg(sdev, k, brightText);
+            while (k < 26 && fgN * 100L > total * 55L) {              // 背景整片被当字 → 抬高阈值
+                k += 4;
+                fgN = countFg(sdev, k, brightText);
+            }
+            if (fgN * 100L < total * 5L) {                            // 字被吃掉 → 放低阈值
+                int k2 = Math.max(2, k - 3);
+                int fg2 = countFg(sdev, k2, brightText);
+                if (fg2 * 100L <= total * 55L) { k = k2; fgN = fg2; }
+            }
+            double ratio = fgN / (double) total;
+            if (ratio < 0.01 || ratio > 0.55) {                        // 比例离谱 → 换极性再判一次
+                int alt = countFg(sdev, k, !brightText);
+                double altRatio = alt / (double) total;
+                if (altRatio >= 0.01 && altRatio <= 0.55) { brightText = !brightText; fgN = alt; }
+            }
+
+            // 6) 输出白底黑字，并去掉孤立单点噪点
+            boolean[] fg = new boolean[total];
+            for (int i = 0; i < total; i++) {
+                int d = sdev[i];
+                fg[i] = brightText ? d >= k : -d >= k;
+            }
+            for (int y = 1; y < h - 1; y++) {
+                for (int x = 1; x < w - 1; x++) {
+                    int i = y * w + x;
+                    if (!fg[i]) continue;
+                    if (!fg[i - 1] && !fg[i + 1] && !fg[i - w] && !fg[i + w]) fg[i] = false;
+                }
+            }
+            int[] out = new int[total];
+            for (int i = 0; i < total; i++) out[i] = fg[i] ? 0xFF000000 : 0xFFFFFFFF;
+
+            Bitmap b = Bitmap.createBitmap(out, w, h, Bitmap.Config.ARGB_8888);
+            if (base != wide) { try { base.recycle(); } catch (Throwable ignored) {} }
+            return new Variant(b, ex == null ? exact : ex);
+        } catch (Throwable t) {
+            if (base != wide) { try { base.recycle(); } catch (Throwable ignored) {} }
+            return new Variant(wide, exact);
+        }
+    }
+
+    /** 选区外环（外扩 2px 的边框带）平均亮度：判断背景是深色底还是浅色底 */
+    private static int ringLum(int[] lum, int w, int h, Rect ex) {
+        if (ex == null) return -1;
+        int l = Math.max(0, ex.left - 2), t = Math.max(0, ex.top - 2);
+        int r = Math.min(w, ex.right + 2), b = Math.min(h, ex.bottom + 2);
+        if (r - l < 4 || b - t < 4) return -1;
+        long sum = 0;
+        int cnt = 0;
+        for (int x = l; x < r; x++) {
+            for (int dy = 0; dy < 2; dy++) {
+                int yTop = t + dy, yBot = b - 1 - dy;
+                if (yTop < h) { sum += lum[yTop * w + x]; cnt++; }
+                if (yBot >= 0 && yBot < h) { sum += lum[yBot * w + x]; cnt++; }
+            }
+        }
+        for (int y = t; y < b; y++) {
+            for (int dx = 0; dx < 2; dx++) {
+                int xL = l + dx, xR = r - 1 - dx;
+                if (xL < w) { sum += lum[y * w + xL]; cnt++; }
+                if (xR >= 0 && xR < w) { sum += lum[y * w + xR]; cnt++; }
+            }
+        }
+        return cnt == 0 ? -1 : (int) (sum / cnt);
+    }
+
+    private static int countFg(int[] sdev, int k, boolean bright) {
+        int n = 0;
+        for (int d : sdev) if (bright ? d >= k : -d >= k) n++;
+        return n;
+    }
+
+    /** 1:1 二值化，k=8%（阈值 = 邻域均值 ±8%） */
+    static Variant binarized(Bitmap wide, Rect exact) {
+        return binarized(wide, exact, 1f, 8);
+    }
+
+    /**
      * 读一个数字。只接受「框选区域内」的字，避免把旁边卡牌/面板上的数字读进来。
      * 返回 -1 表示没读出来或读出多个不同数字（有歧义）。
      */

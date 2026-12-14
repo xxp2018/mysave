@@ -442,69 +442,77 @@ public final class ScreenCaptureManager {
     }
 
     /**
-     * 单区识别（两层机制）：
-     *   第一层：ML Kit 本地 OCR 读数字；
-     *   第二层：同一帧换三种预处理各读一次，三次里至少两次相同即采纳（三取二）；
-     *           三次各不相同（如 2/8/5）才判定「需复核」，本帧不写入数据。
-     * ML Kit 引擎不可用时退化为 Tesseract 三次校验，规则相同。
+     * 单区识别（三层机制）：
+     *   第 0 层（预处理）：裁出选区上下文 → 灰度化 → 局部自适应阈值二值化 → 白底黑字，
+     *            消除蓝底/红底/高光带来的整体亮度波动，只留数字轮廓，再送 OCR。
+     *   第 1 层（多变异辨识）：同一帧按三种预处理各读一次——①二值化 ②灰度拉伸 ③放大 1.6 倍；
+     *   第 2 层（决策）：两票相同即采纳；三次里只有一次成功就采纳那一次；
+     *            三次全部失败或互相矛盾，再补采第四次（原始彩色图）重判。
+     * ML Kit 引擎不可用时退化为 Tesseract，规则相同。
      * idx 0=蓝（左框），1=红（右框）；-1 表示失败。
      */
     public int recognizeDigit(Bitmap crop, Rect exact, int idx) {
         String name = idx == 0 ? "蓝" : "红";
         if (crop == null) { detectNote[idx] = name + "：裁剪失败"; return -1; }
-        if (exact == null) exact = new Rect(0, 0, crop.getWidth(), crop.getHeight());
+        final Rect ex = exact == null ? new Rect(0, 0, crop.getWidth(), crop.getHeight()) : exact;
 
-        if (MlKitDigitRecognizer.available()) {
-            MlKitDigitRecognizer.Variant v0 = MlKitDigitRecognizer.original(crop, exact);
-            MlKitDigitRecognizer.Variant v1 = MlKitDigitRecognizer.contrast(crop, exact);
-            MlKitDigitRecognizer.Variant v2 = MlKitDigitRecognizer.upscaled(crop, exact, 1.6f);
-            int[] trio = new int[]{-1, -1, -1};
-            try {
-                trio[0] = MlKitDigitRecognizer.read(v0);
-                trio[1] = MlKitDigitRecognizer.read(v1);
-                trio[2] = MlKitDigitRecognizer.read(v2);
-            } catch (Throwable t) {
-                detectNote[idx] = name + "：ML Kit 异常 " + describe(t);
-            } finally {
-                recycleVariant(v1, crop);
-                recycleVariant(v2, crop);
-            }
-            int picked = majority(trio);
-            if (picked >= 0) {
-                detectNote[idx] = name + " " + picked + " · 三取二 " + fmtTrio(trio);
-                return picked;
-            }
-            detectNote[idx] = name + "：" + fmtTrio(trio) + " · 需复核";
-            return -1;
-        }
+        boolean mlKit = MlKitDigitRecognizer.available();
+        TessBaseAPI api = mlKit ? null : (appCtx == null ? null : getTess(appCtx));
+        if (!mlKit && api == null) { detectNote[idx] = "OCR 引擎未就绪"; return -1; }
 
-        // 兜底：ML Kit 引擎不可用时，Tesseract 也按三次一致性校验
-        TessBaseAPI api = appCtx == null ? null : getTess(appCtx);
-        if (api == null) { detectNote[idx] = "OCR 引擎未就绪"; return -1; }
-        MlKitDigitRecognizer.Variant[] vs = new MlKitDigitRecognizer.Variant[]{
-                MlKitDigitRecognizer.original(crop, exact),
-                MlKitDigitRecognizer.contrast(crop, exact),
-                MlKitDigitRecognizer.upscaled(crop, exact, 1.5f)
-        };
-        int[] trio = new int[]{-1, -1, -1};
+        int[] vals = new int[]{-1, -1, -1, -1};
+        int attempts = 0;
+        int picked = -1;
         try {
-            for (int i = 0; i < vs.length; i++) {
-                DigitRecognizer.SingleResult r = DigitRecognizer.recognizeDigit(api, vs[i].bmp);
-                if (r != null) trio[i] = r.digit;
+            // 第一轮：二值化 / 灰度拉伸 / 放大；若没结论，第二轮补采原始图
+            for (int round = 0; round < 2; round++) {
+                int from = round == 0 ? 0 : 3;
+                int to = round == 0 ? 3 : 4;
+                for (int i = from; i < to; i++) {
+                    MlKitDigitRecognizer.Variant v = buildVariant(crop, ex, i);
+                    vals[i] = readOnce(v, mlKit, api);
+                    attempts++;
+                    recycleVariant(v, crop);
+                }
+                picked = decide(vals, attempts);
+                if (picked != NEED_EXTRA) break;
             }
         } catch (Throwable t) {
-            detectNote[idx] = name + "：离线识别异常 " + describe(t);
+            detectNote[idx] = name + "：识别异常 " + describe(t);
         } finally {
-            for (int i = 1; i < vs.length; i++) recycleVariant(vs[i], crop);
-            try { api.clear(); } catch (Throwable ignored) {}
+            if (!mlKit && api != null) { try { api.clear(); } catch (Throwable ignored) {} }
         }
-        int picked = majority(trio);
+
+        String engine = mlKit ? "" : " (Tesseract)";
         if (picked >= 0) {
-            detectNote[idx] = name + " " + picked + " · 三取二 " + fmtTrio(trio) + " (Tesseract)";
+            detectNote[idx] = name + " " + picked + " · " + pickLabel(vals, attempts, picked)
+                    + " " + fmtVals(vals, attempts) + engine;
             return picked;
         }
-        detectNote[idx] = name + "：" + fmtTrio(trio) + " · 需复核";
+        detectNote[idx] = name + "：" + fmtVals(vals, attempts) + " · 需复核" + engine;
         return -1;
+    }
+
+    /** 预处理变异：0 二值化（主） / 1 灰度拉伸 / 2 放大 / 3 原始彩色（补采） */
+    private MlKitDigitRecognizer.Variant buildVariant(Bitmap crop, Rect ex, int i) {
+        switch (i) {
+            case 0: return MlKitDigitRecognizer.binarized(crop, ex);
+            case 1: return MlKitDigitRecognizer.contrast(crop, ex);
+            case 2: return MlKitDigitRecognizer.upscaled(crop, ex, 1.6f);
+            default: return MlKitDigitRecognizer.original(crop, ex);
+        }
+    }
+
+    /** 读一个变异；引擎异常按「本次没读出来」处理，不中断整体流程 */
+    private int readOnce(MlKitDigitRecognizer.Variant v, boolean mlKit, TessBaseAPI api) {
+        if (v == null || v.bmp == null) return -1;
+        try {
+            if (mlKit) return MlKitDigitRecognizer.read(v);
+            DigitRecognizer.SingleResult r = DigitRecognizer.recognizeDigit(api, v.bmp);
+            return r == null ? -1 : r.digit;
+        } catch (Throwable t) {
+            return -1;
+        }
     }
 
     /** original() 借用的是传入的 bitmap，只有我们自己新建的变体才回收 */
@@ -514,21 +522,45 @@ public final class ScreenCaptureManager {
         }
     }
 
-    /** 三次里至少两次读到同一个有效数字就采纳；全不同或都失败返回 -1 */
-    private static int majority(int[] trio) {
-        for (int d = 0; d <= 9; d++) {
-            int n = 0;
-            for (int v : trio) if (v == d) n++;
-            if (n >= 2) return d;
+    /** 决策需要补采一次 */
+    private static final int NEED_EXTRA = -2;
+
+    /**
+     * 投票决策：
+     *   ① 某个数字拿到 ≥2 票 → 采纳（三取二，或补采后凑够两票）；
+     *   ② 只有一次读成功（其余都是 ?）→ 直接采纳那一次；
+     *   ③ 全都失败、或几次结果互不相同（互相矛盾）→ 前三次还能补采就返回 NEED_EXTRA。
+     */
+    private static int decide(int[] vals, int n) {
+        int[] cnt = new int[10];
+        int distinct = 0, only = -1;
+        for (int i = 0; i < n && i < vals.length; i++) {
+            int v = vals[i];
+            if (v < 0 || v > 9) continue;
+            if (cnt[v]++ == 0) { distinct++; only = v; }
         }
-        return -1;
+        int best = -1, bestN = 0;
+        for (int d = 0; d <= 9; d++) {
+            if (cnt[d] > bestN) { bestN = cnt[d]; best = d; }
+        }
+        if (bestN >= 2) return best;
+        if (distinct == 1) return only;
+        return n >= 4 ? -1 : NEED_EXTRA;
     }
 
-    private static String fmtTrio(int[] trio) {
-        StringBuilder sb = new StringBuilder("三次结果 ");
-        for (int i = 0; i < trio.length; i++) {
+    /** 采纳依据的说明文案 */
+    private static String pickLabel(int[] vals, int n, int picked) {
+        int c = 0;
+        for (int i = 0; i < n && i < vals.length; i++) if (vals[i] == picked) c++;
+        if (c >= 2) return n > 3 ? "补采后两票" : "三取二";
+        return n > 3 ? "第四次采纳" : "单次采纳";
+    }
+
+    private static String fmtVals(int[] vals, int n) {
+        StringBuilder sb = new StringBuilder(n > 3 ? "四次结果 " : "三次结果 ");
+        for (int i = 0; i < n && i < vals.length; i++) {
             if (i > 0) sb.append('/');
-            sb.append(trio[i] < 0 ? "?" : String.valueOf(trio[i]));
+            sb.append(vals[i] < 0 ? "?" : String.valueOf(vals[i]));
         }
         return sb.toString();
     }
@@ -602,14 +634,14 @@ public final class ScreenCaptureManager {
             }
 
             if (cycleValue[0] < 0 || cycleValue[1] < 0) {
-                // 三取二仍拿不到数字：本帧不写入，等画面再变化时重试
+                // 三次 + 补采都拿不到数字：本帧不写入，等画面再变化时重试
                 if (cb != null) cb.onEvent("fail", "需复核 · 本帧未写入",
                         detectNote[0] + " | " + detectNote[1]);
             } else {
                 // left=蓝、right=红；回调沿用 red,blue 的顺序
                 if (cb != null) {
                     cb.onEvent("ok", "识别成功 · 已保存",
-                            "蓝 " + cycleValue[0] + " / 红 " + cycleValue[1] + " · 三取二校验");
+                            "蓝 " + cycleValue[0] + " / 红 " + cycleValue[1] + " · 二值化识别");
                     cb.onData(cycleValue[1], cycleValue[0], System.currentTimeMillis());
                 }
             }
