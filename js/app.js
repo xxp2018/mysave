@@ -86,6 +86,8 @@
 
   function renderProbAndPrediction() {
     var state = Store.state;
+    // 防御：预测模块缺失时只跳过预测区，绝不让整页渲染连锁失败
+    if (!Predict) { console.warn('predict module missing, skip forecast panel'); return; }
     var range = state.settings.statRange;
     var pool = Stats.sliceRange(state.records, range);
     var st = Stats.computeStats(pool);
@@ -166,7 +168,7 @@
   function renderAll() {
     renderLatest();
     renderProbAndPrediction();
-    Chart.draw(Store.state.records);
+    if (Chart) { try { Chart.draw(Store.state.records); } catch (e) { console.warn('chart draw failed', e); } }
   }
 
   function rangeText(r) {

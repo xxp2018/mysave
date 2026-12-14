@@ -21,34 +21,26 @@
     return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
   }
 
-  /** 将记录序列排布成绘制指令 */
+  /**
+   * 将「每期读取的结果」排布成绘制指令。
+   * 四种结果——红大/蓝大/和局/终极6——每一期都各画一个圈，按时间从左到右排列。
+   * 连续同类向下叠加（最多 6 行），超过则换列，保持紧凑。
+   */
   function layout(records) {
-    var cells = [];      // {col,row,result,lines}
+    var cells = [];      // {col,row,result}
     var col = 0, row = 0;
     var lastType = null;
-    var lastCell = null;
-    var lineSeq = 0;
 
     records.forEach(function (r) {
-      var res = r.result;
-      if (res === 'tie') {
-        // 和局：在上一期结果的圈上叠加浅绿横线，不画新圈
-        if (lastCell) {
-          lastCell.lines = lastCell.lines || [];
-          lastCell.lines.push(lineSeq++);
-        }
-        return;
-      }
-      // 非和局：红大/蓝大/终极6
+      var res = r && r.result;
+      if (['redBig', 'blueBig', 'tie', 'ultimate6'].indexOf(res) < 0) return; // 异常/未知不画
       if (lastType === res && row < MAX_ROWS - 1) {
         row++; // 连续同类向下叠加
       } else {
-        col++; // 换行或超6格 → 向右延伸新列
+        col++; // 换结果或超 6 格 → 向右新开一列
         row = 0;
       }
-      var cell = { col: col, row: row, result: res, lines: [] };
-      cells.push(cell);
-      lastCell = cell;
+      cells.push({ col: col, row: row, result: res });
       lastType = res;
     });
 
@@ -62,16 +54,13 @@
     var recs = records || [];
     var lay = layout(recs);
 
-    // 数据需要的列数（至少 1 列）
     var dataCols = Math.max(1, lay.maxCol + 1);
     var height = PAD * 2 + MAX_ROWS * CELL;
 
-    // 可视宽度能容纳的列数：保证无结果的地方也铺满浅白格子
     var clientW = wrap.clientWidth || 360;
     var visibleCols = Math.max(1, Math.ceil((clientW - PAD * 2 + GAP) / COL_W));
     var cols = Math.max(visibleCols, dataCols);
     var width = Math.max(clientW, PAD * 2 + cols * COL_W);
-    // 宽度取整到完整格子，避免右侧出现无格子的空白带
     cols = Math.max(1, Math.ceil((width - PAD * 2 + GAP) / COL_W));
 
     canvas.style.width = width + 'px';
@@ -92,7 +81,7 @@
     ctx.fillStyle = chartBg;
     ctx.fillRect(0, 0, width, height);
 
-    // 浅白色网格：铺满所有列（含无数据的空列），每列 MAX_ROWS 个格子
+    // 浅白网格：铺满所有列（含空列）
     for (var c = 0; c < cols; c++) {
       for (var r = 0; r < MAX_ROWS; r++) {
         var x = PAD + c * COL_W;
@@ -106,44 +95,39 @@
       }
     }
 
-    // 结果圈
+    // 每期结果的圈：红大=红圈、蓝大=蓝圈、和局=绿圈(内横线)、终极6=金圈(内6)
     lay.cells.forEach(function (cell) {
       var cx = PAD + cell.col * COL_W + (CELL - GAP) / 2;
       var cy = PAD + cell.row * CELL + (CELL - GAP) / 2;
 
+      var color = red;
+      if (cell.result === 'blueBig') color = blue;
+      else if (cell.result === 'tie') color = green;
+      else if (cell.result === 'ultimate6') color = gold;
+
+      ctx.beginPath();
+      ctx.arc(cx, cy, RADIUS, 0, Math.PI * 2);
+      ctx.fillStyle = hexA(color, .12);
+      ctx.fill();
+      ctx.strokeStyle = color; ctx.lineWidth = 2; ctx.stroke();
+
       if (cell.result === 'ultimate6') {
-        // 红圈 + 金色6
-        ctx.beginPath();
-        ctx.arc(cx, cy, RADIUS, 0, Math.PI * 2);
-        ctx.fillStyle = hexA(red, .12);
-        ctx.fill();
-        ctx.strokeStyle = red; ctx.lineWidth = 2; ctx.stroke();
-        ctx.fillStyle = gold;
+        // 金圈 + 数字 6
+        ctx.fillStyle = color;
         ctx.font = 'bold 12px -apple-system, sans-serif';
         ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
         ctx.fillText('6', cx, cy + 1);
-      } else {
-        var color = cell.result === 'redBig' ? red : blue;
+      } else if (cell.result === 'tie') {
+        // 和局：绿圈内画一条横线表示「和」
         ctx.beginPath();
-        ctx.arc(cx, cy, RADIUS, 0, Math.PI * 2);
-        ctx.fillStyle = hexA(color, .12);
-        ctx.fill();
-        ctx.strokeStyle = color; ctx.lineWidth = 2; ctx.stroke();
+        ctx.moveTo(cx - 5, cy);
+        ctx.lineTo(cx + 5, cy);
+        ctx.strokeStyle = color; ctx.lineWidth = 1.6; ctx.stroke();
       }
-
-      // 和局横线：在该圈上依次叠加多条浅绿横线
-      (cell.lines || []).forEach(function (idx, i) {
-        var offset = (i % 5) * 3 - 6;
-        ctx.beginPath();
-        ctx.moveTo(cx - RADIUS + 2, cy + offset);
-        ctx.lineTo(cx + RADIUS - 2, cy + offset);
-        ctx.strokeStyle = hexA(green, .65);
-        ctx.lineWidth = 1.5;
-        ctx.stroke();
-      });
+      // 红大 / 蓝大：空心圈，颜色区分
     });
 
-    // 最新一列高亮标记
+    // 最新一期高亮标记
     if (lay.cells.length) {
       var last = lay.cells[lay.cells.length - 1];
       var hx = PAD + last.col * COL_W + (CELL - GAP) / 2;
@@ -157,10 +141,9 @@
       ctx.setLineDash([]);
     }
 
-    // 空数据提示（网格始终显示）
     emptyEl.style.display = recs.length ? 'none' : 'flex';
 
-    // 数据超出可视区时自动滚动到最新（最右），否则停在最左
+    // 数据超出可视区时自动滚动到最新（最右）
     wrap.scrollLeft = dataCols > visibleCols ? wrap.scrollWidth : 0;
   }
 

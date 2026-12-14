@@ -235,8 +235,8 @@ svg { width: 20px; height: 20px; fill: currentColor; }
 .chart-legend span { display: inline-flex; align-items: center; gap: 3px; }
 .lg { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
 .lg.red { background: var(--red); } .lg.blue { background: var(--blue); }
-.lg.green-line { width: 12px; height: 2px; border-radius: 0; background: var(--green); }
-.lg.gold { background: var(--gold); }
+.lg.green { background: transparent; border: 1.5px solid var(--green); }
+.lg.gold { border: 1.5px solid var(--gold); background: transparent; }
 .chart-wrap { position: relative; width: 100%; overflow-x: auto; overflow-y: hidden; border-radius: 10px; background: var(--chart-bg); border: 1px solid var(--line); }
 #trendCanvas { display: block; }
 .chart-empty { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; text-align: center; padding: 20px; font-size: 12px; color: var(--text-2); }
