@@ -257,6 +257,8 @@ svg { width: 20px; height: 20px; fill: currentColor; }
 }
 /* 终极6 命中特效层 */
 #fxCanvas { position: fixed; inset: 0; z-index: 9998; pointer-events: none; display: none; }
+/* 「命中」文字火焰层：纯光效叠加，不占布局、不遮挡文字、不拦截点击 */
+#fireCanvas { position: fixed; inset: 0; z-index: 9997; pointer-events: none; }
 #fxText {
   position: fixed; z-index: 9999; left: 50%; top: 38%;
   transform: translate(-50%, -50%) scale(.6);

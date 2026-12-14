@@ -173,6 +173,13 @@
             '<span class="' + statusCls + '">' + statusText + '</span></div>';
         }).join('')
       : (acc.total > 0 ? '已有 ' + acc.total + ' 期校验记录，等待明细累积' : '暂无命中记录，采集两期后开始校验');
+
+    // 「命中」火焰：本期刚校验为命中时点火。只叠加光效，文字是 DOM 本身不动；
+    // 燃烧 3 秒后自动渐弱，火星上飘并淡出熄灭（减弱动效 / 低端机会降级或关闭）。
+    if (settled === true && hist.length && hist[0] && hist[0].hit) {
+      var hitEl = $('forecastHistory').querySelector('.fh-item .fh-hit');
+      if (hitEl && window.Fire) Fire.ignite(hitEl);
+    }
     if (settled === 'hold') {
       Store.log('本期为和局 · 打平不参与校验，预测保持不变');
     } else if (settled) {
