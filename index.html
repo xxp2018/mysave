@@ -265,6 +265,16 @@
       </div>
       <p class="hint small">模式码由历史「前两期特征组合 → 随后一期实际出现的数值」归纳而来，统计已发生事件中高频出现的组合，达到频次门槛方被收录。这是对已采集历史数据的复盘归纳，不预测、不保证未来复现。</p>
     </section>
+
+    <section class="panel">
+      <div class="panel-head">
+        <h2>数字序列模式（隔期 · 连续 · 交替）</h2>
+        <button class="btn btn-primary" id="btnRefreshPatterns">刷新</button>
+      </div>
+      <p class="hint">在每期红蓝数字上找三类规律，并已纳入下一期推测：<b>隔期</b>如 99 隔一期出现 6（9906）；<b>连续</b>如 4→5→6→7 递增；<b>交替</b>如 4、5、4、5。均为历史复盘归纳，不保证未来复现。</p>
+      <div id="patternGroups"></div>
+      <p class="hint small">这些模式作为一路独立信号参与综合概率；命中越多、越近的规律权重越高。</p>
+    </section>
   </div>
 
   <!-- ---- 设置页 ---- -->
@@ -422,6 +432,7 @@
 
 <script src="js/store.js"></script>
 <script src="js/stats.js"></script>
+<script src="js/patterns.js"></script>
 <script src="js/predict.js"></script>
 <script src="js/chart.js"></script>
 <script src="js/capture.js"></script>

@@ -356,6 +356,16 @@
       lstm(cleaned.seq),
       sliding(cleaned.seq)
     ];
+    // 第七路：数字序列模式（隔期 / 连续递增递减 / 交替），口径与规律页「996」一致。
+    // 它把最近命中的模式目标数字折算成四类结果分布，作为一路独立信号参与综合。
+    if (global.Patterns && typeof global.Patterns.forecast === 'function') {
+      try {
+        var pf = global.Patterns.forecast(records);
+        if (pf && pf.samples > 0) {
+          list.push(out(norm(pf.dist), '序列模式', pf.samples, pf.note));
+        }
+      } catch (e) { /* 模式模块异常不影响其余六路 */ }
+    }
     // 规律评分：样本量（对数）× 集中度 × 可靠性折扣
     var weights = list.map(function (m) {
       var sampleScore = Math.log(1 + m.samples) / Math.log(1 + 80);
@@ -375,7 +385,7 @@
     list.forEach(function (m) { agree[m.top] = (agree[m.top] || 0) + 1; });
     var topAgree = 0;
     Object.keys(agree).forEach(function (k) { if (agree[k] > topAgree) topAgree = agree[k]; });
-    var strength = Math.round(100 * (0.55 * concentration(comb) + 0.45 * (topAgree / 6)));
+    var strength = Math.round(100 * (0.55 * concentration(comb) + 0.45 * (topAgree / list.length)));
 
     // 红/蓝两侧概率：终极6归入红大（业务定义）
     var sideProb = {

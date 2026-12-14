@@ -257,6 +257,15 @@ svg { width: 20px; height: 20px; fill: currentColor; }
 .tag.abnormal { background: rgba(229,72,77,.12); color: var(--red); }
 .tag.ok { background: var(--panel-2); color: var(--text-2); }
 .mined-table .code { font-weight: 800; letter-spacing: 1px; }
+/* 数字序列模式：隔期/连续/交替 */
+.pat-group { margin-bottom: 14px; }
+.pat-group h4 { font-size: 12px; margin: 0 0 8px; color: var(--text-1); display: flex; align-items: center; gap: 6px; }
+.pat-group h4::before { content: ''; width: 3px; height: 12px; border-radius: 2px; background: var(--accent); }
+.pat-item { display: flex; align-items: center; gap: 8px; padding: 7px 9px; margin-bottom: 5px; background: var(--panel-2); border-radius: 7px; font-size: 11px; }
+.pat-code { font-weight: 800; letter-spacing: 1px; color: var(--accent); flex-shrink: 0; min-width: 54px; }
+.pat-desc { flex: 1; color: var(--text-1); min-width: 0; }
+.pat-cnt { color: var(--text-2); flex-shrink: 0; }
+.pat-empty { padding: 8px 9px; font-size: 11px; color: var(--text-2); background: var(--panel-2); border-radius: 7px; }
 .load-more-wrap { text-align: center; margin-top: 10px; }
 .history-tools { display: flex; gap: 6px; flex-wrap: wrap; }
 .history-tools select, select {

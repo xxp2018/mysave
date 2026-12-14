@@ -238,6 +238,33 @@
       : '尚未刷新 · 收录 0 条规律';
   }
 
+  /** 渲染隔期/连续/交替三类数字序列模式（已纳入预测） */
+  function renderPatterns() {
+    var box = $('patternGroups');
+    if (!box) return;
+    if (!global.Patterns) { box.innerHTML = '<p class="hint small">模式模块未加载</p>'; return; }
+    var groups;
+    try { groups = global.Patterns.mine(Store.state.records, 6); }
+    catch (e) { box.innerHTML = '<p class="hint small">模式挖掘失败</p>'; return; }
+    var defs = [
+      ['gap', '隔期模式', 'gap'],
+      ['run', '连续模式', 'run'],
+      ['alt', '交替模式', 'alt']
+    ];
+    box.innerHTML = defs.map(function (d) {
+      var key = d[0], title = d[1];
+      var list = groups[key] || [];
+      var chips = list.length
+        ? list.map(function (m) {
+            return '<div class="pat-item"><span class="pat-code">' + escapeHtml(m.code) + '</span>' +
+              '<span class="pat-desc">' + escapeHtml(m.desc) + '</span>' +
+              '<span class="pat-cnt">' + m.count + ' 次</span></div>';
+          }).join('')
+        : '<div class="pat-empty">样本不足，继续采集后将自动归纳</div>';
+      return '<div class="pat-group"><h4>' + title + '</h4>' + chips + '</div>';
+    }).join('');
+  }
+
   /* ---------------- 渲染：设置页 ---------------- */
   function renderSettings() {
     var s = Store.state.settings;
@@ -399,6 +426,9 @@
       renderHistory();
       // 每来一期数据轻提示（异常单独提示）
       if (rec.abnormal) toast('本期画面异常，已标记，请核对');
+      // 规律页当前可见时，数字序列模式也随新数据刷新
+      var rulesView = $('view-rules');
+      if (rulesView && rulesView.classList.contains('active')) renderPatterns();
     }
     if (meta) {
       if (meta.error) toast(meta.error, 3200);
@@ -416,7 +446,7 @@
       b.classList.toggle('active', b.dataset.view === name);
     });
     if (name === 'history') renderHistory();
-    if (name === 'rules') { renderRules(); renderMining(); }
+    if (name === 'rules') { renderRules(); renderMining(); renderPatterns(); }
     if (name === 'settings') renderSettings();
     if (name === 'monitor') Chart.draw(Store.state.records);
   }
@@ -659,6 +689,9 @@
     $('btnRefreshRules').addEventListener('click', function () {
       Rules.refresh(false);
     });
+    $('btnRefreshPatterns').addEventListener('click', function () {
+      renderPatterns(); toast('数字序列模式已刷新');
+    });
     $('autoRefresh').addEventListener('change', function (e) {
       Store.state.settings.autoRefresh = e.target.value;
       Store.save();
@@ -781,6 +814,7 @@
     renderHistory();
     renderRules();
     renderMining();
+    renderPatterns();
     renderSettings();
     renderStatus();
     renderCapture();
