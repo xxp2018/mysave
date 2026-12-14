@@ -164,7 +164,7 @@
           var actualCls = isTie ? ' class="fh-tie"' : '';
           return '<div class="fh-item"><span>' + escapeHtml(h.issue || '--') + '</span>' +
             '<span>预测 ' + pickName + ' ' + (h.pickProb * 100).toFixed(0) + '%</span>' +
-            '<span' + actualCls + '>实际 ' + actualName + '（' + h.red + '·' + h.blue + '）</span>' +
+            '<span' + actualCls + '>实际 ' + actualName + '（<b class="hist-num-blue">' + h.blue + '</b>·<b class="hist-num-red">' + h.red + '</b>）</span>' +
             '<span class="' + statusCls + '">' + statusText + '</span></div>';
         }).join('')
       : (acc.total > 0 ? '已有 ' + acc.total + ' 期校验记录，等待明细累积' : '暂无命中记录，采集两期后开始校验');

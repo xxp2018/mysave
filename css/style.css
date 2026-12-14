@@ -229,6 +229,8 @@ svg { width: 20px; height: 20px; fill: currentColor; }
 .forecast-history .fh-hit { color: var(--red); font-weight: 700; }
 .forecast-history .fh-miss { color: var(--green); font-weight: 700; }
 .forecast-history .fh-tie { color: var(--green); font-weight: 700; }
+.forecast-history .hist-num-blue { color: var(--blue); }
+.forecast-history .hist-num-red { color: var(--red); }
 
 /* ============ 趋势图 ============ */
 .chart-panel .panel-head { margin-bottom: 10px; }
