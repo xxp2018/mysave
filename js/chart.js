@@ -25,10 +25,12 @@
    * 将「每期读取的结果」排布成绘制指令。
    *
    * 排布规则（6 行 × N 列 的格子）：
-   *  - 一列竖向最多 6 格，连续同类结果先沿本列「从上到下」叠加；
-   *  - 叠满 6 格后同类还在继续 → 停在最底行（第 6 行），向右侧的下一列横向延伸，
+   *  - 一段连续同类结果占一列，从第 1 行「从上到下」叠，最多 6 格；
+   *  - 叠满 6 格后同类还在继续 → 停在最底行（第 6 行），向右侧继续横向延伸，
    *    形成底部一条横线（不会冒出第 7 行，也不会在上面另起一列把连续性打断）；
-   *  - 一旦出现另一种结果（红 ↔ 蓝），立刻从新一列的第 1 行「重新从上到下」开始。
+   *  - 一旦换成另一种结果（红 ↔ 蓝），新一段紧挨着「上一段第一个结果」右侧的那一列，
+   *    从第 1 行重新往下排 —— 不是接在长龙尾巴后面（尾巴只占最底行，换色回到顶部对齐）。
+   *    这一列的最底行可能已被上一段的尾巴占着，那一格就顺延到右边第一个空格。
    *
    * 和局不单独占格：它不产生新圈，只在「当前最后一个结果圈」上叠一条绿色横线
    * （cells[].ties 计数）。连续多期和 → 同一个圈上叠多条横线，等间距铺开不重合。
@@ -36,9 +38,13 @@
    */
   function layout(records) {
     var cells = [];      // {col,row,result,ties}
+    var taken = {};      // 已占格子：'col,row' -> true
     var col = 0, row = 0;
+    var runStartCol = 0; // 本段第一个结果所在的列
     var lastType = null;
     var started = false;
+
+    function isFree(c, r) { return !taken[c + ',' + r]; }
 
     records.forEach(function (r) {
       var res = r && r.result;
@@ -51,15 +57,22 @@
 
       if (!started) {
         started = true;             // 第一个结果落在第 1 列第 1 行
+        col = 0; row = 0; runStartCol = 0;
       } else if (lastType === res) {
         if (row < MAX_ROWS - 1) {
           row++;                    // 同类继续：向下叠一格
+          while (!isFree(col, row)) col++;   // 该格被更早的底部横展占掉 → 顺到右一列同行
         } else {
-          col++;                    // 已到最底行：横向延伸到右侧一列的最底行
+          col++;                    // 已到最底行：保持最底行，向右横向延伸
+          while (!isFree(col, row)) col++;
         }
       } else {
-        col++; row = 0;             // 换了颜色：新一列，从顶部重新开始
+        col = runStartCol + 1;      // 换色：紧挨「上一段第一个结果」右侧那一列
+        row = 0;                    // 从第 1 行重新往下排
+        while (!isFree(col, row)) col++;
+        runStartCol = col;
       }
+      taken[col + ',' + row] = true;
       cells.push({ col: col, row: row, result: res, ties: 0 });
       lastType = res;
     });
