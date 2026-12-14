@@ -125,19 +125,15 @@
     var state = Store.state;
     var pick = f.pick; // red | blue
     var pickLabel = pick === 'red' ? '红大' : '蓝大';
-    var pickProb = f.sideProb[pick] * 100;
 
+    // 标题右侧只写「倾向哪一方」，概率交给下面的双栏（避免同一个红大概率出现两次）
     var pickEl = $('forecastPick');
     if (pickEl) {
-      pickEl.textContent = pickLabel + ' ' + pickProb.toFixed(1) + '%';
+      pickEl.textContent = '倾向 ' + pickLabel;
       pickEl.className = 'forecast-pick ' + pick;
     }
-    $('forecastRedProb').textContent = (f.sideProb.red * 100).toFixed(1) + '%';
-    $('forecastBlueProb').textContent = (f.sideProb.blue * 100).toFixed(1) + '%';
-    $('forecastRedBar').style.width = Math.min(100, f.sideProb.red * 100) + '%';
-    $('forecastBlueBar').style.width = Math.min(100, f.sideProb.blue * 100) + '%';
+    renderSize(f);
     $('forecastStrength').textContent = '规律强度 ' + f.strength + '% · ' + f.samples + ' 期样本';
-    $('forecastDigits').textContent = '高频数字\n红 ' + f.predRed.digit + ' / 蓝 ' + f.predBlue.digit;
 
     $('forecastMethods').innerHTML = f.methods.map(function (m) {
       var cls = m.top === 'redBig' || m.top === 'ultimate6' ? 'red'
@@ -185,6 +181,36 @@
     } else if (settled) {
       Store.log('预测校验：' + (acc.correct ? '累计命中 ' + acc.correct + '/' + acc.total : '本期未命中'));
     }
+  }
+
+  /**
+   * 渲染红大/蓝大推测：与「单双预测」同款双栏样式。
+   * 左蓝右红，各写方向概率 + 进度条 + 高频数字 + 六路结论；概率每组只出现一次，
+   * 标题右侧只写「倾向 红大/蓝大」，不再像原来那样把同一个数字重复显示两遍。
+   */
+  function renderSize(f) {
+    var sp = f.sideProb || {};
+    var methods = f.methods || [];
+    ['blue', 'red'].forEach(function (side) {
+      var box = $('size' + (side === 'blue' ? 'Blue' : 'Red'));
+      if (!box) return;
+      var p = Math.max(0, Math.min(100, (sp[side] || 0) * 100));
+      var b = box.querySelector('.ps-top b');
+      if (b) b.textContent = p.toFixed(1) + '%';
+      var bar = box.querySelector('.ps-bar i');
+      if (bar) bar.style.width = Math.max(2, p) + '%';
+      var pred = (side === 'blue' ? f.predBlue : f.predRed) || { digit: 0, count: 0 };
+      var pat = box.querySelector('.ps-pattern');
+      if (pat) pat.textContent = pred.count > 0 ? ('高频数字 ' + pred.digit) : '高频数字 —';
+      var ms = box.querySelector('.ps-methods');
+      if (ms) {
+        var short = function (top) { return top === 'blueBig' ? '蓝' : (top === 'tie' ? '和' : '红'); };
+        ms.textContent = '六路：' + methods.map(function (m) { return short(m.top); }).join(' ');
+        ms.title = methods.map(function (m) {
+          return m.name + ' ' + Stats.RESULT[m.top].label + ' ' + (m.prob * 100).toFixed(0) + '%' + (m.note ? ' · ' + m.note : '');
+        }).join('\n');
+      }
+    });
   }
 
   /** 渲染蓝/红单双推测：方向与概率、连双/隔期形态、六路各自结论 */

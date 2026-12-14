@@ -125,16 +125,6 @@
             <div class="u6-state" id="u6State">概率未过半</div>
           </div>
         </div>
-        <div class="forecast-main">
-          <div class="forecast-pick" id="forecastPick">--</div>
-          <div class="forecast-side">
-            <div class="forecast-prob-row"><span class="dot blue"></span>蓝大 <b id="forecastBlueProb">0.0%</b></div>
-            <div class="forecast-bar"><i id="forecastBlueBar" class="bar-blue"></i></div>
-            <div class="forecast-prob-row"><span class="dot red"></span>红大 <b id="forecastRedProb">0.0%</b></div>
-            <div class="forecast-bar"><i id="forecastRedBar" class="bar-red"></i></div>
-          </div>
-          <div class="forecast-digits" id="forecastDigits">高频数字 --</div>
-        </div>
         <!-- 蓝/红单双推测：与上方同一组六算法，作用在各自数值的奇偶序列上 -->
         <div class="parity-box" id="parityBox">
           <div class="parity-head">单双预测 <span class="parity-badge">六算法</span></div>
@@ -154,6 +144,25 @@
           </div>
         </div>
         <div class="forecast-methods" id="forecastMethods"></div>
+        <!-- 红大/蓝大推测：换成与「单双预测」相同的双栏样式（不再重复显示同一个红大概率），
+             并移到预测准确率正上方 -->
+        <div class="parity-box size-box" id="sizeBox">
+          <div class="parity-head">大小预测 <span class="parity-badge">六算法</span><span class="forecast-pick" id="forecastPick">红大</span></div>
+          <div class="parity-grid">
+            <div class="parity-side blue" id="sizeBlue">
+              <div class="ps-top"><span class="dot blue"></span>蓝大 <b>--</b></div>
+              <div class="ps-bar"><i class="bar-blue"></i></div>
+              <div class="ps-pattern">--</div>
+              <div class="ps-methods" title="--">六路：--</div>
+            </div>
+            <div class="parity-side red" id="sizeRed">
+              <div class="ps-top"><span class="dot red"></span>红大 <b>--</b></div>
+              <div class="ps-bar"><i class="bar-red"></i></div>
+              <div class="ps-pattern">--</div>
+              <div class="ps-methods" title="--">六路：--</div>
+            </div>
+          </div>
+        </div>
         <div class="forecast-acc-row">
           <span>预测准确率</span>
           <b id="forecastAcc">0.0%</b>
@@ -217,8 +226,8 @@
         <div class="chart-legend">
           <span><i class="lg blue"></i>蓝大</span>
           <span><i class="lg red"></i>红大</span>
-          <span><i class="lg tie"></i>和（叠在上一圈）</span>
-          <span><i class="lg gold"></i>终极6</span>
+          <span title="终极6 也是红，只是红圈里多一个 6"><i class="lg red6">6</i>终极6</span>
+          <span title="和局不单独占格，在上一期结果圈上横穿绿线"><i class="lg tie"></i>和</span>
         </div>
       </div>
       <div class="chart-wrap" id="chartWrap">
@@ -410,7 +419,7 @@
     </section>
 
     <section class="panel about-panel">
-      <p>预测系统 · Web 原型 v1.01</p>
+      <p>预测系统 · Web 原型 v1.02</p>
       <p class="hint small">本工具仅对已采集的历史数据做统计与复盘，不推测未来结果、不构成任何决策建议。请在合法合规范围内使用，仅采集你有权获取的数据。</p>
     </section>
   </div>

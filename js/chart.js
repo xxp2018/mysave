@@ -35,7 +35,15 @@
    * 和局不单独占格：它不产生新圈，只在「当前最后一个结果圈」上叠一条绿色横线
    * （cells[].ties 计数）。连续多期和 → 同一个圈上叠多条横线，等间距铺开不重合。
    * 因此和局也不打断连续性判断：红大 / 和 / 红大 仍算连续同类，向下叠加。
+   *
+   * 终极6 也是红：它只是「红圈里多一个 6 字样」，不是另一种颜色。所以排布时按红大计入
+   * 同一段连续性（红 / 终极6 / 红 仍是同一列往下叠，不会把红段切成两截），
+   * 只有画圈时才区分——终极6 在红圈中央多写一个 6。
    */
+  function kindOf(res) {
+    return res === 'ultimate6' ? 'redBig' : res; // 终极6 归入红大
+  }
+
   function layout(records) {
     var cells = [];      // {col,row,result,ties}
     var taken = {};      // 已占格子：'col,row' -> true
@@ -54,11 +62,12 @@
         return;
       }
       if (['redBig', 'blueBig', 'ultimate6'].indexOf(res) < 0) return; // 异常/未知不画
+      var kind = kindOf(res);     // 排布只看「红 / 蓝」，终极6 当红
 
       if (!started) {
         started = true;             // 第一个结果落在第 1 列第 1 行
         col = 0; row = 0; runStartCol = 0;
-      } else if (lastType === res) {
+      } else if (lastType === kind) {
         if (row < MAX_ROWS - 1) {
           row++;                    // 同类继续：向下叠一格
           while (!isFree(col, row)) col++;   // 该格被更早的底部横展占掉 → 顺到右一列同行
@@ -73,8 +82,8 @@
         runStartCol = col;
       }
       taken[col + ',' + row] = true;
-      cells.push({ col: col, row: row, result: res, ties: 0 });
-      lastType = res;
+      cells.push({ col: col, row: row, result: res, kind: kind, ties: 0 });
+      lastType = kind;
     });
 
     var maxCol = cells.reduce(function (m, c) { return Math.max(m, c.col); }, 0);
@@ -107,7 +116,6 @@
     var red = css('--red') || '#e5484d';
     var blue = css('--blue') || '#2f7ef7';
     var green = css('--green') || '#2fae6a';
-    var gold = css('--gold') || '#d4a017';
 
     // 背景
     ctx.fillStyle = chartBg;
@@ -127,14 +135,13 @@
       }
     }
 
-    // 每期结果的圈：红大=红圈、蓝大=蓝圈、终极6=金圈(内6)；有和局则叠绿横线
+    // 每期结果的圈：只有红/蓝两种颜色；终极6 是红圈，圈中央多一个 6；有和局则叠绿横线
     lay.cells.forEach(function (cell) {
       var cx = PAD + cell.col * COL_W + (CELL - GAP) / 2;
       var cy = PAD + cell.row * CELL + (CELL - GAP) / 2;
 
-      var color = red;
-      if (cell.result === 'blueBig') color = blue;
-      else if (cell.result === 'ultimate6') color = gold;
+      var isUltimate = cell.result === 'ultimate6';
+      var color = cell.kind === 'blueBig' ? blue : red;
 
       ctx.beginPath();
       ctx.arc(cx, cy, RADIUS, 0, Math.PI * 2);
@@ -145,8 +152,8 @@
       // 和局标记：在这一期圈上横穿绿线（连续和就是多条，互不重合）
       if (cell.ties > 0) drawTieLines(cx, cy, cell.ties, green);
 
-      if (cell.result === 'ultimate6') {
-        // 金圈 + 数字 6（放在横线之后再画，避免被绿线盖住看不清）
+      // 终极6：同一只红圈，中央加写「6」（放在横线之后画，免得被绿线盖住）
+      if (isUltimate) {
         ctx.font = 'bold 12px -apple-system, sans-serif';
         ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
         if (cell.ties > 0) {

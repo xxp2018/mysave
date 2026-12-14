@@ -215,18 +215,14 @@ svg { width: 20px; height: 20px; fill: currentColor; }
 .forecast-head h3 { font-size: 13px; font-weight: 700; }
 .forecast-badge { font-size: 9px; font-weight: 600; color: var(--accent); background: var(--accent-soft); border-radius: 5px; padding: 2px 6px; margin-left: 4px; vertical-align: 1px; }
 .forecast-strength { font-size: 10px; color: var(--text-2); white-space: nowrap; }
-.forecast-main { display: flex; align-items: center; gap: 12px; margin-top: 10px; }
-.forecast-pick { min-width: 74px; text-align: center; border-radius: 10px; padding: 10px 6px; background: var(--panel); border: 1px solid var(--line); font-size: 17px; font-weight: 800; }
-.forecast-pick.red { color: var(--red); border-color: rgba(229,72,77,.4); }
-.forecast-pick.blue { color: var(--blue); border-color: rgba(47,126,247,.4); }
-.forecast-side { flex: 1; min-width: 0; }
-.forecast-prob-row { display: flex; align-items: center; gap: 5px; font-size: 11px; color: var(--text-2); margin-bottom: 3px; }
-.forecast-prob-row b { margin-left: auto; color: var(--text); font-size: 12px; }
-.forecast-bar { height: 5px; border-radius: 3px; background: var(--line); overflow: hidden; margin-bottom: 7px; }
-.forecast-bar i { display: block; height: 100%; width: 0; border-radius: 3px; transition: width .5s; }
-.forecast-bar .bar-red { background: var(--red); }
-.forecast-bar .bar-blue { background: var(--blue); }
-.forecast-digits { font-size: 10px; color: var(--text-2); text-align: center; line-height: 1.5; min-width: 62px; }
+/* 大小预测标题右侧的「倾向 X」小胶囊（概率只在下面双栏里出现一次） */
+.forecast-pick {
+  margin-left: auto; font-size: 10px; font-weight: 800; line-height: 1.6;
+  padding: 1px 8px; border-radius: 999px; white-space: nowrap;
+  color: var(--text-2); background: var(--bg); border: 1px solid var(--line);
+}
+.forecast-pick.red { color: var(--red); border-color: rgba(229,72,77,.4); background: rgba(229,72,77,.08); }
+.forecast-pick.blue { color: var(--blue); border-color: rgba(47,126,247,.4); background: rgba(47,126,247,.08); }
 /* 单双预测（蓝/红各一路，六算法并行） */
 .parity-box { margin-top: 10px; padding: 8px 9px; border-radius: 9px; background: var(--panel); border: 1px dashed var(--line); }
 .parity-head { display: flex; align-items: center; font-size: 11px; font-weight: 700; color: var(--text); margin-bottom: 6px; }
@@ -317,12 +313,19 @@ svg { width: 20px; height: 20px; fill: currentColor; }
 
 /* ============ 趋势图 ============ */
 .chart-panel .panel-head { margin-bottom: 10px; }
-.chart-legend { display: flex; gap: 10px; flex-wrap: wrap; font-size: 10px; color: var(--text-2); }
-.chart-legend span { display: inline-flex; align-items: center; gap: 3px; }
+.chart-legend { display: flex; gap: 9px; flex-wrap: wrap; font-size: 10px; color: var(--text-2); }
+.chart-legend span { display: inline-flex; align-items: center; gap: 3px; white-space: nowrap; }
+.chart-panel .panel-head h2 { white-space: nowrap; flex: 0 0 auto; }
 .lg { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
 .lg.red { background: var(--red); } .lg.blue { background: var(--blue); }
 .lg.green { background: transparent; border: 1.5px solid var(--green); }
 .lg.gold { border: 1.5px solid var(--gold); background: transparent; }
+/* 终极6：就是红圈，圈里多一个 6 */
+.lg.red6 {
+  width: 13px; height: 13px; border: 1.5px solid var(--red); background: transparent;
+  color: var(--red); font-size: 9px; font-weight: 800; font-style: normal; line-height: 1;
+  display: inline-flex; align-items: center; justify-content: center;
+}
 /* 和：不再单独成圈，而是在上一期结果圈上横穿一条绿线 */
 .lg.tie { position: relative; background: transparent; border: 1.5px solid var(--text-2); opacity: .75; }
 .lg.tie::after { content: ''; position: absolute; left: -3px; right: -3px; top: 50%; height: 1.6px; margin-top: -0.8px; background: var(--green); border-radius: 1px; }
