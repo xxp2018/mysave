@@ -9,6 +9,7 @@ import android.content.Intent;
 import android.content.pm.ServiceInfo;
 import android.os.Build;
 import android.os.IBinder;
+import android.os.PowerManager;
 
 /**
  * 前台采集服务。
@@ -27,9 +28,11 @@ public class CaptureService extends Service {
 
     private static final int NOTIF_ID = 9101;
     private static final String CHANNEL_ID = "screen_capture";
+    private static final String WAKE_TAG = "predict:screen-on";
 
     private volatile boolean running = false;
     private Thread pollThread;
+    private PowerManager.WakeLock screenLock;
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
@@ -66,6 +69,7 @@ public class CaptureService extends Service {
             return START_STICKY;
         }
         if (!displayOk) {
+            releaseScreenOn();
             ScreenCapturePlugin.emitEvent("fail", "建立屏幕采集通道失败", ScreenCaptureManager.get().getLastError());
             return START_NOT_STICKY;
         }
@@ -90,6 +94,10 @@ public class CaptureService extends Service {
         final String algo = intent.getStringExtra(EXTRA_ALGO);
         final String endpoint = intent.getStringExtra(EXTRA_ENDPOINT);
         final long interval = Math.max(1000L, intent.getLongExtra(EXTRA_INTERVAL, 10000L));
+
+        // 采集期间保持屏幕常亮：用户此时大多切到被采集的目标软件去看数据，
+        // 本应用的窗口标记管不到那边，只能由服务持一把「屏幕不熄」的唤醒锁。
+        acquireScreenOn();
 
         running = true;
         pollThread = new Thread(new Runnable() {
@@ -126,6 +134,41 @@ public class CaptureService extends Service {
         return START_NOT_STICKY;
     }
 
+    /**
+     * 采集期间保持屏幕常亮（不熄屏，也不主动点亮黑屏）。
+     *
+     * 为什么服务里还要一把唤醒锁：FLAG_KEEP_SCREEN_ON 只作用于本应用窗口，
+     * 而实际使用中用户按下「开始」后会切回被采集的目标软件盯着看数据，
+     * 那时本应用窗口不在前台，系统照常按休眠时间熄屏 → 采集中断、回来还得重新授权。
+     * 这里持一把屏幕级唤醒锁，让整块屏幕在采集期间一直亮着。
+     *
+     * 生命周期：开始采集时获取，采集服务销毁（停止采集 / 退出应用）时在
+     * {@link #onDestroy()} 释放，所以「软件关闭后恢复正常」由系统原样接管。
+     * 用 SCREEN_BRIGHT_WAKE_LOCK 而非 PARTIAL：后者只保 CPU 不保屏，等于没效果。
+     */
+    @SuppressWarnings("deprecation")
+    private void acquireScreenOn() {
+        try {
+            if (screenLock != null && screenLock.isHeld()) return;
+            PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
+            if (pm == null) return;
+            if (screenLock == null) {
+                screenLock = pm.newWakeLock(PowerManager.SCREEN_BRIGHT_WAKE_LOCK, WAKE_TAG);
+                screenLock.setReferenceCounted(false);
+            }
+            screenLock.acquire();
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private void releaseScreenOn() {
+        try {
+            if (screenLock != null && screenLock.isHeld()) screenLock.release();
+        } catch (Throwable ignored) {
+        }
+        screenLock = null;
+    }
+
     private void createChannel() {
         if (Build.VERSION.SDK_INT < 26) return;
         NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
@@ -156,6 +199,8 @@ public class CaptureService extends Service {
             try { pollThread.interrupt(); } catch (Throwable ignored) {}
             pollThread = null;
         }
+        // 停止采集 / 退出应用时立刻放手，屏幕恢复系统正常的自动熄屏
+        releaseScreenOn();
         super.onDestroy();
     }
 

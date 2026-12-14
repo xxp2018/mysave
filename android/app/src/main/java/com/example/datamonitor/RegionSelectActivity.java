@@ -47,6 +47,8 @@ public class RegionSelectActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
+        // 选区过程中别熄屏（拖框时手指悬停容易触发休眠）
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
 
         String path = getIntent().getStringExtra(EXTRA_FRAME_PATH);
         frameBitmap = decodeFrame(path);

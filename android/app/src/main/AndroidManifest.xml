@@ -57,4 +57,6 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- 终极6 命中庆祝：全屏震动 -->
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- 采集期间保持屏幕常亮（切到目标软件时不熄屏） -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
 </manifest>

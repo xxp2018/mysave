@@ -397,6 +397,10 @@
         <div class="setting-label">数字识别引擎</div>
         <div class="setting-desc">真机 App 已内置离线 OCR（Tesseract）：识别选区内两个数字，左=蓝、右=红，完全离线、无需联网或电脑。浏览器预览用演示识别。</div>
       </div>
+      <div class="setting-row">
+        <div class="setting-label">屏幕常亮</div>
+        <div class="setting-desc">已开启（无需设置）：打开应用后屏幕不会自动熄灭，采集期间切到目标软件同样保持常亮；退出应用即恢复系统原有的自动熄屏。不改动系统「休眠时间」。</div>
+      </div>
       <p class="hint small">链路：每周期截取一帧 → 裁剪选区 → 与内存基准图比对。画面无变化则跳过（不调用 OCR、不入内存）；检测到变化才触发离线识别，成功后更新基准图并带时间戳保存；识别失败保留原基准图，等待下次变化重试。识别引擎与训练数据均已打包进 App，本机运行、永久免费、无云端费用。</p>
     </section>
 
