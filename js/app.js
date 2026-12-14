@@ -185,12 +185,11 @@
 
   /**
    * 渲染红大/蓝大推测：与「单双预测」同款双栏样式。
-   * 左蓝右红，各写方向概率 + 进度条 + 高频数字 + 六路结论；概率每组只出现一次，
-   * 标题右侧只写「倾向 红大/蓝大」，不再像原来那样把同一个数字重复显示两遍。
+   * 左蓝右红，各写方向概率 + 进度条 + 高频数字（六路结论行已删除）；
+   * 概率每组只出现一次，标题右侧只写「倾向 红大/蓝大」。
    */
   function renderSize(f) {
     var sp = f.sideProb || {};
-    var methods = f.methods || [];
     ['blue', 'red'].forEach(function (side) {
       var box = $('size' + (side === 'blue' ? 'Blue' : 'Red'));
       if (!box) return;
@@ -202,18 +201,25 @@
       var pred = (side === 'blue' ? f.predBlue : f.predRed) || { digit: 0, count: 0 };
       var pat = box.querySelector('.ps-pattern');
       if (pat) pat.textContent = pred.count > 0 ? ('高频数字 ' + pred.digit) : '高频数字 —';
-      var ms = box.querySelector('.ps-methods');
-      if (ms) {
-        var short = function (top) { return top === 'blueBig' ? '蓝' : (top === 'tie' ? '和' : '红'); };
-        ms.textContent = '六路：' + methods.map(function (m) { return short(m.top); }).join(' ');
-        ms.title = methods.map(function (m) {
-          return m.name + ' ' + Stats.RESULT[m.top].label + ' ' + (m.prob * 100).toFixed(0) + '%' + (m.note ? ' · ' + m.note : '');
-        }).join('\n');
-      }
     });
   }
 
-  /** 渲染蓝/红单双推测：方向与概率、连双/隔期形态、六路各自结论 */
+  /**
+   * 蓝/红各自最近六期的单双（左旧右新）。直接用当前 records 现算，
+   * 不读缓存的六算法结果，所以每采到一期就立刻跟着变。
+   */
+  function recentParity(side, n) {
+    var recs = (Store.state.records || []), out = [];
+    for (var i = recs.length - 1; i >= 0 && out.length < n; i--) {
+      var r = recs[i];
+      if (!r || r.abnormal || typeof r[side] !== 'number' || r[side] < 0 || r[side] > 9) continue;
+      out.push(r[side] % 2 === 0 ? 'even' : 'odd');
+    }
+    // 取到的是「从新到旧」，翻回「左旧右新」更符合时间轴阅读习惯
+    return out.reverse();
+  }
+
+  /** 渲染蓝/红单双推测：方向与概率、连双/隔期形态、各自最近六期单双 */
   function renderParity(par) {
     ['blue', 'red'].forEach(function (side) {
       var d = par[side];
@@ -226,12 +232,17 @@
       if (bar) bar.style.width = Math.min(100, Math.max(2, d.prob * 100)) + '%';
       var pat = box.querySelector('.ps-pattern');
       if (pat) pat.textContent = d.stats ? d.stats.summary : '';
-      var ms = box.querySelector('.ps-methods');
-      if (ms) {
-        ms.textContent = '六路：' + d.methods.map(function (m) { return nameOf(m.top); }).join(' ');
-        ms.title = d.methods.map(function (m) {
-          return m.name + ' ' + nameOf(m.top) + ' ' + (m.prob * 100).toFixed(0) + '%' + (m.note ? ' · ' + m.note : '');
-        }).join('\n');
+      // 近六期单双：原始数值的奇偶，与「单双预测」同一口径（0/2/4/6/8=双）
+      var list = box.querySelector('.ps-seq-list');
+      if (list) {
+        var seq = recentParity(side, 6);
+        list.innerHTML = seq.length
+          ? seq.map(function (p, i) {
+              return '<i class="' + p + (i === seq.length - 1 ? ' latest' : '') + '">' + nameOf(p) + '</i>';
+            }).join('')
+          : '<i class="empty">--</i>';
+        var title = seq.length ? seq.map(nameOf).join(' ') : '样本不足';
+        list.title = (side === 'blue' ? '蓝' : '红') + '最近六期单双（左旧右新）：' + title;
       }
     });
   }
@@ -259,6 +270,24 @@
         return m.name + ' ' + (m.prob * 100).toFixed(1) + '%' + (m.note ? ' · ' + m.note : '');
       }).join('\n');
     }
+    // 关注模式命中：说明「规律 50% + 六算法 50%」以及还持续几期
+    var cus = $('u6Custom');
+    if (cus) {
+      if (u.custom) {
+        var total = 2;                       // 命中后固定加权 2 期（本期 + 下一期）
+        var nth = Math.max(1, total - (u.custom.left || 0) + 1);
+        var hist = u.custom.n > 0
+          ? '<br>同形态历史 ' + u.custom.n + ' 次 · 终极6 ' + u.custom.u6 + ' 次（' + (u.custom.rate * 100).toFixed(0) + '%）'
+          : '';
+        cus.hidden = false;
+        cus.innerHTML = '<span class="u6c-tag">关注模式</span><b>' + escapeHtml(u.custom.code) + '</b> 命中<br>' +
+          '规律 50% + 六算法 50% · 第 ' + nth + '/' + total + ' 期' + hist;
+      } else {
+        cus.hidden = true;
+        cus.innerHTML = '';
+      }
+    }
+    box.classList.toggle('custom', !!u.custom);
   }
 
   function renderAll() {
@@ -309,8 +338,23 @@
   /* ---------------- 渲染：规则页 ---------------- */
   function renderRules() {
     var state = Store.state;
+    var recs = (state.records || []).filter(function (r) {
+      return r && !r.abnormal && typeof r.red === 'number' && typeof r.blue === 'number' &&
+        r.red >= 0 && r.red <= 9 && r.blue >= 0 && r.blue <= 9;
+    });
+    var p2 = recs.length >= 2 ? recs[recs.length - 2] : null;
+    var p1 = recs.length >= 2 ? recs[recs.length - 1] : null;
+    var has = function (r, d) { return !!r && (r.red === d || r.blue === d); };
     $('customRuleList').innerHTML = state.customRules.map(function (r, i) {
-      return '<span class="chip">' + escapeHtml(r) + '<span class="del" data-idx="' + i + '">&times;</span></span>';
+      var ok = /^\d{3}$/.test(r);
+      var u6 = ok && r.charAt(2) === '6';   // 末位 6 才对终极6 生效
+      var hot = !!(u6 && p1 && has(p2, +r.charAt(0)) && has(p1, +r.charAt(1)));
+      var title = !ok ? '格式需为三位数字'
+        : (u6 ? '末位 6：命中时接下来两期终极6 按「规律 50% + 六算法 50%」加权'
+              : '末位不是 6，不参与终极6 加权');
+      if (hot) title = '当前命中：最近两期已满足前两位 → 本期与下一期终极6 各加 50% 权重';
+      return '<span class="chip' + (hot ? ' hot' : '') + (u6 ? ' u6' : '') + '" title="' + escapeHtml(title) + '">' +
+        escapeHtml(r) + '<span class="del" data-idx="' + i + '">&times;</span></span>';
     }).join('') || '<span class="hint" style="margin:0">尚未添加关注模式</span>';
   }
 

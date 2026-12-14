@@ -275,7 +275,49 @@
     return out(mix, '滑动窗口', Math.min(seq.length, WINDOWS[WINDOWS.length - 1]), '10/20/50期指数加权');
   }
 
-  function forecast(records) {
+  /**
+   * 关注模式（规律页手动添加的模式码，如 996）对终极6 的加权。
+   *
+   * 口径与规律页一致：三位码，前两位是「倒数第二期 / 倒数第一期各自红蓝中至少出现的数字」，
+   * 末位是这条规律押的数值。只有末位是 6 的模式才对终极6 生效（终极6 要求红号就是 6）。
+   * 命中后连续加权 2 期：本期 + 下一期（left 记录还剩几期，交给 predict.js 存进 state）。
+   */
+  function hasDigit(r, d) { return !!r && (r.red === d || r.blue === d); }
+
+  function customBoost(records, opts) {
+    var rules = (opts && opts.customRules) || [];
+    var left = (opts && opts.boostLeft) || 0;
+    var recs = validRecs(records);
+    if (recs.length >= 2) {
+      var p2 = recs[recs.length - 2], p1 = recs[recs.length - 1];
+      for (var k = 0; k < rules.length; k++) {
+        var code = String(rules[k] || '');
+        if (!/^\d{3}$/.test(code)) continue;
+        var a = +code.charAt(0), b = +code.charAt(1), t = +code.charAt(2);
+        if (t !== 6) continue;                    // 只服务终极6
+        if (!hasDigit(p2, a) || !hasDigit(p1, b)) continue;
+        // 这条模式在历史上的表现：同样两位条件之后，终极6 出现过几次
+        var n = 0, u6 = 0;
+        for (var i = 2; i < recs.length; i++) {
+          if (!hasDigit(recs[i - 2], a) || !hasDigit(recs[i - 1], b)) continue;
+          n++;
+          if (isU6(recs[i])) u6++;
+        }
+        return { code: code, digit: t, left: 2, n: n, u6: u6, rate: n ? u6 / n : 0, fresh: true };
+      }
+    }
+    if (left > 0) {
+      // 延续上一期：把第一次命中时算出的历史样本一起带过来，第二期仍能显示「同形态历史 n 次」
+      return {
+        code: (opts && opts.boostCode) || '关注模式', digit: 6, left: left,
+        n: (opts && opts.boostN) || 0, u6: (opts && opts.boostU6) || 0,
+        rate: (opts && opts.boostRate) || 0, fresh: false
+      };
+    }
+    return null;
+  }
+
+  function forecast(records, opts) {
     var seq = seqOf(records);
     var pe = patternEvidence(records);
     var list = [ngram(seq), markov(seq), bayes(records), lstm(seq), sliding(seq)];
@@ -296,15 +338,32 @@
 
     var pAlgo = comb.yes;
     var pPattern = pe.best ? pe.best.rate : pe.base;
-    // 命中有样本支撑的强规律时，让规律占更大权重，才可能越过 50%
-    var prob = pe.best ? (0.45 * pAlgo + 0.55 * pPattern) : pAlgo;
+    var custom = customBoost(records, opts);
+
+    var prob, mode;
+    if (custom) {
+      // 关注模式命中：规律 50% + 其余六路算法 50%（规律侧按「断言会出终极6」计满）
+      prob = 0.5 * pAlgo + 0.5;
+      mode = 'custom';
+    } else if (pe.best) {
+      // 命中有样本支撑的强规律时，让规律占更大权重，才可能越过 50%
+      prob = 0.45 * pAlgo + 0.55 * pPattern;
+      mode = 'pattern';
+    } else {
+      prob = pAlgo;
+      mode = 'algo';
+    }
     prob = Math.max(0.001, Math.min(0.99, prob));
 
     return {
-      prob: prob, hot: prob > 0.5,
+      prob: prob, hot: prob > 0.5, mode: mode,
       pAlgo: pAlgo, pPattern: pPattern,
       base: pe.base, count: pe.count, samples: pe.samples,
       patterns: pe.patterns, best: pe.best,
+      custom: custom,
+      boostNext: custom
+        ? { left: custom.left - 1, code: custom.code, n: custom.n, u6: custom.u6, rate: custom.rate }
+        : { left: 0, code: '' },
       methods: list.map(function (m, i) {
         return { name: m.name, note: m.note, samples: m.samples, prob: m.dist.yes, weight: weights[i] / wsum };
       })

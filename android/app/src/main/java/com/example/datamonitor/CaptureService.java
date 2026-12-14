@@ -66,6 +66,8 @@ public class CaptureService extends Service {
         if (segs.length < 2) {
             // 无 region：授权后启动的「保活模式」，仅持有前台通知维持 MediaProjection，
             // 不启动轮询。点「开始」时会带 region 再启动本服务进入采集模式。
+            // 保活不是采集：这里明确释放屏幕唤醒锁，避免上一轮采集的锁遗留下来。
+            releaseScreenOn();
             return START_STICKY;
         }
         if (!displayOk) {
@@ -84,6 +86,7 @@ public class CaptureService extends Service {
             String[] parts = segs[s2].split(",");
             if (parts.length < 4) {
                 ScreenCapturePlugin.emitEvent("fail", "选区参数不完整", "需要蓝、红两个选区各 4 个数字");
+                releaseScreenOn();
                 return START_NOT_STICKY;
             }
             for (int i = 0; i < 4; i++) {

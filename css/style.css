@@ -145,6 +145,10 @@ svg { width: 20px; height: 20px; fill: currentColor; }
 }
 .panel-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; gap: 10px; }
 .panel-head h2 { font-size: 14px; font-weight: 700; }
+/* 历史明细：标题独占一行、工具栏换到第二行，避免「历史明细」被四个控件挤成两行 */
+.panel-head.history-head { flex-wrap: wrap; row-gap: 9px; }
+.panel-head.history-head h2 { flex: 0 0 auto; white-space: nowrap; }
+.history-head .history-tools { flex: 1 1 100%; justify-content: flex-start; }
 .panel-head h2::before {
   content: ''; display: inline-block; width: 3px; height: 13px;
   background: var(--accent); border-radius: 2px; margin-right: 7px; vertical-align: -2px;
@@ -237,8 +241,19 @@ svg { width: 20px; height: 20px; fill: currentColor; }
 .ps-bar i { display: block; height: 100%; width: 0; border-radius: 3px; transition: width .5s; }
 .parity-side.blue .ps-bar i { background: var(--blue); }
 .parity-side.red .ps-bar i { background: var(--red); }
-.ps-pattern, .ps-methods { font-size: 9px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.ps-methods { opacity: .85; }
+.ps-pattern { font-size: 9px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* 近六期单双（左旧右新）：纯时间轴展示，随采集实时刷新，不参与概率计算 */
+.ps-seq { display: flex; align-items: center; gap: 4px; margin-top: 5px; font-size: 9px; line-height: 1; }
+.ps-seq-label { color: var(--text-2); white-space: nowrap; }
+.ps-seq-list { display: flex; align-items: center; gap: 3px; min-width: 0; }
+.ps-seq-list i {
+  font-style: normal; width: 15px; height: 15px; border-radius: 4px;
+  display: inline-flex; align-items: center; justify-content: center;
+  font-size: 9px; font-weight: 700; color: var(--text-2);
+  background: var(--bg); border: 1px solid var(--line);
+}
+.ps-seq-list i.even { color: var(--text); background: var(--panel-2); border-color: var(--line); }
+.ps-seq-list i.latest { border-color: var(--accent); color: var(--accent); font-weight: 800; }
 /* 终极6 醒目横幅 */
 .u6-box {
   display: flex; align-items: center; gap: 10px; margin-top: 10px; padding: 10px 12px;
@@ -255,6 +270,13 @@ svg { width: 20px; height: 20px; fill: currentColor; }
 .u6-badge { font-size: 9px; font-weight: 600; color: var(--gold); background: rgba(212,160,23,.16); border-radius: 5px; padding: 1px 5px; margin-left: 4px; }
 .u6-desc { font-size: 9px; color: var(--text-2); margin-top: 2px; }
 .u6-patterns { font-size: 9px; color: var(--gold); margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* 关注模式命中提示：规律 50% + 六算法 50% */
+.u6-custom { font-size: 9px; color: var(--gold); margin-top: 4px; line-height: 1.5; }
+.u6-custom b { font-weight: 800; }
+.u6-custom .u6c-tag {
+  display: inline-block; margin-right: 4px; padding: 0 4px; border-radius: 4px;
+  background: rgba(212,160,23,.18); font-weight: 700;
+}
 .u6-right { text-align: right; min-width: 88px; }
 .u6-val { font-size: 20px; font-weight: 900; color: var(--gold); line-height: 1.1; }
 .u6-state { font-size: 9px; color: var(--text-2); margin-top: 2px; }
@@ -380,6 +402,9 @@ svg { width: 20px; height: 20px; fill: currentColor; }
 .chip-list { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 12px; }
 .chip { display: inline-flex; align-items: center; gap: 5px; background: var(--panel-2); border: 1px solid var(--line); border-radius: 8px; padding: 5px 6px 5px 10px; font-size: 13px; font-weight: 700; }
 .chip .del { cursor: pointer; color: var(--text-2); font-size: 15px; line-height: 1; padding: 0 3px; }
+/* 末位 6 的关注模式：命中后给终极6 加权；命中时整枚 chip 变金色 */
+.chip.u6 { border-left: 2px solid var(--gold); }
+.chip.hot { border-color: var(--gold); background: rgba(212,160,23,.14); color: var(--gold); }
 .chip .del:hover { color: #e5484d; }
 .refresh-controls { display: flex; gap: 6px; }
 .mining-meta { font-size: 11px; color: var(--text-2); margin-bottom: 10px; }

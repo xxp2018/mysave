@@ -119,6 +119,8 @@
             <div class="u6-title">终极6预测 <span class="u6-badge">六算法+规律</span></div>
             <div class="u6-desc">红 = 6 且 红 &gt; 蓝（蓝 0–5）</div>
             <div class="u6-patterns" id="u6Patterns">等待样本…</div>
+            <!-- 关注模式（规律页添加的 996 等）命中时的加权说明 -->
+            <div class="u6-custom" id="u6Custom" hidden></div>
           </div>
           <div class="u6-right">
             <div class="u6-val" id="u6Val">0.0%</div>
@@ -133,13 +135,15 @@
               <div class="ps-top"><span class="dot blue"></span>蓝 <b>--</b></div>
               <div class="ps-bar"><i class="bar-blue"></i></div>
               <div class="ps-pattern">--</div>
-              <div class="ps-methods" title="--">六路：--</div>
+              <!-- 蓝最近六期单双（左旧右新，随采集实时刷新） -->
+              <div class="ps-seq"><span class="ps-seq-label">近6期</span><span class="ps-seq-list"></span></div>
             </div>
             <div class="parity-side red" id="parityRed">
               <div class="ps-top"><span class="dot red"></span>红 <b>--</b></div>
               <div class="ps-bar"><i class="bar-red"></i></div>
               <div class="ps-pattern">--</div>
-              <div class="ps-methods" title="--">六路：--</div>
+              <!-- 红最近六期单双（左旧右新，随采集实时刷新） -->
+              <div class="ps-seq"><span class="ps-seq-label">近6期</span><span class="ps-seq-list"></span></div>
             </div>
           </div>
         </div>
@@ -153,13 +157,11 @@
               <div class="ps-top"><span class="dot blue"></span>蓝大 <b>--</b></div>
               <div class="ps-bar"><i class="bar-blue"></i></div>
               <div class="ps-pattern">--</div>
-              <div class="ps-methods" title="--">六路：--</div>
             </div>
             <div class="parity-side red" id="sizeRed">
               <div class="ps-top"><span class="dot red"></span>红大 <b>--</b></div>
               <div class="ps-bar"><i class="bar-red"></i></div>
               <div class="ps-pattern">--</div>
-              <div class="ps-methods" title="--">六路：--</div>
             </div>
           </div>
         </div>
@@ -240,7 +242,7 @@
   <!-- ---- 历史页 ---- -->
   <div class="view" id="view-history">
     <section class="panel">
-      <div class="panel-head">
+      <div class="panel-head history-head">
         <h2>历史明细</h2>
         <div class="history-tools">
           <select id="historyFilter">
@@ -273,7 +275,7 @@
       <div class="panel-head">
         <h2>关注模式</h2>
       </div>
-      <p class="hint">格式：三位数字，前两位为前两期各自"至少出现的数值"，末位为历史统计中该模式之后出现过的数值。例如 <b>996</b> 用于回溯：前两期每期红蓝中至少出现一个 9 时，历史上一期出现过 6。此为历史复盘标注，不代表未来会发生。多条用英文逗号分隔。</p>
+      <p class="hint">格式：三位数字，前两位为前两期各自"至少出现的数值"，末位为历史统计中该模式之后出现过的数值。例如 <b>996</b> 用于回溯：前两期每期红蓝中至少出现一个 9 时，历史上一期出现过 6。此为历史复盘标注，不代表未来会发生。多条用英文逗号分隔。<br><b>参与预测</b>：末位是 6 的模式（如 996）一旦「最近两期」分别满足前两位，接下来<b>两期（含本期）</b>的终极6 预测按「规律 50% + 其余六路算法 50%」加权；命中的模式会变金色。</p>
       <div class="rule-input-row">
         <input type="text" id="customRuleInput" placeholder="例如：996,997,456">
         <button class="btn btn-primary" id="btnAddRule">添加</button>
@@ -408,7 +410,7 @@
       </div>
       <div class="setting-row">
         <div class="setting-label">屏幕常亮</div>
-        <div class="setting-desc">已开启（无需设置）：打开应用后屏幕不会自动熄灭，采集期间切到目标软件同样保持常亮；退出应用即恢复系统原有的自动熄屏。不改动系统「休眠时间」。</div>
+        <div class="setting-desc">仅采集期间生效：点「开始」后屏幕不会自动熄灭（切到目标软件同样保持常亮），点「停止」或退出应用立即恢复系统原有的自动熄屏。不改动系统「休眠时间」。</div>
       </div>
       <p class="hint small">链路：每周期截取一帧 → 裁剪选区 → 与内存基准图比对。画面无变化则跳过（不调用 OCR、不入内存）；检测到变化才触发离线识别，成功后更新基准图并带时间戳保存；识别失败保留原基准图，等待下次变化重试。识别引擎与训练数据均已打包进 App，本机运行、永久免费、无云端费用。</p>
     </section>
@@ -419,7 +421,7 @@
     </section>
 
     <section class="panel about-panel">
-      <p>预测系统 · Web 原型 v1.02</p>
+      <p>预测系统 · Web 原型 v1.04</p>
       <p class="hint small">本工具仅对已采集的历史数据做统计与复盘，不推测未来结果、不构成任何决策建议。请在合法合规范围内使用，仅采集你有权获取的数据。</p>
     </section>
   </div>
