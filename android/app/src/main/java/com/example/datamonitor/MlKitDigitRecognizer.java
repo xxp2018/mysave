@@ -299,10 +299,11 @@ final class MlKitDigitRecognizer {
             if (text == null) return -1;
 
             Rect allowed = expand(v.exact, 0.20f);
-            int centerX = v.exact.centerX(), centerY = v.exact.centerY();
-            int minH = Math.max(6, Math.round(v.exact.height() * 0.35f));
 
-            List<Integer> found = new ArrayList<>();
+            // 第一遍：把「框附近、宽高像数字」的元素全收下来，先不卡高度——
+            // 用户框经常比数字本身大（选的是「0点」整个徽标，甚至带一圈桌面），
+            // 旧代码用「框高的 35%」当最小字高，框一大就把数字自己滤掉了。
+            List<int[]> cand = new ArrayList<>();   // {digit, left, top, right, bottom}
             for (Text.TextBlock block : text.getTextBlocks()) {
                 for (Text.Line line : block.getLines()) {
                     for (Text.Element el : line.getElements()) {
@@ -310,8 +311,6 @@ final class MlKitDigitRecognizer {
                         if (s == null) continue;
                         // 只认「恰好一个数字」的元素：允许它旁边粘着中文（如「0点」「O点」），
                         // 但不允许再夹别的拉丁字母/数字，避免把 "S8" 这类当成一个数。
-                        // 之前要求「元素里全是数字」时，「0」被 ML Kit 读成字母 O 又和「点」
-                        // 合成一个元素，就整条被丢掉了——这正是红 0 总是识别失败的根因。
                         int digit = -1, count = 0, others = 0;
                         for (int i = 0; i < s.length(); i++) {
                             char c = s.charAt(i);
@@ -322,36 +321,53 @@ final class MlKitDigitRecognizer {
                         if (count != 1 || others > 0) continue;
                         Rect r = el.getBoundingBox();
                         if (r == null) continue;
-                        if (r.height() < minH) continue;
+                        if (r.height() < 4 || r.width() < 2) continue;
                         // 字的中心必须落在用户框附近，且宽高比例像数字（不是一条竖线/色块）
                         if (!allowed.contains(Math.round((r.left + r.right) / 2f),
                                 Math.round((r.top + r.bottom) / 2f))) continue;
                         float aspect = r.width() / (float) Math.max(1, r.height());
                         if (aspect < 0.12f || aspect > 1.6f) continue;
-                        // 多个候选都读成同一个数字没问题；读成不同数字说明这帧不可信
-                        if (!found.contains(digit)) found.add(digit);
+                        cand.add(new int[]{digit, r.left, r.top, r.right, r.bottom});
                     }
                 }
+            }
+            if (cand.isEmpty()) return readFallback(text);
+
+            // 第二遍：以本帧最大的那个字为基准，只保留够高的（相对阈值，跟框大小解耦）
+            int maxH = 0;
+            for (int[] c : cand) maxH = Math.max(maxH, c[4] - c[2]);
+            int minH = Math.max(6, Math.round(maxH * 0.55f));
+            List<Integer> found = new ArrayList<>();
+            for (int[] c : cand) {
+                if (c[4] - c[2] < minH) continue;
+                if (!found.contains(c[0])) found.add(c[0]);
             }
             if (found.size() == 1) return found.get(0);
             if (found.size() > 1) return -1;
 
-            // 兜底：整段文本里只有一个数字（有些字体会把数字和中文合成一个 block，
-            // 例如「0点」整体成一个元素，「0」还被读成字母 O 或 Ø）
-            String all = text.getText();
-            int d = -1, n = 0, others = 0;
-            if (all != null) {
-                for (int i = 0; i < all.length(); i++) {
-                    char c = all.charAt(i);
-                    int val = digitOf(c);
-                    if (val >= 0) { d = val; n++; }
-                    else if (c < 128 && Character.isLetterOrDigit(c)) others++;
-                }
-            }
-            return (n == 1 && others == 0) ? d : -1;
+            return readFallback(text);
         } catch (Throwable t) {
             return -1;
         }
+    }
+
+    /**
+     * 兜底：整段文本里只有一个数字（有些字体会把数字和中文合成一个 block，
+     * 例如「0点」整体成一个元素，「0」还被读成字母 O 或 Ø）
+     */
+    private static int readFallback(Text text) {
+        if (text == null) return -1;
+        String all = text.getText();
+        int d = -1, n = 0, others = 0;
+        if (all != null) {
+            for (int i = 0; i < all.length(); i++) {
+                char c = all.charAt(i);
+                int val = digitOf(c);
+                if (val >= 0) { d = val; n++; }
+                else if (c < 128 && Character.isLetterOrDigit(c)) others++;
+            }
+        }
+        return (n == 1 && others == 0) ? d : -1;
     }
 
     /** 字符 → 数字：半角/全角数字，以及屏幕上常见的形近字母（0 最容易被读成 O / Ø / Θ） */

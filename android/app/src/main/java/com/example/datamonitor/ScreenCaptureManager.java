@@ -442,15 +442,15 @@ public final class ScreenCaptureManager {
     }
 
     /**
-     * 单区识别（多引擎 + 多变异）：
-     *   第 0 层（预处理）：裁出选区上下文 → 灰度化 → 局部自适应阈值二值化 → 白底黑字，
-     *            消除蓝底/红底/高光带来的整体亮度波动，只留数字轮廓，再送 OCR。
-     *   第 1 层（多变异辨识）：同一帧按三种预处理各读一次——①二值化 ②灰度拉伸 ③二值化并把字放大 2.2 倍；
-     *   第 2 层（决策）：两票相同即采纳；三次里只有一次成功就采纳那一次；
-     *            三次全部失败或互相矛盾，再补采第四次（原始彩色图）重判。
-     *   第 3 层（换引擎兜底）：仍然判不出来时，把二值化图与灰度拉伸图交给 Tesseract 再读两路，
-     *            与 ML Kit 的结果一起投票。**「0」最容易在 ML Kit 里被读成字母 O 或干脆不返回**，
-     *            这一步是红/蓝 0 的专用保险（Tesseract 带数字白名单，对空心圆环非常稳）。
+     * 单区识别（多引擎 + 多变异 + 单字直读）：
+     *   第 0 层（预处理）：裁出选区上下文 → 灰度化 → 局部自适应阈值二值化 → 白底黑字。
+     *   第 1 层（多变异）：① 整块二值化 ② 灰度拉伸 ③ 整块放大 2.2 倍 ④ 整块原始彩色。
+     *   第 2 层（单字直读）：选区里往往是「0点」「8点」，整块送 OCR 时「点」的四点底会被
+     *            读成 4、卜头被读成 1，两个结果互相矛盾就整期判「需复核」。这里先把
+     *            「最像数字的那个字」切出来、四周留白、放大成单字图再读（真机红 0 失败的真因）。
+     *   第 3 层（换引擎）：仍然没有结论时，同样的图再交给 Tesseract（带数字白名单）投票。
+     *   第 4 层（字形校验）：OCR 全灭或两个引擎平票时，用几何结构定案——0 有一个居中的
+     *            闭合环，4 一个环都没有，这一条几乎不会错。
      * idx 0=蓝（左框），1=红（右框）；-1 表示失败。
      */
     public int recognizeDigit(Bitmap crop, Rect exact, int idx) {
@@ -463,27 +463,48 @@ public final class ScreenCaptureManager {
         TessBaseAPI api = mlKit ? null : (appCtx == null ? null : getTess(appCtx));
         if (!mlKit && api == null) { detectNote[idx] = "OCR 引擎未就绪"; return -1; }
 
-        int[] vals = new int[]{-1, -1, -1, -1, -1, -1};
+        int[] vals = new int[]{-1, -1, -1, -1, -1, -1, -1, -1};
         int attempts = 0;
         int picked = -1;
+        GlyphShape.Glyph glyph = null;
         try {
-            // 第一轮：二值化 / 灰度拉伸 / 二值化放大
-            for (int i = 0; i < 3; i++) vals[attempts++] = attempt(crop, ex, i, mlKit, api);
-            picked = decide(vals, attempts, true);
+            if (mlKit) {
+                // 第一轮：整块二值化 / 灰度拉伸 / 二值化放大
+                for (int i = 0; i < 3; i++) vals[attempts++] = runAttempt(crop, ex, i, true, api, null);
+                picked = decide(vals, attempts, true);
 
-            // 补采：原始彩色图
-            if (picked == NEED_EXTRA) {
-                vals[attempts++] = attempt(crop, ex, 3, mlKit, api);
+                // 补采：原始彩色图
+                if (picked == NEED_EXTRA) {
+                    vals[attempts++] = runAttempt(crop, ex, 3, true, api, null);
+                    picked = decide(vals, attempts, true);
+                }
+            } else {
+                // 没有 ML Kit 时直接用 Tesseract 跑前两路
+                for (int i = 0; i < 2; i++) vals[attempts++] = runAttempt(crop, ex, i, false, api, null);
                 picked = decide(vals, attempts, true);
             }
 
-            // 换引擎兜底：ML Kit 把 0 读成 O / 不返回时，用 Tesseract 再读两路一起投票
-            if (picked == NEED_EXTRA) {
-                if (api == null && appCtx != null) api = getTess(appCtx);
-                if (api != null) {
-                    for (int i = 4; i < 6; i++) vals[attempts++] = attempt(crop, ex, i, mlKit, api);
+            // 单字直读（关键）：把「数字那个字」切出来单独读，避开「点」的干扰
+            if (picked == NEED_EXTRA || picked < 0) {
+                glyph = GlyphShape.pick(crop, ex);
+                if (glyph != null && glyph.mask != null) {
+                    vals[attempts++] = runAttempt(crop, ex, 4, mlKit, api, glyph);
+                    picked = decide(vals, attempts, true);
                 }
-                picked = decide(vals, attempts, false);
+            }
+
+            // 换引擎兜底：同样的图交给 Tesseract 再读，与 ML Kit 的结果一起投票
+            if ((picked == NEED_EXTRA || picked < 0) && appCtx != null) {
+                if (api == null) api = getTess(appCtx);
+                if (api != null) {
+                    if (glyph != null && glyph.mask != null && attempts < vals.length) {
+                        vals[attempts++] = runAttempt(crop, ex, 4, false, api, glyph);
+                    }
+                    if (attempts < vals.length) {
+                        vals[attempts++] = runAttempt(crop, ex, 0, false, api, null);
+                    }
+                    picked = decide(vals, attempts, false);
+                }
             }
         } catch (Throwable t) {
             detectNote[idx] = name + "：识别异常 " + describe(t);
@@ -491,9 +512,29 @@ public final class ScreenCaptureManager {
             if (api != null) { try { api.clear(); } catch (Throwable ignored) {} }
         }
 
+        // 第 4 层：字形校验兜底
+        boolean byShape = false;
+        if (picked < 0 && glyph != null) {
+            int d = resolvedByShape(vals, attempts, glyph);
+            if (d >= 0) { picked = d; byShape = true; }
+        }
+
+        // 交叉校验：OCR 只拿到一票、又和字形结构矛盾时以结构为准。
+        // 典型场景——「0点」里的「点」被 Tesseract 读成 4，而选中的那个字明明是一个
+        // 居中的闭合环（4 是没有环的），这时不能写 4。
+        if (picked >= 0 && !byShape && glyph != null
+                && glyph.digit >= 0 && glyph.confidence >= 80 && glyph.digit != picked) {
+            if (countVotes(vals, attempts, picked) <= 1) {
+                picked = glyph.digit;
+                byShape = true;
+            }
+        }
+
         if (picked >= 0) {
-            detectNote[idx] = name + " " + picked + " · " + pickLabel(vals, attempts, picked)
-                    + " " + fmtVals(vals, attempts);
+            String how = byShape
+                    ? "字形校验(" + (glyph.holes == 1 ? "单环居中" : glyph.holes + " 个环") + ")"
+                    : pickLabel(vals, attempts, picked);
+            detectNote[idx] = name + " " + picked + " · " + how + " " + fmtVals(vals, attempts);
             return picked;
         }
         detectNote[idx] = name + "：" + fmtVals(vals, attempts) + " · 需复核";
@@ -501,17 +542,35 @@ public final class ScreenCaptureManager {
     }
 
     /**
-     * 第 i 路读一次：
-     *   0 二值化（主）/ 1 灰度拉伸 / 2 二值化+放大 2.2 倍 / 3 原始彩色 /
-     *   4 二值化交 Tesseract / 5 灰度拉伸交 Tesseract
-     * ML Kit 不可用时 0~3 也交给 Tesseract，保证只有一个引擎也能跑。
+     * OCR 没结论时，用字形结构给出定案：
+     *   ① 已有某个数字被读到过，且与结构判读一致 → 采信（例如读到一次 0，结构也是单环居中 → 0）；
+     *   ② 完全没读到，但结构判读非常明确（置信度 ≥ 78，如 0 / 8）→ 采信结构结果；
+     *   ③ 结构也模棱两可 → 返回 -1，继续判「需复核」。
      */
-    private int attempt(Bitmap crop, Rect ex, int i, boolean mlKit, TessBaseAPI api) {
-        boolean useTess = i >= 4 || !mlKit;
-        MlKitDigitRecognizer.Variant v = buildVariant(crop, ex, i % 4);
+    private static int resolvedByShape(int[] vals, int n, GlyphShape.Glyph g) {
+        if (g == null || g.digit < 0) return -1;
+        for (int i = 0; i < n && i < vals.length; i++) {
+            if (vals[i] == g.digit) return g.digit;
+        }
+        return g.confidence >= 78 ? g.digit : -1;
+    }
+
+    private static int countVotes(int[] vals, int n, int digit) {
+        int c = 0;
+        for (int i = 0; i < n && i < vals.length; i++) if (vals[i] == digit) c++;
+        return c;
+    }
+
+    /**
+     * 第 i 路读一次（引擎由调用方指定）：
+     *   0 整块二值化 / 1 整块灰度拉伸 / 2 整块二值化+放大 2.2 倍 / 3 整块原始彩色 /
+     *   4 单字直读（把「数字那个字」切出来、留白、放大）
+     */
+    private int runAttempt(Bitmap crop, Rect ex, int i, boolean useMlKit, TessBaseAPI api, GlyphShape.Glyph glyph) {
+        MlKitDigitRecognizer.Variant v = buildVariant(crop, ex, i, glyph);
         try {
             if (v == null || v.bmp == null) return -1;
-            if (!useTess) return MlKitDigitRecognizer.read(v);
+            if (useMlKit) return MlKitDigitRecognizer.read(v);
             if (api == null) return -1;
             DigitRecognizer.SingleResult r = DigitRecognizer.recognizeDigit(api, v.bmp);
             return r == null ? -1 : r.digit;
@@ -522,12 +581,20 @@ public final class ScreenCaptureManager {
         }
     }
 
-    /** 预处理变异：0 二值化 / 1 灰度拉伸 / 2 二值化放大 2.2 倍 / 3 原始彩色 */
-    private MlKitDigitRecognizer.Variant buildVariant(Bitmap crop, Rect ex, int i) {
+    /** 预处理变异：0 二值化 / 1 灰度拉伸 / 2 二值化放大 2.2 倍 / 3 原始彩色 / 4 单字直读 */
+    private MlKitDigitRecognizer.Variant buildVariant(Bitmap crop, Rect ex, int i, GlyphShape.Glyph glyph) {
         switch (i) {
             case 0: return MlKitDigitRecognizer.binarized(crop, ex);
             case 1: return MlKitDigitRecognizer.contrast(crop, ex);
             case 2: return MlKitDigitRecognizer.binarized(crop, ex, 2.2f, 8);
+            case 4: {
+                if (glyph == null) return MlKitDigitRecognizer.binarized(crop, ex, 2.2f, 8);
+                // 目标字高放到 ~110px：太小 ML Kit 认不出，太大又慢
+                float scale = Math.max(1.5f, Math.min(4.5f, 110f / Math.max(6, glyph.h)));
+                Bitmap one = GlyphShape.isolate(crop, glyph, scale, 34);
+                if (one == null) return MlKitDigitRecognizer.binarized(crop, ex, 2.2f, 8);
+                return new MlKitDigitRecognizer.Variant(one, new Rect(0, 0, one.getWidth(), one.getHeight()));
+            }
             default: return MlKitDigitRecognizer.original(crop, ex);
         }
     }
