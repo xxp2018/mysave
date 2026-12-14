@@ -2,12 +2,12 @@
 (function (global) {
   'use strict';
 
-  var MAX_ROWS = 6;      // 竖向最多格子数：连续同类向下叠加，超过则换列
-  var CELL = 30;         // 单元格边长（整体缩小，一屏可见更多结果）
+  var MAX_ROWS = 6;      // 竖向最多格子数：连续同类先向下叠满 6 格，再在底部横向延伸
+  var CELL = 28;         // 单元格边长（保证 6 行整列完整可见）
   var GAP = 3;           // 格间距
-  var PAD = 8;           // 内边距
+  var PAD = 7;           // 内边距
   var COL_W = CELL + GAP;
-  var RADIUS = 10;       // 结果圈半径
+  var RADIUS = 9.4;      // 结果圈半径
   var canvas, ctx, wrap, emptyEl;
 
   function init() {
@@ -23,8 +23,12 @@
 
   /**
    * 将「每期读取的结果」排布成绘制指令。
-   * 红大/蓝大/终极6 各占一个圈，按时间从左到右排列；连续同类向下叠加（最多 6 行），
-   * 超过则换列，保持紧凑。
+   *
+   * 排布规则（6 行 × N 列 的格子）：
+   *  - 一列竖向最多 6 格，连续同类结果先沿本列「从上到下」叠加；
+   *  - 叠满 6 格后同类还在继续 → 停在最底行（第 6 行），向右侧的下一列横向延伸，
+   *    形成底部一条横线（不会冒出第 7 行，也不会在上面另起一列把连续性打断）；
+   *  - 一旦出现另一种结果（红 ↔ 蓝），立刻从新一列的第 1 行「重新从上到下」开始。
    *
    * 和局不单独占格：它不产生新圈，只在「当前最后一个结果圈」上叠一条绿色横线
    * （cells[].ties 计数）。连续多期和 → 同一个圈上叠多条横线，等间距铺开不重合。
@@ -34,6 +38,7 @@
     var cells = [];      // {col,row,result,ties}
     var col = 0, row = 0;
     var lastType = null;
+    var started = false;
 
     records.forEach(function (r) {
       var res = r && r.result;
@@ -43,11 +48,17 @@
         return;
       }
       if (['redBig', 'blueBig', 'ultimate6'].indexOf(res) < 0) return; // 异常/未知不画
-      if (lastType === res && row < MAX_ROWS - 1) {
-        row++; // 连续同类向下叠加
+
+      if (!started) {
+        started = true;             // 第一个结果落在第 1 列第 1 行
+      } else if (lastType === res) {
+        if (row < MAX_ROWS - 1) {
+          row++;                    // 同类继续：向下叠一格
+        } else {
+          col++;                    // 已到最底行：横向延伸到右侧一列的最底行
+        }
       } else {
-        col++; // 换结果或超 6 格 → 向右新开一列
-        row = 0;
+        col++; row = 0;             // 换了颜色：新一列，从顶部重新开始
       }
       cells.push({ col: col, row: row, result: res, ties: 0 });
       lastType = res;
@@ -67,10 +78,9 @@
     var height = PAD * 2 + MAX_ROWS * CELL;
 
     var clientW = wrap.clientWidth || 360;
-    var visibleCols = Math.max(1, Math.ceil((clientW - PAD * 2 + GAP) / COL_W));
+    var visibleCols = Math.max(1, Math.floor((clientW - PAD * 2 + GAP) / COL_W));
     var cols = Math.max(visibleCols, dataCols);
-    var width = Math.max(clientW, PAD * 2 + cols * COL_W);
-    cols = Math.max(1, Math.ceil((width - PAD * 2 + GAP) / COL_W));
+    var width = Math.max(clientW, PAD * 2 + cols * COL_W - GAP);
 
     canvas.style.width = width + 'px';
     canvas.style.height = height + 'px';
