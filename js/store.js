@@ -9,6 +9,8 @@
     customRules: [],        // 关注的模式码 ['996','997']
     minedRules: [],         // {code, count, ratio, lastTime}
     miningMeta: { lastRun: 0, added: 0, removed: 0, changed: 0 },
+    // 下一期推测与命中校验：pending 登记「对哪一期」的预测，数据到达后结算准确率
+    prediction: { correct: 0, total: 0, history: [], pending: null },
     settings: {
       theme: 'light',       // light | dark | system
       color: 'red',         // red | blue | purple | teal
@@ -40,6 +42,8 @@
       Object.keys(parsed).forEach(function (k) {
         if (k === 'settings' && parsed.settings) {
           Object.assign(merged.settings, parsed.settings);
+        } else if (k === 'prediction' && parsed.prediction) {
+          Object.assign(merged.prediction, parsed.prediction);
         } else {
           merged[k] = parsed[k];
         }

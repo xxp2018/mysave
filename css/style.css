@@ -188,6 +188,47 @@ svg { width: 20px; height: 20px; fill: currentColor; }
 .prob-card[data-key="ultimate6"] .prob-val { color: var(--gold); }
 .prob-count { font-size: 10px; color: var(--text-2); }
 
+/* ============ 下一期推测（六算法并行） ============ */
+.forecast-box {
+  margin-top: 12px; padding: 12px; border-radius: 12px;
+  background: var(--panel-2); border: 1px solid var(--line);
+}
+.forecast-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.forecast-head h3 { font-size: 13px; font-weight: 700; }
+.forecast-badge { font-size: 9px; font-weight: 600; color: var(--accent); background: var(--accent-soft); border-radius: 5px; padding: 2px 6px; margin-left: 4px; vertical-align: 1px; }
+.forecast-strength { font-size: 10px; color: var(--text-2); white-space: nowrap; }
+.forecast-main { display: flex; align-items: center; gap: 12px; margin-top: 10px; }
+.forecast-pick { min-width: 74px; text-align: center; border-radius: 10px; padding: 10px 6px; background: var(--panel); border: 1px solid var(--line); font-size: 17px; font-weight: 800; }
+.forecast-pick.red { color: var(--red); border-color: rgba(229,72,77,.4); }
+.forecast-pick.blue { color: var(--blue); border-color: rgba(47,126,247,.4); }
+.forecast-side { flex: 1; min-width: 0; }
+.forecast-prob-row { display: flex; align-items: center; gap: 5px; font-size: 11px; color: var(--text-2); margin-bottom: 3px; }
+.forecast-prob-row b { margin-left: auto; color: var(--text); font-size: 12px; }
+.forecast-bar { height: 5px; border-radius: 3px; background: var(--line); overflow: hidden; margin-bottom: 7px; }
+.forecast-bar i { display: block; height: 100%; width: 0; border-radius: 3px; transition: width .5s; }
+.forecast-bar .bar-red { background: var(--red); }
+.forecast-bar .bar-blue { background: var(--blue); }
+.forecast-digits { font-size: 10px; color: var(--text-2); text-align: center; line-height: 1.5; min-width: 62px; }
+.forecast-methods { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; margin: 10px 0; }
+.forecast-method {
+  background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
+  padding: 6px 7px; font-size: 10px; color: var(--text-2); overflow: hidden;
+}
+.forecast-method .fm-top { display: flex; justify-content: space-between; gap: 4px; font-weight: 600; color: var(--text); margin-bottom: 2px; }
+.forecast-method .fm-top b { font-size: 11px; }
+.forecast-method.red .fm-top b { color: var(--red); }
+.forecast-method.blue .fm-top b { color: var(--blue); }
+.forecast-method.tie .fm-top b, .forecast-method.ultimate6 .fm-top b { color: var(--gold); }
+.forecast-method .fm-note { font-size: 9px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.forecast-acc-row { display: flex; align-items: center; gap: 8px; padding-top: 9px; border-top: 1px solid var(--line); font-size: 11px; color: var(--text-2); }
+.forecast-acc-row b { font-size: 18px; color: var(--accent); font-weight: 800; }
+.forecast-acc-count { margin-left: auto; }
+.forecast-history { margin-top: 8px; font-size: 10px; color: var(--text-2); line-height: 1.7; }
+.forecast-history .fh-item { display: flex; align-items: center; gap: 6px; padding: 3px 0; border-bottom: 1px dashed var(--line); }
+.forecast-history .fh-item:last-child { border-bottom: 0; }
+.forecast-history .fh-hit { color: var(--green); font-weight: 700; }
+.forecast-history .fh-miss { color: var(--red); font-weight: 700; }
+
 /* ============ 趋势图 ============ */
 .chart-panel .panel-head { margin-bottom: 10px; }
 .chart-legend { display: flex; gap: 10px; flex-wrap: wrap; font-size: 10px; color: var(--text-2); }

@@ -4,6 +4,7 @@
 
   var Store = global.Store;
   var Stats = global.Stats;
+  var Predict = global.Predict;
   var Chart = global.Chart;
   var Engine = global.Engine;
   var Capture = global.Capture;
@@ -108,6 +109,58 @@
       if (card) { card.classList.remove('flash'); void card.offsetWidth; card.classList.add('flash'); }
     });
 
+    // 六算法推测：先结算上一期是否命中，再对下一期重新推测
+    var settled = Predict.settle(state);
+    var f = Predict.forecast(state);
+    Store.save();
+    renderForecast(f, settled);
+  }
+
+  /** 渲染下一期推测、六算法明细、预测准确率与命中历史 */
+  function renderForecast(f, settled) {
+    if (!f) return;
+    var state = Store.state;
+    var pick = f.pick; // red | blue
+    var pickLabel = pick === 'red' ? '红大' : '蓝大';
+    var pickProb = f.sideProb[pick] * 100;
+
+    var pickEl = $('forecastPick');
+    if (pickEl) {
+      pickEl.textContent = pickLabel + ' ' + pickProb.toFixed(1) + '%';
+      pickEl.className = 'forecast-pick ' + pick;
+    }
+    $('forecastRedProb').textContent = (f.sideProb.red * 100).toFixed(1) + '%';
+    $('forecastBlueProb').textContent = (f.sideProb.blue * 100).toFixed(1) + '%';
+    $('forecastRedBar').style.width = Math.min(100, f.sideProb.red * 100) + '%';
+    $('forecastBlueBar').style.width = Math.min(100, f.sideProb.blue * 100) + '%';
+    $('forecastStrength').textContent = '规律强度 ' + f.strength + '% · ' + f.samples + ' 期样本';
+    $('forecastDigits').textContent = '高频数字\n红 ' + f.predRed.digit + ' / 蓝 ' + f.predBlue.digit;
+
+    $('forecastMethods').innerHTML = f.methods.map(function (m) {
+      var cls = m.top === 'redBig' || m.top === 'ultimate6' ? 'red'
+        : (m.top === 'blueBig' ? 'blue' : 'tie');
+      return '<div class="forecast-method ' + cls + '" title="' + escapeHtml(m.name + ' · ' + m.note + ' · ' + m.samples + '样本') + '">' +
+        '<div class="fm-top"><span>' + escapeHtml(m.name) + '</span><b>' + (m.prob * 100).toFixed(0) + '%</b></div>' +
+        '<div class="fm-note">' + escapeHtml(m.note) + ' · ' + Stats.RESULT[m.top].label + '</div>' +
+        '</div>';
+    }).join('');
+
+    var acc = Predict.accuracy(state);
+    $('forecastAcc').textContent = (acc.rate * 100).toFixed(1) + '%';
+    $('forecastAccCount').textContent = '命中 ' + acc.correct + ' / ' + acc.total + ' 期';
+
+    var hist = (state.prediction && state.prediction.history) || [];
+    $('forecastHistory').innerHTML = hist.length
+      ? hist.slice(0, 8).map(function (h) {
+          var pickName = h.pick === 'red' ? '红大' : '蓝大';
+          var actualName = h.actual === 'red' ? '红大' : (h.actual === 'blue' ? '蓝大' : '和局');
+          return '<div class="fh-item"><span>' + escapeHtml(h.issue || '--') + '</span>' +
+            '<span>预测 ' + pickName + ' ' + (h.pickProb * 100).toFixed(0) + '%</span>' +
+            '<span>实际 ' + actualName + '（' + h.red + '·' + h.blue + '）</span>' +
+            '<span class="' + (h.hit ? 'fh-hit' : 'fh-miss') + '">' + (h.hit ? '命中' : '未中') + '</span></div>';
+        }).join('')
+      : (acc.total > 0 ? '已有 ' + acc.total + ' 期校验记录，等待明细累积' : '暂无命中记录，采集两期后开始校验');
+    if (settled) Store.log('预测校验：' + (acc.correct ? '累计命中 ' + acc.correct + '/' + acc.total : '本期未命中'));
   }
 
   function renderAll() {

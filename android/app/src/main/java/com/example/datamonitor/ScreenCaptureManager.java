@@ -444,8 +444,8 @@ public final class ScreenCaptureManager {
     /**
      * 单区识别（两层机制）：
      *   第一层：ML Kit 本地 OCR 读数字；
-     *   第二层：同一帧换三种预处理各读一次，三次结果完全一致才算稳定；
-     *           出现 2/8/2 这类不一致，判定「需复核」，本帧不写入数据。
+     *   第二层：同一帧换三种预处理各读一次，三次里至少两次相同即采纳（三取二）；
+     *           三次各不相同（如 2/8/5）才判定「需复核」，本帧不写入数据。
      * ML Kit 引擎不可用时退化为 Tesseract 三次校验，规则相同。
      * idx 0=蓝（左框），1=红（右框）；-1 表示失败。
      */
@@ -469,9 +469,10 @@ public final class ScreenCaptureManager {
                 recycleVariant(v1, crop);
                 recycleVariant(v2, crop);
             }
-            if (trio[0] >= 0 && trio[0] == trio[1] && trio[1] == trio[2]) {
-                detectNote[idx] = name + " " + trio[0] + " · 三次校验一致";
-                return trio[0];
+            int picked = majority(trio);
+            if (picked >= 0) {
+                detectNote[idx] = name + " " + picked + " · 三取二 " + fmtTrio(trio);
+                return picked;
             }
             detectNote[idx] = name + "：" + fmtTrio(trio) + " · 需复核";
             return -1;
@@ -497,9 +498,10 @@ public final class ScreenCaptureManager {
             for (int i = 1; i < vs.length; i++) recycleVariant(vs[i], crop);
             try { api.clear(); } catch (Throwable ignored) {}
         }
-        if (trio[0] >= 0 && trio[0] == trio[1] && trio[1] == trio[2]) {
-            detectNote[idx] = name + " " + trio[0] + " · 三次校验一致 (Tesseract)";
-            return trio[0];
+        int picked = majority(trio);
+        if (picked >= 0) {
+            detectNote[idx] = name + " " + picked + " · 三取二 " + fmtTrio(trio) + " (Tesseract)";
+            return picked;
         }
         detectNote[idx] = name + "：" + fmtTrio(trio) + " · 需复核";
         return -1;
@@ -510,6 +512,16 @@ public final class ScreenCaptureManager {
         if (v != null && v.bmp != null && v.bmp != borrowed) {
             try { v.bmp.recycle(); } catch (Throwable ignored) {}
         }
+    }
+
+    /** 三次里至少两次读到同一个有效数字就采纳；全不同或都失败返回 -1 */
+    private static int majority(int[] trio) {
+        for (int d = 0; d <= 9; d++) {
+            int n = 0;
+            for (int v : trio) if (v == d) n++;
+            if (n >= 2) return d;
+        }
+        return -1;
     }
 
     private static String fmtTrio(int[] trio) {

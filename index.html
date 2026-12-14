@@ -107,6 +107,32 @@
         </div>
       </div>
 
+      <!-- 下一期推测：六算法并行 → 规律评分 → 综合概率 → 命中校验 -->
+      <div class="forecast-box" id="forecastBox">
+        <div class="forecast-head">
+          <h3>下一期推测 <span class="forecast-badge">六算法并行</span></h3>
+          <span class="forecast-strength" id="forecastStrength">规律强度 --</span>
+        </div>
+        <div class="forecast-main">
+          <div class="forecast-pick" id="forecastPick">--</div>
+          <div class="forecast-side">
+            <div class="forecast-prob-row"><span class="dot red"></span>红大 <b id="forecastRedProb">0.0%</b></div>
+            <div class="forecast-bar"><i id="forecastRedBar" class="bar-red"></i></div>
+            <div class="forecast-prob-row"><span class="dot blue"></span>蓝大 <b id="forecastBlueProb">0.0%</b></div>
+            <div class="forecast-bar"><i id="forecastBlueBar" class="bar-blue"></i></div>
+          </div>
+          <div class="forecast-digits" id="forecastDigits">高频数字 --</div>
+        </div>
+        <div class="forecast-methods" id="forecastMethods"></div>
+        <div class="forecast-acc-row">
+          <span>预测准确率</span>
+          <b id="forecastAcc">0.0%</b>
+          <span class="forecast-acc-count" id="forecastAccCount">命中 0 / 0 期</span>
+        </div>
+        <div class="forecast-history" id="forecastHistory">暂无命中记录，采集两期后开始校验</div>
+        <p class="hint small" style="margin:8px 0 0">推测基于已发生样本的统计归纳（终极6归入红大）。每期用「概率更大的一方」与下一期实际结果比对，命中即计入准确率。若目标过程为公平独立随机，历史规律无法提高未来命中率，本模块仅用于复盘观察。</p>
+      </div>
+
     </section>
 
     <!-- 下半屏：趋势图 -->
@@ -396,6 +422,7 @@
 
 <script src="js/store.js"></script>
 <script src="js/stats.js"></script>
+<script src="js/predict.js"></script>
 <script src="js/chart.js"></script>
 <script src="js/capture.js"></script>
 <script src="js/native.js"></script>
