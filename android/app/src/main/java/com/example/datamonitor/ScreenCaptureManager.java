@@ -442,15 +442,22 @@ public final class ScreenCaptureManager {
     }
 
     /**
-     * 单区识别（多引擎 + 多变异 + 单字直读）：
-     *   第 0 层（预处理）：裁出选区上下文 → 灰度化 → 局部自适应阈值二值化 → 白底黑字。
-     *   第 1 层（多变异）：① 整块二值化 ② 灰度拉伸 ③ 整块放大 2.2 倍 ④ 整块原始彩色。
-     *   第 2 层（单字直读）：选区里往往是「0点」「8点」，整块送 OCR 时「点」的四点底会被
-     *            读成 4、卜头被读成 1，两个结果互相矛盾就整期判「需复核」。这里先把
-     *            「最像数字的那个字」切出来、四周留白、放大成单字图再读（真机红 0 失败的真因）。
-     *   第 3 层（换引擎）：仍然没有结论时，同样的图再交给 Tesseract（带数字白名单）投票。
-     *   第 4 层（字形校验）：OCR 全灭或两个引擎平票时，用几何结构定案——0 有一个居中的
-     *            闭合环，4 一个环都没有，这一条几乎不会错。
+     * 单区识别（三个独立视图交叉验证）：
+     *
+     *   视图 A（整块）：选区上下文 → 灰度化 → 局部自适应阈值二值化，
+     *       再换几种预处理各读一次（二值化 / 灰度拉伸 / 二值化放大 / 原始彩色）。
+     *       整块图里有「点」字和卡片背景，容易把字撑破或读串，所以它只是一路证据。
+     *   视图 B（单字）：把「数字那个字」用连通域切出来、留白、放大后单独读一次。
+     *       图里只剩一个字，没有「点」（四点底会被读成 4）、没有背景块。**每帧都跑**。
+     *   视图 C（字形）：完全不看 OCR —— 闭合环数量与位置 + 与 0~9 模板的相似度。
+     *       8 有两个环、0 是居中大环；2 / 3 / 5 / 7 这类「都没环」的靠模板区分，
+     *       这正是 8 被读成 3、2 被读成 3 时唯一能纠错的证据。
+     *
+     * 决策顺序（越靠前越可信）：
+     *   ① B 与 C 一致 → 采信；② B 与 A 一致 → 采信；
+     *   ③ A、B 打架 → 单字图更干净，采信 B（若 C 明确支持 A 且置信度 ≥80，采信 A）；
+     *   ④ 只有一个视图有结果 → 采信它，但 C 明确反对（≥78）时改采信 C；
+     *   ⑤ 视图全灭但 C 明确（≥78）→ 采信 C；⑥ 都不成立 → 需复核，本帧不写数据。
      * idx 0=蓝（左框），1=红（右框）；-1 表示失败。
      */
     public int recognizeDigit(Bitmap crop, Rect exact, int idx) {
@@ -465,45 +472,44 @@ public final class ScreenCaptureManager {
 
         int[] vals = new int[]{-1, -1, -1, -1, -1, -1, -1, -1};
         int attempts = 0;
-        int picked = -1;
+        int whole = -1;      // 视图 A：整块多变异
+        int single = -1;     // 视图 B：单字直读
         GlyphShape.Glyph glyph = null;
         try {
+            // 视图 A
             if (mlKit) {
-                // 第一轮：整块二值化 / 灰度拉伸 / 二值化放大
                 for (int i = 0; i < 3; i++) vals[attempts++] = runAttempt(crop, ex, i, true, api, null);
-                picked = decide(vals, attempts, true);
-
-                // 补采：原始彩色图
-                if (picked == NEED_EXTRA) {
-                    vals[attempts++] = runAttempt(crop, ex, 3, true, api, null);
-                    picked = decide(vals, attempts, true);
+                whole = decide(vals, attempts);
+                if (whole < 0 && attempts < vals.length) {
+                    vals[attempts++] = runAttempt(crop, ex, 3, true, api, null);   // 原始彩色补采
+                    whole = decide(vals, attempts);
                 }
             } else {
-                // 没有 ML Kit 时直接用 Tesseract 跑前两路
                 for (int i = 0; i < 2; i++) vals[attempts++] = runAttempt(crop, ex, i, false, api, null);
-                picked = decide(vals, attempts, true);
+                whole = decide(vals, attempts);
             }
 
-            // 单字直读（关键）：把「数字那个字」切出来单独读，避开「点」的干扰
-            if (picked == NEED_EXTRA || picked < 0) {
-                glyph = GlyphShape.pick(crop, ex);
-                if (glyph != null && glyph.mask != null) {
-                    vals[attempts++] = runAttempt(crop, ex, 4, mlKit, api, glyph);
-                    picked = decide(vals, attempts, true);
-                }
+            // 视图 B：单字直读（每帧都做，不再等 A 失败）
+            glyph = GlyphShape.pick(crop, ex);
+            if (plausibleGlyph(glyph, ex)) {
+                single = runAttempt(crop, ex, 4, mlKit, api, glyph);
+                if (single >= 0 && attempts < vals.length) vals[attempts++] = single;
+            } else {
+                glyph = null;
             }
 
-            // 换引擎兜底：同样的图交给 Tesseract 再读，与 ML Kit 的结果一起投票
-            if ((picked == NEED_EXTRA || picked < 0) && appCtx != null) {
+            // 换引擎兜底：A、B 都没结论时再上 Tesseract（初始化贵，别每帧都上）
+            if (whole < 0 && single < 0 && appCtx != null) {
                 if (api == null) api = getTess(appCtx);
                 if (api != null) {
-                    if (glyph != null && glyph.mask != null && attempts < vals.length) {
-                        vals[attempts++] = runAttempt(crop, ex, 4, false, api, glyph);
+                    if (glyph != null && attempts < vals.length) {
+                        int t = runAttempt(crop, ex, 4, false, api, glyph);
+                        if (t >= 0) { single = t; vals[attempts++] = t; }
                     }
                     if (attempts < vals.length) {
-                        vals[attempts++] = runAttempt(crop, ex, 0, false, api, null);
+                        int t = runAttempt(crop, ex, 0, false, api, null);
+                        if (t >= 0) { vals[attempts++] = t; if (whole < 0) whole = t; }
                     }
-                    picked = decide(vals, attempts, false);
                 }
             }
         } catch (Throwable t) {
@@ -512,28 +518,49 @@ public final class ScreenCaptureManager {
             if (api != null) { try { api.clear(); } catch (Throwable ignored) {} }
         }
 
-        // 第 4 层：字形校验兜底
-        boolean byShape = false;
-        if (picked < 0 && glyph != null) {
-            int d = resolvedByShape(vals, attempts, glyph);
-            if (d >= 0) { picked = d; byShape = true; }
-        }
+        int shapeD = glyph == null ? -1 : glyph.digit;
+        int shapeC = glyph == null ? 0 : glyph.confidence;
 
-        // 交叉校验：OCR 只拿到一票、又和字形结构矛盾时以结构为准。
-        // 典型场景——「0点」里的「点」被 Tesseract 读成 4，而选中的那个字明明是一个
-        // 居中的闭合环（4 是没有环的），这时不能写 4。
-        if (picked >= 0 && !byShape && glyph != null
-                && glyph.digit >= 0 && glyph.confidence >= 80 && glyph.digit != picked) {
-            if (countVotes(vals, attempts, picked) <= 1) {
-                picked = glyph.digit;
-                byShape = true;
+        int picked = -1;
+        String how = "";
+        if (single >= 0 && shapeD >= 0 && single == shapeD) {
+            picked = single;
+            how = "单字直读+字形一致";
+        } else if (single >= 0 && whole >= 0 && single == whole) {
+            picked = single;
+            how = "整块与单字一致";
+        } else if (single >= 0 && whole >= 0) {
+            // 两个视图打架：单字图没有「点」和背景，更可信；
+            // 除非字形结构明确支持整块的结果（例如 8 两个环，整块读 8、单字读 3）
+            if (shapeD >= 0 && shapeD == whole && shapeC >= 80) {
+                picked = whole;
+                how = "字形校验(否掉单字直读)";
+            } else {
+                picked = single;
+                how = "单字直读优先";
             }
+        } else if (single >= 0) {
+            if (shapeD >= 0 && shapeD != single && shapeC >= 80) {
+                picked = shapeD;
+                how = shapeHow(glyph);
+            } else {
+                picked = single;
+                how = "单字直读";
+            }
+        } else if (whole >= 0) {
+            if (shapeD >= 0 && shapeD != whole && shapeC >= 78) {
+                picked = shapeD;
+                how = shapeHow(glyph);
+            } else {
+                picked = whole;
+                how = countVotes(vals, attempts, whole) >= 2 ? "整块多路一致" : "整块单路";
+            }
+        } else if (shapeD >= 0 && shapeC >= 78) {
+            picked = shapeD;
+            how = shapeHow(glyph);
         }
 
         if (picked >= 0) {
-            String how = byShape
-                    ? "字形校验(" + (glyph.holes == 1 ? "单环居中" : glyph.holes + " 个环") + ")"
-                    : pickLabel(vals, attempts, picked);
             detectNote[idx] = name + " " + picked + " · " + how + " " + fmtVals(vals, attempts);
             return picked;
         }
@@ -542,17 +569,25 @@ public final class ScreenCaptureManager {
     }
 
     /**
-     * OCR 没结论时，用字形结构给出定案：
-     *   ① 已有某个数字被读到过，且与结构判读一致 → 采信（例如读到一次 0，结构也是单环居中 → 0）；
-     *   ② 完全没读到，但结构判读非常明确（置信度 ≥ 78，如 0 / 8）→ 采信结构结果；
-     *   ③ 结构也模棱两可 → 返回 -1，继续判「需复核」。
+     * 切出来的字是否可信到能代表「那个数字」。
+     * 太矮（多半是面板边框）、过宽/过细（是竖线或背景块）、过空或过实（不是字形）都判否。
      */
-    private static int resolvedByShape(int[] vals, int n, GlyphShape.Glyph g) {
-        if (g == null || g.digit < 0) return -1;
-        for (int i = 0; i < n && i < vals.length; i++) {
-            if (vals[i] == g.digit) return g.digit;
-        }
-        return g.confidence >= 78 ? g.digit : -1;
+    private static boolean plausibleGlyph(GlyphShape.Glyph g, Rect ex) {
+        if (g == null || g.mask == null || g.w < 3 || g.h < 6) return false;
+        int boxH = ex == null ? g.h : Math.max(1, ex.height());
+        if (g.h < Math.max(8, Math.round(boxH * 0.40f))) return false;
+        double aspect = g.w / (double) Math.max(1, g.h);
+        if (aspect < 0.10 || aspect > 1.30) return false;
+        return !(g.fill < 0.06) && !(g.fill > 0.88);
+    }
+
+    /** 字形判读的依据文案 */
+    private static String shapeHow(GlyphShape.Glyph g) {
+        if (g == null) return "字形校验";
+        if (g.holes >= 2) return "字形校验(双环=8)";
+        if (g.holes == 1) return g.digit == 0 ? "字形校验(居中单环=0)" : "字形校验(单环)";
+        if (g.matchDigit >= 0) return "字形校验(模板像" + g.matchDigit + ")";
+        return "字形校验";
     }
 
     private static int countVotes(int[] vals, int n, int digit) {
@@ -606,16 +641,15 @@ public final class ScreenCaptureManager {
         }
     }
 
-    /** 决策需要补采一次 */
-    private static final int NEED_EXTRA = -2;
-
     /**
-     * 投票决策：
-     *   ① 某个数字拿到 ≥2 票 → 采纳（三取二，或补采/换引擎后凑够两票）；
-     *   ② 只有一次读成功（其余都是 ?）→ 直接采纳那一次；
-     *   ③ 全都失败、或几次结果互不相同（互相矛盾）→ 还有路可走就返回 NEED_EXTRA。
+     * 同一视图内的投票：
+     *   ① 某个数字 ≥2 票且没有并列 → 采纳；
+     *   ② 只成功一次 → 采纳那一次；
+     *   ③ 结果互相矛盾 / 全失败 → -1（交给别的视图或字形判读）。
+     * 注意：这里是「同一视图」的票，三张经过不同预处理的同一块图并不独立，
+     * 所以它不能单独定案，只是证据之一（见 recognizeDigit 的决策顺序）。
      */
-    private static int decide(int[] vals, int n, boolean more) {
+    private static int decide(int[] vals, int n) {
         int[] cnt = new int[10];
         int distinct = 0, only = -1;
         for (int i = 0; i < n && i < vals.length; i++) {
@@ -624,27 +658,14 @@ public final class ScreenCaptureManager {
             if (cnt[v]++ == 0) { distinct++; only = v; }
         }
         int best = -1, bestN = 0;
-        for (int d = 0; d <= 9; d++) {
-            if (cnt[d] > bestN) { bestN = cnt[d]; best = d; }
-        }
+        for (int d = 0; d <= 9; d++) if (cnt[d] > bestN) { bestN = cnt[d]; best = d; }
         if (bestN >= 2) {
-            // 两个数字票数相同（如 ML Kit 读 8 两票、Tesseract 读 0 两票）说明引擎互相矛盾，
-            // 这种情况宁可判「需复核」也不写一条错数据
             int tied = 0;
             for (int d = 0; d <= 9; d++) if (cnt[d] == bestN) tied++;
-            if (tied > 1) return more ? NEED_EXTRA : -1;
-            return best;
+            return tied > 1 ? -1 : best;
         }
         if (distinct == 1) return only;
-        return more ? NEED_EXTRA : -1;
-    }
-
-    /** 采纳依据的说明文案 */
-    private static String pickLabel(int[] vals, int n, int picked) {
-        int c = 0;
-        for (int i = 0; i < n && i < vals.length; i++) if (vals[i] == picked) c++;
-        if (c >= 2) return n > 4 ? "换引擎复核一致" : (n > 3 ? "补采后两票" : "三取二");
-        return "单次采纳";
+        return -1;
     }
 
     private static final String[] CN_NUM = {"零", "一", "二", "三", "四", "五", "六", "七", "八", "九", "十"};

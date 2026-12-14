@@ -5,6 +5,7 @@ import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.Rect;
+import android.graphics.Typeface;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -44,6 +45,9 @@ final class GlyphShape {
         boolean loop;              // 至少有一个闭合环
         int digit = -1;            // 结构判读的数字，-1 = 不敢判
         int confidence = 0;        // 0..100
+        int matchDigit = -1;       // 模板匹配的数字
+        float matchScore = 0f;     // 与最佳模板的相似度（0..1）
+        float matchMargin = 0f;    // 最佳与次佳的差
         boolean[] inkRef;          // 这张掩码来自哪一版极性（仅内部用）
     }
 
@@ -162,8 +166,21 @@ final class GlyphShape {
         }
         if (cands.isEmpty()) return null;
 
-        // 置信度接近最高的字里取最左（数字总在「点」左边）
+        // 选字：数字永远比「点」窄，也从不是一块实心方片。
+        //   ① 只留「竖着的、不是实心块」的候选（「点」的宽高比通常 >1.2，色条/边框填得很满）；
+        //   ② 其中取够高的（≥ 最大字高 70%）；
+        //   ③ 最后取最左的那个 —— 「3点」里数字在左、点在右。
         Glyph best = null;
+        for (Glyph g : cands) {
+            double aspect = g.w / (double) Math.max(1, g.h);
+            if (aspect > 1.0) continue;
+            if (g.fill > 0.86) continue;
+            if (g.h < maxH * 0.70f) continue;
+            if (best == null || g.box.left < best.box.left) best = g;
+        }
+        if (best != null) return best;
+
+        // 兜底：老规则（判读最自信的那批里取最左）
         for (Glyph g : cands) {
             if (g.confidence < maxConf - 5) continue;
             if (best == null || g.box.left < best.box.left) best = g;
@@ -259,34 +276,58 @@ final class GlyphShape {
         }
         g.fill = inkN / (double) (bw * bh);
 
-        // 孔洞 = 从边界灌不进去的背景区域
-        boolean[] seen = new boolean[bw * bh];
-        int[] stack = new int[bw * bh];
+        // 孔洞：原掩码 + 「膨胀 1px」的掩码各算一次，取环数多的那次。
+        // 笔画细、有抗锯齿时，环上只要缺一个像素就不算「闭合」，8 会被当成无环的 3/2/5；
+        // 膨胀一下正好补上这种 1px 的缝（0 的大环哪怕缩了一圈也还是环）。
+        HoleStats hs = holeStats(g.mask, bw, bh);
+        HoleStats hd = holeStats(dilate(g.mask, bw, bh), bw, bh);
+        HoleStats use = hd.holes > hs.holes ? hd : hs;
+        g.holes = use.holes;
+        g.loop = use.holes > 0;
+        g.holeRatio = use.bigArea / (double) (bw * bh);
+        g.holeCx = use.cx;
+        g.holeCy = use.cy;
+
+        matchDigit(g);   // 模板匹配：与 OCR 完全独立的第二条判读路径
+        classify(g);
+        return g;
+    }
+
+    /** 孔洞统计结果 */
+    private static final class HoleStats {
+        int holes;
+        int bigArea;
+        double cx, cy;
+    }
+
+    /** 从边界灌不进去的背景区域就是孔洞（闭合环的内部） */
+    private static HoleStats holeStats(boolean[] mask, int bw, int bh) {
+        HoleStats out = new HoleStats();
+        boolean[] seen = new boolean[mask.length];
+        int[] stack = new int[mask.length];
         int sp = 0;
         for (int x = 0; x < bw; x++) {
             int a = x, b = (bh - 1) * bw + x;
-            if (!g.mask[a] && !seen[a]) { seen[a] = true; stack[sp++] = a; }
-            if (!g.mask[b] && !seen[b]) { seen[b] = true; stack[sp++] = b; }
+            if (!mask[a] && !seen[a]) { seen[a] = true; stack[sp++] = a; }
+            if (!mask[b] && !seen[b]) { seen[b] = true; stack[sp++] = b; }
         }
         for (int y = 0; y < bh; y++) {
             int a = y * bw, b = y * bw + bw - 1;
-            if (!g.mask[a] && !seen[a]) { seen[a] = true; stack[sp++] = a; }
-            if (!g.mask[b] && !seen[b]) { seen[b] = true; stack[sp++] = b; }
+            if (!mask[a] && !seen[a]) { seen[a] = true; stack[sp++] = a; }
+            if (!mask[b] && !seen[b]) { seen[b] = true; stack[sp++] = b; }
         }
         while (sp > 0) {
             int p = stack[--sp];
             int x = p % bw, y = p / bw;
-            if (x > 0) { int q = p - 1; if (!g.mask[q] && !seen[q]) { seen[q] = true; stack[sp++] = q; } }
-            if (x < bw - 1) { int q = p + 1; if (!g.mask[q] && !seen[q]) { seen[q] = true; stack[sp++] = q; } }
-            if (y > 0) { int q = p - bw; if (!g.mask[q] && !seen[q]) { seen[q] = true; stack[sp++] = q; } }
-            if (y < bh - 1) { int q = p + bw; if (!g.mask[q] && !seen[q]) { seen[q] = true; stack[sp++] = q; } }
+            if (x > 0) { int q = p - 1; if (!mask[q] && !seen[q]) { seen[q] = true; stack[sp++] = q; } }
+            if (x < bw - 1) { int q = p + 1; if (!mask[q] && !seen[q]) { seen[q] = true; stack[sp++] = q; } }
+            if (y > 0) { int q = p - bw; if (!mask[q] && !seen[q]) { seen[q] = true; stack[sp++] = q; } }
+            if (y < bh - 1) { int q = p + bw; if (!mask[q] && !seen[q]) { seen[q] = true; stack[sp++] = q; } }
         }
 
         int minHole = Math.max(3, Math.round(bw * bh * 0.012f));
-        int holes = 0, bigArea = 0;
-        double bigCx = 0, bigCy = 0;
-        for (int i = 0; i < g.mask.length; i++) {
-            if (g.mask[i] || seen[i]) continue;
+        for (int i = 0; i < mask.length; i++) {
+            if (mask[i] || seen[i]) continue;
             int cnt = 0;
             double sx = 0, sy = 0;
             int ls = 0;
@@ -298,40 +339,184 @@ final class GlyphShape {
                 cnt++;
                 sx += x;
                 sy += y;
-                if (x > 0) { int q = p - 1; if (!g.mask[q] && !seen[q]) { seen[q] = true; stack[ls++] = q; } }
-                if (x < bw - 1) { int q = p + 1; if (!g.mask[q] && !seen[q]) { seen[q] = true; stack[ls++] = q; } }
-                if (y > 0) { int q = p - bw; if (!g.mask[q] && !seen[q]) { seen[q] = true; stack[ls++] = q; } }
-                if (y < bh - 1) { int q = p + bw; if (!g.mask[q] && !seen[q]) { seen[q] = true; stack[ls++] = q; } }
+                if (x > 0) { int q = p - 1; if (!mask[q] && !seen[q]) { seen[q] = true; stack[ls++] = q; } }
+                if (x < bw - 1) { int q = p + 1; if (!mask[q] && !seen[q]) { seen[q] = true; stack[ls++] = q; } }
+                if (y > 0) { int q = p - bw; if (!mask[q] && !seen[q]) { seen[q] = true; stack[ls++] = q; } }
+                if (y < bh - 1) { int q = p + bw; if (!mask[q] && !seen[q]) { seen[q] = true; stack[ls++] = q; } }
             }
             if (cnt < minHole) continue;
-            holes++;
-            if (cnt > bigArea) {
-                bigArea = cnt;
-                bigCx = sx / cnt / bw;
-                bigCy = sy / cnt / bh;
+            out.holes++;
+            if (cnt > out.bigArea) {
+                out.bigArea = cnt;
+                out.cx = sx / cnt / bw;
+                out.cy = sy / cnt / bh;
             }
         }
-        g.holes = holes;
-        g.loop = holes > 0;
-        g.holeRatio = bigArea / (double) (bw * bh);
-        g.holeCx = bigCx;
-        g.holeCy = bigCy;
+        return out;
+    }
 
-        classify(g);
+    /** 3×3 膨胀：把断开的笔画连起来，缝隙里的环才认得出来 */
+    private static boolean[] dilate(boolean[] mask, int bw, int bh) {
+        boolean[] out = new boolean[mask.length];
+        for (int y = 0; y < bh; y++) {
+            for (int x = 0; x < bw; x++) {
+                int i = y * bw + x;
+                if (mask[i]) { out[i] = true; continue; }
+                boolean on = false;
+                for (int dy = -1; dy <= 1 && !on; dy++) {
+                    int ny = y + dy;
+                    if (ny < 0 || ny >= bh) continue;
+                    for (int dx = -1; dx <= 1; dx++) {
+                        int nx = x + dx;
+                        if (nx < 0 || nx >= bw) continue;
+                        if (mask[ny * bw + nx]) { on = true; break; }
+                    }
+                }
+                out[i] = on;
+            }
+        }
+        return out;
+    }
+
+    // ---------------------------------------------------------------- 模板匹配
+
+    private static final int GW = 18, GH = 24;        // 归一化网格
+    private static volatile float[][][] TPL;          // [数字][字体][GW*GH]
+
+    /**
+     * 数字模板：用三种粗体把 0~9 画出来，裁到字框、归一化成 GW×GH 的覆盖率网格。
+     * 只建一次（首次调用几毫秒），之后就是数组比大小。
+     */
+    private static float[][][] templates() {
+        float[][][] t = TPL;
+        if (t != null) return t;
+        synchronized (GlyphShape.class) {
+            t = TPL;
+            if (t != null) return t;
+            String[] fams = {"sans-serif", "serif", "monospace"};
+            float[][][] out = new float[10][][];
+            for (int d = 0; d <= 9; d++) {
+                List<float[]> per = new ArrayList<>();
+                for (String fam : fams) {
+                    float[] g = renderTemplate(String.valueOf(d), fam);
+                    if (g != null) per.add(g);
+                }
+                out[d] = per.toArray(new float[0][]);
+            }
+            t = out;
+            TPL = t;
+            return t;
+        }
+    }
+
+    /** 把某个数字用指定字体画到 200×200 画布上，二值化后归一化 */
+    private static float[] renderTemplate(String s, String family) {
+        try {
+            final int S = 200;
+            Bitmap b = Bitmap.createBitmap(S, S, Bitmap.Config.ARGB_8888);
+            Canvas c = new Canvas(b);
+            c.drawColor(Color.WHITE);
+            Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+            p.setTypeface(Typeface.create(family, Typeface.BOLD));
+            p.setTextSize(158f);
+            p.setColor(Color.BLACK);
+            p.setTextAlign(Paint.Align.CENTER);
+            c.drawText(s, S / 2f, S * 0.78f, p);
+            int[] px = new int[S * S];
+            b.getPixels(px, 0, S, 0, 0, S, S);
+            b.recycle();
+            boolean[] ink = new boolean[S * S];
+            int l = S, t = S, r = -1, bo = -1;
+            for (int y = 0; y < S; y++) {
+                for (int x = 0; x < S; x++) {
+                    int col = px[y * S + x];
+                    int lum = (((col >> 16) & 0xFF) * 299 + ((col >> 8) & 0xFF) * 587 + (col & 0xFF) * 114) / 1000;
+                    if (lum < 128) {
+                        ink[y * S + x] = true;
+                        if (x < l) l = x;
+                        if (x > r) r = x;
+                        if (y < t) t = y;
+                        if (y > bo) bo = y;
+                    }
+                }
+            }
+            if (r < 0) return null;
+            return grid(ink, S, l, t, r + 1, bo + 1);
+        } catch (Throwable th) {
+            return null;
+        }
+    }
+
+    /** 把 [l,t,r,b) 范围内的墨迹按面积覆盖率压到 GW×GH */
+    private static float[] grid(boolean[] ink, int stride, int l, int t, int r, int b) {
+        int bw = r - l, bh = b - t;
+        float[] g = new float[GW * GH];
+        if (bw <= 0 || bh <= 0) return g;
+        for (int gy = 0; gy < GH; gy++) {
+            int y0 = t + (int) ((long) gy * bh / GH), y1 = t + (int) ((long) (gy + 1) * bh / GH);
+            if (y1 <= y0) y1 = y0 + 1;
+            for (int gx = 0; gx < GW; gx++) {
+                int x0 = l + (int) ((long) gx * bw / GW), x1 = l + (int) ((long) (gx + 1) * bw / GW);
+                if (x1 <= x0) x1 = x0 + 1;
+                int c = 0, n = 0;
+                for (int y = y0; y < y1; y++) {
+                    for (int x = x0; x < x1; x++) { n++; if (ink[y * stride + x]) c++; }
+                }
+                g[gy * GW + gx] = n == 0 ? 0f : c / (float) n;
+            }
+        }
         return g;
     }
 
     /**
-     * 结构判读。只判「结构足够明确」的情况，模棱两可就返回 -1 交给 OCR 投票。
-     *   0 / 6 / 9：各 1 个闭合环，区别在环的位置（0 居中、6 偏上、9 偏下）
-     *   8：2 个闭合环
-     *   4 / 2 / 3 / 5 / 7：没有闭合环，本方法不判；但「有没有环」足以在 0 与 4 平票时定案
+     * 和 0~9 的模板逐一比（IoU），取最像的那个。这一步完全不看 OCR 结果，
+     * 所以能反过来纠正 OCR 的误读（例如 8 被读成 3、2 被读成 3）。
+     * 每个数字取它三个字体模板里的最好成绩，避免字体数不同带来的偏袒。
+     */
+    private static void matchDigit(Glyph g) {
+        float[][][] tpl = templates();
+        if (g.mask == null) return;
+        float[] v = grid(g.mask, g.w, 0, 0, g.w, g.h);
+        float s1 = -1f, s2 = -1f;
+        int d1 = -1;
+        for (int d = 0; d <= 9; d++) {
+            float m = -1f;
+            for (float[] t : tpl[d]) m = Math.max(m, iou(v, t));
+            if (m < 0) continue;
+            if (m > s1) { s2 = s1; s1 = m; d1 = d; }
+            else if (m > s2) { s2 = m; }
+        }
+        if (d1 < 0) return;
+        g.matchDigit = d1;
+        g.matchScore = s1;
+        g.matchMargin = Math.max(0f, s1 - Math.max(0f, s2));
+    }
+
+    private static float iou(float[] a, float[] b) {
+        float inter = 0, uni = 0;
+        for (int i = 0; i < a.length && i < b.length; i++) {
+            float x = a[i], y = b[i];
+            inter += Math.min(x, y);
+            uni += Math.max(x, y);
+        }
+        return uni <= 0 ? 0 : inter / uni;
+    }
+
+    /**
+     * 结构判读（先看环，再看模板匹配）：
+     *   8：2 个闭合环（最硬的结构证据，可直接否掉 OCR 读出来的 3/0）
+     *   0 / 6 / 9：1 个闭合环，区别在环的位置（0 居中、6 偏上、9 偏下）
+     *   2 / 3 / 5 / 7：没有闭合环，靠模板匹配定（这两个数字 OCR 最容易互相读错）
+     *   1：又窄又实心
+     * 都不满足时返回 -1，把决定权交回 OCR 投票。
      */
     private static void classify(Glyph g) {
         double aspect = g.w / (double) Math.max(1, g.h);
+        boolean sure = g.matchDigit >= 0 && g.matchScore >= 0.58f && g.matchMargin >= 0.05f;
+
         if (g.holes >= 2) {
             g.digit = 8;
-            g.confidence = g.holeRatio > 0.03 ? 72 : 55;
+            g.confidence = g.holeRatio > 0.03 ? 84 : 70;
             return;
         }
         if (g.holes == 1) {
@@ -339,15 +524,21 @@ final class GlyphShape {
             boolean centeredX = Math.abs(g.holeCx - 0.5) <= 0.26;
             if (big && centeredX && g.holeCy >= 0.40 && g.holeCy <= 0.62) {
                 g.digit = 0;
-                g.confidence = g.holeRatio >= 0.24 ? 86 : 74;
+                g.confidence = g.holeRatio >= 0.24 ? 88 : 80;
                 return;
             }
-            if (g.holeCy < 0.42) { g.digit = 6; g.confidence = 60; return; }
-            if (g.holeCy > 0.58) { g.digit = 9; g.confidence = 60; return; }
-            if (big && centeredX) { g.digit = 0; g.confidence = 70; return; }
+            if (g.holeCy < 0.42) { g.digit = 6; g.confidence = 62; return; }
+            if (g.holeCy > 0.58) { g.digit = 9; g.confidence = 62; return; }
+            if (big && centeredX) { g.digit = 0; g.confidence = 76; return; }
             return;
         }
-        if (aspect <= 0.42 && g.fill >= 0.35) {
+        // 没有环：模板匹配说了算
+        if (sure) {
+            g.digit = g.matchDigit;
+            g.confidence = 58 + Math.min(26, Math.round(g.matchMargin * 110));
+            return;
+        }
+        if (aspect <= 0.42 && g.fill >= 0.35 && (g.matchDigit < 0 || g.matchDigit == 1)) {
             g.digit = 1;
             g.confidence = 55;
         }
