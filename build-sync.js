@@ -7,7 +7,7 @@ const out = path.join(root, 'www');
 const files = [
   'index.html', 'manifest.webmanifest', 'sw.js',
   'css/style.css',
-  'js/store.js', 'js/stats.js', 'js/patterns.js', 'js/predict.js', 'js/chart.js', 'js/capture.js', 'js/native.js', 'js/engine.js', 'js/app.js',
+  'js/store.js', 'js/stats.js', 'js/patterns.js', 'js/parity.js', 'js/ultimate.js', 'js/celebrate.js', 'js/predict.js', 'js/chart.js', 'js/capture.js', 'js/native.js', 'js/engine.js', 'js/app.js',
   'icons/icon-192.png', 'icons/icon-512.png'
 ];
 

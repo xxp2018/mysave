@@ -209,6 +209,69 @@ svg { width: 20px; height: 20px; fill: currentColor; }
 .forecast-bar .bar-red { background: var(--red); }
 .forecast-bar .bar-blue { background: var(--blue); }
 .forecast-digits { font-size: 10px; color: var(--text-2); text-align: center; line-height: 1.5; min-width: 62px; }
+/* 单双预测（蓝/红各一路，六算法并行） */
+.parity-box { margin-top: 10px; padding: 8px 9px; border-radius: 9px; background: var(--panel); border: 1px dashed var(--line); }
+.parity-head { display: flex; align-items: center; font-size: 11px; font-weight: 700; color: var(--text); margin-bottom: 6px; }
+.parity-badge { margin-left: 6px; font-size: 9px; font-weight: 600; color: var(--accent); background: var(--accent-soft); border-radius: 5px; padding: 1px 5px; }
+.parity-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.parity-side { min-width: 0; }
+.ps-top { display: flex; align-items: center; gap: 5px; font-size: 11px; color: var(--text-2); }
+.ps-top b { margin-left: auto; font-size: 13px; }
+.parity-side.blue .ps-top b { color: var(--blue); }
+.parity-side.red .ps-top b { color: var(--red); }
+.ps-bar { height: 4px; border-radius: 3px; background: var(--line); overflow: hidden; margin: 4px 0; }
+.ps-bar i { display: block; height: 100%; width: 0; border-radius: 3px; transition: width .5s; }
+.parity-side.blue .ps-bar i { background: var(--blue); }
+.parity-side.red .ps-bar i { background: var(--red); }
+.ps-pattern, .ps-methods { font-size: 9px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ps-methods { opacity: .85; }
+/* 终极6 醒目横幅 */
+.u6-box {
+  display: flex; align-items: center; gap: 10px; margin-top: 10px; padding: 10px 12px;
+  border-radius: 11px; position: relative; overflow: hidden;
+  background: linear-gradient(135deg, rgba(212,160,23,.20), rgba(229,72,77,.10));
+  border: 1px solid rgba(212,160,23,.5);
+}
+.u6-box::after {
+  content: ''; position: absolute; inset: 0; pointer-events: none;
+  background: radial-gradient(circle at 82% 18%, rgba(255,255,255,.22), transparent 58%);
+}
+.u6-main { flex: 1; min-width: 0; }
+.u6-title { font-size: 12px; font-weight: 800; color: var(--text); }
+.u6-badge { font-size: 9px; font-weight: 600; color: var(--gold); background: rgba(212,160,23,.16); border-radius: 5px; padding: 1px 5px; margin-left: 4px; }
+.u6-desc { font-size: 9px; color: var(--text-2); margin-top: 2px; }
+.u6-patterns { font-size: 9px; color: var(--gold); margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.u6-right { text-align: right; min-width: 88px; }
+.u6-val { font-size: 20px; font-weight: 900; color: var(--gold); line-height: 1.1; }
+.u6-state { font-size: 9px; color: var(--text-2); margin-top: 2px; }
+.u6-box.hot {
+  border-color: var(--red);
+  box-shadow: 0 0 0 1px rgba(229,72,77,.4), 0 0 20px rgba(229,72,77,.35);
+  background: linear-gradient(135deg, rgba(229,72,77,.24), rgba(212,160,23,.12));
+}
+.u6-box.hot .u6-val { color: var(--red); animation: u6flash .7s infinite alternate; }
+.u6-box.hot .u6-state { color: var(--red); font-weight: 700; }
+@keyframes u6flash {
+  from { opacity: .35; text-shadow: none; }
+  to { opacity: 1; text-shadow: 0 0 12px rgba(229,72,77,.95); }
+}
+/* 终极6 命中特效层 */
+#fxCanvas { position: fixed; inset: 0; z-index: 9998; pointer-events: none; display: none; }
+#fxText {
+  position: fixed; z-index: 9999; left: 50%; top: 38%;
+  transform: translate(-50%, -50%) scale(.6);
+  font-size: 44px; font-weight: 900; letter-spacing: 2px;
+  color: #ffd45e; text-shadow: 0 0 18px rgba(229,72,77,.9), 0 4px 0 #a81c18;
+  opacity: 0; pointer-events: none;
+}
+#fxText.show { animation: fxPop 1.8s ease-out forwards; }
+@keyframes fxPop {
+  0% { opacity: 0; transform: translate(-50%,-50%) scale(.4) rotate(-8deg); }
+  18% { opacity: 1; transform: translate(-50%,-50%) scale(1.15) rotate(3deg); }
+  32% { transform: translate(-50%,-50%) scale(1) rotate(0); }
+  75% { opacity: 1; }
+  100% { opacity: 0; transform: translate(-50%,-60%) scale(1.05); }
+}
 .forecast-methods { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; margin: 10px 0; }
 .forecast-method {
   background: var(--panel); border: 1px solid var(--line); border-radius: 8px;

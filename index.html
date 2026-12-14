@@ -113,6 +113,18 @@
           <h3>下一期推测 <span class="forecast-badge">六算法并行</span></h3>
           <span class="forecast-strength" id="forecastStrength">规律强度 --</span>
         </div>
+        <!-- 终极6：醒目横幅；概率过半时红色闪动，命中时全屏庆祝 -->
+        <div class="u6-box" id="u6Box">
+          <div class="u6-main">
+            <div class="u6-title">终极6预测 <span class="u6-badge">六算法+规律</span></div>
+            <div class="u6-desc">红 = 6 且 红 &gt; 蓝（蓝 0–5）</div>
+            <div class="u6-patterns" id="u6Patterns">等待样本…</div>
+          </div>
+          <div class="u6-right">
+            <div class="u6-val" id="u6Val">0.0%</div>
+            <div class="u6-state" id="u6State">概率未过半</div>
+          </div>
+        </div>
         <div class="forecast-main">
           <div class="forecast-pick" id="forecastPick">--</div>
           <div class="forecast-side">
@@ -122,6 +134,24 @@
             <div class="forecast-bar"><i id="forecastRedBar" class="bar-red"></i></div>
           </div>
           <div class="forecast-digits" id="forecastDigits">高频数字 --</div>
+        </div>
+        <!-- 蓝/红单双推测：与上方同一组六算法，作用在各自数值的奇偶序列上 -->
+        <div class="parity-box" id="parityBox">
+          <div class="parity-head">单双预测 <span class="parity-badge">六算法</span></div>
+          <div class="parity-grid">
+            <div class="parity-side blue" id="parityBlue">
+              <div class="ps-top"><span class="dot blue"></span>蓝 <b>--</b></div>
+              <div class="ps-bar"><i class="bar-blue"></i></div>
+              <div class="ps-pattern">--</div>
+              <div class="ps-methods" title="--">六路：--</div>
+            </div>
+            <div class="parity-side red" id="parityRed">
+              <div class="ps-top"><span class="dot red"></span>红 <b>--</b></div>
+              <div class="ps-bar"><i class="bar-red"></i></div>
+              <div class="ps-pattern">--</div>
+              <div class="ps-methods" title="--">六路：--</div>
+            </div>
+          </div>
         </div>
         <div class="forecast-methods" id="forecastMethods"></div>
         <div class="forecast-acc-row">
@@ -434,6 +464,9 @@
 <script src="js/store.js"></script>
 <script src="js/stats.js"></script>
 <script src="js/patterns.js"></script>
+<script src="js/parity.js"></script>
+<script src="js/ultimate.js"></script>
+<script src="js/celebrate.js"></script>
 <script src="js/predict.js"></script>
 <script src="js/chart.js"></script>
 <script src="js/capture.js"></script>

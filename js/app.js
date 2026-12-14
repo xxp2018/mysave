@@ -148,6 +148,11 @@
         '</div>';
     }).join('');
 
+    // 单双（奇偶）六算法推测：随主预测缓存，和局时一并沿用
+    if (f.parity) renderParity(f.parity);
+    // 终极6：概率过半时红色闪动
+    if (f.ultimate) renderUltimate(f.ultimate);
+
     var acc = Predict.accuracy(state);
     $('forecastAcc').textContent = (acc.rate * 100).toFixed(1) + '%';
     $('forecastAccCount').textContent = '命中 ' + acc.correct + ' / ' + acc.total + ' 期';
@@ -172,6 +177,54 @@
       Store.log('本期为和局 · 打平不参与校验，预测保持不变');
     } else if (settled) {
       Store.log('预测校验：' + (acc.correct ? '累计命中 ' + acc.correct + '/' + acc.total : '本期未命中'));
+    }
+  }
+
+  /** 渲染蓝/红单双推测：方向与概率、连双/隔期形态、六路各自结论 */
+  function renderParity(par) {
+    ['blue', 'red'].forEach(function (side) {
+      var d = par[side];
+      var box = $('parity' + (side === 'blue' ? 'Blue' : 'Red'));
+      if (!d || !box) return;
+      var nameOf = function (p) { return p === 'even' ? '双' : '单'; };
+      var b = box.querySelector('.ps-top b');
+      if (b) b.textContent = nameOf(d.pick) + ' ' + (d.prob * 100).toFixed(0) + '%';
+      var bar = box.querySelector('.ps-bar i');
+      if (bar) bar.style.width = Math.min(100, Math.max(2, d.prob * 100)) + '%';
+      var pat = box.querySelector('.ps-pattern');
+      if (pat) pat.textContent = d.stats ? d.stats.summary : '';
+      var ms = box.querySelector('.ps-methods');
+      if (ms) {
+        ms.textContent = '六路：' + d.methods.map(function (m) { return nameOf(m.top); }).join(' ');
+        ms.title = d.methods.map(function (m) {
+          return m.name + ' ' + nameOf(m.top) + ' ' + (m.prob * 100).toFixed(0) + '%' + (m.note ? ' · ' + m.note : '');
+        }).join('\n');
+      }
+    });
+  }
+
+  /** 渲染终极6横幅：概率、红号规律、是否触发红色闪动 */
+  function renderUltimate(u) {
+    var box = $('u6Box');
+    if (!box || !u) return;
+    var val = $('u6Val'), state = $('u6State'), pats = $('u6Patterns');
+    if (u.hot) {
+      val.textContent = '终极6 ' + (u.prob * 100).toFixed(1) + '%';
+      box.classList.add('hot');
+      state.textContent = '概率过半 · 重点留意';
+    } else {
+      val.textContent = (u.prob * 100).toFixed(1) + '%';
+      box.classList.remove('hot');
+      state.textContent = '概率未过半';
+    }
+    var top = (u.patterns || []).slice(0, 3).map(function (p) {
+      return p.code + ' ' + p.u + '/' + p.n + ' ' + (p.rate * 100).toFixed(0) + '%';
+    }).join(' · ');
+    if (pats) {
+      pats.textContent = top || ('历史终极6 ' + u.count + ' 次 / ' + u.samples + ' 期');
+      pats.title = (u.methods || []).map(function (m) {
+        return m.name + ' ' + (m.prob * 100).toFixed(1) + '%' + (m.note ? ' · ' + m.note : '');
+      }).join('\n');
     }
   }
 
@@ -436,6 +489,12 @@
       renderHistory();
       // 每来一期数据轻提示（异常单独提示）
       if (rec.abnormal) toast('本期画面异常，已标记，请核对');
+      // 真出终极6：全屏震动 + 撒花 + 礼炮
+      if (rec.result === 'ultimate6' && global.Celebrate) {
+        try { global.Celebrate.fire(); } catch (e) { console.warn('celebrate failed', e); }
+        Store.log('🎉 本期开出终极6（红' + rec.red + '·蓝' + rec.blue + '）');
+        toast('🎉 终极6！红 ' + rec.red + ' · 蓝 ' + rec.blue, 3200);
+      }
       // 规律页当前可见时，数字序列模式也随新数据刷新
       var rulesView = $('view-rules');
       if (rulesView && rulesView.classList.contains('active')) renderPatterns();

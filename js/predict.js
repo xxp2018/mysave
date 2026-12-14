@@ -487,6 +487,14 @@
   /** 生成对下一期的预测，并登记 pending 等待下一期核对；同时缓存完整结果供和局时保持显示 */
   function forecast(state) {
     var result = analyze(state.records);
+    // 单双（奇偶）六算法推测随主预测一起缓存：和局时 currentForecast 沿用，不重新分析
+    if (global.Parity && typeof global.Parity.forecast === 'function') {
+      try { result.parity = global.Parity.forecast(state.records); } catch (e) { console.warn('parity forecast failed', e); }
+    }
+    // 终极6（红=6 且红>蓝）六算法+红号规律推测，同样随主预测缓存
+    if (global.Ultimate && typeof global.Ultimate.forecast === 'function') {
+      try { result.ultimate = global.Ultimate.forecast(state.records); } catch (e) { console.warn('ultimate forecast failed', e); }
+    }
     if (!state.prediction) state.prediction = { correct: 0, total: 0, history: [], pending: null };
     state.prediction.pending = {
       afterIndex: (state.records || []).length,
