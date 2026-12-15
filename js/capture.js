@@ -323,9 +323,8 @@
     recognize(img, lastRegionImage).then(function (res) {
       if (!running) return;
       if (!res) {
-        // 识别失败：保留原基准图，流程不阻塞，等待下次变化重试
+        // 识别失败：保留原基准图，流程不阻塞，等待下次变化重试；只计数，不写逐帧判定记录
         diagnostics.failed++;
-        pushTimeline('fail', '识别失败 · 保留基准图', '等待下次变化重试');
         emitEvent();
         log('OCR 识别失败，保留原基准图，等待下一次画面变化重试');
         return;
