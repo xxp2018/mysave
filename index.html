@@ -110,13 +110,18 @@
       <!-- 下一期推测：六算法并行 → 规律评分 → 综合概率 → 命中校验 -->
       <div class="forecast-box" id="forecastBox">
         <div class="forecast-head">
-          <h3>下一期推测 <span class="forecast-badge">六算法并行</span></h3>
+          <h3>下一期推测 <span class="forecast-badge" id="forecastBadge">六算法并行</span></h3>
           <span class="forecast-strength" id="forecastStrength">规律强度 --</span>
         </div>
+        <div class="forecast-tabs" id="forecastTabs">
+          <button type="button" class="ftab active" data-ftab="calc">算力预测</button>
+          <button type="button" class="ftab" data-ftab="ai">AI 预测 <span class="ftab-tag">XGBoost</span></button>
+        </div>
+        <div class="ai-notice" id="aiNotice" hidden></div>
         <!-- 终极6：醒目横幅；概率过半时红色闪动，命中时全屏庆祝 -->
         <div class="u6-box" id="u6Box">
           <div class="u6-main">
-            <div class="u6-title">终极6预测 <span class="u6-badge">六算法+规律</span></div>
+            <div class="u6-title">终极6预测 <span class="u6-badge" id="u6Badge">六算法+规律</span></div>
             <div class="u6-desc">红 = 6 且 红 &gt; 蓝（蓝 0–5）</div>
             <div class="u6-patterns" id="u6Patterns">等待样本…</div>
             <!-- 关注模式（规律页添加的 996 等）命中时的加权说明 -->
@@ -129,7 +134,7 @@
         </div>
         <!-- 蓝/红单双推测：与上方同一组六算法，作用在各自数值的奇偶序列上 -->
         <div class="parity-box" id="parityBox">
-          <div class="parity-head">单双预测 <span class="parity-badge">六算法</span></div>
+          <div class="parity-head">单双预测 <span class="parity-badge parity-badge-dyn">六算法</span></div>
           <div class="parity-grid">
             <div class="parity-side blue" id="parityBlue">
               <div class="ps-top"><span class="dot blue"></span>蓝 <b>--</b></div>
@@ -151,7 +156,7 @@
         <!-- 红大/蓝大推测：换成与「单双预测」相同的双栏样式（不再重复显示同一个红大概率），
              并移到预测准确率正上方 -->
         <div class="parity-box size-box" id="sizeBox">
-          <div class="parity-head">大小预测 <span class="parity-badge">六算法</span><span class="forecast-pick" id="forecastPick">红大</span></div>
+          <div class="parity-head">大小预测 <span class="parity-badge parity-badge-dyn">六算法</span><span class="forecast-pick" id="forecastPick">红大</span></div>
           <div class="parity-grid">
             <div class="parity-side blue" id="sizeBlue">
               <div class="ps-top"><span class="dot blue"></span>蓝大 <b>--</b></div>
@@ -434,13 +439,24 @@
       <p class="hint small">链路：每周期截取一帧 → 裁剪选区 → 与内存基准图比对。画面无变化则跳过（不调用 OCR、不入内存）；检测到变化才触发离线识别，成功后更新基准图并带时间戳保存；识别失败保留原基准图，等待下次变化重试。识别引擎与训练数据均已打包进 App，本机运行、永久免费、无云端费用。</p>
     </section>
 
+    <section class="panel" id="aiModelPanel">
+      <div class="panel-head"><h2>AI 模型（XGBoost）</h2><span class="engine-badge" id="aiModelBadge">加载中…</span></div>
+      <p class="hint small">首页「AI 预测」使用内置 XGBoost 树模型，纯离线运行。默认模型已打包进 App；如需用新数据重训，可在电脑运行训练脚本后，把模型包 JSON 导入替换（无需重装 App）。预测为统计推断，不保证命中。</p>
+      <div class="ai-model-list" id="aiModelList">加载中…</div>
+      <div class="region-actions" style="margin-top:10px">
+        <button class="btn btn-ghost" id="btnImportModel" type="button">导入模型包</button>
+        <button class="btn btn-ghost" id="btnExportModel" type="button">导出当前模型</button>
+        <button class="btn btn-ghost danger" id="btnClearModel" type="button">恢复内置模型</button>
+      </div>
+    </section>
+
     <section class="panel">
       <div class="panel-head"><h2>操作日志</h2></div>
       <div class="log-box" id="logBox">暂无操作记录</div>
     </section>
 
     <section class="panel about-panel">
-      <p>预测系统 · Web 原型 v1.11</p>
+      <p>预测系统 · Web 原型 v1.15 · 内置 AI(XGBoost) 预测</p>
       <p class="hint small">本工具仅对已采集的历史数据做统计与复盘，不推测未来结果、不构成任何决策建议。请在合法合规范围内使用，仅采集你有权获取的数据。</p>
     </section>
   </div>
@@ -549,6 +565,8 @@
 <script src="js/capture.js"></script>
 <script src="js/native.js"></script>
 <script src="js/engine.js"></script>
+<script src="js/xgb.js"></script>
+<script src="js/ai-predict.js"></script>
 <script src="js/app.js"></script>
 </body>
 </html>

@@ -8,6 +8,7 @@
   var Chart = global.Chart;
   var Engine = global.Engine;
   var Capture = global.Capture;
+  var AIPredict = global.AIPredict;   // XGBoost 离线预测（可能异步加载）
 
   var $ = function (id) { return document.getElementById(id); };
 
@@ -111,18 +112,69 @@
       if (card) { card.classList.remove('flash'); void card.offsetWidth; card.classList.add('flash'); }
     });
 
-    // 六算法推测：先结算上一期是否命中，再对下一期重新推测。
+    // 两套预测各自结算/生成，互不干扰；每期数据都会同时喂给它们。
     // 和局（settled==='hold'）是打平：不参与命中统计，预测保持不变，只顺延验证目标。
     var settled = Predict.settle(state);
     var f = (settled === 'hold') ? Predict.currentForecast(state) : Predict.forecast(state);
+
+    var aiSettled = false, aiF = null;
+    if (AIPredict && AIPredict.isReady()) {
+      try {
+        aiSettled = AIPredict.settle(state);
+        aiF = (aiSettled === 'hold') ? AIPredict.currentForecast(state) : AIPredict.forecast(state);
+      } catch (e) { console.warn('AI forecast failed', e); }
+    }
     Store.save();
-    renderForecast(f, settled);
+
+    var tab = (state.settings.forecastTab === 'ai') ? 'ai' : 'calc';
+    // 警告条默认先收起：模型是异步加载的，加载中可能显示过「正在加载…」，
+    // 就绪后必须主动隐藏，否则会一直挂在首页（即使设置页 4 个模型都已加载）。
+    var noticeEl = $('aiNotice');
+    if (noticeEl) noticeEl.hidden = true;
+    if (tab === 'ai' && aiF) {
+      renderForecast(aiF, aiSettled, 'ai');
+    } else {
+      renderForecast(f, settled, 'calc');
+      // 用户选了 AI 但模型没就绪：提示原因，仍显示算力预测兜底
+      if (tab === 'ai') renderAINotice();
+    }
+    renderForecastTabs(tab);
   }
 
-  /** 渲染下一期推测、六算法明细、预测准确率与命中历史 */
-  function renderForecast(f, settled) {
+  /** 顶部 tab 高亮 + 标题徽章 */
+  function renderForecastTabs(tab) {
+    document.querySelectorAll('#forecastTabs .ftab').forEach(function (b) {
+      b.classList.toggle('active', b.dataset.ftab === tab);
+    });
+    var badge = $('forecastBadge');
+    if (badge) badge.textContent = tab === 'ai' ? 'XGBoost 树模型' : '六算法并行';
+    var u6b = $('u6Badge');
+    if (u6b) u6b.textContent = tab === 'ai' ? 'XGBoost' : '六算法+规律';
+    document.querySelectorAll('.parity-badge-dyn').forEach(function (el) {
+      el.textContent = tab === 'ai' ? 'XGBoost' : '六算法';
+    });
+    var st = $('forecastStrength');
+    if (st && tab === 'ai') st.textContent = 'AI 模型 · ' + ((AIPredict && AIPredict.modelInfo().featureCount) || 0) + ' 特征';
+  }
+
+  /** AI 不可用时的提示条（模型加载失败/未就绪） */
+  function renderAINotice() {
+    var el = $('aiNotice');
+    if (!el) return;
+    el.hidden = false;
+    el.className = 'ai-notice warn';
+    el.textContent = 'AI 模型尚未就绪：' + ((AIPredict && AIPredict.lastError()) || '正在加载…') +
+      '。当前显示算力预测；可到「设置 → AI 模型」检查或导入模型包。';
+  }
+
+  /** 渲染下一期推测、算法明细、预测准确率与命中历史。source: 'calc' 算力 / 'ai' XGBoost */
+  function renderForecast(f, settled, source) {
     if (!f) return;
+    source = source || 'calc';
     var state = Store.state;
+    var pv = source === 'ai'
+      ? ((state.aiPrediction = state.aiPrediction || { correct: 0, total: 0, history: [], pending: null }))
+      : state.prediction;
     var pick = f.pick; // red | blue
     var pickLabel = pick === 'red' ? '红大' : '蓝大';
 
@@ -135,7 +187,11 @@
     renderSize(f);
     $('forecastStrength').textContent = '规律强度 ' + f.strength + '% · ' + f.samples + ' 期样本';
 
-    $('forecastMethods').innerHTML = f.methods.map(function (m) {
+    // 方法明细只在「算力预测」下展示；AI tab 的内容已由大小/单双/终极6 三块完整表达，
+    // 再列 4 张「XGBoost xx%」卡是重复噪音，用户要求去掉。
+    var methodsBox = $('forecastMethods');
+    if (methodsBox) methodsBox.hidden = (source === 'ai');
+    if (methodsBox && !methodsBox.hidden) methodsBox.innerHTML = f.methods.map(function (m) {
       var cls = m.top === 'redBig' || m.top === 'ultimate6' ? 'red'
         : (m.top === 'blueBig' ? 'blue' : 'tie');
       return '<div class="forecast-method ' + cls + '" title="' + escapeHtml(m.name + ' · ' + m.note + ' · ' + m.samples + '样本') + '">' +
@@ -149,11 +205,12 @@
     // 终极6：概率过半时红色闪动
     if (f.ultimate) renderUltimate(f.ultimate);
 
-    var acc = Predict.accuracy(state);
+    var acc = source === 'ai' ? (AIPredict ? AIPredict.accuracy(state) : { rate: 0, correct: 0, total: 0 })
+                              : Predict.accuracy(state);
     $('forecastAcc').textContent = (acc.rate * 100).toFixed(1) + '%';
     $('forecastAccCount').textContent = '命中 ' + acc.correct + ' / ' + acc.total + ' 期';
 
-    var hist = (state.prediction && state.prediction.history) || [];
+    var hist = (pv && pv.history) || [];
     $('forecastHistory').innerHTML = hist.length
       ? hist.slice(0, 8).map(function (h) {
           var pickName = h.pick === 'red' ? '红大' : '蓝大';
@@ -184,6 +241,24 @@
   }
 
   /**
+   * 近 30 期红/蓝高频数字（与算力预测的 topDigit 同算法：
+   * 轻微「大号优先」加权 Math.pow(1.04, d)，不改变众数本质）。
+   * 高频数字是纯统计数据、不是模型输出，所以两个 tab 都从最新记录现算，
+   * 避免 AI 预测只给方向、给不出数字时显示「高频数字 —」。
+   */
+  function hotDigit(side) {
+    var freq = { 0: 0, 1: 0, 2: 0, 3: 0, 4: 0, 5: 0, 6: 0, 7: 0, 8: 0, 9: 0 };
+    var recs = (Store.state.records || []).slice(-30);
+    recs.forEach(function (r) {
+      if (!r || r.abnormal || typeof r[side] !== 'number' || r[side] < 0 || r[side] > 9) return;
+      freq[r[side]] += Math.pow(1.04, r[side]);
+    });
+    var best = 0, bv = -1;
+    for (var d = 0; d <= 9; d++) if (freq[d] > bv) { bv = freq[d]; best = d; }
+    return { digit: best, count: bv };
+  }
+
+  /**
    * 渲染红大/蓝大推测：与「单双预测」同款双栏样式。
    * 左蓝右红，各写方向概率 + 进度条 + 高频数字（六路结论行已删除）；
    * 概率每组只出现一次，标题右侧只写「倾向 红大/蓝大」。
@@ -198,7 +273,7 @@
       if (b) b.textContent = p.toFixed(1) + '%';
       var bar = box.querySelector('.ps-bar i');
       if (bar) bar.style.width = Math.max(2, p) + '%';
-      var pred = (side === 'blue' ? f.predBlue : f.predRed) || { digit: 0, count: 0 };
+      var pred = hotDigit(side);
       var pat = box.querySelector('.ps-pattern');
       if (pat) pat.textContent = pred.count > 0 ? ('高频数字 ' + pred.digit) : '高频数字 —';
     });
@@ -940,6 +1015,27 @@
       b.addEventListener('click', function () { switchView(b.dataset.view); });
     });
 
+    // 算力预测 / AI预测 切换
+    document.querySelectorAll('#forecastTabs .ftab').forEach(function (b) {
+      b.addEventListener('click', function () {
+        var tab = b.dataset.ftab === 'ai' ? 'ai' : 'calc';
+        Store.state.settings.forecastTab = tab;
+        Store.save();
+        renderProbAndPrediction();
+      });
+    });
+
+    // AI 模型导入 / 导出 / 恢复
+    if ($('btnImportModel')) $('btnImportModel').addEventListener('click', importAIModel);
+    if ($('btnExportModel')) $('btnExportModel').addEventListener('click', exportAIModel);
+    if ($('btnClearModel')) $('btnClearModel').addEventListener('click', function () {
+      if (!AIPredict) return;
+      if (!confirm('恢复为 App 内置的默认模型？你导入的模型将被移除。')) return;
+      AIPredict.clearImported();
+      toast('已恢复内置模型，正在重新加载…');
+      reloadAIModels();
+    });
+
     var selectBtn = $('btnSelect');
     selectBtn.addEventListener('click', function () {
       stopCaptureBeforeSelect().then(function () {
@@ -1027,6 +1123,8 @@
     $('btnClearHistory').addEventListener('click', function () {
       if (!confirm('确定清空全部历史数据？此操作不可撤销。')) return;
       Store.clearRecords();
+      Store.state.prediction = { correct: 0, total: 0, history: [], pending: null };
+      Store.state.aiPrediction = { correct: 0, total: 0, history: [], pending: null };
       Store.log('清空历史数据');
       renderAll(); renderHistory();
       toast('历史数据已清空');
@@ -1220,6 +1318,7 @@
         return;
       }
       Store.state.prediction.pending = null;   // 导入后重新建立预测，避免校验错位
+      if (AIPredict) AIPredict.resetPending(Store.state);
       Store.save();
       Store.log('导入' + mode + ' ' + added + ' 条记录');
       renderAll(); renderHistory(); renderSettings(); restoreRegions();
@@ -1227,6 +1326,77 @@
     }).catch(function (err) {
       var msg = (err && err.message) || String(err);
       if (msg.indexOf('取消') < 0) toast('导入失败：' + msg);
+    });
+  }
+
+  /* ---------------- AI(XGBoost) 模型管理 ---------------- */
+
+  /** 渲染设置页的 AI 模型列表与状态 */
+  function renderAIModelPanel() {
+    var badge = $('aiModelBadge'), list = $('aiModelList');
+    if (!list) return;
+    if (!AIPredict) { if (badge) badge.textContent = '模块缺失'; return; }
+    var info = AIPredict.modelInfo();
+    if (badge) {
+      badge.textContent = info.ready ? '已就绪' : '未就绪';
+      badge.className = 'engine-badge' + (info.ready ? ' ready' : '');
+    }
+    if (!info.items.length) {
+      list.innerHTML = '<div class="ai-model-row"><span class="am-meta">' +
+        escapeHtml(info.error || '没有模型信息') + '</span></div>';
+      return;
+    }
+    list.innerHTML = info.items.map(function (m) {
+      var accTxt = m.acc == null ? '—' : ((m.acc * 100).toFixed(1) + '%');
+      var aucTxt = m.auc == null ? '' : (' · AUC ' + m.auc.toFixed(2));
+      var meta = '验证准确率 ' + accTxt + aucTxt + ' · 样本 ' + m.samples +
+        (m.positive ? '（正例 ' + m.positive + '）' : '');
+      return '<div class="ai-model-row"><div><div class="am-name">' + escapeHtml(m.label) +
+        '</div><div class="am-meta">' + escapeHtml(meta) + '</div></div>' +
+        '<span class="am-badge ' + (m.loaded ? 'on' : 'off') + '">' + (m.loaded ? '已加载' : '缺失') + '</span></div>';
+    }).join('');
+  }
+
+  /** 重新加载 AI 模型（导入/恢复后）：重新构造 init 的 Promise 链 */
+  function reloadAIModels() {
+    if (!AIPredict) return;
+    // AIPredict.init 内部有 loading 缓存，导入后需绕开：直接复用 importBundle 已更新的内存模型即可。
+    // 恢复内置时 clearImported 后需重新走 fetch：用一个轻量重载——清掉内部缓存标志不可行，
+    // 因此恢复内置走整页刷新最稳妥。
+    location.reload();
+  }
+
+  /** 导入模型包 JSON（通过系统文件选择器） */
+  function importAIModel() {
+    if (!AIPredict || !Native.importFile) { toast('当前环境不支持导入模型'); return; }
+    Native.importFile().then(function (r) {
+      var text = r && r.content;
+      if (!text) { toast('文件内容为空'); return; }
+      try {
+        var names = AIPredict.importBundle(text.replace(/^\uFEFF/, ''));
+        Store.log('导入 AI 模型包：' + names);
+        toast('已导入模型：' + names + '，正在重载…');
+        setTimeout(function () { location.reload(); }, 400);
+      } catch (e) {
+        toast('导入失败：' + ((e && e.message) || String(e)), 3500);
+      }
+    }).catch(function (err) {
+      var msg = (err && err.message) || String(err);
+      if (msg.indexOf('取消') < 0) toast('导入失败：' + msg);
+    });
+  }
+
+  /** 导出当前全部模型为可再次导入的包 */
+  function exportAIModel() {
+    if (!AIPredict || !AIPredict.isReady()) { toast('AI 模型未就绪，无法导出'); return; }
+    var text = AIPredict.exportBundle();
+    var name = '预测系统_AI模型_' + new Date().toISOString().slice(0, 10) + '.json';
+    Native.exportFile(text, name, 'application/json').then(function () {
+      Store.log('导出 AI 模型包');
+      toast('已导出 AI 模型包', 2200);
+    }).catch(function (err) {
+      var msg = (err && err.message) || String(err);
+      if (msg.indexOf('取消') < 0) toast('导出失败：' + msg);
     });
   }
 
@@ -1249,8 +1419,28 @@
     renderSettings();
     renderStatus();
     renderCapture();
+    renderForecastTabs((Store.state.settings.forecastTab === 'ai') ? 'ai' : 'calc');
     restoreRegions();   // 重启 App 后把上次蓝/红选区装回诊断镜像，「开始」可直接用
     Engine.setupAutoRefresh();
+
+    // 异步加载内置 XGBoost 模型；就绪后重算 AI 预测并刷新面板
+    if (AIPredict && AIPredict.init) {
+      AIPredict.init().then(function (ok) {
+        renderAIModelPanel();
+        if (ok && Store.state.settings.forecastTab === 'ai') {
+          try {
+            AIPredict.settle(Store.state);
+            AIPredict.forecast(Store.state);
+            Store.save();
+          } catch (e) { console.warn('AI forecast after init failed', e); }
+          renderProbAndPrediction();
+        }
+        if (!ok) renderAINotice();
+        Store.log(ok ? 'AI(XGBoost) 模型加载完成' : ('AI 模型加载失败：' + AIPredict.lastError()));
+      });
+    } else {
+      renderAIModelPanel();
+    }
     // 监听系统主题变化
     if (window.matchMedia) {
       window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', function () {

@@ -7,8 +7,11 @@ const out = path.join(root, 'www');
 const files = [
   'index.html', 'manifest.webmanifest', 'sw.js',
   'css/style.css',
-  'js/store.js', 'js/stats.js', 'js/patterns.js', 'js/parity.js', 'js/ultimate.js', 'js/celebrate.js', 'js/fire.js', 'js/predict.js', 'js/chart.js', 'js/capture.js', 'js/native.js', 'js/engine.js', 'js/app.js',
-  'icons/icon-192.png', 'icons/icon-512.png'
+  'js/store.js', 'js/stats.js', 'js/patterns.js', 'js/parity.js', 'js/ultimate.js', 'js/celebrate.js', 'js/fire.js', 'js/predict.js', 'js/chart.js', 'js/capture.js', 'js/native.js', 'js/engine.js', 'js/xgb.js', 'js/ai-predict.js', 'js/app.js',
+  'icons/icon-192.png', 'icons/icon-512.png',
+  // AI(XGBoost) 精简模型 + 元数据
+  'ai-models/meta.json', 'ai-models/slim_size.json', 'ai-models/slim_u6.json',
+  'ai-models/slim_blueodd.json', 'ai-models/slim_redodd.json'
 ];
 
 fs.mkdirSync(out, { recursive: true });

@@ -549,20 +549,32 @@ final class GlyphShape {
             return;
         }
         if (g.holes == 1 && solid) {
-            if (sure && (g.matchDigit == 0 || g.matchDigit == 6 || g.matchDigit == 9)) {
-                g.digit = g.matchDigit;
-                g.confidence = 62 + Math.min(26, Math.round(g.matchMargin * 120));
-                return;
-            }
+            // ① 「大而居中的闭合环 = 0」必须先于模板匹配判定。
+            // 0 的环面积占比明显大于 6/9（真机 9 约 0.175、0 通常 ≥0.20）且质心在字框正中；
+            // 之前让模板先判，0 的环只要被裁/膨胀得稍偏上，模板 9 的 IoU 就会超过 0，
+            // 直接把 0 判成 9 —— 这正是「蓝 0 偶发识别成 9」的根因。
             boolean centeredX = Math.abs(g.holeCx - 0.5) <= 0.26;
             boolean centeredY = g.holeCy >= 0.38 && g.holeCy <= 0.62;
             if (g.holeRatio >= 0.20 && centeredX && centeredY) {
                 // 4 的三角孔也是一个环：模板 0 与 4 咬得很近时不硬判成 0
                 if (sure && g.matchSecond == 4 && g.matchMargin < 0.06f) return;
                 g.digit = 0;
-                g.confidence = 80;
+                g.confidence = 84;
                 return;
             }
+            // ② 模板说 0/6/9 才采信：环偏上/偏下与模板结论一致才算数，
+            //    避免模板把居中的 0 拉成 9/6。
+            if (sure && (g.matchDigit == 0 || g.matchDigit == 6 || g.matchDigit == 9)) {
+                boolean ringAgrees = (g.matchDigit == 0 && centeredY)   // 0 的环必须在中部，防止把偏上的 9 拉成 0
+                        || (g.matchDigit == 9 && g.holeCy < 0.44)
+                        || (g.matchDigit == 6 && g.holeCy > 0.56);
+                if (ringAgrees) {
+                    g.digit = g.matchDigit;
+                    g.confidence = 62 + Math.min(26, Math.round(g.matchMargin * 120));
+                    return;
+                }
+            }
+            // ③ 环明显偏上 → 9、偏下 → 6（模板没给意见时）
             if (g.holeCy < 0.44) { g.digit = 9; g.confidence = 72; return; }
             if (g.holeCy > 0.56) { g.digit = 6; g.confidence = 72; return; }
             return;

@@ -11,6 +11,8 @@
     miningMeta: { lastRun: 0, added: 0, removed: 0, changed: 0 },
     // 下一期推测与命中校验：pending 登记「对哪一期」的预测，数据到达后结算准确率
     prediction: { correct: 0, total: 0, history: [], pending: null },
+    // AI(XGBoost) 预测：与算力预测完全独立的一套结算/历史/准确率
+    aiPrediction: { correct: 0, total: 0, history: [], pending: null },
     settings: {
       theme: 'light',       // light | dark | system
       color: 'red',         // red | blue | purple | teal
@@ -22,6 +24,7 @@
       autoRefresh: '60',    // 0 | 30 | 60 | 120 分钟
       captureInterval: '10',// 选区采集轮询秒数
       hashAlgo: 'dhash',    // dhash | pixel
+      forecastTab: 'calc',  // calc | ai：首页预测区当前展示哪套预测
       ocrMode: 'mock',      // mock | service
       ocrEndpoint: '',
       region: null,         // {x,y,w,h} 归一化选区（浏览器演示 / 兼容旧逻辑）
@@ -45,6 +48,8 @@
           Object.assign(merged.settings, parsed.settings);
         } else if (k === 'prediction' && parsed.prediction) {
           Object.assign(merged.prediction, parsed.prediction);
+        } else if (k === 'aiPrediction' && parsed.aiPrediction) {
+          Object.assign(merged.aiPrediction, parsed.aiPrediction);
         } else {
           merged[k] = parsed[k];
         }
@@ -89,6 +94,7 @@
     Object.keys(next).forEach(function (k) {
       if (k === 'settings' && data.settings) Object.assign(next.settings, data.settings);
       else if (k === 'prediction' && data.prediction) Object.assign(next.prediction, data.prediction);
+      else if (k === 'aiPrediction' && data.aiPrediction) Object.assign(next.aiPrediction, data.aiPrediction);
       else if (data[k] !== undefined) next[k] = data[k];
     });
     if (!Array.isArray(next.records)) next.records = [];

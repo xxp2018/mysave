@@ -77,6 +77,12 @@ public final class ScreenCaptureManager {
     private final String[] detectNote = new String[]{"", ""};
     /** 两个选区最后一次成功识别出的数字；只有两边都有值才写入一条记录 */
     private final int[] lastValue = new int[]{-1, -1};
+    /** 上一期真正写入时两个选区的画面指纹（0=蓝,1=红），用于防重复保存的最终兜底。
+     *  判断依据是「画面是否还是上一期那一张」而不是「数字是否相同」——
+     *  这样连续两期真开出相同数字（画面经历过变化）仍会正常记录，只有同一帧画面
+     *  因变化检测误判而再次进入识别时才被拦下。
+     *  故意不在 resetBaseline() 里清空，让去重跨采集会话生效（只有进程重启才归零）。 */
+    private final String[] lastSavedHash = new String[]{null, null};
     private static final int DHASH_W = 9, DHASH_H = 8;
     private static final int PIXEL_SIZE = 32;
     private static final float PIXEL_THRESHOLD = 10f;
@@ -500,7 +506,9 @@ public final class ScreenCaptureManager {
         String h = dHash(crop);
         if (baselineHash[idx] == null) return new String[]{"true", "首帧无基准", "first"};
         int dist = hamming(baselineHash[idx], h);
-        return new String[]{String.valueOf(dist > 2), "汉明距离 " + dist};
+        // 原来是 dist > 2（64 位里差 3 位就算变化），截图压缩/抗锯齿的微小抖动
+        // 很容易达到 3 位 → 误判「有变化」→ 重复识别并保存。放宽到 5 位。
+        return new String[]{String.valueOf(dist >= 5), "汉明距离 " + dist};
     }
 
     /** 只在 OCR 成功后调用 */
@@ -677,15 +685,29 @@ public final class ScreenCaptureManager {
             how = shapeHow(glyph);
         }
 
-        // 结构性事实否决 OCR（三处都很保守，只在证据很硬时才动手）：
+        // 结构性事实否决 OCR（四处都很保守，只在证据很硬时才动手）：
+        //   ⓪ 居中大环 = 0 的硬证据：真机 9 环偏上（cy≈0.33、ratio≈0.175），不会命中，
+        //      所以命中时可以放心把被 OCR/模板误读成 9/6 的 0 纠回来；
         //   ① 模板里「最佳数字」明显比「OCR 给的那个数字」更像（领先 ≥0.10 且最佳 ≥0.70）：
         //      真机「9点」实测 9=0.80、6=0.52 → 差 0.28，就是这一步把 6 纠回 9；
-        //      8↔3、2↔3 这类形近误读也是同一机制；
+        //      但居中大环命中时禁止把 0 拉向 9/6（蓝 0 误读成 9 的另一条路径）；
         //   ② 6 / 9 的环位置是硬事实（9 的环在上、6 的环在下），OCR 反了就换回来；
         //   ③ 两个闭合环：1/2/4/5/7 不可能有两个环 → 判 8。
+        boolean centeredBigRing = glyph != null && glyph.holes == 1
+                && glyph.holeRatio >= 0.18
+                && Math.abs(glyph.holeCx - 0.5) <= 0.28
+                && glyph.holeCy >= 0.36 && glyph.holeCy <= 0.64;
+
+        if (centeredBigRing && (picked == 9 || picked == 6)
+                && (glyph.per == null || glyph.per[0] >= glyph.per[picked] - 0.12f)) {
+            how = "居中大环推翻OCR(" + picked + "→0)";
+            picked = 0;
+        }
         if (picked >= 0 && glyph != null && glyph.matchDigit >= 0 && glyph.matchDigit != picked
                 && glyph.per != null && glyph.matchScore >= 0.70f
-                && glyph.per[glyph.matchDigit] - glyph.per[picked] >= 0.10f) {
+                && glyph.per[glyph.matchDigit] - glyph.per[picked] >= 0.10f
+                && !(centeredBigRing && picked == 0
+                        && (glyph.matchDigit == 9 || glyph.matchDigit == 6))) {
             how = "字形模板推翻OCR(" + picked + "→" + glyph.matchDigit + ")";
             picked = glyph.matchDigit;
         }
@@ -851,6 +873,7 @@ public final class ScreenCaptureManager {
         int[] cycleValue = new int[]{-1, -1};   // 只认本帧结果，绝不沿用上一帧的旧值
         boolean[] changed = new boolean[2];
         Bitmap[] narrows = new Bitmap[2];
+        String[] frameHash = new String[]{null, null};   // 本帧两个选区的指纹，供保存去重使用
 
         // 第一步：两边都做「抓帧预览 + 变化检测」，先不识别
         for (int i = 0; i < 2; i++) {
@@ -881,6 +904,15 @@ public final class ScreenCaptureManager {
                 String name = i == 0 ? "蓝" : "红";
                 if (narrows[i] == null) continue;
 
+                // 上次识别失败、且当前画面还是那一张 → 不再重复跑一遍注定失败的识别。
+                // 这样「画面没变却反复识别」从源头被掐掉；画面一旦变了就正常重试。
+                String curHash = dHash(narrows[i]);
+                frameHash[i] = curHash;
+                if (lastFailHash[i] != null && hamming(lastFailHash[i], curHash) <= 2) {
+                    captions[i] = name + "：画面未变，沿用上次失败结果 · 跳过重复识别";
+                    continue;
+                }
+
                 Bitmap wide = cropForRecognize(frame, regions[i]);
                 Rect exactInWide = exactRectInWide(regions[i], frame.getWidth(), frame.getHeight());
                 int digit = recognizeDigit(wide, exactInWide, i);
@@ -890,7 +922,10 @@ public final class ScreenCaptureManager {
                     lastFailHash[i] = null;
                     updateBaseline(narrows[i], algo, i);
                 } else {
-                    lastFailHash[i] = dHash(narrows[i]);
+                    lastFailHash[i] = curHash;
+                    // 关键：失败也把基准推进到当前画面。否则基准停在上一张成功的图，
+                    // 下一帧同样的失败画面又被判「有变化」，无限重复识别同一张图。
+                    updateBaseline(narrows[i], algo, i);
                 }
                 // 联动识别（自身没变化但被另一边带着重读）在状态里标注清楚
                 captions[i] = detectNote[i] + (changed[i] ? "" : " · 联动识别");
@@ -901,7 +936,18 @@ public final class ScreenCaptureManager {
                 // 三次 + 补采都拿不到数字：本帧不写入，等画面再变化时重试
                 if (cb != null) cb.onEvent("fail", "需复核 · 本帧未写入",
                         detectNote[0] + " | " + detectNote[1]);
+            } else if (lastSavedHash[0] != null && lastSavedHash[1] != null
+                    && frameHash[0] != null && frameHash[1] != null
+                    && hamming(lastSavedHash[0], frameHash[0]) <= 2
+                    && hamming(lastSavedHash[1], frameHash[1]) <= 2) {
+                // 最终兜底去重：两边画面都还是上一期写入时的那一张（指纹差≤2）。
+                // 这说明本次识别是变化检测抖动/联动重读误触发的，数字没换期，不重复保存。
+                // 用画面指纹而非数字判断——连续两期真开出相同数字时画面经历过变化，仍会记录。
+                if (cb != null) cb.onEvent("skip", "画面未变 · 跳过重复保存",
+                        "蓝 " + cycleValue[0] + " / 红 " + cycleValue[1] + "：还是上一期那帧");
             } else {
+                lastSavedHash[0] = frameHash[0];
+                lastSavedHash[1] = frameHash[1];
                 // left=蓝、right=红；回调沿用 red,blue 的顺序
                 if (cb != null) {
                     cb.onEvent("ok", "识别成功 · 已保存",
