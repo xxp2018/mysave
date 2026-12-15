@@ -591,6 +591,20 @@ final class GlyphShape {
         }
     }
 
+    /**
+     * 6 / 9 环位硬裁决。
+     * 6 与 9 是同一个字形的上下翻转（9 的环在上、6 的环在下），OCR 和模板 IoU 对两者
+     * 几乎一样像，都会把真 6 读成 9 —— 唯一可靠的硬事实是闭合环的位置。
+     * 环明显偏下(cy≥0.60)→6、明显偏上(cy≤0.40)→9；中间区或证据不足返回 -1 交回投票。
+     * 阈值比 classify 的 0.44/0.56 更严，避免把个别字体里环稍偏下的 9 误判成 6。
+     */
+    public static int ringVerdict69(Glyph g) {
+        if (g == null || g.holes != 1 || g.holeRatio < 0.10) return -1;
+        if (g.holeCy <= 0.40) return 9;
+        if (g.holeCy >= 0.60) return 6;
+        return -1;
+    }
+
     // ---------------------------------------------------------------- 工具
 
     private static int[] devMap(int[] px, int w, int h, int radius) {

@@ -688,10 +688,12 @@ public final class ScreenCaptureManager {
         // 结构性事实否决 OCR（四处都很保守，只在证据很硬时才动手）：
         //   ⓪ 居中大环 = 0 的硬证据：真机 9 环偏上（cy≈0.33、ratio≈0.175），不会命中，
         //      所以命中时可以放心把被 OCR/模板误读成 9/6 的 0 纠回来；
-        //   ① 模板里「最佳数字」明显比「OCR 给的那个数字」更像（领先 ≥0.10 且最佳 ≥0.70）：
-        //      真机「9点」实测 9=0.80、6=0.52 → 差 0.28，就是这一步把 6 纠回 9；
-        //      但居中大环命中时禁止把 0 拉向 9/6（蓝 0 误读成 9 的另一条路径）；
-        //   ② 6 / 9 的环位置是硬事实（9 的环在上、6 的环在下），OCR 反了就换回来；
+        //   ① 6 / 9 环位硬裁决（本次修复，最硬）：6 与 9 是同一字形的上下翻转，OCR 和模板
+        //      IoU 都会把真 6 读成 9。唯一可靠事实是闭合环位置——环偏下(cy≥0.60)=6、
+        //      偏上(cy≤0.40)=9。此裁决对 6→9 与 9→6 对称生效，不再要求模板 IoU 赞同。
+        //   ② 模板推翻：最佳数字领先 ≥0.10 且 ≥0.70 时推翻 OCR；但 6↔9 互翻已由 ① 决定，
+        //      模板不得再插手（旧注释「9点 9=0.80、6=0.52 把 6 纠回 9」正是这条误伤路径）；
+        //      居中大环命中时也禁止把 0 拉向 9/6（蓝 0 误读成 9 的另一条路径）。
         //   ③ 两个闭合环：1/2/4/5/7 不可能有两个环 → 判 8。
         boolean centeredBigRing = glyph != null && glyph.holes == 1
                 && glyph.holeRatio >= 0.18
@@ -703,24 +705,23 @@ public final class ScreenCaptureManager {
             how = "居中大环推翻OCR(" + picked + "→0)";
             picked = 0;
         }
+        // ① 6/9 环位硬裁决：先于模板，且模板此后不得再翻转这两个数字。
+        // 只在 OCR 给出 6/9（需纠正），或环位明确反对当前 picked 时才动手。
+        int ring69 = GlyphShape.ringVerdict69(glyph);
+        if (ring69 >= 0 && (picked == 6 || picked == 9) && picked != ring69) {
+            how = "字形环位裁决(" + picked + "→" + ring69 + "，环在字的"
+                    + (ring69 == 6 ? "下半" : "上半") + ")";
+            picked = ring69;
+        }
+        boolean pickedIs69 = picked == 6 || picked == 9;
         if (picked >= 0 && glyph != null && glyph.matchDigit >= 0 && glyph.matchDigit != picked
+                && !(pickedIs69 && (glyph.matchDigit == 6 || glyph.matchDigit == 9))
                 && glyph.per != null && glyph.matchScore >= 0.70f
                 && glyph.per[glyph.matchDigit] - glyph.per[picked] >= 0.10f
                 && !(centeredBigRing && picked == 0
                         && (glyph.matchDigit == 9 || glyph.matchDigit == 6))) {
             how = "字形模板推翻OCR(" + picked + "→" + glyph.matchDigit + ")";
             picked = glyph.matchDigit;
-        }
-        if (picked >= 0 && glyph != null && glyph.holes == 1 && glyph.holeRatio >= 0.10
-                && glyph.per != null) {
-            // 只在环的位置很极端、且模板不反对时才换（避免把某个字体里环偏低的 9 改成 6）
-            if (picked == 6 && glyph.holeCy < 0.40 && glyph.per[9] >= glyph.per[6]) {
-                how = "字形环位推翻OCR(6→9，环在字的上半)";
-                picked = 9;
-            } else if (picked == 9 && glyph.holeCy > 0.60 && glyph.per[6] >= glyph.per[9]) {
-                how = "字形环位推翻OCR(9→6，环在字的下半)";
-                picked = 6;
-            }
         }
         if (picked >= 0 && glyph != null && glyph.holes >= 2 && glyph.confidence >= 80
                 && "12457".indexOf((char) ('0' + picked)) >= 0) {

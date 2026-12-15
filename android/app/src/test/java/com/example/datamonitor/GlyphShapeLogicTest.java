@@ -74,4 +74,41 @@ public class GlyphShapeLogicTest {
         classify(g);
         assertEquals(8, g.digit);
     }
+
+    // ---------- 6/9 环位硬裁决（修「真 6 被 OCR/模板读成 9」）----------
+
+    /** 真 6：环在下半(cy=0.70)，即使模板/OCR 说 9，环位硬裁决必须是 6 */
+    @Test
+    public void realSixRingBottomVerdictSix() {
+        GlyphShape.Glyph g = glyph(1, 0.19, 0.50, 0.70, 0.44, 9, 0.82f, 0.30f, 6);
+        assertEquals("环在下半应硬判 6，不能被模板 9 翻走", 6, GlyphShape.ringVerdict69(g));
+    }
+
+    /** 真 9：环在上半(cy=0.33)，即使模板/OCR 说 6，环位硬裁决必须是 9 */
+    @Test
+    public void realNineRingTopVerdictNine() {
+        GlyphShape.Glyph g = glyph(1, 0.175, 0.50, 0.33, 0.42, 6, 0.82f, 0.30f, 9);
+        assertEquals("环在上半应硬判 9，不能被模板 6 翻走", 9, GlyphShape.ringVerdict69(g));
+    }
+
+    /** 环偏下但没到阈值(cy=0.55)：不给硬裁决，交回投票（避免误伤环偏低的 9） */
+    @Test
+    public void midRingGivesNoVerdict() {
+        GlyphShape.Glyph g = glyph(1, 0.19, 0.50, 0.55, 0.44, 9, 0.82f, 0.30f, 6);
+        assertEquals(-1, GlyphShape.ringVerdict69(g));
+    }
+
+    /** 居中大环(cy=0.50, ratio=0.24)是 0，不能被环位裁决成 6/9 */
+    @Test
+    public void centeredBigRingGivesNoVerdict() {
+        GlyphShape.Glyph g = glyph(1, 0.24, 0.50, 0.50, 0.45, 9, 0.75f, 0.12f, 3);
+        assertEquals(-1, GlyphShape.ringVerdict69(g));
+    }
+
+    /** 没有环 / 假光晕环(ratio<0.10)：证据不足，不给硬裁决 */
+    @Test
+    public void noRingOrFakeHaloGivesNoVerdict() {
+        assertEquals(-1, GlyphShape.ringVerdict69(glyph(0, 0.30, 0.50, 0.70, 0.44, 9, 0.80f, 0.20f, 6)));
+        assertEquals(-1, GlyphShape.ringVerdict69(glyph(1, 0.05, 0.50, 0.70, 0.15, 9, 0.80f, 0.20f, 6)));
+    }
 }

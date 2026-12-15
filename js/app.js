@@ -677,7 +677,7 @@
 
   function nativePushTimeline(type, text, detail) {
     nativeDiag.timeline.unshift({ type: type, text: text, detail: detail || '', time: Date.now() });
-    if (nativeDiag.timeline.length > 12) nativeDiag.timeline.length = 12;
+    if (nativeDiag.timeline.length > 2) nativeDiag.timeline.length = 2;
   }
 
   /* 抓帧实拍：蓝、红两个选区每帧各一张，左右并排显示 */
@@ -742,8 +742,9 @@
     pill.classList.toggle('running', running);
     $('statusText').textContent = running ? '采集中' : '未采集';
     $('btnStart').disabled = running;
+    $('btnStart').classList.toggle('is-running', running);
     $('btnStop').disabled = !running;
-    $('btnStart').title = Capture.hasRegion() ? '按选区链路采集' : '未选区，使用模拟数据';
+    $('btnStart').title = running ? '采集中' : (Capture.hasRegion() ? '按选区链路采集' : '未选区，使用模拟数据');
     $('headerSub').textContent = running
       ? (isNativeMode ? '采集中 · 系统选区识别' : (Capture.hasRegion() ? '采集中 · 选区识别' : '采集中 · 屏幕采集'))
       : '历史统计 · 趋势追踪';

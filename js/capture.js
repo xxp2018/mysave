@@ -282,7 +282,7 @@
   }
   function pushTimeline(type, text, detail) {
     diagnostics.timeline.unshift({ type: type, text: text, detail: detail || '', time: now() });
-    if (diagnostics.timeline.length > 12) diagnostics.timeline.length = 12;
+    if (diagnostics.timeline.length > 2) diagnostics.timeline.length = 2;
   }
   function getDiagnostics() {
     return {
