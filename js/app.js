@@ -711,7 +711,7 @@
       onEvent: function (type, text, detail) {
         nativeDiag.running = Native.isCapturing();
         if (type === 'frame') nativeDiag.frames++;
-        else if (type === 'skip') { nativeDiag.frames++; nativeDiag.skipped++; nativePushTimeline('skip', text, detail); }
+        else if (type === 'skip') { nativeDiag.frames++; nativeDiag.skipped++; } // 无变化只计数，不写逐帧判定记录
         else if (type === 'fail') { nativeDiag.frames++; nativeDiag.failed++; nativePushTimeline('fail', text, detail); }
         else if (type === 'ok') { nativeDiag.frames++; nativeDiag.recognized++; nativeDiag.baselineReady = true; nativeDiag.baselineHash = '基准已建立'; nativePushTimeline('ok', text, detail); }
         nativeDiag.intervalMs = (parseInt(Store.state.settings.captureInterval, 10) || 10) * 1000;

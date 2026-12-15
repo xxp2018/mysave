@@ -312,9 +312,8 @@
 
     var det = detectChange(img);
     if (!det.changed) {
-      // 画面无变化：跳过，不调 OCR、不更新基准、不存数据
+      // 画面无变化：跳过，不调 OCR、不更新基准、不存数据、不写逐帧判定记录
       diagnostics.skipped++;
-      pushTimeline('skip', '画面无变化 · 跳过', det.detail);
       emitEvent();
       log('画面无变化（' + det.detail + '），跳过识别');
       return;
