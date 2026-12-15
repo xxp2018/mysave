@@ -874,5 +874,5 @@
     }
   },
   "note": "特征口径：过滤 result 非 redBig/blueBig 后在过滤序列上算 lag/rolling，NaN 填 0；size 预测过滤序列的下一 redBig/blueBig 方向，u6/单双 预测原始序列下一期。",
-  "trainedAt": "2026-12-15T16:54:21.705696+08:00"
+  "trainedAt": "2026-12-15T17:42:11.396315+08:00"
 }
