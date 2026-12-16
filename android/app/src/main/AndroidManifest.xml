@@ -23,6 +23,25 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
 
+            <!-- 从微信/QQ/文件管理「用其他应用打开 / 分享」直接导入 JSON 文件：
+                 走来源 App 的临时 URI 授权，不受 Android/data 受保护目录限制 -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="application/json" />
+                <data android:mimeType="text/plain" />
+                <data android:mimeType="application/octet-stream" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" />
+                <data android:scheme="file" />
+                <data android:mimeType="application/json" />
+                <data android:mimeType="text/plain" />
+                <data android:mimeType="application/octet-stream" />
+            </intent-filter>
+
         </activity>
 
         <!-- 系统级选区界面：显示真实屏幕帧并框选数字区域 -->
@@ -49,6 +68,10 @@
         </provider>
     </application>
 
+    <!-- 导入模型/备份的应用内文件列表：直接按路径读取本机 JSON，绕开第三方文件选择器 -->
+    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="29" />
+
     <!-- Permissions -->
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- MediaProjection：用户授权的屏幕采集，用于读取本机的真实屏幕帧 -->
@@ -61,4 +84,6 @@
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- 选区倒计时浮层：切到目标软件后在本应用之上显示 6 秒倒数（需用户在系统设置里手动开启） -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <!-- 应用内更新：下载更新包后调起系统安装界面（Android 8+ 需用户在系统设置里授权） -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 </manifest>

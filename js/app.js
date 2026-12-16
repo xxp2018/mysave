@@ -53,7 +53,7 @@
   };
   global.Rules = Rules;
 
-  /* ---------------- 渲染：监测页 ---------------- */
+  /* ---------------- 渲染：首页（监测页） ---------------- */
   /** 渲染单排期次（左蓝右红） */
   function renderIssueRow(rec, idx, prefix) {
     if (!rec) {
@@ -209,6 +209,8 @@
                               : Predict.accuracy(state);
     $('forecastAcc').textContent = (acc.rate * 100).toFixed(1) + '%';
     $('forecastAccCount').textContent = '命中 ' + acc.correct + ' / ' + acc.total + ' 期';
+    var accBar = $('forecastAccBar');
+    if (accBar) accBar.style.width = Math.max(0, Math.min(100, acc.rate * 100)).toFixed(1) + '%';
 
     var hist = (pv && pv.history) || [];
     $('forecastHistory').innerHTML = hist.length
@@ -268,8 +270,10 @@
     ['blue', 'red'].forEach(function (side) {
       var box = $('size' + (side === 'blue' ? 'Blue' : 'Red'));
       if (!box) return;
+      // 胜出方（预测倾向）高亮放大，另一方弱化，形成一眼可读的主次对决
+      if (box.classList) box.classList.toggle('win', side === f.pick);
       var p = Math.max(0, Math.min(100, (sp[side] || 0) * 100));
-      var b = box.querySelector('.ps-top b');
+      var b = box.querySelector('.duel-pct b');
       if (b) b.textContent = p.toFixed(1) + '%';
       var bar = box.querySelector('.ps-bar i');
       if (bar) bar.style.width = Math.max(2, p) + '%';
@@ -779,13 +783,19 @@
   function switchView(name) {
     document.querySelectorAll('.view').forEach(function (v) { v.classList.remove('active'); });
     $('view-' + name).classList.add('active');
+    // 关于页是「我的」的子页：底部导航仍高亮「我的」
+    var navName = (name === 'about' || name === 'about-features' || name === 'about-changelog')
+      ? 'settings' : name;
     document.querySelectorAll('.nav-item').forEach(function (b) {
-      b.classList.toggle('active', b.dataset.view === name);
+      b.classList.toggle('active', b.dataset.view === navName);
     });
     if (name === 'history') renderHistory();
     if (name === 'rules') { renderRules(); renderMining(); renderPatterns(); }
     if (name === 'settings') renderSettings();
+    if (name === 'about') renderAbout();
+    if (name === 'about-changelog') renderChangelog();
     if (name === 'monitor') Chart.draw(Store.state.records);
+    try { window.scrollTo(0, 0); } catch (e) {}
   }
 
   /* ---------------- 选区交互 ---------------- */
@@ -1016,6 +1026,24 @@
       b.addEventListener('click', function () { switchView(b.dataset.view); });
     });
 
+    // 我的 → 关于预测系统 → 功能介绍 / 版本更新记录 / 检查更新
+    if ($('btnAbout')) $('btnAbout').addEventListener('click', function () { switchView('about'); });
+    if ($('btnAboutBack')) $('btnAboutBack').addEventListener('click', function () { switchView('settings'); });
+    if ($('btnFeatures')) $('btnFeatures').addEventListener('click', function () { switchView('about-features'); });
+    if ($('btnFeaturesBack')) $('btnFeaturesBack').addEventListener('click', function () { switchView('about'); });
+    if ($('btnChangelog')) $('btnChangelog').addEventListener('click', function () { switchView('about-changelog'); });
+    if ($('btnChangelogBack')) $('btnChangelogBack').addEventListener('click', function () { switchView('about'); });
+    if ($('btnCheckUpdate')) $('btnCheckUpdate').addEventListener('click', checkUpdate);
+    // 发现新版本弹窗
+    if ($('btnUpdateLater')) $('btnUpdateLater').addEventListener('click', closeUpdateDialog);
+    if ($('btnUpdateClose')) $('btnUpdateClose').addEventListener('click', closeUpdateDialog);
+    if ($('btnUpdateNow')) $('btnUpdateNow').addEventListener('click', startUpdateDownload);
+    if ($('updateOverlay')) {
+      $('updateOverlay').addEventListener('click', function (e) {
+        if (e.target === this) closeUpdateDialog();
+      });
+    }
+
     // 算力预测 / AI预测 切换
     document.querySelectorAll('#forecastTabs .ftab').forEach(function (b) {
       b.addEventListener('click', function () {
@@ -1025,6 +1053,9 @@
         renderProbAndPrediction();
       });
     });
+
+    // 本机文件选择弹层（导入模型 / 备份兜底）
+    bindFilePickModal();
 
     // AI 模型导入 / 导出 / 恢复
     if ($('btnImportModel')) $('btnImportModel').addEventListener('click', importAIModel);
@@ -1131,6 +1162,7 @@
       toast('历史数据已清空');
     });
     $('btnExport').addEventListener('click', exportBackup);
+    $('btnExportToday').addEventListener('click', exportToday);
     $('btnImport').addEventListener('click', importBackup);
 
     // 规则
@@ -1259,9 +1291,425 @@
     });
   }
 
-  /** 导入：支持本 App 的 JSON 备份；也兼容旧的 CSV（取蓝/红两列） */
-  function importBackup() {
+  /** 导出当天数据：只取本地时间今天（00:00–24:00）采集的记录 */
+  function exportToday() {
+    var state = Store.state;
+    if (!state.records.length) { toast('暂无数据可导出'); return; }
+    var d = new Date();
+    var start = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+    var end = start + 24 * 3600 * 1000;
+    var todays = state.records.filter(function (r) {
+      var t = r && r.time;
+      return typeof t === 'number' && t >= start && t < end;
+    });
+    if (!todays.length) { toast('今天还没有采集到数据'); return; }
+    var dateStr = d.getFullYear() + '-' +
+      String(d.getMonth() + 1).padStart(2, '0') + '-' +
+      String(d.getDate()).padStart(2, '0');
+    var backup = {
+      app: '预测系统',
+      version: 1,
+      scope: 'today',
+      date: dateStr,
+      exportedAt: new Date().toISOString(),
+      records: todays
+    };
+    var text = JSON.stringify(backup, null, 2);
+    var name = '预测系统当天数据_' + dateStr + '.json';
+    toast('正在打开保存界面…', 2000);
+    Native.exportFile(text, name, 'application/json').then(function () {
+      Store.log('已导出当天数据 ' + todays.length + ' 条记录（' + dateStr + '）');
+      toast('已导出当天 ' + todays.length + ' 条记录', 2500);
+    }).catch(function (err) {
+      var msg = (err && err.message) || String(err);
+      if (msg.indexOf('取消') < 0) toast('导出失败：' + msg);
+    });
+  }
+
+  /* ---------------- 关于预测系统 ---------------- */
+  var APP_VERSION = '1.27';
+  /** 版本更新记录（最新的在最前）。date 用于展示，desc 为该版改动摘要。 */
+  var CHANGELOG = [
+    { ver: '1.27', date: '2026-12-16', tag: '当前版本', desc: '新增每天首次打开自动检查更新：发现新版本弹窗提示更新说明，可直接下载安装；预测准确率命中记录与下方说明文字放大，窄屏可自动换行。' },
+    { ver: '1.26', date: '2026-12-16', desc: '大小预测卡片排版修复：蓝大/红大改为标签与大数字分两行，窄屏/悬浮窗下不再溢出卡片；补齐蓝红进度条填充色，进度长度正常显示。' },
+    { ver: '1.25', date: '2026-12-16', desc: '修复导入模型包/备份时「选完文件没有任何反应」：原生分块读取把 JS 传入的偏移量解析成 0，导致反复读取第一块、永远读不完且不报错；已修正偏移解析并加入进度校验防死循环。' },
+    { ver: '1.24', date: '2026-12-16', desc: '修复微信/QQ 收到的模型包仍读取失败：根因是聊天文件存放在 Android/data 受保护目录，Android 11+ 禁止其他应用直读；新增「用其他应用打开/分享到预测系统」直接导入通道，模型包改为分块传输避免大文件卡桥，并在文件列表中给出明确指引。' },
+    { ver: '1.23', date: '2026-12-16', desc: '「关于预测系统」版本号上方的图标改为本系统财神应用图标，并优化圆角与阴影显示。' },
+    { ver: '1.22', date: '2026-12-16', desc: '修复导入模型包/备份仍报「无法读取所选文件」：新增应用内本机文件列表直接读取（绕开微信/QQ/网盘等第三方文件选择器），并扩展原生读取通道与错误诊断。' },
+    { ver: '1.21', date: '2026-12-16', desc: '预测模块展示顺序调整为：终极6预测 → 单双预测 → 大小预测 → 预测准确率；预测准确率与下方预测命中记录合并为同一张卡，一眼可见命中情况。' },
+    { ver: '1.20', date: '2026-12-16', desc: '底部导航「监测」改为「首页」（图标换房子）；大小预测（蓝大/红大）提升为焦点对决卡，突出倾向方，预测准确率加进度条仪表展示。' },
+    { ver: '1.19', date: '2026-12-16', desc: '历史明细新增「导出当天数据」；底部「设置」改为「我的」，新增「关于预测系统」（功能介绍、版本更新记录、检查更新与应用内下载安装）。' },
+    { ver: '1.18', date: '2026-12-15', desc: '修复蓝 6 被误识别成 9（改用闭合环位置做 6/9 硬裁决）；采集中开始按钮高亮并切换运行中图标；抓帧识别记录只展示最新两行。' },
+    { ver: '1.17', date: '2026-12-15', desc: '需复核 / 本帧未写入的帧不再进入逐帧判定记录，只保留识别成功并保存的记录。' },
+    { ver: '1.16', date: '2026-12-15', desc: '画面无变化的帧不再进入逐帧判定记录，只累加「无变化跳过」计数。' },
+    { ver: '1.15', date: '2026-12-15', desc: '修复「AI 模型尚未就绪」警告条加载完成后不消失；修复设置页大小模型样本数显示 0。' },
+    { ver: '1.14', date: '2026-12-15', desc: 'AI 预测 tab 界面优化：隐藏重复的方法明细卡；高频数字两个 tab 都恢复显示；「已加载」徽章不再换行。' },
+    { ver: '1.13', date: '2026-12-15', desc: '新增内置 XGBoost AI 预测：4 个模型离线推理，首页可切换「算力预测 / AI 预测」，设置页可导入、导出、恢复模型。' },
+    { ver: '1.12', date: '2026-12-15', desc: '修复蓝 0 偶发识别成 9；修复画面未变却重复识别保存。' },
+    { ver: '1.11', date: '2026-12-14', desc: '修复选区倒计时第 1 秒闪退；采集中点选区不再闪退。' }
+  ];
+  /**
+   * 远程版本清单地址（阿里云 OSS）。留空时「检查更新」只做本地版本比对并提示。
+   * 需要的资料：OSS 上 latest.json 的可访问 URL；JSON 形如
+   *   { "version": "1.19", "versionCode": 119, "date": "2026-12-20",
+   *     "url": "https://<bucket>.<region>.aliyuncs.com/xxx.apk",
+   *     "notes": "改动说明", "force": false }
+   */
+  var UPDATE_MANIFEST_URL = 'https://oss-pai-oe5b7fk6rsf79npi2j-cn-shanghai.oss-cn-shanghai.aliyuncs.com/mysoft/latest.json';
+
+  function renderAbout() {
+    var v = 'v' + APP_VERSION;
+    if ($('aboutVersion')) $('aboutVersion').textContent = v;
+    if ($('aboutVer')) $('aboutVer').textContent = v;
+  }
+
+  function renderChangelog() {
+    var box = $('changelogList');
+    if (!box) return;
+    box.innerHTML = CHANGELOG.map(function (c, i) {
+      return '<div class="cl-item">' +
+        '<div class="cl-head"><span class="cl-ver' + (i === 0 ? ' latest' : '') + '">v' + escapeHtml(c.ver) + '</span>' +
+        (c.tag ? '<span class="cl-tag">' + escapeHtml(c.tag) + '</span>' : '') +
+        '<span class="cl-date">' + escapeHtml(c.date) + '</span></div>' +
+        '<div class="cl-desc">' + escapeHtml(c.desc) + '</div>' +
+        '</div>';
+    }).join('');
+  }
+
+  function cmpVersion(a, b) {
+    var pa = String(a).split('.'), pb = String(b).split('.');
+    for (var i = 0; i < Math.max(pa.length, pb.length); i++) {
+      var x = parseInt(pa[i], 10) || 0, y = parseInt(pb[i], 10) || 0;
+      if (x !== y) return x - y;
+    }
+    return 0;
+  }
+
+  /** 拉取远程版本清单（OSS 的 latest.json） */
+  function fetchUpdateManifest() {
+    if (!UPDATE_MANIFEST_URL) return Promise.reject(new Error('未配置更新清单'));
+    return fetch(UPDATE_MANIFEST_URL, { cache: 'no-store' }).then(function (r) {
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      return r.json();
+    }).then(function (m) {
+      if (!m || !m.version) throw new Error('清单格式不正确');
+      return m;
+    });
+  }
+
+  var updateCtx = { manifest: null, downloading: false };
+
+  function setUpdateLabel(text) {
+    var label = $('updateState');
+    if (label) label.textContent = text;
+  }
+
+  /** 弹出「发现新版本」更新弹窗；后续下载安装由弹窗里的「立即更新」触发 */
+  function showUpdateDialog(m) {
+    if (!m) return;
+    updateCtx.manifest = m;
+    updateCtx.downloading = false;
+    if ($('updateTitle')) $('updateTitle').textContent = '发现新版本 v' + m.version;
+    if ($('updateSub')) {
+      $('updateSub').textContent = '当前版本 v' + APP_VERSION + (m.date ? ' · 更新日期 ' + m.date : '');
+    }
+    if ($('updateNotes')) {
+      $('updateNotes').textContent = m.notes || '本次更新包含功能优化与问题修复，建议升级到最新版本。';
+    }
+    if ($('updateProgress')) $('updateProgress').hidden = true;
+    if ($('updateProgressBar')) $('updateProgressBar').style.width = '0%';
+    var now = $('btnUpdateNow'), later = $('btnUpdateLater'), close = $('btnUpdateClose');
+    if (now) { now.disabled = false; now.textContent = '立即更新'; }
+    if (later) { later.disabled = false; later.textContent = '暂不更新'; }
+    if (close) close.disabled = false;
+    setUpdateLabel('发现新版本 v' + m.version);
+    var ov = $('updateOverlay');
+    if (ov) ov.hidden = false;
+  }
+
+  function closeUpdateDialog() {
+    if (updateCtx.downloading) return;
+    var ov = $('updateOverlay');
+    if (ov) ov.hidden = true;
+  }
+
+  /** 弹窗内「立即更新」：下载更新包并调起系统安装，失败可重试 */
+  function startUpdateDownload() {
+    var m = updateCtx.manifest;
+    if (updateCtx.downloading || !m) return;
+    if (!m.url) { toast('清单里没有下载地址', 3000); return; }
+    updateCtx.downloading = true;
+    var now = $('btnUpdateNow'), later = $('btnUpdateLater'), close = $('btnUpdateClose');
+    var prog = $('updateProgress'), bar = $('updateProgressBar');
+    if (now) { now.disabled = true; now.textContent = '准备下载…'; }
+    if (later) later.disabled = true;
+    if (close) close.disabled = true;
+    if (prog) prog.hidden = false;
+    if (bar) bar.style.width = '0%';
+    setUpdateLabel('准备下载…');
+    var fileName = '预测系统-v' + m.version + '.apk';
+    NativeCapture.downloadAndInstall(m.url, fileName, function (pct) {
+      var p = Math.max(0, Math.min(100, pct || 0));
+      if (bar) bar.style.width = p + '%';
+      if (now) now.textContent = '下载中 ' + p + '%';
+      setUpdateLabel('下载中 ' + p + '%');
+    }).then(function (r) {
+      updateCtx.downloading = false;
+      if (r && r.fallback) {
+        setUpdateLabel('已打开下载链接');
+        closeUpdateDialog();
+        return;
+      }
+      setUpdateLabel('下载完成，请在系统界面确认安装');
+      toast('下载完成，请在系统安装界面确认', 3200);
+      closeUpdateDialog();
+    }).catch(function (err) {
+      updateCtx.downloading = false;
+      var em = (err && (err.message || err.errorMessage)) || String(err);
+      if (now) { now.disabled = false; now.textContent = '重试下载'; }
+      if (later) { later.disabled = false; later.textContent = '暂不更新'; }
+      if (close) close.disabled = false;
+      if (prog) prog.hidden = true;
+      setUpdateLabel('更新失败，点击重试');
+      toast('更新失败：' + em, 4200);
+    });
+  }
+
+  /** 检查更新（关于页手动入口）：配置清单后拉取比对版本，有新版则弹窗提示 */
+  function checkUpdate() {
+    if (!UPDATE_MANIFEST_URL) {
+      setUpdateLabel('已是最新版本');
+      toast('当前已是最新版本 v' + APP_VERSION);
+      return;
+    }
+    setUpdateLabel('检查中…');
+    fetchUpdateManifest().then(function (m) {
+      if (cmpVersion(m.version, APP_VERSION) <= 0) {
+        setUpdateLabel('已是最新版本');
+        toast('当前已是最新版本 v' + APP_VERSION);
+        return;
+      }
+      setUpdateLabel('发现新版本 v' + m.version);
+      if (!m.url) {
+        toast('发现新版本 v' + m.version + '，但清单里没有下载地址', 3200);
+        return;
+      }
+      showUpdateDialog(m);
+    }).catch(function (err) {
+      setUpdateLabel('检查失败，点击重试');
+      toast('检查更新失败：' + ((err && err.message) || err));
+    });
+  }
+
+  var UPDATE_LAST_AUTO_KEY = 'datamonitor.updateAutoCheckDate';
+  var autoUpdateChecking = false;
+
+  function todayDateKey() {
+    var d = new Date();
+    function p(n) { return n < 10 ? '0' + n : '' + n; }
+    return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate());
+  }
+
+  /**
+   * 每天第一次打开 App（或当天首次回到前台）自动检查更新：
+   * 静默拉取清单，有新版本则弹窗提示；无新版或网络失败都不打扰用户。
+   * 当天已检查成功则记入 localStorage，之后不再重复请求/弹窗。
+   */
+  function autoCheckUpdateDaily() {
+    if (autoUpdateChecking) return;
+    var today = todayDateKey();
+    try {
+      if (localStorage.getItem(UPDATE_LAST_AUTO_KEY) === today) return;
+    } catch (e) {}
+    autoUpdateChecking = true;
+    fetchUpdateManifest().then(function (m) {
+      autoUpdateChecking = false;
+      try { localStorage.setItem(UPDATE_LAST_AUTO_KEY, today); } catch (e) {}
+      if (cmpVersion(m.version, APP_VERSION) <= 0) return;
+      if (!m.url) return;
+      var ov = $('updateOverlay');
+      if (ov && !ov.hidden) return;
+      showUpdateDialog(m);
+    }).catch(function () {
+      // 网络不可用等异常不记录日期，下次打开仍会尝试
+      autoUpdateChecking = false;
+    });
+  }
+
+  /* ---------------- 本机文件选择弹层（导入兜底，不依赖第三方文件选择器） ---------------- */
+  var _fp = { accept: '.json', files: [] };
+  var _fpOpts = null;
+
+  function _fpSize(n) {
+    n = +n || 0;
+    if (n < 1024) return n + ' B';
+    if (n < 1024 * 1024) return (n / 1024).toFixed(1) + ' KB';
+    return (n / 1024 / 1024).toFixed(2) + ' MB';
+  }
+
+  function _fpTime(ms) {
+    var d = new Date(+ms || Date.now());
+    function p(x) { return x < 10 ? '0' + x : '' + x; }
+    return (d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
+  }
+
+  function filePickClose() {
+    var o = $('filePickOverlay');
+    if (o) o.hidden = true;
+    _fpOpts = null;
+  }
+
+  function filePickRefresh() {
+    var list = $('filePickList');
+    if (!list) return;
+    list.innerHTML = '<div class="file-pick-empty">正在扫描本机文件…</div>';
+    Native.listStorageFiles(_fp.accept).then(function (r) {
+      var files = (r && r.files) || [];
+      _fp.files = files;
+      if (!files.length) {
+        list.innerHTML = '<div class="file-pick-empty">没有找到可导入的文件。<br><br>微信/QQ 聊天里的文件在系统保护目录，这里看不到：<br>请在微信/QQ 打开该文件 → 右上角「…」→「用其他应用打开」→ 选「预测系统」；<br>或先「保存到手机」，再点「刷新」。</div>';
+        return;
+      }
+      list.innerHTML = files.map(function (f, i) {
+        return '<button type="button" class="file-pick-item" data-idx="' + i + '">' +
+          '<span class="fp-info"><span class="file-pick-name">' + escapeHtml(f.name) + '</span>' +
+          '<span class="file-pick-meta">' + _fpSize(f.size) + ' · ' + _fpTime(f.mtime) +
+          (f.source ? ' · ' + escapeHtml(f.source) : '') + '</span></span>' +
+          '<i class="cell-arrow"></i></button>';
+      }).join('');
+    }).catch(function (err) {
+      var msg = (err && err.message) || String(err);
+      if (msg.indexOf('NEED_ALL_FILES') >= 0) {
+        list.innerHTML = '<div class="file-pick-empty">尚未获得「所有文件访问」权限。<br>请点「刷新」重新授权，或改用「系统文件选择」。</div>';
+      } else {
+        list.innerHTML = '<div class="file-pick-empty">扫描失败：' + escapeHtml(msg) + '</div>';
+      }
+    });
+  }
+
+  function filePickOpenFor(opts) {
+    _fpOpts = opts;
+    _fp.accept = opts.accept || '.json';
+    if ($('filePickTitle')) $('filePickTitle').textContent = opts.title || '选择本机文件';
+    if ($('filePickHint')) $('filePickHint').textContent = opts.hint || '';
+    var o = $('filePickOverlay');
+    if (!o) return;
+    o.hidden = false;
+    filePickRefresh();
+  }
+
+  /** 监听用户从系统「所有文件访问」设置页返回，一旦授权成功就自动打开文件列表 */
+  function watchAllFilesReturn(opts) {
+    var done = false;
+    function check() {
+      if (done) return;
+      if (document.visibilityState && document.visibilityState !== 'visible') return;
+      done = true;
+      document.removeEventListener('visibilitychange', check);
+      window.removeEventListener('focus', check);
+      setTimeout(function () {
+        Native.hasAllFilesAccess().then(function (r) {
+          if (r && r.granted) filePickOpenFor(opts);
+          else toast('尚未开启「所有文件访问」权限，可到系统设置中开启后重试', 3200);
+        });
+      }, 350);
+    }
+    document.addEventListener('visibilitychange', check);
+    window.addEventListener('focus', check);
+  }
+
+  /** 进入应用内文件列表；未授权时引导开启「所有文件访问」 */
+  function enterLocalFilePick(opts) {
+    Native.hasAllFilesAccess().then(function (r) {
+      if (r && r.granted) { filePickOpenFor(opts); return; }
+      var ok = confirm('直接读取本机文件需要开启「所有文件访问」权限。\n\n点「确定」前往系统设置，为「预测系统」打开该开关；返回后会自动列出本机文件。');
+      if (!ok) return;
+      watchAllFilesReturn(opts);
+      Native.requestAllFilesAccess().catch(function (e) {
+        toast('无法打开系统设置：' + ((e && e.message) || e), 3200);
+      });
+    }).catch(function () {
+      trySystemPicker(opts);
+    });
+  }
+
+  /** 系统文件选择器：失败且是「读不到流」时，自动改用应用内文件列表 */
+  function trySystemPicker(opts) {
     Native.importFile().then(function (r) {
+      filePickClose();
+      if (opts && opts.onPicked) opts.onPicked(r);
+    }).catch(function (err) {
+      var msg = (err && err.message) || String(err);
+      if (msg.indexOf('取消') >= 0) return;
+      if (msg.indexOf('PROTECTED_DIR::') === 0 || (msg.indexOf('UNREADABLE::') === 0 && msg.indexOf('protected=1') >= 0)) {
+        console.warn('[import] 受保护目录（微信/QQ）文件无法直读：', msg);
+        Store.log('所选文件位于受保护目录（Android/data），引导改用分享导入或保存到手机');
+        filePickClose();
+        showProtectedDirHelp();
+        enterLocalFilePick(opts);
+        return;
+      }
+      if (msg.indexOf('UNREADABLE::') === 0) {
+        var parts = msg.split('::');
+        var src = parts[1] || '未知来源';
+        var diag = parts.slice(2).join('::').slice(0, 100);
+        console.warn('[import] 系统选择器读取失败：', msg);
+        Store.log('系统文件选择器读不到（' + src + (diag ? '：' + diag : '') + '），改用本机文件列表');
+        filePickClose();
+        enterLocalFilePick(opts);
+        return;
+      }
+      toast('导入失败：' + msg, 3500);
+    });
+  }
+
+  /** 统一入口：已授权所有文件访问 → 应用内文件列表；否则先走系统选择器，读不到再兜底 */
+  function pickTextFile(opts) {
+    if (!Native.importFile) { toast('当前环境不支持文件导入'); return; }
+    if (!Native.isNative) { trySystemPicker(opts); return; }
+    Native.hasAllFilesAccess().then(function (r) {
+      if (r && r.granted) { filePickOpenFor(opts); return; }
+      trySystemPicker(opts);
+    }).catch(function () { trySystemPicker(opts); });
+  }
+
+  function bindFilePickModal() {
+    if ($('btnFilePickClose')) $('btnFilePickClose').addEventListener('click', filePickClose);
+    var overlay = $('filePickOverlay');
+    if (overlay) overlay.addEventListener('click', function (e) { if (e.target === overlay) filePickClose(); });
+    if ($('btnFilePickRefresh')) $('btnFilePickRefresh').addEventListener('click', function () {
+      if (!_fpOpts) return;
+      Native.hasAllFilesAccess().then(function (r) {
+        if (r && r.granted) filePickRefresh();
+        else enterLocalFilePick(_fpOpts);
+      });
+    });
+    if ($('btnFilePickSystem')) $('btnFilePickSystem').addEventListener('click', function () {
+      var opts = _fpOpts;
+      filePickClose();
+      if (opts) trySystemPicker(opts);
+    });
+    var list = $('filePickList');
+    if (list) list.addEventListener('click', function (e) {
+      var btn = e.target && e.target.closest ? e.target.closest('.file-pick-item') : null;
+      if (!btn) return;
+      var f = _fp.files[+btn.getAttribute('data-idx')];
+      var opts = _fpOpts;
+      if (!f || !opts || !opts.onPicked) return;
+      btn.disabled = true;
+      Native.readStorageFile(f.path).then(function (r) {
+        var cb = opts.onPicked;
+        filePickClose();
+        cb(r);
+      }).catch(function (err) {
+        btn.disabled = false;
+        toast('读取失败：' + ((err && err.message) || err), 3500);
+      });
+    });
+  }
+
+  /** 处理备份文件内容：支持本 App 的 JSON 备份；也兼容旧的 CSV（取蓝/红两列） */
+  function applyBackupResult(r) {
       var text = r && r.content;
       if (!text) { toast('文件内容为空'); return; }
       var added = 0, mode = '';
@@ -1324,9 +1772,61 @@
       Store.log('导入' + mode + ' ' + added + ' 条记录');
       renderAll(); renderHistory(); renderSettings(); restoreRegions();
       toast('已导入 ' + added + ' 条记录', 2500);
+  }
+
+  /** 导入备份：应用内文件列表 / 系统选择器 / 外部分享（统一结果处理走 applyBackupResult） */
+  function importBackup() {
+    pickTextFile({
+      accept: '.json,.csv,.txt',
+      title: '选择备份文件',
+      hint: FILE_PICK_HINT,
+      onPicked: applyBackupResult
+    });
+  }
+
+  /* ---------------- 受保护目录（微信/QQ 文件）与外部分享导入 ---------------- */
+
+  var FILE_PICK_HINT = '列表只显示「下载 / 文档 / 微信保存」等公开目录里的文件。微信/QQ 聊天里的文件在系统保护目录，列表看不到：请在该 App 里点右上角「…」→「用其他应用打开 / 分享」→ 选「预测系统」。';
+
+  function showProtectedDirHelp() {
+    alert('这个文件保存在微信/QQ 的系统保护目录（Android/data），Android 11 起禁止其他应用直接读取，所以选择器和文件列表都读不到。\n\n请用下面任一方式：\n\n① 在微信/QQ 里打开该文件 → 右上角「…」→「用其他应用打开」→ 选择「预测系统」，会自动识别并导入；\n\n② 在微信/QQ 里点「保存到手机」，然后回到这里点「刷新」，从「下载」目录里选它。');
+  }
+
+  /** 处理外部 App 分享/打开进来的文件（模型包自动询问导入，备份走备份流程） */
+  function handleSharedFile() {
+    if (!Native || !Native.acceptSharedFile) return;
+    Native.acceptSharedFile().then(function (r) {
+      if (!r || !r.content) return;
+      var text = r.content.replace(/^\uFEFF/, '');
+      var obj;
+      try { obj = JSON.parse(text); }
+      catch (e) { toast('收到的文件不是有效的 JSON', 3000); return; }
+      if (obj && obj.meta && obj.meta.feature_cols && obj.models && obj.models.size) {
+        if (!confirm('检测到 AI 模型包「' + (r.name || '文件') + '」（' + _fpSize(r.size || text.length) + '），是否立即导入？')) return;
+        try {
+          var names = AIPredict.importBundle(text);
+          Store.log('通过分享导入 AI 模型包：' + names);
+          toast('已导入模型：' + names + '，正在重载…');
+          setTimeout(function () { location.reload(); }, 500);
+        } catch (e) { toast('导入失败：' + ((e && e.message) || String(e)), 3500); }
+        return;
+      }
+      if (obj && Array.isArray(obj.records)) {
+        applyBackupResult({ content: text, name: r.name });
+        return;
+      }
+      toast('收到的文件既不是 AI 模型包，也不是数据备份', 3200);
     }).catch(function (err) {
       var msg = (err && err.message) || String(err);
-      if (msg.indexOf('取消') < 0) toast('导入失败：' + msg);
+      console.warn('[shared]', msg);
+      if (msg.indexOf('PROTECTED_DIR') >= 0 || msg.indexOf('protected=1') >= 0) { showProtectedDirHelp(); return; }
+      if (msg.indexOf('UNREADABLE') >= 0) {
+        Store.log('分享文件读取失败：' + msg);
+        toast('读取分享的文件失败：请在微信里重新「用其他应用打开 → 预测系统」，或先保存到手机', 3800);
+        return;
+      }
+      // 无待处理分享或桥接不支持时不打扰用户，仅记录日志
+      Store.log('分享导入未执行：' + msg);
     });
   }
 
@@ -1367,10 +1867,10 @@
     location.reload();
   }
 
-  /** 导入模型包 JSON（通过系统文件选择器） */
+  /** 导入模型包 JSON：优先应用内本机文件列表，未授权时先走系统选择器，读不到自动兜底 */
   function importAIModel() {
-    if (!AIPredict || !Native.importFile) { toast('当前环境不支持导入模型'); return; }
-    Native.importFile().then(function (r) {
+    if (!AIPredict) { toast('AI 模型模块不可用'); return; }
+    function applyModel(r) {
       var text = r && r.content;
       if (!text) { toast('文件内容为空'); return; }
       try {
@@ -1379,11 +1879,16 @@
         toast('已导入模型：' + names + '，正在重载…');
         setTimeout(function () { location.reload(); }, 400);
       } catch (e) {
-        toast('导入失败：' + ((e && e.message) || String(e)), 3500);
+        var emsg = (e && e.message) || String(e);
+        if (e && (e.name === 'QuotaExceededError' || emsg.indexOf('quota') >= 0)) emsg = '本机存储空间不足，模型包无法保存';
+        toast('导入失败：' + emsg, 3500);
       }
-    }).catch(function (err) {
-      var msg = (err && err.message) || String(err);
-      if (msg.indexOf('取消') < 0) toast('导入失败：' + msg);
+    }
+    pickTextFile({
+      accept: '.json',
+      title: '选择模型包文件',
+      hint: FILE_PICK_HINT,
+      onPicked: applyModel
     });
   }
 
@@ -1418,11 +1923,15 @@
     renderMining();
     renderPatterns();
     renderSettings();
+    renderAbout();
+    renderChangelog();
     renderStatus();
     renderCapture();
     renderForecastTabs((Store.state.settings.forecastTab === 'ai') ? 'ai' : 'calc');
     restoreRegions();   // 重启 App 后把上次蓝/红选区装回诊断镜像，「开始」可直接用
     Engine.setupAutoRefresh();
+    // 运行中从微信/QQ「用其他应用打开」分享进来
+    window.addEventListener('dm-shared-file', function () { setTimeout(handleSharedFile, 250); });
 
     // 异步加载内置 XGBoost 模型；就绪后重算 AI 预测并刷新面板
     if (AIPredict && AIPredict.init) {
@@ -1438,10 +1947,17 @@
         }
         if (!ok) renderAINotice();
         Store.log(ok ? 'AI(XGBoost) 模型加载完成' : ('AI 模型加载失败：' + AIPredict.lastError()));
+        setTimeout(handleSharedFile, 350);   // 冷启动来自分享时自动导入
       });
     } else {
       renderAIModelPanel();
+      setTimeout(handleSharedFile, 350);
     }
+    // 每天第一次打开 App 自动检查更新，有新版本弹窗提示（静默失败，不打扰启动）
+    setTimeout(autoCheckUpdateDaily, 700);
+    document.addEventListener('visibilitychange', function () {
+      if (!document.hidden) autoCheckUpdateDaily();
+    });
     // 监听系统主题变化
     if (window.matchMedia) {
       window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', function () {

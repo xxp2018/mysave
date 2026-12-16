@@ -225,7 +225,166 @@
         input.click();
       });
     }
-    return dataCall('importFile', {});
+    return dataCall('importFile', {}).then(resolveImportResult);
+  }
+
+  /**
+   * 取走外部 App「用其他应用打开 / 分享」过来的文件内容；没有待处理文件时 resolve(null)。
+   * 走来源 App 的临时 URI 授权，能读取微信/QQ 放在 Android/data 受保护目录里的文件。
+   */
+  function acceptSharedFile() {
+    if (!isNative) return Promise.resolve(null);
+    return dataCall('acceptSharedFile', {}).then(function (r) {
+      if (!r || r.none) return null;
+      return resolveImportResult(r);
+    });
+  }
+
+  /* ---------------- 大文件分块读取（避免 1MB 级模型包卡在 WebView 桥消息上） ---------------- */
+
+  function b64ToBytes(b64) {
+    var bin = atob(b64 || '');
+    var len = bin.length;
+    var out = new Uint8Array(len);
+    for (var i = 0; i < len; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  }
+
+  function bytesToText(bytes) {
+    if (typeof TextDecoder !== 'undefined') {
+      return new TextDecoder('utf-8').decode(bytes);
+    }
+    // 极老 WebView 降级：逐段 percent 解码
+    var s = '';
+    for (var i = 0; i < bytes.length; i++) s += '%' + ('0' + bytes[i].toString(16)).slice(-2);
+    try { return decodeURIComponent(s); } catch (e) { return s; }
+  }
+
+  /** 按 token 分块拉取原生缓存文件并还原为 UTF-8 文本 */
+  function readImportToken(token) {
+    return new Promise(function (resolve, reject) {
+      var parts = [];
+      var total = 0;
+      var offset = 0;
+      var CHUNK = 131072;
+      var MAX_TOTAL = 40 * 1024 * 1024;   // 与原生上限一致，防异常死循环
+      var MAX_ROUNDS = 400;
+      var rounds = 0;
+      function cleanup() { dataCall('releaseImport', { token: token }).catch(function () {}); }
+      function fail(msg) { cleanup(); reject(new Error(msg)); }
+      function step() {
+        if (++rounds > MAX_ROUNDS || total > MAX_TOTAL) { fail('读取异常：数据超出预期大小'); return; }
+        var askedOffset = offset;
+        dataCall('readChunk', { token: token, offset: askedOffset, limit: CHUNK }).then(function (c) {
+          var chunk = b64ToBytes(c && c.data ? c.data : '');
+          var nextOffset = c && typeof c.offset === 'number' ? c.offset : askedOffset + chunk.length;
+          if (!(c && c.eof) && nextOffset <= askedOffset) {
+            // 原生没有前进：绝不能原地再请求，否则会无限循环、界面卡死不报错
+            fail('读取中断：文件指针未前进（offset=' + askedOffset + '）');
+            return;
+          }
+          if (chunk.length) {
+            parts.push(chunk);
+            total += chunk.length;
+          }
+          offset = nextOffset;
+          if (c && c.eof) {
+            var all = new Uint8Array(total);
+            var pos = 0;
+            for (var i = 0; i < parts.length; i++) { all.set(parts[i], pos); pos += parts[i].length; }
+            cleanup();
+            resolve(bytesToText(all));
+          } else if (!chunk.length) {
+            fail('读取中断：文件块为空');
+          } else {
+            step();
+          }
+        }).catch(function (err) {
+          cleanup();
+          reject(err);
+        });
+      }
+      step();
+    });
+  }
+
+  /** 原生返回 {token,name,size} 时拉全量文本；兼容旧版直接返回 {content} */
+  function resolveImportResult(r) {
+    if (!r || !r.token) return Promise.resolve(r);
+    var name = r.name || '';
+    var size = r.size || 0;
+    return readImportToken(r.token).then(function (text) {
+      return { content: text, name: name, size: size };
+    });
+  }
+
+  /** 是否已获得「所有文件访问」权限（应用内文件列表导入用） */
+  function hasAllFilesAccess() {
+    if (!isNative) return Promise.resolve({ granted: false });
+    return dataCall('hasAllFilesAccess', {}).catch(function () { return { granted: false }; });
+  }
+
+  /** 打开系统「所有文件访问」设置页 */
+  function requestAllFilesAccess() {
+    if (!isNative) return Promise.resolve();
+    return dataCall('requestAllFilesAccess', {});
+  }
+
+  /** 列出本机公开目录里可导入的文件（默认 .json）；返回 {files:[{path,name,size,mtime,source}]} */
+  function listStorageFiles(accept) {
+    if (!isNative) return Promise.resolve({ files: [] });
+    return dataCall('listStorageFiles', { accept: accept || '.json' });
+  }
+
+  /** 按绝对路径直接读取文本文件（需「所有文件访问」权限）；内部自动分块拉取完整文本 */
+  function readStorageFile(path) {
+    if (!isNative) return Promise.reject(new Error('原生桥不可用'));
+    return dataCall('readStorageFile', { path: path }).then(resolveImportResult);
+  }
+
+  // ---- 应用内更新：下载更新包（ZIP 内 APK 或直接 APK）、解压并调起系统安装 ----
+  var UPDATER_PLUGIN = 'AppUpdater';
+
+  /**
+   * 下载并安装新版本。
+   * url：更新包地址；fileName：保存的 APK 文件名；onProgress(percent, received, total) 可选。
+   * 原生环境走 AppUpdater 插件；浏览器预览环境下退化为新窗口打开下载链接。
+   */
+  function downloadAndInstall(url, fileName, onProgress) {
+    if (!isNative || !C || typeof C.nativePromise !== 'function') {
+      try { if (typeof window.open === 'function') window.open(url, '_blank'); } catch (e) {}
+      return Promise.resolve({ ok: false, fallback: true });
+    }
+    var handle = null;
+    function cleanup() {
+      if (!handle) return;
+      try {
+        if (typeof handle.remove === 'function') handle.remove();
+        else if (typeof handle.then === 'function') handle.then(function (h) { if (h && h.remove) h.remove(); });
+      } catch (e) {}
+      handle = null;
+    }
+    if (typeof onProgress === 'function' && C && typeof C.addListener === 'function') {
+      try {
+        handle = C.addListener(UPDATER_PLUGIN, 'updateProgress', function (d) {
+          onProgress(
+            (d && d.percent) || 0,
+            (d && d.received) || 0,
+            (d && d.total) || 0
+          );
+        });
+      } catch (e) { handle = null; }
+    }
+    return C.nativePromise(UPDATER_PLUGIN, 'downloadAndInstall', {
+      url: url,
+      fileName: fileName || 'predict-update.apk'
+    }).then(function (r) {
+      cleanup();
+      return r;
+    }, function (err) {
+      cleanup();
+      throw err;
+    });
   }
 
   // ---- 选区倒计时浮层（SYSTEM_ALERT_WINDOW）----
@@ -250,6 +409,12 @@
     isNative: isNative,
     exportFile: exportFile,
     importFile: importFile,
+    hasAllFilesAccess: hasAllFilesAccess,
+    requestAllFilesAccess: requestAllFilesAccess,
+    listStorageFiles: listStorageFiles,
+    readStorageFile: readStorageFile,
+    acceptSharedFile: acceptSharedFile,
+    downloadAndInstall: downloadAndInstall,
     init: init,
     isReady: function () { return ready; },
     isCapturing: function () { return capturing; },

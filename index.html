@@ -49,7 +49,7 @@
 
 <!-- ============ 主内容区 ============ -->
 <main class="main">
-  <!-- ---- 监测页 ---- -->
+  <!-- ---- 首页（监测页） ---- -->
   <div class="view active" id="view-monitor">
     <!-- 上半屏：统计结果 -->
     <section class="panel stats-panel" id="statsPanel">
@@ -120,6 +120,7 @@
           <button type="button" class="ftab" data-ftab="ai">AI 预测 <span class="ftab-tag">XGBoost</span></button>
         </div>
         <div class="ai-notice" id="aiNotice" hidden></div>
+
         <!-- 终极6：醒目横幅；概率过半时红色闪动，命中时全屏庆祝 -->
         <div class="u6-box" id="u6Box">
           <div class="u6-main">
@@ -134,6 +135,7 @@
             <div class="u6-state" id="u6State">概率未过半</div>
           </div>
         </div>
+
         <!-- 蓝/红单双推测：与上方同一组六算法，作用在各自数值的奇偶序列上 -->
         <div class="parity-box" id="parityBox">
           <div class="parity-head">单双预测 <span class="parity-badge parity-badge-dyn">六算法</span></div>
@@ -154,31 +156,47 @@
             </div>
           </div>
         </div>
-        <div class="forecast-methods" id="forecastMethods"></div>
-        <!-- 红大/蓝大推测：换成与「单双预测」相同的双栏样式（不再重复显示同一个红大概率），
-             并移到预测准确率正上方 -->
-        <div class="parity-box size-box" id="sizeBox">
-          <div class="parity-head">大小预测 <span class="parity-badge parity-badge-dyn">六算法</span><span class="forecast-pick" id="forecastPick">红大</span></div>
-          <div class="parity-grid">
-            <div class="parity-side blue" id="sizeBlue">
-              <div class="ps-top"><span class="dot blue"></span>蓝大 <b>--</b></div>
+
+        <!-- 大小预测：蓝大 / 红大对决（主要关注之一） -->
+        <div class="duel-card" id="sizeBox">
+          <div class="duel-top">
+            <span class="duel-caption">大小预测 <span class="parity-badge parity-badge-dyn">六算法</span></span>
+            <span class="forecast-pick" id="forecastPick">红大</span>
+          </div>
+          <div class="duel-grid">
+            <div class="duel-side blue" id="sizeBlue">
+              <div class="duel-head"><span class="dot blue"></span>蓝大</div>
+              <div class="duel-pct"><b>--</b></div>
               <div class="ps-bar"><i class="bar-blue"></i></div>
               <div class="ps-pattern">--</div>
             </div>
-            <div class="parity-side red" id="sizeRed">
-              <div class="ps-top"><span class="dot red"></span>红大 <b>--</b></div>
+            <div class="duel-vs">VS</div>
+            <div class="duel-side red" id="sizeRed">
+              <div class="duel-head"><span class="dot red"></span>红大</div>
+              <div class="duel-pct"><b>--</b></div>
               <div class="ps-bar"><i class="bar-red"></i></div>
               <div class="ps-pattern">--</div>
             </div>
           </div>
         </div>
-        <div class="forecast-acc-row">
-          <span>预测准确率</span>
-          <b id="forecastAcc">0.0%</b>
-          <span class="forecast-acc-count" id="forecastAccCount">命中 0 / 0 期</span>
+
+        <!-- 预测准确率 + 预测命中记录：同属一个校验模块，视觉上合成一张卡 -->
+        <div class="acc-group" id="accGroup">
+          <div class="acc-card">
+            <div class="acc-head">
+              <span class="acc-title">预测准确率</span>
+              <span class="acc-count" id="forecastAccCount">命中 0 / 0 期</span>
+            </div>
+            <div class="acc-body">
+              <b class="acc-val" id="forecastAcc">0.0%</b>
+              <div class="acc-track"><i class="acc-fill" id="forecastAccBar"></i></div>
+            </div>
+          </div>
+          <div class="forecast-history" id="forecastHistory">暂无命中记录，采集两期后开始校验</div>
         </div>
-        <div class="forecast-history" id="forecastHistory">暂无命中记录，采集两期后开始校验</div>
-        <p class="hint small" style="margin:8px 0 0">推测基于已发生样本的统计归纳（终极6归入红大）。每期用「概率更大的一方」与下一期实际结果比对，命中显示红色、未命中显示绿色，两者都计入准确率；开和显示绿色「和」且不计入准确率（验证顺延到下一期，预测不变）。若目标过程为公平独立随机，历史规律无法提高未来命中率，本模块仅用于复盘观察。</p>
+
+        <div class="forecast-methods" id="forecastMethods"></div>
+        <p class="hint forecast-note">推测基于已发生样本的统计归纳（终极6归入红大）。每期用「概率更大的一方」与下一期实际结果比对，命中显示红色、未命中显示绿色，两者都计入准确率；开和显示绿色「和」且不计入准确率（验证顺延到下一期，预测不变）。若目标过程为公平独立随机，历史规律无法提高未来命中率，本模块仅用于复盘观察。</p>
       </div>
 
     </section>
@@ -259,6 +277,7 @@
             <option value="abnormal">仅异常</option>
           </select>
           <button class="btn btn-ghost" id="btnExport">导出备份</button>
+          <button class="btn btn-ghost" id="btnExportToday">导出当天数据</button>
           <button class="btn btn-ghost" id="btnImport">导入数据</button>
           <button class="btn btn-ghost danger" id="btnClearHistory">清空</button>
         </div>
@@ -443,7 +462,7 @@
 
     <section class="panel" id="aiModelPanel">
       <div class="panel-head"><h2>AI 模型（XGBoost）</h2><span class="engine-badge" id="aiModelBadge">加载中…</span></div>
-      <p class="hint small">首页「AI 预测」使用内置 XGBoost 树模型，纯离线运行。默认模型已打包进 App；如需用新数据重训，可在电脑运行训练脚本后，把模型包 JSON 导入替换（无需重装 App）。预测为统计推断，不保证命中。</p>
+      <p class="hint small">首页「AI 预测」使用内置 XGBoost 树模型，纯离线运行。默认模型已打包进 App；如需用新数据重训，可在电脑运行训练脚本后，把模型包 JSON 导入替换（无需重装 App）。<br>导入提示：微信/QQ 收到的模型包，在该 App 里打开文件 → 右上角「…」→「用其他应用打开」→ 选「预测系统」，即可直接导入。预测为统计推断，不保证命中。</p>
       <div class="ai-model-list" id="aiModelList">加载中…</div>
       <div class="region-actions" style="margin-top:10px">
         <button class="btn btn-ghost" id="btnImportModel" type="button">导入模型包</button>
@@ -457,9 +476,66 @@
       <div class="log-box" id="logBox">暂无操作记录</div>
     </section>
 
-    <section class="panel about-panel">
-      <p>预测系统 · Web 原型 v1.15 · 内置 AI(XGBoost) 预测</p>
+    <section class="panel">
+      <button class="cell-row" id="btnAbout" type="button">
+        <span class="cell-label">关于预测系统</span>
+        <span class="cell-value"><span id="aboutVersion">v1.27</span><i class="cell-arrow"></i></span>
+      </button>
       <p class="hint small">本工具仅对已采集的历史数据做统计与复盘，不推测未来结果、不构成任何决策建议。请在合法合规范围内使用，仅采集你有权获取的数据。</p>
+    </section>
+  </div>
+
+  <!-- ---- 关于预测系统 ---- -->
+  <div class="view" id="view-about">
+    <button class="back-bar" id="btnAboutBack" type="button"><i class="back-arrow"></i><span>我的</span></button>
+    <section class="panel about-hero">
+      <div class="about-logo"><img src="icons/icon-192.png" alt="预测系统图标"></div>
+      <div class="about-name">预测系统</div>
+      <div class="about-ver" id="aboutVer">v1.27</div>
+    </section>
+    <section class="panel">
+      <button class="cell-row" id="btnFeatures" type="button">
+        <span class="cell-label">功能介绍</span>
+        <span class="cell-value"><i class="cell-arrow"></i></span>
+      </button>
+      <button class="cell-row" id="btnChangelog" type="button">
+        <span class="cell-label">版本更新记录</span>
+        <span class="cell-value"><i class="cell-arrow"></i></span>
+      </button>
+      <button class="cell-row" id="btnCheckUpdate" type="button">
+        <span class="cell-label">版本更新</span>
+        <span class="cell-value"><span class="cell-sub" id="updateState">检查更新</span><i class="cell-arrow"></i></span>
+      </button>
+    </section>
+    <p class="hint small about-foot">本工具仅对已采集的历史数据做统计与复盘，不推测未来结果、不构成任何决策建议。</p>
+  </div>
+
+  <!-- ---- 功能介绍 ---- -->
+  <div class="view" id="view-about-features">
+    <button class="back-bar" id="btnFeaturesBack" type="button"><i class="back-arrow"></i><span>关于预测系统</span></button>
+    <section class="panel">
+      <div class="panel-head"><h2>功能介绍</h2></div>
+      <div class="about-article">
+        <h3>屏幕采集</h3>
+        <p>框选目标数字区域后，App 按设定周期自动抓帧；画面无变化则跳过，检测到变化才触发识别，识别成功后带时间戳保存。</p>
+        <h3>离线识别</h3>
+        <p>内置 ML Kit 与 Tesseract 双引擎，本机离线运行，不联网、不产生云端费用；多次识别交叉校验，结果不确定时判「需复核」且不写入数据。</p>
+        <h3>统计与趋势</h3>
+        <p>对已采集的历史数据做大小、单双、和局等结果判定与概率统计，并绘制实时趋势图。</p>
+        <h3>预测</h3>
+        <p>提供六算法并行的算力预测，以及内置 XGBoost 模型的 AI 预测；每次采集到新一期都会重新推测并结算命中情况。</p>
+        <h3>历史与备份</h3>
+        <p>历史明细支持筛选、导出全部备份、导出当天数据、导入恢复与清空。</p>
+      </div>
+    </section>
+  </div>
+
+  <!-- ---- 版本更新记录 ---- -->
+  <div class="view" id="view-about-changelog">
+    <button class="back-bar" id="btnChangelogBack" type="button"><i class="back-arrow"></i><span>关于预测系统</span></button>
+    <section class="panel">
+      <div class="panel-head"><h2>版本更新记录</h2></div>
+      <div class="changelog" id="changelogList"></div>
     </section>
   </div>
 </main>
@@ -467,8 +543,8 @@
 <!-- ============ 底部导航 ============ -->
 <nav class="bottom-nav" id="bottomNav">
   <button class="nav-item active" data-view="monitor">
-    <svg viewBox="0 0 24 24"><path d="M3 3h8v8H3zm10 0h8v8h-8zM3 13h8v8H3zm10 0h8v8h-8z"/></svg>
-    <span>监测</span>
+    <svg viewBox="0 0 24 24"><path d="M12 2.2 2.5 10h2.2v11h5.1v-6.8h4.4V21h5.1V10h2.2L12 2.2z"/></svg>
+    <span>首页</span>
   </button>
   <button class="nav-item" data-view="history">
     <svg viewBox="0 0 24 24"><path d="M4 4h16v2H4zm0 5h16v2H4zm0 5h16v2H4zm0 5h10v2H4z"/></svg>
@@ -479,10 +555,29 @@
     <span>规律</span>
   </button>
   <button class="nav-item" data-view="settings">
-    <svg viewBox="0 0 24 24"><path d="M12 8a4 4 0 100 8 4 4 0 000-8zm8 4c0-.6-.1-1.2-.2-1.7l2-1.5-2-3.4-2.3 1a8 8 0 00-3-1.7L14.2 2h-4.4l-.3 2.7c-1.1.4-2.1 1-3 1.7l-2.3-1-2 3.4 2 1.5a8 8 0 000 3.4l-2 1.5 2 3.4 2.3-1c.9.7 1.9 1.3 3 1.7l.3 2.7h4.4l.3-2.7c1.1-.4 2.1-1 3-1.7l2.3 1 2-3.4-2-1.5c.1-.5.2-1.1.2-1.7z"/></svg>
-    <span>设置</span>
+    <svg viewBox="0 0 24 24"><path d="M12 12a4 4 0 100-8 4 4 0 000 8zm0 2c-4.4 0-8 2.2-8 5v1h16v-1c0-2.8-3.6-5-8-5z"/></svg>
+    <span>我的</span>
   </button>
 </nav>
+
+<!-- ============ 本机文件选择弹层（导入模型/备份兜底，不依赖第三方文件选择器） ============ -->
+<div class="select-overlay" id="filePickOverlay" hidden>
+  <div class="select-sheet file-pick-sheet">
+    <div class="select-sheet-head">
+      <div>
+        <div class="select-sheet-title" id="filePickTitle">选择本机文件</div>
+        <div class="select-sheet-sub" id="filePickSub">仅读取文件列表，不会上传或修改任何文件</div>
+      </div>
+      <button class="select-close" id="btnFilePickClose" type="button" aria-label="关闭">&times;</button>
+    </div>
+    <div class="file-pick-list" id="filePickList"></div>
+    <p class="select-hint" id="filePickHint">列表只显示「下载 / 文档 / 微信保存」等公开目录里的文件。微信/QQ 聊天里的文件在系统保护目录，列表看不到：请在该 App 里点右上角「…」→「用其他应用打开 / 分享」→ 选「预测系统」。</p>
+    <div class="select-sheet-actions">
+      <button class="btn btn-ghost" id="btnFilePickSystem" type="button">系统文件选择</button>
+      <button class="btn btn-ghost" id="btnFilePickRefresh" type="button">刷新</button>
+    </div>
+  </div>
+</div>
 
 <!-- ============ 选区弹层 ============ -->
 <div class="select-overlay" id="selectOverlay" hidden>
@@ -548,6 +643,25 @@
 
     <div class="select-sheet-actions">
       <button class="btn btn-primary" id="btnHelpOk">我知道了</button>
+    </div>
+  </div>
+</div>
+
+<!-- ============ 发现新版本弹窗（每日首次打开自动检查） ============ -->
+<div class="select-overlay update-overlay" id="updateOverlay" hidden>
+  <div class="select-sheet update-sheet">
+    <div class="select-sheet-head">
+      <div>
+        <div class="select-sheet-title" id="updateTitle">发现新版本</div>
+        <div class="select-sheet-sub" id="updateSub">当前版本</div>
+      </div>
+      <button class="select-close" id="btnUpdateClose" type="button" aria-label="关闭">&times;</button>
+    </div>
+    <div class="update-notes" id="updateNotes"></div>
+    <div class="update-progress" id="updateProgress" hidden><i id="updateProgressBar"></i></div>
+    <div class="select-sheet-actions">
+      <button class="btn btn-ghost" id="btnUpdateLater" type="button">暂不更新</button>
+      <button class="btn btn-primary" id="btnUpdateNow" type="button">立即更新</button>
     </div>
   </div>
 </div>

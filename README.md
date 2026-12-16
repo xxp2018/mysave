@@ -115,9 +115,60 @@ Web 环境**无法真实读取屏幕内容或绕过目标应用的 FLAG_SECURE �
 
 ## 四、Android APK（已打包）
 
-项目根目录的 **`预测系统-v1.18识别修复与界面优化版.apk`（约 23MB，universal 全 ABI，versionCode 118 / versionName 1.18）** 是当前最新安装包（另有 `预测系统-v1.18识别修复与界面优化版-arm64.apk` 约 17MB，仅 arm64 手机）；本版修复蓝 6 被误识别成 9、采集时开始按钮高亮并切换运行中图标、抓帧识别记录只展示两行。上一版 `预测系统-v1.17逐帧记录去无效版.apk`（versionCode 117）让需复核/本帧未写入的帧不再展示。
+项目根目录的 **`预测系统-v1.27每日更新弹窗版.apk`（约 23MB，universal 全 ABI，versionCode 127 / versionName 1.27）** 是当前最新安装包（另有 `预测系统-v1.27每日更新弹窗版-arm64.apk` 约 16MB，仅 arm64 手机）。本版新增每天首次打开 App 自动检查更新，有新版弹窗提示并可直接下载安装；同时放大预测准确率命中记录与说明文字。上一版 `预测系统-v1.26大小卡排版修复版.apk`（versionCode 126）修复大小预测卡片排版与进度条显示。
 
-本轮改动（v1.18，6/9 识别修复 + 运行态按钮 + 记录两行）：
+本轮改动（v1.27，每日自动检查更新与准确率字号）：
+- **每天首次打开自动检查更新**：启动约 0.7 秒后静默拉取 OSS `latest.json` 与当前版本比对，有新版本弹出自定义更新弹窗（新版本号、当前版本、更新日期、更新说明、暂不更新/立即更新）；当天检查成功后在 `localStorage` 记下日期，同一天内再次打开不再请求、不再弹窗；从后台回到前台时同样受每日一次限制。浏览器预览环境点「立即更新」降级为新窗口打开下载链接。
+- 关于页「检查更新」改用手动触发同一弹窗；下载中显示进度条，失败可重试。
+- **预测准确率字号优化**：预测结果记录由 10px 放大到 12px，支持窄屏自动换行并使命中/未命中靠右对齐；下方「推测基于已发生样本…」说明由 11px 放大到 12.5px 并增加行距。
+- 验证：Playwright 覆盖首次打开弹窗、关闭、当天重开不请求、跨天再次弹窗、立即更新、手动检查全流程；字体截图核对无溢出。
+
+本轮改动（v1.26，大小预测卡片排版与进度条）：
+- index.html：对决卡 `.duel-side` 内拆为 `.duel-head`（● 蓝大/红大）与 `.duel-pct`（大号百分比）。
+- css/style.css：`.duel-grid` 改 `minmax(0,1fr)` 防列被内容撑开；`.duel-side` 加 `overflow:hidden`；百分比 `font-size: clamp(19px, 6.6vw, 26px)`；标题与倾向胶囊 nowrap 防折行。
+- 进度条为空的原因：填充只配了 `.parity-side.blue/.red .ps-bar i` 的颜色，对决卡里 `<i>` 无背景色看起来像空条；补 `.duel-side.blue/.red .ps-bar i` 配色。
+- 验证：Playwright 在 420/360/280px 三种宽度实测无横向溢出、数字均在卡片内、进度条填充色正确；版本统一 126 / 1.26。
+
+本轮改动（v1.25，分块读取偏移修复）：
+- `DataFilePlugin.readChunk`：新增 `numberArg()` 兼容 Number/String 解析 offset、limit（Capacitor 的 `getLong/getInt` 只接受 Long/Integer，JS 数字会落回默认值 0）；响应新增 `offset`（下一块起始位置）。
+- `js/native.js` `readImportToken`：按原生回传的 offset 推进，若未前进立即拒绝并清理缓存；增加最大轮数/总大小兜底，杜绝无限循环。
+- `js/app.js`：系统选择器读取失败的日志附带诊断摘录；版本统一 125 / 1.25。
+- 验证：Node 回归测试 3 项（8 块拼装逐字一致、偏移不前进立即报错、旧原生有上限兜底）与 Playwright 端到端分享导入均通过；APK 拆包校验版本、新方法与资源一致。
+
+本轮改动（v1.24，模型包导入修复）：
+- 根因分析：`AI模型包-新数据2026-12-16.json` 本身合法（978,035 字节、UTF-8、无 BOM）。微信/QQ 接收文件默认在 `Android/data/com.tencent.mm/MicroMsg/Download/`，该目录对第三方 App 完全封闭（MANAGE_EXTERNAL_STORAGE 也不豁免）；系统选择器返回的 URI 在 openInputStream/openAssetFileDescriptor/openFileDescriptor/路径还原全部失败，应用内列表也无法列出。
+- 新通道：`DataFilePlugin.acceptSharedFile()` + MainActivity 接收 ACTION_SEND / ACTION_VIEW，Manifest 增加 json/text/octet-stream 的分享与打开 intent-filter；JS 启动与 `dm-shared-file` 事件自动处理模型包/备份。
+- 大文件分块：`readStorageFile` / `importFile` / `acceptSharedFile` 均把文件写入应用 `cache/import-cache` 并返回 token；JS 通过 `readChunk`（Base64，128KB/块）拼装 UTF-8 文本，规避 WebView WebMessage 大消息限制。
+- 失败引导：受保护目录返回 `PROTECTED_DIR::`；弹层提示与设置页说明更新为「在微信里打开文件 → 右上角… → 用其他应用打开 → 预测系统」，或先保存到手机再刷新列表。
+
+本轮改动（v1.23，关于页图标）：
+- index.html：`.about-logo` 内的占位 SVG 替换为 `<img src="icons/icon-192.png">`。
+- css/style.css：`.about-logo` 改为 72px 圆角容器、透明底 + 轻投影，图片 `object-fit: cover` 铺满。
+- 同步升级版本号到 123 / 1.23（build.gradle、package.json、sw.js、APP_VERSION、关于页、更新记录）。
+
+本轮改动（v1.22，导入修复）：
+- **根因**：系统文件选择器（ACTION_OPEN_DOCUMENT）返回的 URI 多来自微信/QQ/网盘等第三方 provider 或受限 file://，在目标机上 openInputStream / openFileDescriptor 都拿不到流（v1.19 的多层回退全失败），只靠 URI 无法读取。
+- **新通道（应用内本机文件列表）**：申请 `MANAGE_EXTERNAL_STORAGE`（「所有文件访问」）；`DataFilePlugin` 新增 `hasAllFilesAccess / requestAllFilesAccess / listStorageFiles / readStorageFile` —— 扫描 Download、Documents、tencent/MicroMsg/Download、QQfile_recv、WeiXin、Android/data/com.tencent.mm 等目录里的 .json/.csv，按「像模型包 / 最近修改」排序；前端弹层列出文件，点击后按绝对路径 `FileInputStream` 直接读取，完全不经第三方 provider。
+- **自动兜底**：点「导入模型包」（及导入备份）时——已授权 → 直接弹应用内文件列表；未授权 → 先走系统选择器，若读不到自动提示开启「所有文件访问」，返回后自动弹文件列表（弹层内仍保留「系统文件选择」按钮可随时切回）。
+- **原生读取增强**：`openUriStream` 增加 openAssetFileDescriptor 通道；失败时把每层异常/authority 写入 logcat 并以 `UNREADABLE::来源::诊断` 返回，前端记录到操作日志；支持 ClipData 取 URI。
+- 版本统一 122/1.22；Playwright 模拟原生验证：授权→列表→点选读取 全链路通过，未授权→系统选择器失败→引导授权 触发正确；截图确认弹层样式。
+
+上一轮改动（v1.21，预测顺序修正）：
+- **展示顺序**：预测模块（算力预测 / AI 预测两套 tab 共用）从上到下改为：终极6预测 → 单双预测 → 大小预测 → 预测准确率；六算法明细卡保留在准确率卡之后（AI tab 仍隐藏）。
+- **准确率与命中记录一体**：原 `.focus-zone` 拆开，`预测准确率` 与 `预测命中记录` 合并进 `.acc-group` 同一张卡片，准确率仪表在上、命中明细在下，中间用虚线分隔；准确率与记录仍由 `renderForecast` 按当前 tab（算力/AI）分别结算。
+- **小修**：大小对决的「蓝大 / 红大」加 `white-space: nowrap`，不再被挤成两行。
+- 版本统一 121/1.21（build.gradle + package.json + sw.js + app.js APP_VERSION + 关于页）；补充 v1.20、v1.21 更新记录。
+
+上一轮改动（v1.20，首页与焦点区改版）：
+- **导航改名**：底部「监测」→「首页」，图标由四宫格换为房子轮廓（data-view=monitor 不变）。
+- **焦点区**：大小对决卡从预测模块中下部移到 tab 正下方，蓝大 VS 红大三列对决，胜出方（倾向）描边发光 + 数字放大到 28px，非胜出方降透明度；顶栏「倾向 X」改为实色胶囊。准确率升级为仪表卡：34px 大号读数 + 命中率进度条（绿→红渐变，按 rate 动态设宽）+ 命中期数，与大小对决同置顶部，输入 CTA 一眼可读。两套 tab（算力/AI）共用同一焦点区、自动切换数据。
+- HTML 结构重组保留全部 JS 依赖 id/class；新增 CSS 只用于 `#forecastPick`/`.duel-*`/`.acc-*`，深浅色主题均验证通过；Playwright 截图确认两主题渲染正常。
+- 版本统一 120/1.20（build.gradle + package.json + sw.js + app.js APP_VERSION）。
+
+上一轮改动（v1.19，模型导入修复）：
+- **修复「无法读取所选文件」**：根因是系统文件选择器返回的 `content://` uri 调 `openInputStream()` 返回 null（多见于从微信/QQ/第三方文件管理器打开的文件，uri 只实现了 `openFileDescriptor`、或临时授权被回收）。`DataFilePlugin.java`：intent 增加 `FLAG_GRANT_READ_URI_PERMISSION|FLAG_GRANT_PERSISTABLE_URI_PERMISSION`；拿 uri 后先 `takePersistableUriPermission`；新增 `openUriStream()` 多层回退（openInputStream → openFileDescriptor → MediaStore `_data` 路径 → uri.getPath），任一层拿到流即可，全部失败时给出「先用其他应用打开→保存到本地」的明确指引。前端不变。
+
+上一轮改动（v1.18，6/9 识别修复 + 运行态按钮 + 记录两行）：
 - **蓝 6 不再误识别成 9**：6 与 9 是同一字形的上下翻转，OCR 与模板 IoU 都会把真 6 读成 9（旧的「模板推翻 OCR」规则只看 IoU、不看环位，且当初是为修「9 点被读成 6」加的）。新增 `GlyphShape.ringVerdict69()`，用闭合环位置做 6/9 硬裁决——环偏下(cy≥0.60)=6、偏上(cy≤0.40)=9，中间区或证据不足返回 -1；在 `ScreenCaptureManager.recognizeDigit()` 里把它提到模板推翻之前，并禁止模板再插手 6↔9 互翻，删掉旧的、要求模板赞同的环位规则。单测 10/10 通过（新增 5 个 6/9 场景）。
 - **采集中开始按钮高亮 + 运行中图标**：`renderStatus()` 在 running 时给开始按钮加 `.is-running`：橙红渐变底 + 发光呼吸动画，图标由播放三角切换为三条竖条脉冲图标，文案变「采集中」，disabled 不再压暗；`index.html` 放两套图标/文案，`css/style.css` 控制显隐与动画（支持 reduced-motion）。
 - **抓帧识别记录只展示两行**：逐帧判定记录上限由 12 条改为 2 条（`js/capture.js`、`js/app.js` 两处），容器高度自适应，只显示最新两条。

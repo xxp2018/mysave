@@ -366,17 +366,90 @@ svg { width: 20px; height: 20px; fill: currentColor; }
 .forecast-method.blue .fm-top b { color: var(--blue); }
 .forecast-method.tie .fm-top b, .forecast-method.ultimate6 .fm-top b { color: var(--gold); }
 .forecast-method .fm-note { font-size: 9px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.forecast-acc-row { display: flex; align-items: center; gap: 8px; padding-top: 9px; border-top: 1px solid var(--line); font-size: 11px; color: var(--text-2); }
-.forecast-acc-row b { font-size: 18px; color: var(--accent); font-weight: 800; }
-.forecast-acc-count { margin-left: auto; }
-.forecast-history { margin-top: 8px; font-size: 10px; color: var(--text-2); line-height: 1.7; }
-.forecast-history .fh-item { display: flex; align-items: center; gap: 6px; padding: 3px 0; border-bottom: 1px dashed var(--line); }
+.forecast-history { margin-top: 8px; font-size: 12px; color: var(--text-2); line-height: 1.65; }
+.forecast-history .fh-item { display: flex; align-items: center; flex-wrap: wrap; gap: 2px 6px; padding: 4px 0; border-bottom: 1px dashed var(--line); }
+.forecast-history .fh-item > span:last-child { margin-left: auto; }
 .forecast-history .fh-item:last-child { border-bottom: 0; }
 .forecast-history .fh-hit { color: var(--red); font-weight: 700; }
 .forecast-history .fh-miss { color: var(--green); font-weight: 700; }
 .forecast-history .fh-tie { color: var(--green); font-weight: 700; }
 .forecast-history .hist-num-blue { color: var(--blue); }
 .forecast-history .hist-num-red { color: var(--red); }
+
+/* ============ 大小对决卡 + 准确率/命中记录一体卡（首要关注） ============ */
+/* 用无衬线仪表风格，数字统一等宽对齐；不引入外部字体，沿用系统字体栈 */
+/* —— 大小对决卡 —— */
+.duel-card {
+  margin-top: 10px;
+  border: 1px solid var(--line); border-radius: 13px;
+  background: var(--panel); padding: 11px 12px 12px;
+  box-shadow: 0 2px 10px rgba(20,30,60,.05);
+}
+.duel-top { display: flex; align-items: center; justify-content: space-between; flex-wrap: nowrap; gap: 8px; margin-bottom: 10px; }
+.duel-top .forecast-pick { flex: 0 0 auto; }
+.duel-caption { display: inline-flex; align-items: center; white-space: nowrap; font-size: 12px; font-weight: 800; color: var(--text); letter-spacing: .01em; }
+.duel-caption .parity-badge { margin-left: 6px; }
+/* 倾向胶囊：胜出方配色，作为对决的「判定」标记 */
+#forecastPick.forecast-pick {
+  margin-left: 0; font-size: 12px; font-weight: 800; line-height: 1;
+  padding: 5px 12px; border-radius: 999px; letter-spacing: .02em;
+}
+#forecastPick.forecast-pick.red  { color: #fff; background: var(--red);  border-color: var(--red);  box-shadow: 0 2px 8px rgba(229,72,77,.32); }
+#forecastPick.forecast-pick.blue { color: #fff; background: var(--blue); border-color: var(--blue); box-shadow: 0 2px 8px rgba(47,126,247,.32); }
+.duel-grid { display: grid; grid-template-columns: minmax(0, 1fr) 26px minmax(0, 1fr); align-items: center; gap: 8px; }
+.duel-vs {
+  text-align: center; font-size: 10px; font-weight: 900; color: var(--text-2);
+  letter-spacing: .05em; opacity: .65;
+}
+.duel-side {
+  min-width: 0; overflow: hidden; text-align: center; padding: 9px 6px 8px;
+  border-radius: 11px; border: 1px solid var(--line); background: var(--panel-2);
+  transition: border-color .2s, background .2s, box-shadow .2s, transform .2s;
+}
+/* 胜出方：描边发光 + 轻微放大；非胜出方降透明度，形成主次 */
+.duel-side.win.blue { border-color: var(--blue); background: linear-gradient(180deg, rgba(47,126,247,.12), rgba(47,126,247,.03)); box-shadow: 0 0 0 1px rgba(47,126,247,.35), 0 4px 14px rgba(47,126,247,.14); }
+.duel-side.win.red  { border-color: var(--red);  background: linear-gradient(180deg, rgba(229,72,77,.12), rgba(229,72,77,.03));  box-shadow: 0 0 0 1px rgba(229,72,77,.35), 0 4px 14px rgba(229,72,77,.14); }
+.duel-side:not(.win) { opacity: .62; }
+/* 标签行与百分比分两行：窄屏/小窗下不再横向撑出卡片 */
+.duel-head { display: flex; align-items: center; justify-content: center; gap: 4px; font-size: 11px; font-weight: 700; color: var(--text-2); white-space: nowrap; }
+.duel-head .dot { flex: 0 0 auto; }
+.duel-pct { margin-top: 2px; line-height: 1.05; }
+.duel-pct b { display: block; font-size: clamp(19px, 6.6vw, 26px); font-weight: 900; line-height: 1.1; font-variant-numeric: tabular-nums; letter-spacing: -.02em; white-space: nowrap; }
+.duel-side.blue .duel-pct b { color: var(--blue); }
+.duel-side.red .duel-pct b { color: var(--red); }
+.duel-side .ps-bar { height: 6px; border-radius: 4px; margin: 6px 0 6px; }
+/* 胜出方的进度条填充色（此前只给 .parity-side 配了色，对决卡里填充是透明/白色，看起来像空条） */
+.duel-side.blue .ps-bar i { background: var(--blue); }
+.duel-side.red .ps-bar i { background: var(--red); }
+.duel-side .ps-pattern { font-size: 10px; max-width: 100%; }
+
+/* —— 准确率 + 命中记录一体卡 —— */
+.acc-group {
+  margin-top: 10px;
+  border: 1px solid var(--line); border-radius: 13px;
+  background: var(--panel); padding: 11px 12px 10px;
+  box-shadow: 0 2px 10px rgba(20,30,60,.05);
+}
+.acc-card { padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
+.acc-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.acc-title { font-size: 12px; font-weight: 800; color: var(--text); letter-spacing: .01em; }
+.acc-count { font-size: 10px; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.acc-body { display: flex; align-items: center; gap: 14px; margin-top: 8px; }
+.acc-val { font-size: 34px; font-weight: 900; line-height: 1; color: var(--accent); font-variant-numeric: tabular-nums; letter-spacing: -.02em; min-width: 104px; }
+.acc-track { flex: 1; height: 12px; border-radius: 7px; background: var(--line); overflow: hidden; }
+.acc-fill {
+  display: block; height: 100%; width: 0; border-radius: 7px;
+  background: linear-gradient(90deg, var(--green), var(--accent));
+  transition: width .6s cubic-bezier(.22,.61,.36,1);
+}
+/* 命中记录紧接在准确率下方，同卡内用虚线分隔 */
+.acc-group .forecast-history {
+  margin-top: 10px; padding-top: 8px;
+  border-top: 1px dashed var(--line);
+}
+/* 暗色主题下焦点卡的细微调整 */
+html[data-theme="dark"] .duel-card,
+html[data-theme="dark"] .acc-group { box-shadow: 0 2px 12px rgba(0,0,0,.28); }
 
 /* ============ 趋势图 ============ */
 .chart-panel .panel-head { margin-bottom: 10px; }
@@ -438,6 +511,7 @@ svg { width: 20px; height: 20px; fill: currentColor; }
 .hint { font-size: 12px; color: var(--text-2); line-height: 1.6; margin-bottom: 12px; }
 .hint b { color: var(--accent); }
 .hint.small { font-size: 11px; margin-top: 12px; margin-bottom: 0; }
+.hint.forecast-note { font-size: 12.5px; line-height: 1.75; margin: 8px 0 0; }
 .rule-input-row { display: flex; gap: 8px; }
 .rule-input-row input, .setting-row input, .manual-entry input {
   flex: 1; min-width: 0; background: var(--panel-2); color: var(--text);
@@ -482,6 +556,61 @@ svg { width: 20px; height: 20px; fill: currentColor; }
 .log-box .log-line { padding: 2px 0; border-bottom: 1px dashed var(--line); }
 .log-box .log-time { color: var(--accent); font-variant-numeric: tabular-nums; }
 .about-panel { text-align: center; font-size: 12px; color: var(--text-2); }
+
+/* ============ 关于页返回栏 ============ */
+.back-bar {
+  display: inline-flex; align-items: center; gap: 6px; margin: 0 0 10px;
+  background: none; border: 0; padding: 6px 4px; cursor: pointer;
+  font-family: inherit; font-size: 14px; font-weight: 600; color: var(--accent);
+}
+.back-bar:active { opacity: .6; }
+.back-arrow {
+  width: 8px; height: 8px; display: inline-block; flex-shrink: 0;
+  border-left: 2px solid var(--accent); border-bottom: 2px solid var(--accent);
+  transform: rotate(45deg);
+}
+
+/* ============ 微信风格单元格行（我的 → 关于预测系统） ============ */
+.cell-row {
+  width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  background: none; border: 0; padding: 13px 2px; cursor: pointer; font-family: inherit;
+  font-size: 14px; color: var(--text); text-align: left;
+  border-bottom: 1px solid var(--line);
+}
+.cell-row:last-of-type { border-bottom: 0; }
+.cell-row:active { opacity: .6; }
+.cell-label { font-weight: 500; }
+.cell-value { display: inline-flex; align-items: center; gap: 6px; color: var(--text-2); font-size: 13px; }
+.cell-sub { color: var(--text-2); }
+.cell-arrow {
+  width: 8px; height: 8px; display: inline-block; flex-shrink: 0;
+  border-right: 2px solid var(--text-2); border-top: 2px solid var(--text-2);
+  transform: rotate(45deg); opacity: .7;
+}
+
+/* ============ 关于预测系统 ============ */
+.about-hero { text-align: center; padding: 26px 16px 20px; }
+.about-logo {
+  width: 72px; height: 72px; margin: 0 auto 12px; border-radius: 18px;
+  overflow: hidden; background: transparent;
+  box-shadow: 0 4px 14px rgba(0,0,0,.14);
+}
+.about-logo img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.about-name { font-size: 18px; font-weight: 700; color: var(--text); }
+.about-ver { font-size: 13px; color: var(--text-2); margin-top: 5px; }
+.about-foot { text-align: center; margin: 14px 0 4px; }
+.about-article h3 { font-size: 13px; font-weight: 700; margin: 14px 0 4px; color: var(--text); }
+.about-article h3:first-child { margin-top: 2px; }
+.about-article p { font-size: 12.5px; line-height: 1.7; color: var(--text-2); margin: 0; }
+.changelog { display: flex; flex-direction: column; }
+.cl-item { padding: 11px 0; border-bottom: 1px dashed var(--line); }
+.cl-item:last-child { border-bottom: 0; }
+.cl-head { display: flex; align-items: baseline; gap: 8px; }
+.cl-ver { font-size: 14px; font-weight: 700; color: var(--text); }
+.cl-ver.latest { color: var(--accent); }
+.cl-date { font-size: 11px; color: var(--text-2); }
+.cl-tag { font-size: 10px; color: var(--accent); border: 1px solid var(--accent); border-radius: 4px; padding: 0 4px; }
+.cl-desc { font-size: 12.5px; line-height: 1.7; color: var(--text-2); margin-top: 5px; }
 
 /* ============ 底部导航 ============ */
 .bottom-nav {
@@ -588,6 +717,21 @@ svg { width: 20px; height: 20px; fill: currentColor; }
 .select-sheet-actions { display: flex; gap: 8px; margin-top: 12px; }
 .select-sheet-actions .btn { flex: 1; }
 
+/* ============ 本机文件选择弹层 ============ */
+.file-pick-sheet { max-width: 430px; }
+.file-pick-list { display: grid; gap: 6px; max-height: 46vh; overflow-y: auto; }
+.file-pick-item {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  width: 100%; text-align: left; padding: 10px 12px; cursor: pointer;
+  border: 1px solid var(--line); border-radius: 10px; background: var(--panel-2); color: var(--text);
+}
+.file-pick-item:active { border-color: var(--accent); }
+.file-pick-item:disabled { opacity: .55; }
+.file-pick-item .fp-info { min-width: 0; flex: 1 1 auto; display: block; }
+.file-pick-name { display: block; font-size: 12px; font-weight: 700; word-break: break-all; line-height: 1.45; }
+.file-pick-meta { display: block; font-size: 10px; color: var(--text-2); margin-top: 2px; word-break: break-all; line-height: 1.45; }
+.file-pick-empty { font-size: 11px; color: var(--text-2); padding: 16px 6px; text-align: center; line-height: 1.8; }
+
 /* ============ 使用方法弹窗 ============ */
 .help-overlay { z-index: 220; }
 .help-sheet { max-width: 430px; }
@@ -603,6 +747,25 @@ svg { width: 20px; height: 20px; fill: currentColor; }
 .help-note { margin-top: 12px; padding: 11px 12px; border-radius: 12px; background: var(--accent-soft); }
 .help-note b { font-size: 12px; color: var(--accent); }
 .help-note p { font-size: 11px; line-height: 1.7; color: var(--text-2); margin-top: 4px; }
+
+/* ============ 发现新版本弹窗 ============ */
+.update-overlay { z-index: 230; }
+.update-sheet { max-width: 380px; }
+.update-notes {
+  font-size: 13px; line-height: 1.75; color: var(--text);
+  background: var(--panel-2); border: 1px solid var(--line); border-radius: 12px;
+  padding: 12px; white-space: pre-wrap; word-break: break-word;
+  max-height: 46vh; overflow-y: auto;
+}
+.update-progress {
+  margin-top: 12px; height: 8px; border-radius: 5px;
+  background: var(--line); overflow: hidden;
+}
+.update-progress i {
+  display: block; height: 100%; width: 0; border-radius: 5px;
+  background: linear-gradient(90deg, var(--green), var(--accent));
+  transition: width .2s linear;
+}
 
 /* 窄屏：三个按钮压紧，但绝不竖排 */
 @media (max-width: 380px) {
