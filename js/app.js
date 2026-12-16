@@ -224,7 +224,7 @@
           var actualCls = isTie ? ' class="fh-tie"' : '';
           return '<div class="fh-item"><span>' + escapeHtml(h.issue || '--') + '</span>' +
             '<span>预测 ' + pickName + ' ' + (h.pickProb * 100).toFixed(0) + '%</span>' +
-            '<span' + actualCls + '>实际 ' + actualName + '（<b class="hist-num-blue">' + h.blue + '</b>·<b class="hist-num-red">' + h.red + '</b>）</span>' +
+            '<span' + actualCls + '>实际 ' + actualName + '<span class="fh-score">（<b class="hist-num-blue">' + h.blue + '</b>·<b class="hist-num-red">' + h.red + '</b>）</span></span>' +
             '<span class="' + statusCls + '">' + statusText + '</span></div>';
         }).join('')
       : (acc.total > 0 ? '已有 ' + acc.total + ' 期校验记录，等待明细累积' : '暂无命中记录，采集两期后开始校验');
@@ -1327,10 +1327,11 @@
   }
 
   /* ---------------- 关于预测系统 ---------------- */
-  var APP_VERSION = '1.27';
+  var APP_VERSION = '1.28';
   /** 版本更新记录（最新的在最前）。date 用于展示，desc 为该版改动摘要。 */
   var CHANGELOG = [
-    { ver: '1.27', date: '2026-12-16', tag: '当前版本', desc: '新增每天首次打开自动检查更新：发现新版本弹窗提示更新说明，可直接下载安装；预测准确率命中记录与下方说明文字放大，窄屏可自动换行。' },
+    { ver: '1.28', date: '2026-12-16', tag: '当前版本', desc: '预测准确率命中记录恢复紧凑字号，仅放大实际结果括号内的蓝/红数字且保持单行不换行；删除下方统计说明文字。' },
+    { ver: '1.27', date: '2026-12-16', desc: '新增每天首次打开自动检查更新：发现新版本弹窗提示更新说明，可直接下载安装；预测准确率命中记录与下方说明文字放大，窄屏可自动换行。' },
     { ver: '1.26', date: '2026-12-16', desc: '大小预测卡片排版修复：蓝大/红大改为标签与大数字分两行，窄屏/悬浮窗下不再溢出卡片；补齐蓝红进度条填充色，进度长度正常显示。' },
     { ver: '1.25', date: '2026-12-16', desc: '修复导入模型包/备份时「选完文件没有任何反应」：原生分块读取把 JS 传入的偏移量解析成 0，导致反复读取第一块、永远读不完且不报错；已修正偏移解析并加入进度校验防死循环。' },
     { ver: '1.24', date: '2026-12-16', desc: '修复微信/QQ 收到的模型包仍读取失败：根因是聊天文件存放在 Android/data 受保护目录，Android 11+ 禁止其他应用直读；新增「用其他应用打开/分享到预测系统」直接导入通道，模型包改为分块传输避免大文件卡桥，并在文件列表中给出明确指引。' },
