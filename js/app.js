@@ -213,6 +213,8 @@
     if (accBar) accBar.style.width = Math.max(0, Math.min(100, acc.rate * 100)).toFixed(1) + '%';
 
     var hist = (pv && pv.history) || [];
+    // 桌面实时悬浮窗 / 小组件：把当前倾向、概率与上一期命中结果推给原生，后台采集时同步刷新
+    pushDesktopForecast(f, source, hist);
     $('forecastHistory').innerHTML = hist.length
       ? hist.slice(0, 8).map(function (h) {
           var pickName = h.pick === 'red' ? '红大' : '蓝大';
@@ -523,6 +525,94 @@
     renderOverlaySetting();
   }
 
+  /** 桌面实时悬浮窗 / 小组件数据推送：当前倾向方向 + 概率 + 上一期命中结果 */
+  function pushDesktopForecast(f, source, hist) {
+    if (!isNativeMode || !Native || !Native.updateDesktopForecast) return;
+    if (!f || !f.sideProb) return;
+    var pick = f.pick === 'blue' ? 'blue' : 'red';
+    var other = pick === 'red' ? 'blue' : 'red';
+    var sp = f.sideProb;
+    var clamp = function (v) { v = +v || 0; return Math.max(0, Math.min(1, v)); };
+    // 上一期（最近一次已结算）命中结果：命中红 / 未中绿 / 和局金；无历史则不显示
+    var last = hist && hist[0];
+    var lastResult = '', lastActual = '';
+    if (last) {
+      var isTie = last.isTie === true || last.actual === 'tie' || last.actualLabel === 'tie' || last.hit === null;
+      if (isTie) {
+        lastResult = 'tie';
+      } else {
+        lastResult = last.hit ? 'hit' : 'miss';
+        lastActual = last.actual === 'red' ? '红大' : (last.actual === 'blue' ? '蓝大' : '');
+      }
+    }
+    try {
+      Native.updateDesktopForecast({
+        pick: pick,
+        pickLabel: pick === 'red' ? '红大' : '蓝大',
+        pickProb: +(clamp(sp[pick]) * 100).toFixed(1),
+        otherLabel: other === 'red' ? '红大' : '蓝大',
+        otherProb: +(clamp(sp[other]) * 100).toFixed(1),
+        sourceLabel: source === 'ai' ? 'AI 预测' : '算力预测',
+        lastResult: lastResult,
+        lastActual: lastActual,
+        time: Date.now()
+      }).catch(function () {});
+    } catch (e) {}
+  }
+
+  /* ---------------- 桌面显示（实时悬浮窗 / 桌面小组件） ---------------- */
+  var desktopState = { overlayGranted: false, overlayEnabled: false, overlayShowing: false, widgetPinned: false };
+
+  function renderDesktop() {
+    var badge = $('desktopBadge');
+    var note = $('overlayFloatNote'), btn = $('btnFloatOverlay');
+    var wnote = $('widgetNote'), pinBtn = $('btnPinWidget');
+    if (!note || !btn) return;
+    if (!isNativeMode || !Native || !Native.getDesktopStatus) {
+      note.textContent = '仅安装 Android 版可用：开启后在其他应用上层实时显示当前倾向和概率，可拖动、点一下回到本应用。';
+      btn.hidden = true;
+      if (pinBtn) pinBtn.hidden = true;
+      if (wnote) wnote.textContent = '仅安装 Android 版可在桌面添加小组件。';
+      if (badge) badge.textContent = '仅安装版';
+      return;
+    }
+    btn.hidden = false;
+    if (badge) badge.textContent = desktopState.overlayEnabled ? '悬浮窗已开启' : '未开启';
+    if (desktopState.overlayEnabled && desktopState.overlayGranted) {
+      note.textContent = '已开启：切到其他应用或桌面时，悬浮显示当前倾向与概率（如 红大 62.3%），下方显示上一期是否命中（命中红色、未中绿色），随采集实时刷新；可拖动，点一下回到本应用。';
+      btn.textContent = '关闭悬浮窗';
+    } else if (!desktopState.overlayGranted) {
+      note.textContent = '开启后切到其他应用（或桌面）会悬浮显示当前倾向与概率及上一期命中结果（命中红色、未中绿色），随采集实时刷新。需先允许系统「显示在其他应用上层」权限。';
+      btn.textContent = '开启悬浮窗（需授权）';
+    } else {
+      note.textContent = '开启后切到其他应用（或桌面）会悬浮显示当前倾向与概率及上一期命中结果（命中红色、未中绿色），随采集实时刷新；可拖动，点一下回到本应用。';
+      btn.textContent = '开启悬浮窗';
+    }
+    if (wnote) {
+      wnote.textContent = desktopState.widgetPinned
+        ? '已添加到桌面：显示最近一次「倾向方向 + 概率」，随采集实时刷新，点击可打开本应用。'
+        : '在桌面添加后显示最近一次「倾向方向 + 概率」，随采集实时刷新，点击可打开本应用。';
+    }
+    if (pinBtn) {
+      pinBtn.hidden = false;
+      pinBtn.textContent = desktopState.widgetPinned ? '已添加（再添加一个）' : '添加到桌面';
+    }
+  }
+
+  /** 向原生查询悬浮窗权限/开关与小组件状态，刷新设置页显示 */
+  function refreshDesktopStatus() {
+    if (!isNativeMode || !Native || !Native.getDesktopStatus) { renderDesktop(); return; }
+    Native.getDesktopStatus().then(function (r) {
+      desktopState = {
+        overlayGranted: !!(r && r.overlayGranted),
+        overlayEnabled: !!(r && r.overlayEnabled),
+        overlayShowing: !!(r && r.overlayShowing),
+        widgetPinned: !!(r && r.widgetPinned)
+      };
+      renderDesktop();
+    }).catch(function () { renderDesktop(); });
+  }
+
   /** 设置页「倒计时浮层」：显示悬浮窗权限状态；未开启时给「去开启」按钮 */
   function renderOverlaySetting() {
     var note = $('overlayNote');
@@ -791,7 +881,7 @@
     });
     if (name === 'history') renderHistory();
     if (name === 'rules') { renderRules(); renderMining(); renderPatterns(); }
-    if (name === 'settings') renderSettings();
+    if (name === 'settings') { renderSettings(); refreshDesktopStatus(); }
     if (name === 'about') renderAbout();
     if (name === 'about-changelog') renderChangelog();
     if (name === 'monitor') Chart.draw(Store.state.records);
@@ -1122,6 +1212,41 @@
       setTimeout(renderOverlaySetting, 1200);
     });
 
+    // 桌面显示：实时悬浮窗开关 / 桌面小组件
+    if ($('btnFloatOverlay')) $('btnFloatOverlay').addEventListener('click', function () {
+      if (!isNativeMode || !Native || !Native.setOverlayEnabled) { toast('仅安装 Android 版可用'); return; }
+      if (desktopState.overlayEnabled) {
+        Native.setOverlayEnabled(false).then(function () {
+          refreshDesktopStatus();
+          Store.log('关闭实时悬浮窗');
+          toast('已关闭实时悬浮窗');
+        });
+        return;
+      }
+      Native.setOverlayEnabled(true).then(function (r) {
+        if (r && r.needPermission) {
+          toast('请先允许「显示在其他应用上层」，返回后再点一次开启', 3800);
+          if (Native.openOverlaySettings) Native.openOverlaySettings();
+          return;
+        }
+        if (r && r.ok === false) { toast('开启失败：' + ((r && r.error) || '未知原因')); return; }
+        refreshDesktopStatus();
+        Store.log('开启实时悬浮窗');
+        toast('已开启：切到其他应用或桌面即可看到实时倾向', 3000);
+      }).catch(function (e) { toast('开启失败：' + ((e && e.message) || e)); });
+    });
+    if ($('btnPinWidget')) $('btnPinWidget').addEventListener('click', function () {
+      if (!isNativeMode || !Native || !Native.pinWidget) { toast('仅安装 Android 版可用'); return; }
+      Native.pinWidget().then(function (r) {
+        if (r && r.ok) {
+          toast('已请求添加到桌面，请在系统弹窗中确认', 3000);
+          setTimeout(refreshDesktopStatus, 1600);
+        } else {
+          toast('当前桌面不支持一键添加：请长按桌面空白处 → 小组件 → 预测系统', 4200);
+        }
+      }).catch(function () { toast('添加失败，请在桌面小组件列表里手动添加', 3600); });
+    });
+
     $('btnStart').addEventListener('click', function () {
       if (!Capture.hasRegion()) {
         toast('请先点击「选区」框选目标数字区域');
@@ -1327,10 +1452,16 @@
   }
 
   /* ---------------- 关于预测系统 ---------------- */
-  var APP_VERSION = '1.28';
+  var APP_VERSION = '1.34';
   /** 版本更新记录（最新的在最前）。date 用于展示，desc 为该版改动摘要。 */
   var CHANGELOG = [
-    { ver: '1.28', date: '2026-12-16', tag: '当前版本', desc: '预测准确率命中记录恢复紧凑字号，仅放大实际结果括号内的蓝/红数字且保持单行不换行；删除下方统计说明文字。' },
+    { ver: '1.34', date: '2026-12-17', tag: '当前版本', desc: '首页预测卡片扫光亮度提升：高光透明度由 0.18 调到 0.25，首次加载自动播放一次斜向扫光，点击卡片可再次触发；0.7 秒不循环，不拦截点击、不遮挡文字。' },
+    { ver: '1.33', date: '2026-12-17', desc: '首页预测卡片新增扫光反光动效：首次加载自动播放一次斜向扫光，点击卡片可再次触发；纯 CSS 实现，0.7 秒不循环，不拦截点击、不遮挡文字。' },
+    { ver: '1.32', date: '2026-12-17', desc: '实时悬浮窗新增上一期命中结果显示：命中显示红色「上期命中」，未中显示绿色「上期未中」（附实际方向），和局显示绿色「上期和局」；随每期采集结算同步刷新，没有历史记录时自动隐藏。' },
+    { ver: '1.31', date: '2026-12-17', desc: '新增桌面显示（我的 → 桌面显示）：① 实时悬浮窗，在其他应用或桌面上方悬浮显示当前倾向方向与概率，随采集实时刷新，可拖动、点一下回本应用、点 × 关闭，回到本应用自动收起；② 桌面小组件，一键添加到桌面显示最近一次倾向与概率，点击打开本应用。展示内容跟随首页当前「算力预测 / AI 预测」页签。' },
+    { ver: '1.30', date: '2026-12-17', tag: '当前版本', desc: '新增赛博朋克主题：设置 → 外观主题 → 界面模式新增「赛博」，深空网格背景、霓虹描边卡片与按钮、冷青白字体配色，主色调四色入口同步换成霓虹色板；原有布局与全部功能入口不变。' },
+    { ver: '1.29', date: '2026-12-17', desc: '设置页 AI 模型指标诚实展示：终极6这类类别极不平衡模型不再单列失真的验证准确率，改显示「猜中率 + AUC + 正例占比 + 全猜否基线」并标注识别力弱；训练脚本补充真实召回率/精确率导出。' },
+    { ver: '1.28', date: '2026-12-16', desc: '预测准确率命中记录恢复紧凑字号，仅放大实际结果括号内的蓝/红数字且保持单行不换行；删除下方统计说明文字。' },
     { ver: '1.27', date: '2026-12-16', desc: '新增每天首次打开自动检查更新：发现新版本弹窗提示更新说明，可直接下载安装；预测准确率命中记录与下方说明文字放大，窄屏可自动换行。' },
     { ver: '1.26', date: '2026-12-16', desc: '大小预测卡片排版修复：蓝大/红大改为标签与大数字分两行，窄屏/悬浮窗下不再溢出卡片；补齐蓝红进度条填充色，进度长度正常显示。' },
     { ver: '1.25', date: '2026-12-16', desc: '修复导入模型包/备份时「选完文件没有任何反应」：原生分块读取把 JS 传入的偏移量解析成 0，导致反复读取第一块、永远读不完且不报错；已修正偏移解析并加入进度校验防死循环。' },
@@ -1850,10 +1981,34 @@
     }
     list.innerHTML = info.items.map(function (m) {
       var accTxt = m.acc == null ? '—' : ((m.acc * 100).toFixed(1) + '%');
-      var aucTxt = m.auc == null ? '' : (' · AUC ' + m.auc.toFixed(2));
-      var meta = '验证准确率 ' + accTxt + aucTxt + ' · 样本 ' + m.samples +
-        (m.positive ? '（正例 ' + m.positive + '）' : '');
-      return '<div class="ai-model-row"><div><div class="am-name">' + escapeHtml(m.label) +
+      var aucTxt = m.auc == null ? '—' : m.auc.toFixed(2);
+      var posRate = (m.samples && m.positive) ? (m.positive / m.samples) : 0;
+      var imbalanced = posRate > 0 && posRate < 0.15;   // 类别极不平衡：准确率会失真
+      var meta, nameHtml = escapeHtml(m.label);
+
+      if (imbalanced) {
+        // 类别极不平衡时，验证准确率会被「全猜否」刷高，不能作为命中能力展示。
+        // 猜中率优先用训练时真实导出的召回率；没有时，用 AUC 与「准确率≈全猜否基线」做定性判断。
+        var hitTxt;
+        if (m.recall != null) {
+          hitTxt = '猜中率 ' + (m.recall * 100).toFixed(0) + '%';
+        } else if (m.auc != null && m.auc < 0.5 &&
+                   m.acc != null && Math.abs(m.acc - (1 - posRate)) < 0.05) {
+          hitTxt = '猜中率 ≈0%';
+        } else {
+          hitTxt = '猜中率 偏低';
+        }
+        var aucNote = m.auc == null ? '' :
+          (m.auc < 0.5 ? '（低于随机0.5，识别力弱）' : (m.auc < 0.6 ? '（接近随机）' : ''));
+        meta = '猜中率 ' + hitTxt.replace('猜中率 ', '') + ' · AUC ' + aucTxt + aucNote +
+          '｜正例仅 ' + (posRate * 100).toFixed(1) + '%（' + m.positive + '/' + m.samples +
+          '），全猜否即 ' + ((1 - posRate) * 100).toFixed(1) + '% · 验证准确率 ' + accTxt + ' 勿作命中率';
+        nameHtml += ' <span class="am-warn">识别力弱</span>';
+      } else {
+        meta = '验证准确率 ' + accTxt + (m.auc == null ? '' : (' · AUC ' + aucTxt)) +
+          ' · 样本 ' + m.samples + (m.positive ? '（正例 ' + m.positive + '）' : '');
+      }
+      return '<div class="ai-model-row' + (imbalanced ? ' warn' : '') + '"><div><div class="am-name">' + nameHtml +
         '</div><div class="am-meta">' + escapeHtml(meta) + '</div></div>' +
         '<span class="am-badge ' + (m.loaded ? 'on' : 'off') + '">' + (m.loaded ? '已加载' : '缺失') + '</span></div>';
     }).join('');
@@ -1914,6 +2069,29 @@
   }
 
   /* ---------------- 启动 ---------------- */
+  /* ---------------- 首页预测卡片扫光 ---------------- */
+  /** 重新触发一次扫光（先移除类并强制回流，连续点击也能从头播放；0.7s 后清理） */
+  var sheenTimer = null;
+  function playForecastSheen() {
+    var box = $('forecastBox');
+    if (!box) return;
+    box.classList.remove('sheen-on');
+    void box.offsetWidth;
+    box.classList.add('sheen-on');
+    clearTimeout(sheenTimer);
+    sheenTimer = setTimeout(function () { box.classList.remove('sheen-on'); }, 760);
+  }
+
+  function bindForecastSheen() {
+    var box = $('forecastBox');
+    if (!box || box.__sheenBound) return;
+    box.__sheenBound = true;
+    // 点击卡片（含内部区域）再次触发；不阻止冒泡，不影响按钮/页签原有点击
+    box.addEventListener('click', function () { playForecastSheen(); });
+    // 首次加载自动播放一次
+    requestAnimationFrame(function () { setTimeout(playForecastSheen, 80); });
+  }
+
   function init() {
     Store.applyTheme();
     Chart.init();
@@ -1930,9 +2108,16 @@
     renderCapture();
     renderForecastTabs((Store.state.settings.forecastTab === 'ai') ? 'ai' : 'calc');
     restoreRegions();   // 重启 App 后把上次蓝/红选区装回诊断镜像，「开始」可直接用
+    bindForecastSheen(); // 首页预测卡片：首次加载扫光一次，点击可再触发
     Engine.setupAutoRefresh();
     // 运行中从微信/QQ「用其他应用打开」分享进来
     window.addEventListener('dm-shared-file', function () { setTimeout(handleSharedFile, 250); });
+    // 用户在悬浮窗上点 × 关闭：同步刷新设置页状态
+    window.addEventListener('dm-desktop-overlay-closed', function () {
+      Store.log('悬浮窗已从桌面关闭');
+      refreshDesktopStatus();
+    });
+    refreshDesktopStatus();
 
     // 异步加载内置 XGBoost 模型；就绪后重算 AI 预测并刷新面板
     if (AIPredict && AIPredict.init) {
@@ -1957,7 +2142,7 @@
     // 每天第一次打开 App 自动检查更新，有新版本弹窗提示（静默失败，不打扰启动）
     setTimeout(autoCheckUpdateDaily, 700);
     document.addEventListener('visibilitychange', function () {
-      if (!document.hidden) autoCheckUpdateDaily();
+      if (!document.hidden) { autoCheckUpdateDaily(); refreshDesktopStatus(); }
     });
     // 监听系统主题变化
     if (window.matchMedia) {

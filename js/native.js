@@ -53,6 +53,10 @@
         getStatus: function () { return call('getStatus', {}); },
         getOverlayStatus: function () { return call('getOverlayStatus', {}); },
         openOverlaySettings: function () { return call('openOverlaySettings', {}); },
+        getDesktopStatus: function () { return call('getDesktopStatus', {}); },
+        setOverlayEnabled: function (o) { return call('setOverlayEnabled', o || {}); },
+        updateDesktopForecast: function (o) { return call('updateDesktopForecast', o || {}); },
+        pinWidget: function () { return call('pinWidget', {}); },
         addListener: function (eventName, cb) {
           if (!C || typeof C.addListener !== 'function') return null;
           return C.addListener(PLUGIN, eventName, cb);
@@ -405,8 +409,53 @@
     return p.openOverlaySettings().then(function () { return true; }).catch(function () { return false; });
   }
 
+  // ---- 桌面能力：实时悬浮窗 + 桌面小组件 ----
+
+  var DESKTOP_DEFAULT = { overlayGranted: false, overlayEnabled: false, overlayShowing: false, widgetPinned: false };
+
+  /** 桌面显示状态；非原生环境返回全 false */
+  function getDesktopStatus() {
+    var p = getPlugin();
+    if (!p) return Promise.resolve(DESKTOP_DEFAULT);
+    return p.getDesktopStatus().then(function (r) {
+      return {
+        overlayGranted: !!(r && r.overlayGranted),
+        overlayEnabled: !!(r && r.overlayEnabled),
+        overlayShowing: !!(r && r.overlayShowing),
+        widgetPinned: !!(r && r.widgetPinned)
+      };
+    }).catch(function () { return DESKTOP_DEFAULT; });
+  }
+
+  /** 打开/关闭实时悬浮窗开关；无权限时返回 { ok:false, needPermission:true } */
+  function setOverlayEnabled(enabled) {
+    var p = getPlugin();
+    if (!p) return Promise.resolve({ ok: false, needPermission: false });
+    return p.setOverlayEnabled({ enabled: !!enabled }).catch(function (e) {
+      return { ok: false, needPermission: false, error: (e && e.message) || String(e) };
+    });
+  }
+
+  /** 把最新倾向与概率推给原生（悬浮窗实时刷新 + 小组件同步更新） */
+  function updateDesktopForecast(data) {
+    var p = getPlugin();
+    if (!p) return Promise.resolve({ ok: false });
+    return p.updateDesktopForecast(data || {}).catch(function () { return { ok: false }; });
+  }
+
+  /** 请求把桌面小组件添加到桌面 */
+  function pinWidget() {
+    var p = getPlugin();
+    if (!p) return Promise.resolve({ ok: false, supported: false });
+    return p.pinWidget().catch(function () { return { ok: false, supported: false }; });
+  }
+
   global.NativeCapture = {
     isNative: isNative,
+    getDesktopStatus: getDesktopStatus,
+    setOverlayEnabled: setOverlayEnabled,
+    updateDesktopForecast: updateDesktopForecast,
+    pinWidget: pinWidget,
     exportFile: exportFile,
     importFile: importFile,
     hasAllFilesAccess: hasAllFilesAccess,

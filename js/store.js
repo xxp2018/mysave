@@ -14,7 +14,7 @@
     // AI(XGBoost) 预测：与算力预测完全独立的一套结算/历史/准确率
     aiPrediction: { correct: 0, total: 0, history: [], pending: null },
     settings: {
-      theme: 'light',       // light | dark | system
+      theme: 'light',       // light | dark | system | cyber
       color: 'red',         // red | blue | purple | teal
       statRange: '50',      // all | 20 | 50 | 100 | today
       mode: 'screen',       // 固定为屏幕采集模式
@@ -124,12 +124,20 @@
       purple: { accent: '#8b5cf6', soft: 'rgba(139,92,246,.14)' },
       teal:   { accent: '#14b8a6', soft: 'rgba(20,184,166,.14)' }
     };
-    var c = colorMap[state.settings.color] || colorMap.red;
+    // 赛博朋克模式下，同一组主色调入口换成霓虹色板，保证四色选择依然可用且协调
+    var cyberMap = {
+      red:    { accent: '#ff2d95', soft: 'rgba(255,45,149,.18)' },
+      blue:   { accent: '#00e5ff', soft: 'rgba(0,229,255,.18)' },
+      purple: { accent: '#a56bff', soft: 'rgba(165,107,255,.18)' },
+      teal:   { accent: '#39ff9e', soft: 'rgba(57,255,158,.18)' }
+    };
+    var map = actual === 'cyber' ? cyberMap : colorMap;
+    var c = map[state.settings.color] || map.red;
     var root = document.documentElement;
     root.style.setProperty('--accent', c.accent);
     root.style.setProperty('--accent-soft', c.soft);
     var meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) meta.setAttribute('content', actual === 'dark' ? '#0f1219' : '#f2f4f8');
+    if (meta) meta.setAttribute('content', actual === 'cyber' ? '#060a16' : (actual === 'dark' ? '#0f1219' : '#f2f4f8'));
   }
 
   global.Store = {

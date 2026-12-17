@@ -241,6 +241,25 @@ svg { width: 20px; height: 20px; fill: currentColor; }
 .forecast-box {
   margin-top: 12px; padding: 12px; border-radius: 12px;
   background: var(--panel-2); border: 1px solid var(--line);
+  position: relative; overflow: hidden;
+}
+/* 预测卡片扫光：光带斜向划过一次（不循环，0.7s，高光透明度 0.25，不拦截点击） */
+.forecast-box::after {
+  content: ''; position: absolute; top: -15%; bottom: -15%; left: 0; width: 55%;
+  pointer-events: none; z-index: 5; opacity: 0;
+  background: linear-gradient(100deg, rgba(255,255,255,0) 0%, rgba(255,255,255,.25) 50%, rgba(255,255,255,0) 100%);
+  transform: translateX(-170%) skewX(-20deg);
+  will-change: transform, opacity;
+}
+.forecast-box.sheen-on::after { animation: forecast-sheen .7s ease-out 1 both; }
+@keyframes forecast-sheen {
+  0%   { transform: translateX(-170%) skewX(-20deg); opacity: 0; }
+  10%  { opacity: 1; }
+  90%  { opacity: 1; }
+  100% { transform: translateX(330%) skewX(-20deg); opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .forecast-box.sheen-on::after { animation: none; opacity: 0; }
 }
 .forecast-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .forecast-head h3 { font-size: 13px; font-weight: 700; }
@@ -263,6 +282,10 @@ svg { width: 20px; height: 20px; fill: currentColor; }
 .ai-model-row .am-badge { font-size: 9px; padding: 1px 6px; border-radius: 5px; font-weight: 700; white-space: nowrap; flex: 0 0 auto; margin-top: 1px; }
 .ai-model-row .am-badge.on { color: var(--green); background: rgba(34,197,94,.12); }
 .ai-model-row .am-badge.off { color: var(--text-2); background: var(--bg); }
+/* 类别极不平衡的模型（如终极6）：准确率会失真，改用猜中率+AUC 诚实标注 */
+.ai-model-row.warn { border-color: rgba(229,72,77,.38); background: rgba(229,72,77,.05); }
+.ai-model-row.warn .am-meta { color: var(--red); }
+.am-warn { display: inline-block; font-size: 9px; font-weight: 700; line-height: 1.4; padding: 0 5px; border-radius: 5px; color: var(--red); background: rgba(229,72,77,.12); vertical-align: 1px; }
 /* 大小预测标题右侧的「倾向 X」小胶囊（概率只在下面双栏里出现一次） */
 .forecast-pick {
   margin-left: auto; font-size: 10px; font-weight: 800; line-height: 1.6;
@@ -779,4 +802,201 @@ html[data-theme="dark"] .acc-group { box-shadow: 0 2px 12px rgba(0,0,0,.28); }
 
 @media (min-width: 560px) {
   .prob-val { font-size: 22px; }
+}
+
+/* ================================================================
+   赛博朋克主题（仅替换背景 / 卡片 / 按钮 / 字体颜色与霓虹效果，
+   不改任何布局属性：尺寸、间距、定位、flex/grid、显示方式均保持原样）
+   ================================================================ */
+html[data-theme="cyber"] {
+  --bg: #060a16;
+  --panel: #0c1426;
+  --panel-2: #111d36;
+  --text: #dff6ff;
+  --text-2: #809dc7;
+  --line: #23406b;
+  --shadow: 0 0 0 1px rgba(0,229,255,.09), 0 0 20px rgba(0,150,255,.13), 0 8px 30px rgba(0,0,0,.55);
+  --grid-line: rgba(0,229,255,.08);
+  --chart-bg: #0a1222;
+  --red: #ff3d81;
+  --blue: #00e5ff;
+  --green: #39ff9e;
+  --gold: #ffd23f;
+  /* --accent / --accent-soft 由 Store.applyTheme 按「主色调」写入霓虹色板 */
+}
+
+/* —— 背景：深空底 + 霓虹光晕 + 网格，纯 background 层，不新增元素 —— */
+html[data-theme="cyber"] body {
+  background-color: var(--bg);
+  background-image:
+    radial-gradient(ellipse 85% 42% at 50% -8%, rgba(0,229,255,.14), transparent 72%),
+    radial-gradient(ellipse 70% 40% at 100% 100%, rgba(255,45,149,.11), transparent 72%),
+    linear-gradient(rgba(0,229,255,.045) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(0,229,255,.045) 1px, transparent 1px);
+  background-size: auto, auto, 28px 28px, 28px 28px;
+  background-attachment: fixed;
+}
+
+/* —— 顶栏 / 控制条 / 底部导航：半透明深色玻璃 + 霓虹描边 —— */
+html[data-theme="cyber"] .topbar,
+html[data-theme="cyber"] .control-bar,
+html[data-theme="cyber"] .bottom-nav {
+  background: rgba(8,14,28,.90);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  border-color: rgba(0,229,255,.24);
+  box-shadow: 0 0 18px rgba(0,229,255,.10);
+}
+html[data-theme="cyber"] .bottom-nav { box-shadow: 0 -2px 18px rgba(0,229,255,.12); }
+html[data-theme="cyber"] .app-name { color: #eafcff; text-shadow: 0 0 12px rgba(0,229,255,.55); }
+html[data-theme="cyber"] .brand-icon { box-shadow: 0 0 12px rgba(0,229,255,.45); }
+html[data-theme="cyber"] .logo-dot { box-shadow: 0 0 0 4px var(--accent-soft), 0 0 12px var(--accent); }
+html[data-theme="cyber"] .nav-item.active { color: var(--accent); text-shadow: 0 0 10px var(--accent); }
+
+/* —— 卡片 / 面板：深色霓虹描边与内发光 —— */
+html[data-theme="cyber"] .panel,
+html[data-theme="cyber"] .duel-card,
+html[data-theme="cyber"] .acc-card,
+html[data-theme="cyber"] .acc-group,
+html[data-theme="cyber"] .parity-box,
+html[data-theme="cyber"] .u6-box,
+html[data-theme="cyber"] .select-sheet,
+html[data-theme="cyber"] .file-pick-sheet {
+  background: linear-gradient(160deg, rgba(0,229,255,.035), transparent 55%), var(--panel);
+  border-color: rgba(0,229,255,.20);
+  box-shadow: 0 0 0 1px rgba(0,229,255,.06), 0 0 20px rgba(0,140,255,.10), 0 8px 28px rgba(0,0,0,.5);
+}
+html[data-theme="cyber"] .duel-card,
+html[data-theme="cyber"] .acc-card,
+html[data-theme="cyber"] .acc-group { box-shadow: 0 0 18px rgba(0,140,255,.12), 0 8px 28px rgba(0,0,0,.5); }
+html[data-theme="cyber"] .duel-side,
+html[data-theme="cyber"] .value-card,
+html[data-theme="cyber"] .parity-side,
+html[data-theme="cyber"] .ai-model-row,
+html[data-theme="cyber"] .chip,
+html[data-theme="cyber"] .pat-item,
+html[data-theme="cyber"] .cnt,
+html[data-theme="cyber"] .frame-cell {
+  border-color: rgba(0,229,255,.18);
+  background-color: var(--panel-2);
+}
+html[data-theme="cyber"] .issue-row,
+html[data-theme="cyber"] .select-box { border-color: var(--accent); }
+html[data-theme="cyber"] .panel-head h2,
+html[data-theme="cyber"] .setting-label,
+html[data-theme="cyber"] .collect-label { color: var(--text); }
+html[data-theme="cyber"] .panel-head h2::before,
+html[data-theme="cyber"] .prob-head h2::before,
+html[data-theme="cyber"] .pat-group h4::before { background: var(--accent); box-shadow: 0 0 8px var(--accent); }
+
+/* —— 字体颜色：主文字冷白青、次文字蓝灰；关键数字加霓虹辉光 —— */
+html[data-theme="cyber"] .duel-pct b,
+html[data-theme="cyber"] .acc-val,
+html[data-theme="cyber"] .u6-val,
+html[data-theme="cyber"] .prob-val,
+html[data-theme="cyber"] .about-ver,
+html[data-theme="cyber"] .select-sheet-title { text-shadow: 0 0 12px rgba(0,229,255,.40); }
+html[data-theme="cyber"] .acc-val { color: var(--accent); text-shadow: 0 0 16px var(--accent-soft); }
+html[data-theme="cyber"] .hint,
+html[data-theme="cyber"] .setting-desc,
+html[data-theme="cyber"] .log-box,
+html[data-theme="cyber"] .history-summary,
+html[data-theme="cyber"] .about-panel { color: var(--text-2); }
+html[data-theme="cyber"] .hint b,
+html[data-theme="cyber"] .log-box .log-time,
+html[data-theme="cyber"] .pat-code,
+html[data-theme="cyber"] .cl-ver.latest { color: var(--accent); }
+html[data-theme="cyber"] .acc-track,
+html[data-theme="cyber"] .ps-bar { background: rgba(0,229,255,.10); }
+html[data-theme="cyber"] .acc-fill { background: linear-gradient(90deg, #00e5ff, var(--accent)); box-shadow: 0 0 10px var(--accent-soft); }
+html[data-theme="cyber"] .duel-side.blue .ps-bar i { background: #00e5ff; box-shadow: 0 0 8px rgba(0,229,255,.6); }
+html[data-theme="cyber"] .duel-side.red .ps-bar i { background: #ff3d81; box-shadow: 0 0 8px rgba(255,61,129,.6); }
+
+/* —— 按钮：霓虹边框 / 发光；主按钮改深色字以配霓虹底 —— */
+html[data-theme="cyber"] .btn-select {
+  background: var(--accent-soft); color: var(--accent); border-color: var(--accent);
+  box-shadow: 0 0 10px var(--accent-soft), inset 0 0 10px var(--accent-soft);
+}
+html[data-theme="cyber"] .btn-stop,
+html[data-theme="cyber"] .btn-ghost {
+  background: var(--panel-2); color: var(--text); border-color: rgba(0,229,255,.28);
+}
+html[data-theme="cyber"] .btn-start,
+html[data-theme="cyber"] .btn-primary,
+html[data-theme="cyber"] .forecast-tabs .ftab.active,
+html[data-theme="cyber"] .issue-badge,
+html[data-theme="cyber"] .select-box .sel-size,
+html[data-theme="cyber"] #forecastPick.forecast-pick.red,
+html[data-theme="cyber"] #forecastPick.forecast-pick.blue {
+  color: #04101f; text-shadow: none;
+  box-shadow: 0 0 14px var(--accent-soft), 0 0 26px var(--accent-soft);
+}
+html[data-theme="cyber"] .forecast-tabs .ftab.active,
+html[data-theme="cyber"] .issue-badge,
+html[data-theme="cyber"] .select-box .sel-size { background: var(--accent); }
+html[data-theme="cyber"] .segmented button.active {
+  background: var(--accent); color: #04101f; font-weight: 700;
+  box-shadow: 0 0 12px var(--accent-soft);
+}
+html[data-theme="cyber"] .segmented { border-color: rgba(0,229,255,.24); }
+html[data-theme="cyber"] .color-opt.active { border-color: var(--c); color: var(--c); box-shadow: 0 0 10px rgba(0,229,255,.18); }
+/* 色点内联的是旧色板，赛博下用 !important 同步成霓虹色板（与实际 --accent 一致） */
+html[data-theme="cyber"] .color-opt[data-color="red"]    { --c: #ff2d95 !important; }
+html[data-theme="cyber"] .color-opt[data-color="blue"]   { --c: #00e5ff !important; }
+html[data-theme="cyber"] .color-opt[data-color="purple"] { --c: #a56bff !important; }
+html[data-theme="cyber"] .color-opt[data-color="teal"]   { --c: #39ff9e !important; }
+html[data-theme="cyber"] .switch-wrap input:checked + .switch { background: var(--accent); box-shadow: 0 0 10px var(--accent-soft); }
+html[data-theme="cyber"] .switch::after { background: #04101f; }
+html[data-theme="cyber"] .rule-input-row input,
+html[data-theme="cyber"] .setting-row input,
+html[data-theme="cyber"] .manual-entry input,
+html[data-theme="cyber"] select { border-color: rgba(0,229,255,.26); }
+html[data-theme="cyber"] .rule-input-row input:focus,
+html[data-theme="cyber"] .setting-row input:focus,
+html[data-theme="cyber"] .manual-entry input:focus { border-color: var(--accent); box-shadow: 0 0 10px var(--accent-soft); }
+html[data-theme="cyber"] .toast {
+  background: var(--accent); color: #04101f;
+  box-shadow: 0 0 22px var(--accent-soft);
+}
+html[data-theme="cyber"] .status-pill.running,
+html[data-theme="cyber"] .engine-badge.ready { box-shadow: 0 0 10px var(--accent-soft); }
+
+/* —— 采集中按钮的呼吸动画换成霓虹渐变 —— */
+html[data-theme="cyber"] .btn-start.is-running {
+  background: linear-gradient(135deg, #00e5ff, #ff2d95);
+  color: #04101f;
+  box-shadow: 0 0 0 2px rgba(0,229,255,.35), 0 0 18px 2px rgba(255,45,149,.55);
+  animation: cyber-run-glow 1.6s ease-in-out infinite;
+}
+@keyframes cyber-run-glow {
+  0%, 100% { box-shadow: 0 0 0 2px rgba(0,229,255,.30), 0 0 12px 1px rgba(255,45,149,.45); }
+  50%      { box-shadow: 0 0 0 3px rgba(0,229,255,.55), 0 0 22px 5px rgba(255,45,149,.75); }
+}
+@media (prefers-reduced-motion: reduce) {
+  html[data-theme="cyber"] .btn-start.is-running { animation: none; }
+}
+
+/* —— 各语义色的赛博化（沿用原结构，仅换色） —— */
+html[data-theme="cyber"] .value-red  { background: linear-gradient(160deg, rgba(255,61,129,.18), transparent); }
+html[data-theme="cyber"] .value-blue { background: linear-gradient(160deg, rgba(0,229,255,.18), transparent); }
+html[data-theme="cyber"] .result-tag.redBig,
+html[data-theme="cyber"] .tag.redBig,
+html[data-theme="cyber"] .tag.abnormal { background: rgba(255,61,129,.14); color: #ff3d81; }
+html[data-theme="cyber"] .result-tag.blueBig,
+html[data-theme="cyber"] .tag.blueBig { background: rgba(0,229,255,.14); color: #00e5ff; }
+html[data-theme="cyber"] .forecast-pick.red  { color: #ff3d81; border-color: rgba(255,61,129,.5); background: rgba(255,61,129,.12); }
+html[data-theme="cyber"] .forecast-pick.blue { color: #00e5ff; border-color: rgba(0,229,255,.5); background: rgba(0,229,255,.12); }
+html[data-theme="cyber"] .ai-notice { background: rgba(255,45,149,.08); border-color: rgba(255,45,149,.30); color: var(--text); }
+html[data-theme="cyber"] .ai-model-row.warn { border-color: rgba(255,61,129,.45); background: rgba(255,61,129,.08); }
+html[data-theme="cyber"] .am-warn { color: #ff3d81; background: rgba(255,61,129,.16); }
+html[data-theme="cyber"] .tag.ok { color: var(--text-2); }
+html[data-theme="cyber"] .ps-seq-list i.even { color: var(--text); }
+html[data-theme="cyber"] .dot.blue { background: #00e5ff; box-shadow: 0 0 8px rgba(0,229,255,.7); }
+html[data-theme="cyber"] .dot.red { background: #ff3d81; box-shadow: 0 0 8px rgba(255,61,129,.7); }
+html[data-theme="cyber"] .duel-side.win.blue { box-shadow: 0 0 0 1px rgba(0,229,255,.5), 0 0 16px rgba(0,229,255,.20); }
+html[data-theme="cyber"] .duel-side.win.red  { box-shadow: 0 0 0 1px rgba(255,61,129,.5), 0 0 16px rgba(255,61,129,.20); }
+
+/* 四个界面模式按钮在窄屏下不折行（仅字号/内边距，布局结构不变） */
+@media (max-width: 380px) {
+  .segmented button { padding: 5px 5px; font-size: 10px; white-space: nowrap; }
 }

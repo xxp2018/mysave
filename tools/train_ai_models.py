@@ -216,7 +216,15 @@ def main():
             auc = roc_auc_score(yy[split:], proba)
         except Exception:
             auc = float("nan")
-        print("验证集 %d 期 准确率 %.3f  AUC %.3f" % (len(yy[split:]), acc, auc))
+        # 类别极不平衡时准确率会失真（全猜否即可得高分），补充召回率/精确率如实反映识别力
+        val_pos = int(yy[split:].sum())
+        tp = int(((pred == 1) & (yy[split:] == 1)).sum())
+        fp = int(((pred == 1) & (yy[split:] == 0)).sum())
+        recall = tp / float(val_pos) if val_pos else 0.0
+        precision = tp / float(tp + fp) if (tp + fp) else 0.0
+        baseline = 1 - val_pos / float(len(yy[split:]))
+        print("验证集 %d 期 准确率 %.3f  AUC %.3f  正例 %d  猜中 %d  召回 %.3f  全猜否基线 %.3f" %
+              (len(yy[split:]), acc, auc, val_pos, tp, recall, baseline))
         # 全量训练最终模型
         final = xgb.XGBClassifier(**dict(PARAMS, scale_pos_weight=scale))
         final.fit(X, yy, verbose=False)
@@ -227,6 +235,8 @@ def main():
             "file": "slim_%s.json" % kind,
             "samples": len(idx), "positive": pos,
             "val_acc": round(float(acc), 4), "val_auc": round(float(auc), 4),
+            "val_recall": round(float(recall), 4), "val_precision": round(float(precision), 4),
+            "val_baseline": round(float(baseline), 4),
             "scale_pos_weight": round(float(scale), 4),
             "probe": [list(map(lambda v: None if pd.isna(v) else v, X_all.iloc[i].values)) for i in idx[-3:]],
             "probe_expect": [int(y[i]) for i in idx[-3:]],

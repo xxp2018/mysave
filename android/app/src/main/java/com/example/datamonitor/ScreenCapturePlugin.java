@@ -244,6 +244,101 @@ public class ScreenCapturePlugin extends Plugin {
         }
     }
 
+    /* ---------------- 桌面能力：实时悬浮窗 + 桌面小组件 ---------------- */
+
+    /** 桌面显示状态：{ overlayGranted, overlayEnabled, overlayShowing, widgetPinned } */
+    @PluginMethod
+    public void getDesktopStatus(PluginCall call) {
+        Context ctx = getBridge().getContext();
+        JSObject r = new JSObject();
+        r.put("overlayGranted", CountdownOverlay.canShow(ctx));
+        r.put("overlayEnabled", DesktopState.isOverlayEnabled(ctx));
+        r.put("overlayShowing", PredictOverlay.isShowing());
+        r.put("widgetPinned", PredictWidgetProvider.isPinned(ctx));
+        call.resolve(r);
+    }
+
+    /** 打开/关闭实时悬浮窗开关：{ ok, needPermission } */
+    @PluginMethod
+    public void setOverlayEnabled(PluginCall call) {
+        Context ctx = getBridge().getContext();
+        JSObject d = call.getData();
+        boolean enabled = d != null && d.optBoolean("enabled", false);
+        JSObject r = new JSObject();
+        if (enabled && !CountdownOverlay.canShow(ctx)) {
+            r.put("ok", false);
+            r.put("needPermission", true);
+            call.resolve(r);
+            return;
+        }
+        PredictOverlay.setEnabled(ctx, enabled);
+        r.put("ok", true);
+        r.put("needPermission", false);
+        call.resolve(r);
+    }
+
+    /**
+     * 更新桌面显示内容（悬浮窗 + 小组件共用）：
+     * { pick:'red'|'blue', pickLabel:'红大', pickProb:0-100, otherLabel:'蓝大', otherProb:0-100,
+     *   sourceLabel, time, lastResult:'hit'|'miss'|'tie'|'', lastActual:'红大'|'蓝大' }
+     */
+    @PluginMethod
+    public void updateDesktopForecast(PluginCall call) {
+        Context ctx = getBridge().getContext();
+        JSObject d = call.getData();
+        String pick = d != null ? d.optString("pick", "") : "";
+        if (pick == null) pick = "";
+        if ("red".equals(pick) || "blue".equals(pick)) {
+            String pickLabel = d.optString("pickLabel", "");
+            String otherLabel = d.optString("otherLabel", "");
+            float pickProb = (float) d.optDouble("pickProb", 0);
+            float otherProb = (float) d.optDouble("otherProb", 0);
+            String source = d.optString("sourceLabel", "算力预测");
+            if (source == null || source.isEmpty()) source = "算力预测";
+            long time = d.optLong("time", System.currentTimeMillis());
+            String lastResult = d.optString("lastResult", "");
+            if (lastResult == null) lastResult = "";
+            if (!"hit".equals(lastResult) && !"miss".equals(lastResult) && !"tie".equals(lastResult)) {
+                lastResult = "";
+            }
+            String lastActual = d.optString("lastActual", "");
+            if (lastActual == null) lastActual = "";
+            DesktopState.saveForecast(ctx, pick, pickLabel, pickProb, otherLabel, otherProb, source, time,
+                    lastResult, lastActual);
+            PredictOverlay.refresh(ctx);
+            PredictWidgetProvider.push(ctx);
+        }
+        JSObject r = new JSObject();
+        r.put("ok", true);
+        call.resolve(r);
+    }
+
+    /** 请求把桌面小组件固定到桌面：{ ok, supported } */
+    @PluginMethod
+    public void pinWidget(PluginCall call) {
+        JSObject r = new JSObject();
+        try {
+            Activity act = getBridge() != null ? getBridge().getActivity() : null;
+            Context ctx = act != null ? act : getBridge().getContext();
+            if (Build.VERSION.SDK_INT >= 26) {
+                android.appwidget.AppWidgetManager awm = android.appwidget.AppWidgetManager.getInstance(ctx);
+                if (awm != null && awm.isRequestPinAppWidgetSupported()) {
+                    android.content.ComponentName cn = new android.content.ComponentName(ctx, PredictWidgetProvider.class);
+                    boolean started = awm.requestPinAppWidget(cn, null, null);
+                    r.put("ok", started);
+                    r.put("supported", true);
+                    call.resolve(r);
+                    return;
+                }
+            }
+        } catch (Throwable t) {
+            r.put("error", t.getMessage() == null ? t.getClass().getSimpleName() : t.getMessage());
+        }
+        r.put("ok", false);
+        r.put("supported", false);
+        call.resolve(r);
+    }
+
     @PluginMethod
     public void startCapture(PluginCall call) {
         if (!mgr.isReady()) {

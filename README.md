@@ -115,7 +115,46 @@ Web 环境**无法真实读取屏幕内容或绕过目标应用的 FLAG_SECURE �
 
 ## 四、Android APK（已打包）
 
-项目根目录的 **`预测系统-v1.28命中记录字号微调版.apk`（约 23MB，universal 全 ABI，versionCode 128 / versionName 1.28）** 是当前最新安装包（另有 `预测系统-v1.28命中记录字号微调版-arm64.apk` 约 16MB，仅 arm64 手机）。本版将预测准确率命中记录恢复紧凑字号，仅放大实际结果括号内的蓝/红数字并保持单行不换行，同时删除下方统计说明文字。上一版 `预测系统-v1.27每日更新弹窗版.apk`（versionCode 127）新增每天首次打开自动检查更新弹窗。
+项目根目录的 **`预测系统-v1.34预测卡片扫光增强版.apk`（约 23MB，universal 全 ABI，versionCode 134 / versionName 1.34）** 是当前最新安装包（另有 `预测系统-v1.34预测卡片扫光增强版-arm64.apk` 约 17MB，仅 arm64 手机）。本版将首页预测卡片扫光的高光透明度由 0.18 提升到 **0.25**（其余不变：首次加载自动播放一次斜向扫光、点击卡片可再次触发、0.7s 不循环），并已上传 OSS 发布。
+
+本轮改动（v1.34，扫光增强 + OSS 发布）：
+- `css/style.css`：`.forecast-box::after` 光带渐变中间色由 `rgba(255,255,255,.18)` 改为 `rgba(255,255,255,.25)`，注释同步。
+- 版本统一 134 / 1.34（build.gradle、package.json、sw.js、`APP_VERSION`、关于页、CHANGELOG、README）。
+- 验证：Playwright 取 `::after` 计算样式确认 `rgba(255,255,255,0.25)`、`forecast-sheen`、`0.7s`、`1` 次；aapt versionCode 134 / 1.34，APK 内 `www/css/style.css` 含 `.25`。
+- OSS：`mysoft/predict-v1.34.zip`（sha256 `9afdb237…`）、`mysoft/predict-v1.34-arm64.zip`、`mysoft/latest.json`（1.34 / 134）均已上传，匿名下载哈希与本地一致。
+
+上一版（v1.33，首页预测卡片扫光）：
+- `css/style.css`：`.forecast-box` 增加 `position: relative; overflow: hidden`；新增 `::after` 光带（55% 宽、`linear-gradient(100deg, transparent, rgba(255,255,255,.18), transparent)`、`skewX(-20deg)`、`pointer-events:none`、z-index 5 覆盖在卡片上层但不拦截点击）；`.forecast-box.sheen-on::after` 播放 `forecast-sheen` 动画 0.7s / 1 次 / both，从左外划到右外后透明度归零；`prefers-reduced-motion: reduce` 下不播放。
+- `js/app.js`：新增 `playForecastSheen` / `bindForecastSheen`；`init()` 末尾绑定，首次加载 80ms 后自动播放一次，点击 `#forecastBox` 任意处重新触发（先移除类并强制回流，连续点击可从头上播），760ms 后移除类；不阻止事件冒泡，页签/按钮点击不受影响；版本统一 133 / 1.33。
+- 验证：Playwright 实测首次加载自动加 `sheen-on` 并播放 `forecast-sheen`（0.7s、1 次、峰值透明度 0.18、`pointer-events:none`）；动画结束自动清理；点击卡片可重触发、连续点击能从头重播；AI/算力页签切换正常；卡片内无元素溢出、页面无报错。离线 gradle 编译通过，aapt 校验 versionCode 133 / 1.33，APK 内 `www/` 资源含 `forecast-sheen` 与 `playForecastSheen`。未上传 OSS（仅本地包，供真机试用）。
+
+本轮改动（v1.32，悬浮窗显示上一期命中）：
+- `DesktopState` 新增 `K_LAST_RESULT`（`hit` / `miss` / `tie` / 空）与 `K_LAST_ACTUAL`（`红大` / `蓝大`），`saveForecast` 增加两个入参一并落盘到共享存储。
+- `ScreenCapturePlugin.updateDesktopForecast` 接收 `lastResult`、`lastActual`（仅接受 hit/miss/tie，其余置空）并写入；`PredictOverlay` 新增 `lastView` 行：命中 `#FF3B30` 红字「上期命中 · 实际X大」、未中 `#2EE66B` 绿字「上期未中 · 实际X大」、和局绿色「上期和局」，无数据显示时 `GONE`，等待数据态同样隐藏。
+- `js/app.js`：`pushDesktopForecast(f, source, hist)` 改为在命中历史构建之后调用，取 `hist[0]`（最近一次已结算期）判定命中/未中/和局并随预测一起推送；设置页「桌面显示」说明文案同步补充命中颜色说明；版本统一 132 / 1.32。
+- 验证：Playwright mock 原生桥依次构造「无历史 → 命中 → 未中 → 和局」四个场景，推送的 `lastResult` / `lastActual` 与页面命中记录一致（hit/红大、miss/蓝大、tie），AI tab 推送字段正常，无页面报错；离线 gradle 编译通过，aapt 校验 versionCode 132 / 1.32，dex 中确认含「上期命中」「上期未中」「last_result」。
+- 已上传 OSS：`mysoft/predict-v1.32.zip`（23,712,059B）、`mysoft/predict-v1.32-arm64.zip`（17,167,377B）、`mysoft/latest.json`（version 1.32 / versionCode 132）；匿名下载 sha256 与本地一致。
+
+本轮改动（v1.31，实时悬浮窗与桌面小组件）：
+- 原生新增 `DesktopState`（SharedPreferences `predict_desktop` 共享存储：开关、位置、最新倾向/概率/来源/时间）、`PredictOverlay`（TYPE_APPLICATION_OVERLAY 悬浮胶囊：深色圆角卡 + 倾向色描边，主行「红大/蓝大 xx.x%」、副行另一方概率与来源；可拖动并记忆坐标，轻点打开 App，× 关闭并置开关为关；仅在 开关开 && 有权限 && App 不在前台 时显示，回到 App 自动收起）。
+- 原生新增 `PredictWidgetProvider`（AppWidgetProvider）+ `res/layout/widget_predict.xml`、`res/drawable/widget_bg.xml`、`res/xml/predict_widget_info.xml`；三行展示「预测系统 · 来源 / 红大 xx.x% / 蓝大 xx.x% · HH:mm」，无数据时显示「等待数据」，点击打开 App；`updatePeriodMillis=0`，仅在预测更新时由 `push()` 刷新。
+- `ScreenCapturePlugin` 新增 4 个方法：`getDesktopStatus`（权限/开关/是否显示/小组件是否已添加）、`setOverlayEnabled`（无权限返回 needPermission）、`updateDesktopForecast`（写入共享存储并刷新悬浮窗 + 小组件）、`pinWidget`（Android 8+ requestPinAppWidget 一键添加）；`MainActivity` 维护当前实例并在 onResume/onPause 通知浮层前/后台状态，响应 `dm-desktop-overlay-closed` 事件同步开关。
+- JS：`native.js` 暴露上述 4 个方法；`app.js` 在 `renderForecast` 末尾调用 `pushDesktopForecast`，把当前 tab（算力预测 / AI 预测）的倾向方向与概率（0-100 一位小数）推给原生，后台采集每来一期即刷新；设置页新增「桌面显示」面板（开关按钮 + 添加到桌面按钮 + 状态徽章），切到设置页与回到前台时刷新状态；版本统一 131 / 1.31。
+- 验证：离线 gradle 编译通过，aapt 校验 versionCode 131 / 1.31、PredictWidgetProvider receiver、APPWIDGET_UPDATE intent-filter、appwidget-provider meta-data 与三个 widget 资源均已打入 APK；Playwright mock 原生桥验证：算力/AI tab 推送字段与页面显示一致、无权限点击引导授权、开启/关闭切换、添加到桌面、悬浮窗 × 关闭后状态同步、320px 无横向溢出、无页面报错。
+
+本轮改动（v1.30，新增赛博朋克主题）：
+- index.html：外观主题「界面模式」新增 `data-theme="cyber"` 的「赛博」按钮，浅色 / 深色 / 跟随系统三个原有入口保留。
+- js/store.js `applyTheme()`：支持 cyber 模式，新增霓虹色板 cyberMap（红→#ff2d95、蓝→#00e5ff、紫→#a56bff、青→#39ff9e），原「主色调」四色选择在赛博下依然可用；meta theme-color 同步为 #060a16；settings.theme 注释补 cyber。
+- css/style.css 末尾新增赛博覆盖层：替换 --bg/--panel/--panel-2/--text/--text-2/--line/--shadow/--grid-line/--chart-bg 及 --red/--blue/--green/--gold；body 用多层 radial + linear gradient 做霓虹光晕与网格（纯 background，不新增元素）；卡片/顶栏/控制条/底部导航改玻璃质感 + 霓虹描边；按钮改霓虹边框与发光、主按钮深色字配霓虹底；关键数字与标题加辉光；采集中动画改霓虹渐变；语义色、进度条、色点、开关、输入框、Toast 同步霓虹化。
+- 严格不新增 / 不改动任何布局属性（尺寸、间距、定位、flex/grid、显示方式均沿用原规则），仅在 380px 以下微调 segmented 按钮字号与内边距，保证四个模式按钮不折行、不溢出。
+- 验证：Playwright 对比浅色 / 赛博 / 深色三态配色取值，确认主题切换、主色调切换、reload 持久化均生效；同视图同滚动位置对比 20+ 关键元素几何，差异均在 1px 内（布局未变），导航 4 项 / 面板 18 个 / 按钮 25 个入口数量一致，无页面错误；420/360/280px 均无横向溢出。版本统一 130 / 1.30。
+
+本轮改动（v1.29，AI 模型指标诚实展示）：
+- 背景：用户导入的 u6 模型 val_acc 95.51% 看似很高，实为正例仅 22/444（4.95%）导致的虚高——全猜「不是」即得 95.05%，AUC 仅 0.30。实测该模型在验证集 93 期只报 3 次终极6、命中 2 次，识别力很弱。
+- js/ai-predict.js modelInfo：新增 posRate / baseline（全猜否基线）/ imbalanced（正例占比<15%）/ recall / precision 字段。
+- js/app.js renderAIModelPanel：不平衡模型改显示「猜中率（有真实 val_recall 用真值，否则依 AUC<0.5 且准确率≈基线判 ≈0%）+ AUC + 正例占比 + 全猜否基线」，并加「识别力弱」红色警示；css 加 .ai-model-row.warn / .am-warn 样式。
+- tools/train_ai_models.py：验证时计算 tp/fp、召回率、精确率、全猜否基线并写入 meta（val_recall/val_precision/val_baseline），以后重训包带真实猜中率（已同步到 F://xgboost_train 副本）。
+- 版本统一 129 / 1.29；Playwright 验证内置 u6 与导入包 u6 两种显示、截图确认；APK 拆包通过。
 
 本轮改动（v1.28，命中记录字号微调与说明文字清理）：
 - 预测结果记录整体字号恢复 10px、行高 1.7，`.fh-item` 强制单行不换行（`flex-wrap: nowrap` + `white-space: nowrap`）。
@@ -383,3 +422,22 @@ TEMP=./build-temp TMP=./build-temp JAVA_HOME=./sdk/jdk-17.0.21.1+2 \
 - 本工具对已采集的历史数据做统计、复盘与统计性推测，**推测不构成任何决策建议**；若目标过程为公平独立随机，任何基于历史的规律都无法提高下一期命中率。
 - 概率、模式挖掘与六算法推测均为对已发生事件的回顾统计，不代表未来会重现；预测准确率只反映「历史推测在本数据集上的命中比例」。
 - 请在合法合规范围内使用。
+
+## 六、OSS 发布（应用内「检查更新」）
+
+更新清单地址（写在 `js/app.js` 的 `UPDATE_MANIFEST_URL`）：
+`https://oss-pai-oe5b7fk6rsf79npi2j-cn-shanghai.oss-cn-shanghai.aliyuncs.com/mysoft/latest.json`
+
+上传用 `/f/ossutil/ossutil`（凭证在 `~/.ossutilconfig`）。**注意**：配置文件里的 `endpoint` 是带 bucket 的专有域名，ossutil 会再拼一次 bucket 导致证书错误，因此每条命令都要用 `-e oss-cn-shanghai.aliyuncs.com` 覆盖为区域 endpoint；bucket 为 `oss-pai-oe5b7fk6rsf79npi2j-cn-shanghai`。
+
+**阿里云 OSS 禁止用默认域名公网分发 `.apk` 对象**（`ApkDownloadForbidden`，要求绑定 CNAME）。因此 APK 必须以 `.zip` 后缀上传、内容仍是原 APK 字节（`AppUpdaterPlugin.extractApk` 会自动识别「本身即 APK」并复制安装）；清单 `url` 指向该 `.zip`。
+
+```bash
+B=oss://oss-pai-oe5b7fk6rsf79npi2j-cn-shanghai/mysoft
+E="-e oss-cn-shanghai.aliyuncs.com"
+/f/ossutil/ossutil cp build-temp/predict-v1.32.zip $B/predict-v1.32.zip $E --acl public-read -f
+/f/ossutil/ossutil cp build-temp/latest.json $B/latest.json $E \
+  --content-type application/json --cache-control no-cache --acl public-read -f
+```
+
+`latest.json` 格式：`{ version, versionCode, date, url, notes, force }`。`--acl public-read` 保证 App 匿名可下载，`--cache-control no-cache` 保证清单及时生效（OSS 已配 CORS：允许 GET/HEAD、`*`）。发布后「关于预测系统 → 检查更新」与每日自动检查都会读到新版本。

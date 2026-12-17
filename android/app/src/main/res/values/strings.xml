@@ -4,4 +4,6 @@
     <string name="title_activity_main">预测系统</string>
     <string name="package_name">com.example.datamonitor</string>
     <string name="custom_url_scheme">com.example.datamonitor</string>
+    <string name="widget_label">预测系统 · 倾向概率</string>
+    <string name="widget_desc">在桌面显示当前倾向方向与概率，随采集实时刷新，点击打开预测系统</string>
 </resources>

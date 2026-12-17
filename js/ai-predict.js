@@ -125,6 +125,12 @@
         positive: m.positive || 0,
         acc: m.val_acc == null ? null : m.val_acc,
         auc: m.val_auc == null ? null : m.val_auc,
+        // 类别平衡性相关：用于设置页诚实展示（避免极不平衡时的虚高准确率误导）
+        recall: m.val_recall == null ? null : m.val_recall,
+        precision: m.val_precision == null ? null : m.val_precision,
+        posRate: (m.samples > 0 && m.positive != null) ? (m.positive / m.samples) : null,
+        baseline: (m.samples > 0 && m.positive != null) ? (1 - m.positive / m.samples) : null,
+        imbalanced: (m.samples > 0 && m.positive != null && (m.positive / m.samples) < 0.15),
         trainedAt: meta.trainedAt || '',
         loaded: !!(models[k] && models[k].trees)
       });

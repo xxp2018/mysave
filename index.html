@@ -354,6 +354,7 @@
           <button data-theme="light" class="active">浅色</button>
           <button data-theme="dark">深色</button>
           <button data-theme="system">跟随系统</button>
+          <button data-theme="cyber">赛博</button>
         </div>
       </div>
       <div class="setting-row">
@@ -470,6 +471,29 @@
       </div>
     </section>
 
+    <section class="panel" id="desktopPanel">
+      <div class="panel-head"><h2>桌面显示</h2><span class="engine-badge" id="desktopBadge">检查中…</span></div>
+      <div class="setting-row">
+        <div class="setting-label">实时悬浮窗</div>
+        <div>
+          <div class="setting-desc" id="overlayFloatNote">开启后切到其他应用或桌面时，悬浮显示当前倾向与概率，随采集实时刷新；可拖动，点一下回到本应用。</div>
+          <div class="region-actions">
+            <button class="btn btn-ghost" id="btnFloatOverlay" type="button">开启悬浮窗</button>
+          </div>
+        </div>
+      </div>
+      <div class="setting-row">
+        <div class="setting-label">桌面小组件</div>
+        <div>
+          <div class="setting-desc" id="widgetNote">在桌面添加后显示最近一次「倾向方向 + 概率」，随采集实时刷新，点击可打开本应用。</div>
+          <div class="region-actions">
+            <button class="btn btn-ghost" id="btnPinWidget" type="button">添加到桌面</button>
+          </div>
+        </div>
+      </div>
+      <p class="hint small">悬浮窗与小组件展示的是首页当前 tab（算力预测 / AI 预测）的最新结果：采集运行时每来一期都会实时刷新；停止采集后保留最后一次结果。悬浮窗在本应用内会自动收起，切出去再出现。</p>
+    </section>
+
     <section class="panel">
       <div class="panel-head"><h2>操作日志</h2></div>
       <div class="log-box" id="logBox">暂无操作记录</div>
@@ -478,7 +502,7 @@
     <section class="panel">
       <button class="cell-row" id="btnAbout" type="button">
         <span class="cell-label">关于预测系统</span>
-        <span class="cell-value"><span id="aboutVersion">v1.28</span><i class="cell-arrow"></i></span>
+        <span class="cell-value"><span id="aboutVersion">v1.34</span><i class="cell-arrow"></i></span>
       </button>
       <p class="hint small">本工具仅对已采集的历史数据做统计与复盘，不推测未来结果、不构成任何决策建议。请在合法合规范围内使用，仅采集你有权获取的数据。</p>
     </section>
@@ -490,7 +514,7 @@
     <section class="panel about-hero">
       <div class="about-logo"><img src="icons/icon-192.png" alt="预测系统图标"></div>
       <div class="about-name">预测系统</div>
-      <div class="about-ver" id="aboutVer">v1.28</div>
+      <div class="about-ver" id="aboutVer">v1.34</div>
     </section>
     <section class="panel">
       <button class="cell-row" id="btnFeatures" type="button">
