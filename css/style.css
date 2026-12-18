@@ -408,11 +408,6 @@ body.native-shell .app-header { padding-top: calc(10px + max(env(safe-area-inset
 .hot-add { border: 1px solid var(--line); background: #fff; color: var(--primary); border-radius: 7px; padding: 4px 8px; font-size: 10px; flex: none; }
 .back-bar { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
 
-/* ---------- 皮肤：清爽蓝 ---------- */
-[data-theme="blue"] { --primary: #2563eb; --primary-deep: #1d4ed8; --primary-soft: #eaf1ff; }
-[data-theme="blue"] .brand-mark { background: linear-gradient(145deg, #3b82f6, #1e40af); }
-[data-theme="blue"] .prob-hero { background: linear-gradient(135deg, #1e40af, #3b82f6); }
-
 /* ---------- 皮肤：暗色 ---------- */
 [data-theme="dark"] {
   --bg: #0f172a; --card: #182235; --text: #e2e8f0; --muted: #94a3b8;
@@ -616,7 +611,6 @@ body.native-shell .app-header { padding-top: calc(10px + max(env(safe-area-inset
 .status-chip.closed { background: rgba(255, 255, 255, .14); color: rgba(255, 255, 255, .9); }
 .status-soft.live-src { background: rgba(255, 255, 255, .24); color: #fff; }
 .status-soft.offline { background: #fff3cd; color: #9a3412; }
-[data-theme="blue"] .app-header { background: linear-gradient(135deg, #1e40af, #2563eb); }
 [data-theme="dark"] .app-header { background: #182235; color: #fff; }
 [data-theme="dark"] .icon-btn { background: rgba(255, 255, 255, .08); border-color: rgba(255, 255, 255, .18); color: #fff; }
 [data-theme="dark"] .status-chip, [data-theme="dark"] .status-plain { color: #e2e8f0; }
@@ -646,7 +640,6 @@ body.native-shell .dp-head { padding-top: calc(10px + max(env(safe-area-inset-to
 .dp-title { flex: 1; min-width: 0; font-size: 16px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .dp-tabs { flex: none; display: flex; gap: 8px; margin: 0; padding: 10px 14px 0; background: var(--bg); }
 .dp-body { flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 12px 14px calc(28px + env(safe-area-inset-bottom)); }
-[data-theme="blue"] .dp-head { background: linear-gradient(135deg, #1e40af, #2563eb); }
 [data-theme="dark"] .dp-head { background: #182235; }
 [data-theme="dark"] .detail-page { background: #0b1120; }
 
@@ -858,4 +851,3 @@ body.native-shell .dp-head { padding-top: calc(10px + max(env(safe-area-inset-to
 }
 .doc-body .doc-empty { color: var(--muted); font-size: 14px; text-align: center; padding: 40px 10px; line-height: 1.8; }
 [data-theme="dark"] .doc-body { background: #182235; color: #dbe2ee; }
-[data-theme="blue"] .doc-body { background: #fff; color: #1f2430; }

@@ -1,5 +1,5 @@
 /* 应用外壳离线缓存；行情接口不缓存，保证刷新时取实时数据 */
-var CACHE = 'sdtool-shell-v23';
+var CACHE = 'sdtool-shell-v25';
 var SHELL = [
   './', './index.html', './css/style.css',
   './js/chart.umd.min.js', './js/api.js', './js/store.js', './js/stats.js', './js/app.js',

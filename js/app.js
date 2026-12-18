@@ -2,11 +2,11 @@
 (function () {
   'use strict';
 
-  var APP_VERSION = '1.6.5';
-  /* 更新清单（阿里云 OSS mysoft/version.json）：{version, versionCode, date, url, notes, force}
-     更新包 url 指向 OSS 上直接存放的 APK 文件内容（对象名不带 .apk 后缀，如 mysoft/stockpan-update.bin），
+  var APP_VERSION = '1.6.7';
+  /* 更新清单（火山引擎 TOS softprogram/mysoft/version.json）：{version, versionCode, date, url, notes, force}
+     更新包 url 指向 TOS 上直接存放的 APK 文件内容（对象名不带 .apk 后缀，如 mysoft/stockpan-update.bin），
      原生层下载后直接保存为 .apk 并调起系统安装 */
-  var UPDATE_MANIFEST_URL = 'https://oss-pai-oe5b7fk6rsf79npi2j-cn-shanghai.oss-cn-shanghai.aliyuncs.com/mysoft/version.json';
+  var UPDATE_MANIFEST_URL = 'https://softprogram.tos-cn-beijing.volces.com/mysoft/version.json';
   var UPDATE_AUTO_KEY = 'sdtool.updateAutoCheckDate';
 
   var S = {
@@ -131,7 +131,7 @@
     return 'red';
   }
   function applyTheme(theme) {
-    var pref = ['red', 'blue', 'dark', 'system'].indexOf(theme) >= 0 ? theme : 'red';
+    var pref = ['red', 'dark', 'system'].indexOf(theme) >= 0 ? theme : 'red';
     var t = pref === 'system' ? systemTheme() : pref;
     document.documentElement.setAttribute('data-theme', t);
     document.documentElement.setAttribute('data-theme-pref', pref);
@@ -1427,7 +1427,7 @@
       '<div class="switch-row ann-push-row"><div><div class="switch-label">重要公告推送</div><div class="switch-desc">后台定时检查自选股新公告，仅在业绩、分红、减持、股东大会、风险提示类公告出现时通知（需开启系统通知；首次检查只记录基准不打扰）</div></div>' +
       '<button class="switch' + (s.annPush !== false ? ' on' : '') + '" data-action="toggle-annpush" aria-label="重要公告推送"></button></div>' +
       '<div class="field"><label>界面皮肤</label><div class="skin-row">' +
-      [['red', '经典红'], ['blue', '清爽蓝'], ['dark', '暗色'], ['system', '跟随系统']].map(function (x) {
+      [['red', '经典红'], ['dark', '暗色'], ['system', '跟随系统']].map(function (x) {
         return '<button class="skin-chip' + (s.theme === x[0] ? ' active' : '') + '" data-action="set-theme" data-theme="' + x[0] + '">' + x[1] + '</button>';
       }).join('') + '</div></div>' +
       '<div class="form-row"><div class="field"><label>自动刷新间隔</label><select id="setInterval">' +
@@ -2602,7 +2602,7 @@
       '</div>'
     );
   }
-  /** 立即更新：原生环境从 OSS 直接下载 APK（直链内容即安装包）→ 保存为 .apk → 调起系统安装；浏览器环境打开下载链接 */
+  /** 立即更新：原生环境从 TOS 直接下载 APK（直链内容即安装包）→ 保存为 .apk → 调起系统安装；浏览器环境打开下载链接 */
   function doUpdate() {
     var info = S.updateInfo || {};
     if (!info.url) { toast('提示', '更新清单里未配置下载地址，请稍后重试或从原渠道获取新版安装包', true); return; }
@@ -2657,7 +2657,7 @@
       toast('更新失败', msg, true);
     });
   }
-  /** 手动检查更新（我的 → 检查更新）：拉取 OSS 清单比对版本；状态就地显示在版本号处，完成后恢复 */
+  /** 手动检查更新（我的 → 检查更新）：拉取 TOS 清单比对版本；状态就地显示在版本号处，完成后恢复 */
   function setVersionRowText(txt) {
     var vRow = $('#meVersionRow');
     if (vRow) vRow.textContent = txt;
@@ -3031,7 +3031,7 @@
         var theme = btn.getAttribute('data-theme');
         Store.setSettings({ theme: theme });
         applyTheme(theme); renderSettings();
-        toast('皮肤已切换', theme === 'dark' ? '暗色主题' : (theme === 'blue' ? '清爽蓝主题' : (theme === 'system' ? '跟随系统（' + (systemTheme() === 'dark' ? '深色' : '浅色') + '）' : '经典红主题')));
+        toast('皮肤已切换', theme === 'dark' ? '暗色主题' : (theme === 'system' ? '跟随系统（' + (systemTheme() === 'dark' ? '深色' : '浅色') + '）' : '经典红主题'));
       }
       else if (action === 'heat-tab') { S.heatTab = btn.getAttribute('data-tab'); S.heatSector = null; renderHeat(); }
       else if (action === 'heat-kind') { S.heatKind = btn.getAttribute('data-kind'); renderHeat(); }
@@ -3115,6 +3115,8 @@
 
   function init() {
     bindEvents();
+    /* 旧版「清爽蓝」皮肤已下线，历史设置归一到经典红，避免皮肤行无选中项 */
+    if (Store.getSettings().theme === 'blue') Store.setSettings({ theme: 'red' });
     applyTheme(Store.getSettings().theme);
     if (!Store.getSettings().ack) showDisclaimer();
     loadQuotesFromCache();

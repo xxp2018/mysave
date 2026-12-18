@@ -1,11 +1,11 @@
 {
-  "version": "1.6.5",
-  "versionCode": 12,
+  "version": "1.6.7",
+  "versionCode": 14,
   "date": "2026-12-18",
-  "url": "https://oss-pai-oe5b7fk6rsf79npi2j-cn-shanghai.oss-cn-shanghai.aliyuncs.com/mysoft/stockpan-update.bin",
+  "url": "https://softprogram.tos-cn-beijing.volces.com/mysoft/stockpan-update.bin",
   "notes": [
-    "「人气股票 TOP30」升级为「龙虎榜 TOP30」，展示上榜原因与龙虎榜净买额",
-    "龙虎榜 TOP30 与板块成分股均改为按当日涨幅倒序排列"
+    "移除「清爽蓝」皮肤，界面皮肤保留经典红、暗色、跟随系统",
+    "曾选择过清爽蓝的设备自动切回经典红主题"
   ],
   "force": false
 }
