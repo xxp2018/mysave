@@ -1,0 +1,17 @@
+# WorkBuddy project data
+.workbuddy/
+
+# Dependencies
+node_modules/
+
+# Build artifacts
+*.apk
+*.zip
+build/
+dist/
+.gradle/
+local.properties
+
+# OS
+.DS_Store
+Thumbs.db

@@ -1,0 +1,270 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#c62828">
+  <meta name="description" content="个人金融数据学习、历史统计与复盘工具，不构成任何投资建议。">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <title>股票盯盘</title>
+  <link rel="stylesheet" href="css/style.css">
+  <!-- Capacitor 原生桥：仅在 APK WebView（androidBridge 存在）时同步注入；
+       纯浏览器/PWA 不加载，避免 isNativePlatform() 误判为 true -->
+  <script>
+    if (window.androidBridge || (navigator.userAgent || '').indexOf('wv') > -1) {
+      document.write('<scr' + 'ipt src="capacitor.js"><\/scr' + 'ipt>');
+    }
+  </script>
+</head>
+<body>
+  <div class="app-shell">
+    <header class="app-header">
+      <div class="brand-row">
+        <div class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 32 32" fill="none"><g stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><path d="M7 9v14M7 12v9"/><path d="M14 6v14M14 10v8"/><path d="M21 8v12M21 11v6"/><path d="M27 3v13M27 6v7"/></g><g fill="currentColor"><rect x="5.3" y="12" width="3.4" height="9" rx=".5" opacity=".85"/><rect x="12.3" y="10" width="3.4" height="8" rx=".5"/><rect x="19.3" y="11" width="3.4" height="6" rx=".5"/><rect x="25.3" y="6" width="3.4" height="7" rx=".5"/></g><path d="M7 15.5 14 12.5 21 9.5 27 6" stroke="currentColor" stroke-width="1" opacity=".55" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </div>
+        <div class="brand-text">
+          <h1>股票盯盘</h1>
+          <p>历史统计 · 复盘学习 · 非投资建议</p>
+        </div>
+        <button class="icon-btn" data-action="refresh" aria-label="立即刷新" title="立即刷新">
+          <svg viewBox="0 0 24 24" fill="none"><path d="M20 12a8 8 0 1 1-2.3-5.66M20 4v5h-5" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+      </div>
+      <div class="status-row">
+        <span id="marketStatus" class="status-chip">正在判断交易时段</span>
+        <span id="lastUpdate" class="status-plain">尚未更新</span>
+        <span id="netStatus" class="status-chip status-soft">在线</span>
+      </div>
+    </header>
+
+    <main id="main">
+      <section class="page active" id="page-watch">
+        <div class="page-head">
+          <div>
+            <h2>自选盯盘</h2>
+            <p>真实行情自动刷新，数据仅用于学习统计</p>
+          </div>
+          <button class="primary-btn small" data-action="open-add">添加股票</button>
+        </div>
+        <div class="notice-card">
+          <span class="notice-dot"></span>
+          <span>价格到达提醒仅提示"价格已到"，不附带任何买卖建议。涨跌颜色遵循 A 股习惯：红涨绿跌。</span>
+        </div>
+        <div id="watchList" class="card-list"></div>
+        <p class="page-disclaimer">仅学习统计 · 非投资建议 · 入市有风险</p>
+      </section>
+
+      <section class="page" id="page-strategy">
+        <div class="page-head">
+          <div>
+            <h2>策略广场</h2>
+            <p>八大指标组合模板 · 权重配置 · 批量扫描 · 历史回测</p>
+          </div>
+        </div>
+        <div class="compliance-strip">
+          <strong>风险提示</strong>
+          <span>指标信号仅为技术面统计参考，不构成投资建议，不承诺收益，市场有风险；回测与历史统计不代表未来表现。</span>
+        </div>
+        <div id="strategySelector" class="selector-bar"></div>
+        <div id="strategyContent"></div>
+        <p class="page-disclaimer">八大组合与综合加权评分均由公开技术指标计算，仅供学习参考。</p>
+      </section>
+
+      <section class="page" id="page-alerts">
+        <div class="page-head">
+          <div>
+            <h2>预警中心</h2>
+            <p>信号提醒订阅 · 价位 / 涨跌幅 / 量比 / 信号条件提醒</p>
+          </div>
+        </div>
+        <div class="notice-card warn">
+          <span class="notice-dot"></span>
+          <span>信号与价格到达时通过手机系统通知栏推送，App 退到后台或关闭也会提醒；仅提示数值与技术信号，不构成买入、卖出或其他交易指引。</span>
+        </div>
+        <div id="signalPanel" class="panel"></div>
+        <div class="sub-title">提醒规则设置（价位 / 涨跌幅 / 量比 / 信号条件）</div>
+        <div id="alertForm" class="panel"></div>
+        <div id="alertList" class="card-list"></div>
+        <p class="page-disclaimer">仅学习统计 · 非投资建议 · 入市有风险</p>
+      </section>
+
+
+      <section class="page" id="page-news">
+        <div class="page-head">
+          <div>
+            <h2>自选资讯</h2>
+            <p>自选股相关新闻与公告汇总 · 仅作信息展示</p>
+          </div>
+          <button class="icon-btn" data-action="refresh-news" aria-label="刷新资讯" title="刷新资讯">
+            <svg viewBox="0 0 24 24" fill="none"><path d="M20 12a8 8 0 1 1-2.3-5.66M20 4v5h-5" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+        </div>
+        <div class="news-toolbar">
+          <div class="news-tabs" id="newsTabs">
+            <button class="chip-btn active" data-action="news-type" data-type="all">全部</button>
+            <button class="chip-btn" data-action="news-type" data-type="news">新闻</button>
+            <button class="chip-btn" data-action="news-type" data-type="ann">公告</button>
+          </div>
+          <span class="news-updated" id="newsUpdated"></span>
+        </div>
+        <div class="news-search-row">
+          <input id="newsSearch" type="search" placeholder="搜索标题 / 摘要 / 股票名称或代码" autocomplete="off" aria-label="搜索资讯">
+          <button class="ghost-btn" data-action="news-read-all">全部已读</button>
+        </div>
+        <div class="news-cat-row" id="newsCatRow" aria-label="公告分类">
+          <button class="chip-btn active" data-action="news-cat" data-cat="all">全部分类</button>
+          <button class="chip-btn" data-action="news-cat" data-cat="业绩">业绩</button>
+          <button class="chip-btn" data-action="news-cat" data-cat="分红">分红</button>
+          <button class="chip-btn" data-action="news-cat" data-cat="减持">减持</button>
+          <button class="chip-btn" data-action="news-cat" data-cat="股东大会">股东大会</button>
+          <button class="chip-btn" data-action="news-cat" data-cat="风险提示">风险提示</button>
+        </div>
+        <div class="news-mark-row" id="newsMarkRow" aria-label="阅读状态">
+          <button class="chip-btn active" data-action="news-mark" data-mark="all">全部</button>
+          <button class="chip-btn" data-action="news-mark" data-mark="unread">未读</button>
+          <button class="chip-btn" data-action="news-mark" data-mark="fav">收藏</button>
+        </div>
+        <div class="news-stock-row" id="newsStockFilter"></div>
+        <div id="newsList"><div class="loading">正在读取自选股资讯…</div></div>
+        <p class="page-disclaimer">资讯与公告均来自公开渠道（腾讯财经 / 东方财富），由系统按自选股自动汇总，仅供个人学习参考，不构成投资建议。</p>
+      </section>
+
+      <section class="page" id="page-heat">
+        <div class="page-head">
+          <div>
+            <h2>行情板块热度</h2>
+            <p>板块涨跌与龙虎榜数据观察</p>
+          </div>
+        </div>
+        <div class="notice-card">
+          <span class="notice-dot"></span>
+          <span>热度按板块涨跌幅统计，板块成分股与龙虎榜均按当日涨幅倒序排列。仅为数据观察样本，不代表推荐，不构成投资建议。</span>
+        </div>
+        <div id="heatTabs" class="selector-bar"></div>
+        <div id="heatContent"></div>
+        <p class="page-disclaimer">板块与个股数据仅供学习统计 · 非投资建议 · 入市有风险</p>
+      </section>
+
+      <section class="page" id="page-history">
+        <div class="page-head">
+          <div>
+            <h2>历史复盘</h2>
+            <p>本地保存的行情快照、提醒记录与统计报告</p>
+          </div>
+        </div>
+        <div id="historyContent"></div>
+        <p class="page-disclaimer">历史数据仅供个人复盘学习，不作为任何决策依据。</p>
+      </section>
+
+      <section class="page" id="page-me">
+        <div class="me-hero">
+          <div class="me-logo"><img src="icons/icon-192.png" alt="股票盯盘"></div>
+          <div class="me-info">
+            <div class="me-name">股票盯盘</div>
+            <div class="me-sub">个人金融数据学习 · 复盘统计工具</div>
+            <div class="me-id" id="meVersion">当前版本 v1.6.5</div>
+          </div>
+        </div>
+        <div class="sub-title">设置</div>
+        <div id="settingsPanel" class="panel"></div>
+        <div class="sub-title">其他</div>
+        <div class="menu-group">
+          <button class="menu-item" data-action="check-update">
+            <span class="menu-ico"><svg viewBox="0 0 24 24" fill="none"><path d="M20 12a8 8 0 1 1-2.3-5.66M20 4v5h-5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+            <span class="menu-label">检查更新</span>
+            <span class="menu-extra" id="meVersionRow">v1.6.5</span>
+            <span class="menu-arrow">›</span>
+          </button>
+          <button class="menu-item" data-action="show-about">
+            <span class="menu-ico"><svg viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="1.8"/><path d="M12 11v5.2" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/><circle cx="12" cy="7.6" r="1.15" fill="currentColor"/></svg></span>
+            <span class="menu-label">关于与免责声明</span>
+            <span class="menu-extra"></span>
+            <span class="menu-arrow">›</span>
+          </button>
+        </div>
+        <p class="page-disclaimer">本工具仅供个人学习与历史数据统计，不构成投资建议。</p>
+      </section>
+    </main>
+
+    <nav class="bottom-nav" aria-label="模块导航">
+      <button class="nav-item active" data-page="watch">
+        <svg viewBox="0 0 24 24" fill="none"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z" stroke="currentColor" stroke-width="1.8"/><circle cx="12" cy="12" r="2.6" stroke="currentColor" stroke-width="1.8"/></svg>
+        <span>盯盘</span>
+      </button>
+      <button class="nav-item" data-page="alerts">
+        <svg viewBox="0 0 24 24" fill="none"><path d="M18 9a6 6 0 1 0-12 0c0 5-2 6-2 6h16s-2-1-2-6Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M10 19a2 2 0 0 0 4 0" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+        <span>提醒</span>
+      </button>
+      <button class="nav-item" data-page="strategy">
+        <svg viewBox="0 0 24 24" fill="none"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h8M16 18h4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="16" cy="6" r="2" stroke="currentColor" stroke-width="1.8"/><circle cx="10" cy="12" r="2" stroke="currentColor" stroke-width="1.8"/><circle cx="14" cy="18" r="2" stroke="currentColor" stroke-width="1.8"/></svg>
+        <span>策略</span>
+      </button>
+      <button class="nav-item" data-page="news">
+        <svg viewBox="0 0 24 24" fill="none"><path d="M5 4.5h11.5a2 2 0 0 1 2 2V19a1.5 1.5 0 0 1-1.5 1.5H6.5A2.5 2.5 0 0 1 4 18V5.5a1 1 0 0 1 1-1Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M18.5 8.5H20a1 1 0 0 1 1 1V19a1.5 1.5 0 0 1-1.5 1.5" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M7.5 9h6M7.5 12.5h6M7.5 16h4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+        <span>资讯</span>
+        <span class="nav-badge" id="newsNavBadge" style="display:none"></span>
+      </button>
+      <button class="nav-item" data-page="heat">
+        <svg viewBox="0 0 24 24" fill="none"><path d="M12.5 3c.6 2.4-.5 3.6-1.4 4.8-.9 1.2-1.6 2.4-1.6 4.1 0 1 .6 1.8 1.5 1.8 1.2 0 1.8-1 1.8-2.2 1.6 1.3 2.7 3.1 2.7 5.1a6 6 0 1 1-10.6-3.8c.7-1.2 1.8-2.2 2.6-3.2.3 1.3 1 2.1 1.7 2.6.3-2.4.2-5.2 1.5-8.2Z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>
+        <span>热度</span>
+      </button>
+      <button class="nav-item" data-page="history">
+        <svg viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="1.8"/><path d="M12 7v5.4l3.6 2.1" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <span>复盘</span>
+      </button>
+      <button class="nav-item" data-page="me">
+        <svg viewBox="0 0 24 24" fill="none"><circle cx="12" cy="8" r="3.6" stroke="currentColor" stroke-width="1.8"/><path d="M4.5 20c.8-3.5 3.9-5.4 7.5-5.4s6.7 1.9 7.5 5.4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+        <span>我的</span>
+      </button>
+    </nav>
+
+    <!-- 个股详情：独立页面（覆盖底部导航与顶栏），支持返回按钮与全面屏手势返回 -->
+    <div id="detailPage" class="detail-page" aria-hidden="true">
+      <div class="dp-head">
+        <button class="dp-back" data-action="close-detail" aria-label="返回">
+          <svg viewBox="0 0 24 24" fill="none"><path d="M15 5l-7 7 7 7" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+        <div class="dp-title" id="detailTitle">行情详情</div>
+        <button class="dp-tool" id="detailFullBtn" data-action="kline-full" aria-label="全屏放大K线" title="全屏放大K线">
+          <svg viewBox="0 0 24 24" fill="none"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+      </div>
+      <div id="detailBody" class="dp-body"></div>
+    </div>
+
+    <!-- 应用内网页阅读层（浏览器 / PWA 备用；APK 内由原生应用内 WebView 页打开） -->
+    <div id="webOverlay" class="web-overlay" aria-hidden="true">
+      <div class="wo-head">
+        <button class="wo-back" data-action="close-web" aria-label="返回">‹</button>
+        <div class="wo-title" id="webTitle">资讯原文</div>
+        <button class="wo-tool" data-action="reload-web" aria-label="刷新">刷新</button>
+        <button class="wo-tool" data-action="web-external" aria-label="用浏览器打开">外部</button>
+      </div>
+      <iframe id="webFrame" class="wo-frame" title="资讯原文" referrerpolicy="no-referrer"></iframe>
+    </div>
+
+    <!-- 公告正文阅读层：直接展示公告原文文字（PDF内容），不跳转网页 -->
+    <div id="docOverlay" class="web-overlay" aria-hidden="true">
+      <div class="wo-head">
+        <button class="wo-back" data-action="close-doc" aria-label="返回">‹</button>
+        <div class="wo-title" id="docTitle">公告原文</div>
+        <button class="wo-tool" data-action="doc-font" data-dir="out" aria-label="放大字号">A+</button>
+        <button class="wo-tool" data-action="doc-font" data-dir="in" aria-label="缩小字号">A-</button>
+      </div>
+      <div id="docBody" class="doc-body"></div>
+    </div>
+
+    <div id="modalRoot"></div>
+    <div id="toastHost" aria-live="polite"></div>
+  </div>
+
+  <script src="js/chart.umd.min.js"></script>
+  <script src="js/api.js"></script>
+  <script src="js/store.js"></script>
+  <script src="js/stats.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
