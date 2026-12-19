@@ -1,0 +1,11 @@
+{
+  "format": "gbt-meta-v1",
+  "upThreshold": 0.55,
+  "downThreshold": 0.45,
+  "weights": { "xgb": 0.5, "lgb": 0.5 },
+  "models": [
+    { "file": "xgb.json", "key": "xgb" },
+    { "file": "lgb.json", "key": "lgb" }
+  ],
+  "note": "upThreshold/downThreshold 为概率→方向阈值；weights 为双模型融合权重，总和应为1。字段含义见 training/README.md。"
+}

@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var APP_VERSION = '1.6.7';
+  var APP_VERSION = '1.7.2';
   /* 更新清单（火山引擎 TOS softprogram/mysoft/version.json）：{version, versionCode, date, url, notes, force}
      更新包 url 指向 TOS 上直接存放的 APK 文件内容（对象名不带 .apk 后缀，如 mysoft/stockpan-update.bin），
      原生层下载后直接保存为 .apk 并调起系统安装 */
@@ -59,6 +59,11 @@
     newsMap: {},
     newsToken: 0,
     newsUpdated: 0,
+    aiSecid: null,
+    aiHorizons: [4, 5],
+    aiResult: null,
+    aiBusy: false,
+    aiError: '',
     webOverlayOpen: false,
     docOverlayOpen: false,
     docFont: 16,
@@ -563,7 +568,7 @@
     if (page === 'strategy') renderStrategy();
     if (page === 'news') renderNews();
     if (page === 'heat') renderHeat();
-    if (page === 'history') renderHistory();
+    if (page === 'ai') renderAI();
     if (page === 'me') renderMe();
   }
   function ensureSelected() {
@@ -690,7 +695,8 @@
         '<div class="metric"><div class="metric-label">成交量</div><div class="metric-value">' + fmtVol(q.volume) + '</div></div>' +
         sparkline(pts, q.pct > 0) + '</div>' +
         '<div class="metric-row"><div class="metric"><div class="metric-label">成交额</div><div class="metric-value">' + fmtAmount(q.amount) + '</div></div>' +
-        '<div class="metric"><div class="metric-label">日内振幅</div><div class="metric-value">' + (q.amplitude || 0).toFixed(2) + '%</div></div></div>' +
+        '<div class="metric"><div class="metric-label">换手率</div><div class="metric-value">' + (q.turnover || 0).toFixed(2) + '%</div></div>' +
+        '<span class="spark-gap" aria-hidden="true"></span></div>' +
         '<div class="card-actions">' +
         '<button class="mini-btn" data-action="set-alert" data-secid="' + esc(s.secid) + '">设置提醒</button>' +
         '<button class="mini-btn" data-action="pin" data-secid="' + esc(s.secid) + '">' + (s.pinned ? '取消置顶' : '置顶') + '</button>' +
@@ -1274,9 +1280,10 @@
         klineToolbarHtml(S.klineView, rows.length, false) +
         '<div class="chart-box kline-box"><canvas id="klineCanvas"></canvas></div>' +
         '<div class="chart-foot">可缩放/平移查看 · 历史数据复盘 · 红涨绿跌 · 仅供学习参考</div></div>' +
-        sigHtml + detailFoot(secid);
+        sigHtml + '<div id="detailAiCard"></div>' + detailFoot(secid);
       /* 首次绘制 */
       redrawDetailKline(rows);
+      loadDetailAI(secid, daily, all);
       var cv = document.getElementById('klineCanvas');
       if (cv) S.klineCleanup = bindKlineInteractions(cv, rows, S.klineView, function () {
         redrawDetailKline(rows);
@@ -2488,6 +2495,211 @@
     });
   }
 
+  /* ---------- AI 统计推演（端侧本地推理） ---------- */
+  function fmtPct(v) { return (Number(v) * 100).toFixed(2) + '%'; }
+
+  function aiHorizonCard(r) {
+    var bars = ['跌', '震荡', '涨'].map(function (label, i) {
+      var cls = i === 0 ? 'down' : (i === 2 ? 'up' : 'flat');
+      var val = r.proba[i];
+      return '<div class="ai-prob-row"><span class="ai-prob-label ' + cls + '">' + label + '</span>' +
+        '<span class="ai-prob-track"><span class="ai-prob-fill ' + cls + '" style="width:' + Math.max(0, Math.min(100, val * 100)).toFixed(2) + '%"></span></span>' +
+        '<span class="ai-prob-val">' + fmtPct(val) + '</span></div>';
+    }).join('');
+    var th = Number(r.threshold == null ? (S.aiResult ? S.aiResult.decision.marginThreshold : 0.5) : r.threshold);
+    /* 只有「观察周期且差值未达标」才用警示色；非观察周期/被排除用中性色 */
+    var signalCls = r.passed ? 'up' : ((r.excluded || !r.active) ? 'flat' : 'down');
+    var statusNote = '';
+    if (r.excluded) statusNote = '该代码不参与统计观察信号';
+    else if (!r.active) statusNote = '该周期仅展示三分类概率，不生成观察信号';
+    else if (!r.passed) statusNote = '差值 ' + signNum(r.margin, 4) + '，低于阈值 ' + th.toFixed(2) + '，未形成观察信号';
+    return '<div class="ai-horizon-card">' +
+      '<div class="ai-horizon-head"><strong>' + r.horizon + ' 日</strong>' +
+      '<span class="ai-signal ' + signalCls + '">' + esc(r.signal) + '</span></div>' +
+      bars +
+      '<div class="ai-margin">看涨-看跌差值 <b class="' + (r.margin >= 0 ? 'up' : 'down') + '">' + signNum(r.margin, 4) + '</b>' +
+      ' · 阈值 ' + th.toFixed(2) + '</div>' +
+      (statusNote ? '<div class="ai-status-note' + (r.excluded || !r.active ? '' : ' warn') + '">' + esc(statusNote) + '</div>' : '') +
+      '</div>';
+  }
+
+  function renderAI() {
+    var box = $('#aiContent');
+    if (!box) return;
+    var watch = Store.sortWatch(Store.getWatch());
+    if (!watch.length) {
+      box.innerHTML = '<div class="panel"><div class="empty">还没有自选股，添加后才能做本地统计推演。</div>' +
+        '<button class="primary-btn" data-action="open-add">添加股票</button></div>';
+      return;
+    }
+    if (!S.aiSecid || !watch.some(function (s) { return s.secid === S.aiSecid; })) {
+      S.aiSecid = S.selected || watch[0].secid;
+    }
+    var selector = watch.map(function (s) {
+      return '<button class="chip-btn ' + (s.secid === S.aiSecid ? 'active' : '') + '" data-action="ai-stock" data-secid="' + esc(s.secid) + '">' + esc(s.name || s.code) + '</button>';
+    }).join('');
+    var horizonChips = [1, 2, 3, 4, 5].map(function (h) {
+      var on = S.aiHorizons.indexOf(h) >= 0;
+      return '<button class="chip-btn ' + (on ? 'active' : '') + '" data-action="ai-horizon" data-h="' + h + '">' + h + '日</button>';
+    }).join('');
+    var result = '';
+    if (S.aiBusy) {
+      result = '<div class="panel"><div class="loading">正在本地加载模型并计算特征…</div></div>';
+    } else if (S.aiError) {
+      result = '<div class="panel"><div class="empty">推理失败：' + esc(S.aiError) + '</div></div>';
+    } else if (S.aiResult) {
+      var r = S.aiResult;
+      var f = r.features || {};
+      var th = Number((r.decision || {}).marginThreshold || 0.5);
+      var activeRes = (r.horizons || []).filter(function (x) { return x.active; });
+      var hit = activeRes.filter(function (x) { return x.passed; }).length;
+      result = '<div class="ai-result-head"><span>' + esc((r.code || '') + ' · ' + (r.date || '')) + '</span>' +
+        '<span class="report-meta">' + r.rows + ' 根K线 · 特征版本 ' + esc(r.featureVersion || '') + '</span></div>' +
+        '<div class="ai-hint">仅 h=4/h=5 参与统计观察；1/2/3 日仅展示概率，不生成观察信号。</div>' +
+        '<div class="ai-watch-summary">当前自选 ' + watch.length + ' 只 · 本次 h4/h5 触发 ' + hit + '/' + activeRes.length +
+        '（阈值 ' + th.toFixed(2) + ' 较严，多数股票-日为「未触发」属正常）</div>' +
+        r.horizons.map(aiHorizonCard).join('') +
+        '<div class="ai-feature-strip">关键特征：MA20 ' + fmtPct(f.MA20) + ' · RSI6 ' + Number(f.RSI6).toFixed(2) +
+        ' · BOLL ' + Number(f.BOLL).toFixed(3) + ' · 量比 ' + Number(f.VR).toFixed(2) + '</div>';
+    } else {
+      result = '<div class="panel"><div class="empty">选择股票与周期后，点击「本地推理」开始统计推演。</div></div>';
+    }
+    box.innerHTML = '<div class="selector-bar">' + selector + '</div>' +
+      '<div class="ai-toolbar"><span class="sub-title-inline">观察周期</span><div class="news-tabs">' + horizonChips + '</div>' +
+      '<button class="primary-btn small" data-action="ai-run"' + (S.aiBusy ? ' disabled' : '') + '>' + (S.aiBusy ? '推理中…' : '本地推理') + '</button></div>' +
+      result;
+  }
+
+  function runAI() {
+    if (!window.AIEngine || !window.ModelInfer || !window.FeatureEngine) {
+      toast('推理组件未就绪', '请确认应用资源完整'); return;
+    }
+    if (S.aiBusy) return;
+    if (!S.aiHorizons.length) { toast('请选择观察周期'); return; }
+    S.aiBusy = true; S.aiError = ''; renderAI();
+    window.AIEngine.run(S.aiSecid, { horizons: S.aiHorizons.slice() }).then(function (r) {
+      S.aiResult = r;
+    }).catch(function (err) {
+      S.aiError = String(err && err.message || err);
+    }).then(function () {
+      S.aiBusy = false; renderAI();
+    });
+  }
+
+  /* ---------- 详情页 AI 模型研判（端侧本地推理） ---------- */
+  function aiMaxProb(v) { return Math.max(Number(v.pDown) || 0, Number(v.pFlat) || 0, Number(v.pUp) || 0); }
+  function aiVoteDir(labels) {
+    if (!labels.length) return '—';
+    var first = labels[0];
+    for (var i = 1; i < labels.length; i++) if (labels[i] !== first) return '分歧';
+    return first;
+  }
+  function aiDirCls(dir) { return dir === '涨' ? 'up' : (dir === '跌' ? 'down' : 'flat'); }
+
+  function detailAiHtml(res, all) {
+    var hs = (res.horizons || []).slice().sort(function (a, b) { return a.horizon - b.horizon; });
+    if (!hs.length) return '';
+    var active = hs.filter(function (r) { return r.active; });
+    var use = active.length ? active : hs;
+    var xgbDir = aiVoteDir(use.map(function (r) { return r.xgb ? r.xgb.argmax : '—'; }));
+    var lgbDir = aiVoteDir(use.map(function (r) { return r.lgb ? r.lgb.argmax : '—'; }));
+    var aiDir = aiVoteDir(use.map(function (r) { return r.argmax; }));
+    var trad = all && all.byId && all.byId.weighted ? all.byId.weighted : null;
+    var tradState = trad ? normState(trad.state) : '—';
+    var tradDir = tradState === '看涨' ? '涨' : (tradState === '看跌' ? '跌' : (tradState === '观望' ? '震荡' : '—'));
+    var strat = (all && all.strategies) ? all.strategies : [];
+    var nBull = 0, nBear = 0, nWatch = 0;
+    strat.forEach(function (s) {
+      if (!s) return;
+      var st = normState(s.state);
+      if (st === '看涨') nBull++; else if (st === '看跌') nBear++; else nWatch++;
+    });
+    var consist;
+    if (!trad || aiDir === '—') consist = { cls: 'flat', text: '数据不足' };
+    else if (aiDir === '分歧') consist = { cls: 'flat', text: 'AI 双周期方向分歧' };
+    else if (aiDir === tradDir) consist = { cls: 'same', text: 'AI 与传统组合一致' };
+    else if (tradDir === '震荡') consist = { cls: 'flat', text: '传统组合观望，AI 倾向' + aiDir };
+    else if (aiDir === '震荡') consist = { cls: 'flat', text: 'AI 倾向震荡，传统组合' + tradState };
+    else consist = { cls: 'diff', text: 'AI 与传统组合方向相反' };
+
+    function modelNote(v) {
+      return use.map(function (r) {
+        var m = r[v];
+        return r.horizon + '日 ' + (m ? m.argmax : '—') + ' ' + fmtPct(m ? aiMaxProb(m) : 0);
+      }).join(' · ');
+    }
+    var xgbNote = modelNote('xgb'), lgbNote = modelNote('lgb');
+    var fuseNote = use.map(function (r) { return r.horizon + '日 ' + r.argmax + ' ' + fmtPct(aiMaxProb(r)); }).join(' · ');
+    var tradNote = trad
+      ? ('加权评分 ' + (trad.score > 0 ? '+' : '') + trad.score + ' · 8 组合 看涨 ' + nBull + ' / 看跌 ' + nBear + ' / 观望 ' + nWatch)
+      : '暂无传统组合信号';
+
+    var fuseRows = hs.map(function (r) {
+      var pDown = Number(r.pDown) || 0, pFlat = Number(r.pFlat) || 0, pUp = Number(r.pUp) || 0;
+      var sum = pDown + pFlat + pUp || 1;
+      var bar = '<span class="ai-fuse-bar">' +
+        '<i class="up" style="width:' + (pUp / sum * 100).toFixed(2) + '%"></i>' +
+        '<i class="flat" style="width:' + (pFlat / sum * 100).toFixed(2) + '%"></i>' +
+        '<i class="down" style="width:' + (pDown / sum * 100).toFixed(2) + '%"></i></span>';
+      var tagCls = r.passed ? 'up' : ((r.excluded || !r.active) ? 'flat' : 'down');
+      var mgTxt = r.active
+        ? ('差值 ' + signNum(r.margin, 4) + ' · 阈值 ' + Number(r.threshold || 0.5).toFixed(2))
+        : '非观察周期';
+      return '<div class="ai-fuse-row">' +
+        '<div class="ai-fuse-top"><strong>' + r.horizon + ' 日</strong>' +
+        '<span class="ai-signal ' + tagCls + '">' + esc(r.signal) + '</span></div>' +
+        bar +
+        '<div class="ai-fuse-nums"><span class="up">涨 ' + fmtPct(pUp) + '</span><span class="flat">震荡 ' + fmtPct(pFlat) + '</span><span class="down">跌 ' + fmtPct(pDown) + '</span><em>' + mgTxt + '</em></div>' +
+        '</div>';
+    }).join('');
+
+    return '<div class="signal-panel ai-detail">' +
+      '<div class="sp-head"><div><div class="sp-title">AI 模型研判 · 传统组合对照</div>' +
+      '<div class="sp-sub">XGBoost + LightGBM 端侧本地推理 · 截至 ' + esc(res.date || '') + ' 收盘 · 方向取观察周期 h4/h5</div></div>' +
+      '<span class="ai-consist ' + consist.cls + '">' + esc(consist.text) + '</span></div>' +
+      '<div class="ai-dir-list">' +
+      '<div class="ai-dir-row"><span class="ai-dir-name">传统组合指标</span>' +
+      '<span class="sp-state sm ' + signalStateClass(tradState) + '">' + esc(tradState) + '</span>' +
+      '<span class="ai-dir-note">' + esc(tradNote) + '</span></div>' +
+      '<div class="ai-dir-row"><span class="ai-dir-name">XGBoost</span>' +
+      '<span class="sp-state sm ' + (xgbDir === '涨' ? 'bull' : (xgbDir === '跌' ? 'bear' : 'flat')) + '">' + esc(xgbDir) + '</span>' +
+      '<span class="ai-dir-note">' + esc(xgbNote) + '</span></div>' +
+      '<div class="ai-dir-row"><span class="ai-dir-name">LightGBM</span>' +
+      '<span class="sp-state sm ' + (lgbDir === '涨' ? 'bull' : (lgbDir === '跌' ? 'bear' : 'flat')) + '">' + esc(lgbDir) + '</span>' +
+      '<span class="ai-dir-note">' + esc(lgbNote) + '</span></div>' +
+      '<div class="ai-dir-row"><span class="ai-dir-name">双模型融合</span>' +
+      '<span class="sp-state sm ' + (aiDir === '涨' ? 'bull' : (aiDir === '跌' ? 'bear' : 'flat')) + '">' + esc(aiDir) + '</span>' +
+      '<span class="ai-dir-note">' + esc(fuseNote) + '</span></div>' +
+      '</div>' +
+      '<div class="sp-block"><div class="sp-block-title">双模型融合概率 · 未来 1～5 个交易日（涨 / 震荡 / 跌）</div>' +
+      '<div class="ai-fuse-list">' + fuseRows + '</div></div>' +
+      (use.some(function (r) { return r.passed; }) ? '' :
+        '<div class="ai-status-note">注：4/5 日融合差值均低于 ' + Number(use[0].threshold || 0.5).toFixed(2) + '，AI 方向仅为概率倾向，未形成统计观察信号；与传统组合对照仅供参考。</div>') +
+      '<p class="hint">AI 方向取 4/5 日融合概率最高的一类；1/2/3 日仅展示概率。传统组合看涨/看跌/观望与 AI 涨/跌/震荡逐项对照。模型仅基于历史量价统计，不构成投资建议。</p>' +
+      '</div>';
+  }
+
+  function loadDetailAI(secid, daily, all) {
+    var box = document.getElementById('detailAiCard');
+    if (!box) return;
+    if (!window.AIEngine || !window.FeatureEngine || !window.ModelInfer) {
+      box.innerHTML = '<div class="signal-panel ai-detail"><div class="sp-title">AI 模型研判 · 传统组合对照</div><div class="hint">推理组件未加载，暂不可用。</div></div>';
+      return;
+    }
+    box.innerHTML = '<div class="signal-panel ai-detail"><div class="sp-title">AI 模型研判 · 传统组合对照</div><div class="loading">正在本地加载模型并推理 1～5 日概率…</div></div>';
+    /* 用最近 260 根日K，与 AI 推演页口径一致 */
+    var rows = (daily && daily.length > 260) ? daily.slice(-260) : daily;
+    window.AIEngine.run(secid, { rows: rows, horizons: [1, 2, 3, 4, 5] }).then(function (res) {
+      var cur = document.getElementById('detailAiCard');
+      if (!cur || S.detailSecid !== secid) return;
+      cur.innerHTML = detailAiHtml(res, all);
+    }).catch(function (err) {
+      var cur = document.getElementById('detailAiCard');
+      if (!cur || S.detailSecid !== secid) return;
+      cur.innerHTML = '<div class="signal-panel ai-detail"><div class="sp-title">AI 模型研判 · 传统组合对照</div><div class="empty">本地推理失败：' + esc(String(err && err.message || err)) + '</div></div>';
+    });
+  }
+
   /* ---------- 历史复盘 ---------- */
   function renderHistory() {
     var box = $('#historyContent');
@@ -3041,6 +3253,15 @@
         addStock({ secid: secid, code: btn.getAttribute('data-code'), name: btn.getAttribute('data-name') });
         syncNativeAlerts();
       }
+      else if (action === 'ai-stock') { S.aiSecid = secid; renderAI(); }
+      else if (action === 'ai-horizon') {
+        var h = Number(btn.getAttribute('data-h'));
+        var idx = S.aiHorizons.indexOf(h);
+        if (idx >= 0) S.aiHorizons.splice(idx, 1); else S.aiHorizons.push(h);
+        S.aiHorizons.sort(function (a, b) { return a - b; });
+        renderAI();
+      }
+      else if (action === 'ai-run') { runAI(); }
       else if (action === 'gen-report') { generateDailyReport().then(function () { renderHistory(); toast('报告已生成', '仅用于个人复盘学习'); }); }
       else if (action === 'pick-date') { S.historyDate = btn.getAttribute('data-date'); renderHistory(); }
       else if (action === 'export') { exportData(); }
@@ -3123,12 +3344,15 @@
     updateStatus();
     renderWatch();
     var hash = (location.hash || '').replace('#', '');
-    if (['watch', 'alerts', 'strategy', 'news', 'heat', 'history', 'me'].indexOf(hash) >= 0) switchPage(hash);
+    var pageHash = hash === 'history' ? 'ai' : hash;
+    if (['watch', 'alerts', 'strategy', 'news', 'heat', 'ai', 'me'].indexOf(pageHash) >= 0) switchPage(pageHash);
     window.__handleBack = handleBack;
     window.__openDetail = function (secid, tab) { try { openDetail(secid, tab); return true; } catch (e) { return false; } };
     window.__scanNewStock = function (secid) { try { scanNewStock(secid); return true; } catch (e) { return false; } };
     window.__getScanState = function () { return { busy: S.scanBusy, keys: Object.keys(S.scanResults || {}), ts: S.scanTs || 0 }; };
     window.__openAnnouncement = function (item) { try { openAnnouncement(item); return true; } catch (e) { return false; } };
+    window.__aiRun = function (secid) { if (secid) S.aiSecid = secid; runAI(); return true; };
+    window.__aiResult = function () { return S.aiResult; };
     window.__openFromNotification = function (secid, tab) {
       try { return handleNativeRoute(secid, tab); } catch (e) { return false; }
     };

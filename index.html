@@ -148,15 +148,19 @@
         <p class="page-disclaimer">板块与个股数据仅供学习统计 · 非投资建议 · 入市有风险</p>
       </section>
 
-      <section class="page" id="page-history">
+      <section class="page" id="page-ai">
         <div class="page-head">
           <div>
-            <h2>历史复盘</h2>
-            <p>本地保存的行情快照、提醒记录与统计报告</p>
+            <h2>AI 统计推演</h2>
+            <p>端侧树模型 · 本地推理 · 不上传行情</p>
           </div>
         </div>
-        <div id="historyContent"></div>
-        <p class="page-disclaimer">历史数据仅供个人复盘学习，不作为任何决策依据。</p>
+        <div class="notice-card">
+          <span class="notice-dot"></span>
+          <span>模型在手机本地运行，只输出统计概率与观察信号；不荐股、不承诺收益，不构成任何投资建议。</span>
+        </div>
+        <div id="aiContent"></div>
+        <p class="page-disclaimer">模型结论仅用于学习复盘 · 非投资建议 · 入市有风险</p>
       </section>
 
       <section class="page" id="page-me">
@@ -165,7 +169,7 @@
           <div class="me-info">
             <div class="me-name">股票盯盘</div>
             <div class="me-sub">个人金融数据学习 · 复盘统计工具</div>
-            <div class="me-id" id="meVersion">当前版本 v1.6.7</div>
+            <div class="me-id" id="meVersion">当前版本 v1.7.2</div>
           </div>
         </div>
         <div class="sub-title">设置</div>
@@ -175,7 +179,7 @@
           <button class="menu-item" data-action="check-update">
             <span class="menu-ico"><svg viewBox="0 0 24 24" fill="none"><path d="M20 12a8 8 0 1 1-2.3-5.66M20 4v5h-5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
             <span class="menu-label">检查更新</span>
-            <span class="menu-extra" id="meVersionRow">v1.6.7</span>
+            <span class="menu-extra" id="meVersionRow">v1.7.2</span>
             <span class="menu-arrow">›</span>
           </button>
           <button class="menu-item" data-action="show-about">
@@ -211,9 +215,9 @@
         <svg viewBox="0 0 24 24" fill="none"><path d="M12.5 3c.6 2.4-.5 3.6-1.4 4.8-.9 1.2-1.6 2.4-1.6 4.1 0 1 .6 1.8 1.5 1.8 1.2 0 1.8-1 1.8-2.2 1.6 1.3 2.7 3.1 2.7 5.1a6 6 0 1 1-10.6-3.8c.7-1.2 1.8-2.2 2.6-3.2.3 1.3 1 2.1 1.7 2.6.3-2.4.2-5.2 1.5-8.2Z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>
         <span>热度</span>
       </button>
-      <button class="nav-item" data-page="history">
+      <button class="nav-item" data-page="ai">
         <svg viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="1.8"/><path d="M12 7v5.4l3.6 2.1" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
-        <span>复盘</span>
+        <span>AI推演</span>
       </button>
       <button class="nav-item" data-page="me">
         <svg viewBox="0 0 24 24" fill="none"><circle cx="12" cy="8" r="3.6" stroke="currentColor" stroke-width="1.8"/><path d="M4.5 20c.8-3.5 3.9-5.4 7.5-5.4s6.7 1.9 7.5 5.4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
@@ -265,6 +269,9 @@
   <script src="js/api.js"></script>
   <script src="js/store.js"></script>
   <script src="js/stats.js"></script>
+  <script src="js/infer.js"></script>
+  <script src="js/features.js"></script>
+  <script src="js/ai-engine.js"></script>
   <script src="js/app.js"></script>
 </body>
 </html>

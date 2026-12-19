@@ -157,6 +157,7 @@ body.native-shell .app-header { padding-top: calc(10px + max(env(safe-area-inset
 .metric-label { font-size: 10px; color: var(--muted); }
 .metric-value { font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .spark { width: 82px; height: 34px; flex: none; }
+.spark-gap { width: 82px; height: 34px; flex: none; }
 .card-actions { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 11px; padding-top: 10px; border-top: 1px dashed var(--line); }
 .card-actions .mini-btn { flex: 1 1 auto; min-width: 62px; }
 .empty { text-align: center; color: var(--muted); font-size: 12px; padding: 28px 14px; background: #fff; border: 1px dashed var(--line); border-radius: var(--radius); }
@@ -851,3 +852,53 @@ body.native-shell .dp-head { padding-top: calc(10px + max(env(safe-area-inset-to
 }
 .doc-body .doc-empty { color: var(--muted); font-size: 14px; text-align: center; padding: 40px 10px; line-height: 1.8; }
 [data-theme="dark"] .doc-body { background: #182235; color: #dbe2ee; }
+
+/* ================= AI 统计推演（1.7.0） ================= */
+.ai-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 10px 0 12px; }
+.ai-toolbar .news-tabs { flex: 1; min-width: 170px; }
+.sub-title-inline { font-size: 12px; color: var(--muted); font-weight: 600; white-space: nowrap; }
+.ai-result-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; margin-bottom: 8px; }
+.ai-hint { font-size: 10px; color: var(--muted); line-height: 1.6; margin-bottom: 10px; }
+.ai-watch-summary { font-size: 10px; color: var(--muted); line-height: 1.6; margin: -4px 0 10px; }
+.ai-horizon-card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); padding: 12px; margin-bottom: 10px; }
+.ai-horizon-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; font-size: 14px; }
+.ai-signal { font-size: 11px; border-radius: 999px; padding: 3px 9px; background: var(--soft, #f7f9fc); }
+.ai-signal.up { background: rgba(224,49,49,.10); }
+.ai-signal.down { background: rgba(15,153,96,.10); }
+.ai-signal.flat { background: var(--soft, #f7f9fc); color: var(--muted); }
+.ai-prob-row { display: flex; align-items: center; gap: 8px; margin: 6px 0; font-size: 11px; }
+.ai-prob-label { width: 34px; flex: none; }
+.ai-prob-track { flex: 1; height: 6px; border-radius: 6px; background: var(--line); overflow: hidden; }
+.ai-prob-fill { display: block; height: 100%; border-radius: 6px; }
+.ai-prob-fill.up { background: var(--up); }
+.ai-prob-fill.down { background: var(--down); }
+.ai-prob-fill.flat { background: #94a3b8; }
+.ai-prob-val { width: 48px; text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
+.ai-margin { margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--line); font-size: 11px; color: var(--muted); }
+.ai-status-note { margin-top: 6px; font-size: 10px; color: var(--muted); }
+.ai-status-note.warn { color: var(--muted); }
+.ai-feature-strip { font-size: 10px; color: var(--muted); line-height: 1.7; margin-top: 4px; }
+[data-theme="dark"] .ai-horizon-card { background: #182235; }
+
+/* 详情页：AI 模型研判 · 传统组合对照 */
+.ai-detail .sp-head { align-items: flex-start; }
+.ai-consist { flex: none; font-size: 10px; font-weight: 700; border-radius: 999px; padding: 4px 9px; white-space: nowrap; }
+.ai-consist.same { background: rgba(224,49,49,.12); color: var(--up); }
+.ai-consist.diff { background: rgba(15,153,96,.12); color: var(--down); }
+.ai-consist.flat { background: var(--soft, #f7f9fc); color: var(--muted); }
+.ai-dir-list { margin: 9px 0 2px; border-top: 1px dashed var(--line); }
+.ai-dir-row { display: flex; align-items: center; gap: 7px; padding: 7px 0; border-bottom: 1px dashed var(--line); }
+.ai-dir-name { flex: none; width: 82px; font-size: 11px; font-weight: 700; color: var(--text); }
+.ai-dir-note { flex: 1; min-width: 0; font-size: 10px; color: var(--muted); line-height: 1.5; word-break: break-word; }
+.ai-fuse-list { display: flex; flex-direction: column; gap: 7px; }
+.ai-fuse-row { border: 1px solid var(--line); border-radius: 10px; padding: 8px 9px; background: var(--soft, #f7f9fc); }
+.ai-fuse-top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 5px; font-size: 12px; }
+.ai-fuse-bar { display: flex; height: 8px; border-radius: 999px; overflow: hidden; background: var(--line); }
+.ai-fuse-bar i { display: block; height: 100%; }
+.ai-fuse-bar i.up { background: var(--up); }
+.ai-fuse-bar i.down { background: var(--down); }
+.ai-fuse-bar i.flat { background: #94a3b8; }
+.ai-fuse-nums { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin-top: 5px; font-size: 10px; font-variant-numeric: tabular-nums; }
+.ai-fuse-nums .up { color: var(--up); } .ai-fuse-nums .down { color: var(--down); } .ai-fuse-nums .flat { color: var(--muted); }
+.ai-fuse-nums em { font-style: normal; color: var(--muted); margin-left: auto; }
+[data-theme="dark"] .ai-fuse-row { background: #111c2e; border-color: var(--line); }

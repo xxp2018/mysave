@@ -1,8 +1,9 @@
 /* 应用外壳离线缓存；行情接口不缓存，保证刷新时取实时数据 */
-var CACHE = 'sdtool-shell-v25';
+var CACHE = 'sdtool-shell-v28';
 var SHELL = [
   './', './index.html', './css/style.css',
-  './js/chart.umd.min.js', './js/api.js', './js/store.js', './js/stats.js', './js/app.js',
+  './js/chart.umd.min.js', './js/api.js', './js/store.js', './js/stats.js',
+  './js/infer.js', './js/features.js', './js/ai-engine.js', './js/app.js',
   './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png'
 ];
 

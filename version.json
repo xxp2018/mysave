@@ -1,11 +1,12 @@
 {
-  "version": "1.6.7",
-  "versionCode": 14,
-  "date": "2026-12-18",
+  "version": "1.7.2",
+  "versionCode": 17,
+  "date": "2026-12-19",
   "url": "https://softprogram.tos-cn-beijing.volces.com/mysoft/stockpan-update.bin",
   "notes": [
-    "移除「清爽蓝」皮肤，界面皮肤保留经典红、暗色、跟随系统",
-    "曾选择过清爽蓝的设备自动切回经典红主题"
+    "个股详情页新增「AI 模型研判 · 传统组合对照」：展示传统组合、XGBoost、LightGBM、双模型融合方向及是否一致",
+    "展示双模型融合后未来 1～5 个交易日上涨、震荡、下跌概率；1/2/3 日仅展示概率，4/5 日未达阈值时提示仅为概率倾向",
+    "AI 统计推演：1/2/3 日标注「仅展示概率」，4/5 日未达标补充差值说明与自选触发汇总"
   ],
   "force": false
 }
