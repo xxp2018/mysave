@@ -1,7 +1,9 @@
 /* 应用外壳离线缓存；行情接口不缓存，保证刷新时取实时数据。
-   v35：内置配置独立为 js/llm-builtin.js（不进 Git，仅随包分发，离线容忍缺失）；AI 综合预测页面隐藏设置入口、关闭推理思考以稳定输出 JSON。
+   v36：内置配置支持多服务方切换（默认 AntDigital MaaS / qwen4-max，可切回火山方舟 DeepSeek），仅随包分发、离线容忍缺失；
+        按服务方关闭推理思考以稳定输出 JSON，并兼容数组形式返回。
+   v37：端侧双模型按 ±1.5% 分箱 + 类别均衡 + 最近三年滚动窗口重训，模型与指数快照随包更新。
    模型约 25MB，逐个缓存并容忍单项失败，不阻塞外壳安装。 */
-var CACHE = 'sdtool-shell-v35';
+var CACHE = 'sdtool-shell-v37';
 var SHELL = [
   './', './index.html', './css/style.css',
   './js/chart.umd.min.js', './js/api.js', './js/store.js', './js/stats.js',

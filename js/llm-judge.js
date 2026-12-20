@@ -1,32 +1,84 @@
-/* llm-judge.js — AI 综合预测（DeepSeek 大模型，内置方舟密钥与模型，1.7.8）
-   职责：内置密钥/模型（打包时写入，页面不提供设置入口）、6 段缓存键与缓存读写、每日次数与月度 token 预算、
-        结构化摘要 → 提示词构造、接口响应与结构化结论解析。
+/* llm-judge.js — AI 综合预测（可切换大模型服务方，内置配置随包分发，1.8.0）
+   职责：内置多服务方配置（密钥/模型/端点/maxTokens/思考控制/价格，页面不提供设置入口）、
+        6 段缓存键与缓存读写、每日次数与月度 token 预算、结构化摘要 → 提示词构造、接口响应与结构化结论解析。
    APK 内网络请求由原生插件 LlmJudge 在后台线程完成（离开页面/切后台也会继续，完成后系统通知）；
    浏览器 / PWA 走 fetch 直连（可能受跨域限制，失败时降级展示端侧基准信号）。 */
 (function (global) {
   'use strict';
 
-  /* 打包内置配置：来自 js/llm-builtin.js（仅随安装包分发，不纳入 Git）；缺省为空表示未配置 */
+  /* 打包内置配置：来自 js/llm-builtin.js（仅随安装包分发，不纳入 Git）。
+     支持 providers 多服务方 + active 切换；同时兼容旧版顶层 apiKey/model/apiBase 单服务方结构。 */
   var BUILTIN = (global && global.LLM_BUILTIN_CFG) || {};
-  var BUILTIN_API_KEY = String(BUILTIN.apiKey || '').trim();
-  var BUILTIN_MODEL = String(BUILTIN.model || '').trim();
-  var BUILTIN_API_BASE = String(BUILTIN.apiBase || '').trim();
+  var FALLBACK_MODEL = 'deepseek-flash';
+  var FALLBACK_API_BASE = 'https://api.deepseek.com';
+
+  function builtin() {
+    var provs = BUILTIN.providers || null;
+    var chosen = '';
+    try { chosen = String(global.localStorage.getItem('sdtool_llm_provider') || '').trim(); } catch (e) {}
+    var name = chosen || String(BUILTIN.active || '').trim();
+    var p = (provs && name) ? provs[name] : null;
+    if (!p && provs) {
+      var keys = Object.keys(provs);
+      if (keys.length) { name = keys[0]; p = provs[name]; }
+    }
+    if (!p) { name = name || 'default'; p = BUILTIN; }
+    return {
+      name: name,
+      apiKey: String(p.apiKey || '').trim(),
+      model: String(p.model || '').trim(),
+      apiBase: String(p.apiBase || '').trim(),
+      maxTokens: Number(p.maxTokens) || 400,
+      thinkingMode: String(p.thinkingMode || '').trim(),
+      price: p.price || null,
+      switchable: !!provs
+    };
+  }
+  function listProviders() {
+    var provs = BUILTIN.providers || {};
+    return Object.keys(provs).map(function (k) {
+      var p = provs[k] || {};
+      return {
+        name: k, label: String(p.label || ''),
+        model: String(p.model || ''), apiBase: String(p.apiBase || ''),
+        configured: !!(p.apiKey && p.apiBase && p.model)
+      };
+    });
+  }
+  /* 运行时切换服务方：写本机偏好并清除旧服务方的配置覆盖；缓存键含模型名，不会串台 */
+  function setActiveProvider(name) {
+    var provs = BUILTIN.providers || {};
+    if (!provs[name]) return false;
+    try {
+      global.localStorage.setItem('sdtool_llm_provider', name);
+      global.localStorage.removeItem('sdtool_llm_cfg');
+    } catch (e) {}
+    return true;
+  }
+  function resetProvider() {
+    try { global.localStorage.removeItem('sdtool_llm_provider'); } catch (e) {}
+  }
+
+  var INITIAL = builtin();
+  var BUILTIN_API_KEY = INITIAL.apiKey;
+  var BUILTIN_MODEL = INITIAL.model;
+  var BUILTIN_API_BASE = INITIAL.apiBase;
 
   var PROMPT_VERSION = 'llm-judge-v1';
-  var DEFAULT_MODEL = BUILTIN_MODEL || 'deepseek-flash';
-  var API_BASE = BUILTIN_API_BASE || 'https://api.deepseek.com';
+  var DEFAULT_MODEL = BUILTIN_MODEL || FALLBACK_MODEL;
+  var API_BASE = BUILTIN_API_BASE || FALLBACK_API_BASE;
   var DAILY_LIMIT = 10;          // 每设备每日调用次数上限（缓存命中不计；重新生成计 1 次）
   var MONTHLY_BUDGET = 100;      // 每月 token 预算（元人民币，按 token 估算累加，超限停止调用）
   var CACHE_KEEP_DAYS = 90;      // 缓存保留天数
   var CACHE_MAX = 200;           // 缓存条数上限
   var REQ_TIMEOUT_MS = 45000;
-  var INCLUDE_THINKING_CTRL = true; // 该模型默认带推理过程，关闭思考以避免 max_tokens 被 reasoning 占满
 
-  /* 保守按峰时价估算（元 / 百万 tokens；按 $1≈¥7.2 估算并上浮），仅用于月度预算硬上限 */
+  /* 保守按峰时价估算（元 / 百万 tokens），仅用于月度预算硬上限；当前服务方可在内置配置中覆盖 price */
   var PRICES = {
     'deepseek-flash': { in: 2.2, out: 8.8 },
     'deepseek-v4-pro': { in: 7.3, out: 29.0 },
-    'deepseek-v4-1-flash-261214': { in: 2.2, out: 8.8 }
+    'deepseek-v4-1-flash-261214': { in: 2.2, out: 8.8 },
+    'qwen4-max': { in: 20, out: 80 }
   };
   var FALLBACK_PRICE = PRICES['deepseek-v4-pro'];
 
@@ -48,10 +100,11 @@
   /* ---------- 配置：打包内置（页面无设置入口；localStorage 仅作测试/调试覆盖，不进入 exportAll） ---------- */
   function getConfig() {
     var c = read('llm_cfg', {}) || {};
-    var key = String(c.apiKey || '').trim() || BUILTIN_API_KEY;
-    var model = String(c.model || '').trim() || BUILTIN_MODEL || DEFAULT_MODEL;
-    var base = String(c.apiBase || '').trim() || BUILTIN_API_BASE || API_BASE;
-    return { apiKey: key, model: model, apiBase: base };
+    var b = builtin();
+    var key = String(c.apiKey || '').trim() || b.apiKey;
+    var model = String(c.model || '').trim() || b.model || DEFAULT_MODEL;
+    var base = String(c.apiBase || '').trim() || b.apiBase || API_BASE;
+    return { apiKey: key, model: model, apiBase: base, provider: b.name };
   }
   function setConfig(patch) {
     var cur = getConfig();
@@ -65,7 +118,7 @@
     try { global.localStorage.removeItem('sdtool_llm_cfg'); return true; } catch (e) { return false; }
   }
 
-  function priceOf(model) { return PRICES[model] || FALLBACK_PRICE; }
+  function priceOf(model) { return PRICES[model] || builtin().price || FALLBACK_PRICE; }
   function estimateCost(model, inTok, outTok) {
     var p = priceOf(model);
     return (Number(inTok) || 0) / 1e6 * p.in + (Number(outTok) || 0) / 1e6 * p.out;
@@ -134,7 +187,7 @@
       String(parts.secid || ''),
       String(parts.date || ''),
       parts.intraday ? '盘中' : '收盘',
-      String(parts.model || DEFAULT_MODEL),
+      String(parts.model || getConfig().model || DEFAULT_MODEL),
       String(parts.promptVersion || PROMPT_VERSION),
       String(parts.modelVersion == null ? '' : parts.modelVersion)
     ].join('|');
@@ -184,17 +237,20 @@
     ];
   }
   function buildBody(model, messages) {
-    var m = String(model || DEFAULT_MODEL);
+    var m = String(model || getConfig().model || DEFAULT_MODEL);
+    var b = builtin();
     var body = {
       model: m,
       messages: messages,
       temperature: 0.2,
-      max_tokens: 400,
+      max_tokens: b.maxTokens,
       response_format: { type: 'json_object' },
       stream: false
     };
-    /* 方舟 deepseek 推理模型：显式关闭思考，否则 max_tokens 会被 reasoning_content 占满导致正文为空 */
-    if (INCLUDE_THINKING_CTRL && /^deepseek/i.test(m)) body.thinking = { type: 'disabled' };
+    /* 推理模型默认输出 reasoning_content 会占用正文额度，按当前服务方配置关闭思考 */
+    if (b.thinkingMode === 'thinking_disabled') body.thinking = { type: 'disabled' };
+    else if (b.thinkingMode === 'enable_thinking') body.enable_thinking = false;
+    else if (/^deepseek/i.test(m)) body.thinking = { type: 'disabled' }; // 兼容旧单服务方配置
     return body;
   }
 
@@ -244,6 +300,8 @@
     if (a < 0 || b <= a) return null;
     var obj;
     try { obj = JSON.parse(text.slice(a, b + 1)); } catch (e) { return null; }
+    /* 部分服务方即便要求 json_object 仍返回单元素数组，取首个对象兼容 */
+    if (Array.isArray(obj)) obj = obj[0];
     if (!obj || typeof obj !== 'object') return null;
     var dir = normalizeDirection(obj.direction);
     var conf = normalizeConfidence(obj.confidence);
@@ -265,7 +323,7 @@
     if (!f) return Promise.reject(new Error('当前环境不支持网络请求'));
     var ctrl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
     var timer = ctrl ? setTimeout(function () { try { ctrl.abort(); } catch (e) {} }, REQ_TIMEOUT_MS) : null;
-    var base = String(cfg.apiBase || API_BASE).replace(/\/+$/, '');
+    var base = String(cfg.apiBase || builtin().apiBase || API_BASE).replace(/\/+$/, '');
     var url = base + '/chat/completions';
     var headers = { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + cfg.apiKey };
     var clear = function () { if (timer) { clearTimeout(timer); timer = null; } };
@@ -299,6 +357,9 @@
     PROMPT_VERSION: PROMPT_VERSION, DEFAULT_MODEL: DEFAULT_MODEL, API_BASE: API_BASE,
     BUILTIN_CONFIGURED: !!(BUILTIN_API_KEY && BUILTIN_MODEL && BUILTIN_API_BASE),
     BUILTIN_MODEL: BUILTIN_MODEL,
+    ACTIVE_PROVIDER: function () { return builtin().name; },
+    PROVIDERS: listProviders, builtinConfig: builtin,
+    setActiveProvider: setActiveProvider, resetProvider: resetProvider,
     DAILY_LIMIT: DAILY_LIMIT, MONTHLY_BUDGET: MONTHLY_BUDGET,
     getConfig: getConfig, setConfig: setConfig, resetConfig: resetConfig,
     priceOf: priceOf, estimateCost: estimateCost,

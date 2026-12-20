@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var APP_VERSION = '1.7.9';
+  var APP_VERSION = '1.8.1';
   /* 更新清单（火山引擎 TOS softprogram/mysoft/version.json）：{version, versionCode, date, url, notes, force}
      更新包 url 指向 TOS 上直接存放的 APK 文件内容（对象名不带 .apk 后缀，如 mysoft/stockpan-update.bin），
      原生层下载后直接保存为 .apk 并调起系统安装 */
@@ -1477,7 +1477,7 @@
       '<p class="hint">自动在东方财富 / 腾讯 / 新浪公开行情接口间切换，主源不可用时启用备用源。全部数据仅用于历史统计与行情记录，非投资建议。</p></div></div>' +
       llmSettingsHtml();
   }
-  /* 设置页：AI 综合预测（DeepSeek）配置与用量 → 1.7.8 起改为打包内置密钥/模型，页面隐藏设置入口 */
+  /* 设置页：AI 综合预测配置与用量 → 1.7.8 起改为打包内置密钥/模型，页面隐藏设置入口；1.8.0 支持多服务方切换 */
   function llmSettingsHtml() {
     return '';
   }
@@ -3499,7 +3499,7 @@
     if (!window.LlmJudge) return;
     var cfg = LlmJudge.getConfig();
     if (!cfg.apiKey) { toast('尚未填写 API Key'); return; }
-    if (!window.confirm('确定清除本机保存的 DeepSeek API Key？清除后将无法调用 AI 综合预测（已生成的缓存结果仍可查看）。')) return;
+    if (!window.confirm('确定清除本机保存的大模型 API Key？清除后将无法调用 AI 综合预测（已生成的缓存结果仍可查看）。')) return;
     LlmJudge.setConfig({ apiKey: '' });
     renderSettings();
     toast('API Key 已清除');
