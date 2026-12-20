@@ -364,6 +364,9 @@ body.native-shell .app-header { padding-top: calc(10px + max(env(safe-area-inset
   margin: max(10px, env(safe-area-inset-top)) auto 10px;
   animation: dropIn .2s ease; -webkit-overflow-scrolling: touch;
 }
+/* 检查更新等无输入框弹窗：屏幕垂直居中（顶部对齐会让更新弹窗看起来偏上） */
+.modal-backdrop.modal-center { align-items: center; }
+.modal-backdrop.modal-center .modal { margin: auto; }
 @keyframes dropIn { from { transform: translateY(-16px); opacity: .5; } to { transform: none; opacity: 1; } }
 .modal-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; margin-bottom: 12px; }
 .modal-head h3 { margin: 0; font-size: 16px; }

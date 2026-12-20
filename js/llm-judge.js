@@ -67,7 +67,7 @@
   var PROMPT_VERSION = 'llm-judge-v1';
   var DEFAULT_MODEL = BUILTIN_MODEL || FALLBACK_MODEL;
   var API_BASE = BUILTIN_API_BASE || FALLBACK_API_BASE;
-  var DAILY_LIMIT = 10;          // 每设备每日调用次数上限（缓存命中不计；重新生成计 1 次）
+  var DAILY_LIMIT = 20;          // 每设备每日调用次数上限（缓存命中不计；重新生成计 1 次）
   var MONTHLY_BUDGET = 100;      // 每月 token 预算（元人民币，按 token 估算累加，超限停止调用）
   var CACHE_KEEP_DAYS = 90;      // 缓存保留天数
   var CACHE_MAX = 200;           // 缓存条数上限

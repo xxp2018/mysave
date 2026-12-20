@@ -22,6 +22,8 @@ window.API = (function () {
   var SINA_RANK_HOST = 'https://vip.stock.finance.sina.com.cn/quotes_service/api/jsonp.php/';
   var SINA_HY_HOST = 'https://vip.stock.finance.sina.com.cn/q/view/newSinaHy.php';
   var SINA_GN_HOST = 'https://money.finance.sina.com.cn/q/view/newFLJK.php?param=class';
+  var QQ_KLINE_PLAIN_HOST = 'https://web.ifzq.gtimg.cn/appstock/app/kline/kline';   // 腾讯不复权日K（fqkline 被 WAF 拦截时启用）
+  var SINA_KLINE_HOST = 'https://quotes.sina.cn/cn/api/jsonp_v2.php/';             // 新浪日K（最后一级备源，JSONP）
 
   /* 熔断状态：一旦主源失败，短期直接走备源；主源恢复后自动回切 */
   var fuse = { quote: 0, hist: 0, list: 0, search: 0, dragon: 0 };
@@ -111,6 +113,32 @@ window.API = (function () {
         .catch(function () { heal(key); return run(); });   // 备源也失败则重试主源
     }
     return run();
+  }
+  /* 多级备援：主源失败后依次尝试各级备源，任一成功即 heal；全部失败才 reject。
+     供 K线 等被单点拦截风险较高的能力使用。 */
+  function fallbackChain(key, sources) {
+    var runAll = function () {
+      var i = 0;
+      var next = function () {
+        if (i >= sources.length) return Promise.reject(new Error('全部数据源不可用'));
+        var s = sources[i++];
+        return s.fn().then(function (r) { heal(key); markSource(s.name); return r; })
+          .catch(function () { trip(key); return next(); });
+      };
+      return next();
+    };
+    /* 熔断期：从第一备源开始尝试（跳过已知失败的主源）；仍全失败则放开主源重试一次 */
+    if (blocked(key) && sources.length > 1) {
+      var j = 1;
+      var nextBak = function () {
+        if (j >= sources.length) { heal(key); return runAll(); }
+        var s = sources[j++];
+        return s.fn().then(function (r) { heal(key); markSource(s.name); return r; })
+          .catch(function () { trip(key); return nextBak(); });
+      };
+      return nextBak();
+    }
+    return runAll();
   }
 
   /* ---------------- 工具 ---------------- */
@@ -258,11 +286,67 @@ window.API = (function () {
       return out.sort(function (x, y) { return x.date < y.date ? -1 : 1; });
     });
   }
+  /* 腾讯不复权日K：fqkline（前复权）被 WAF 拦截时的备源，结构与 qqGetKline 相同 */
+  function qqGetKlinePlain(secid, limit) {
+    var code = qqCode(secid);
+    var varName = '__wkp_' + Math.random().toString(36).slice(2, 8);
+    var url = QQ_KLINE_PLAIN_HOST + '?param=' + code + ',day,,,' + (limit || 260) + '&_var=' + varName;
+    return loadVars(url, [varName], BACKUP_TIMEOUT).then(function (vars) {
+      var d = vars[varName];
+      var rows = d && d.data && d.data[code] && d.data[code].day;
+      if (!rows || !rows.length) throw new Error('腾讯日K数据为空');
+      var out = [];
+      rows.forEach(function (r) {
+        if (!Array.isArray(r)) return;   // 末项可能混入分红对象 {...}，跳过
+        var open = +r[1], close = +r[2], high = +r[3], low = +r[4], vol = +r[5];
+        out.push({ date: r[0], open: open, close: close, high: high, low: low,
+          volume: vol, amount: close * vol * 100, amplitude: 0, pct: 0, change: 0, turnover: 0 });
+      });
+      if (!out.length) throw new Error('腾讯日K数据为空');
+      for (var i = 1; i < out.length; i++) {
+        var prev = out[i - 1].close;
+        if (prev) {
+          out[i].change = round2(out[i].close - prev);
+          out[i].pct = round2((out[i].close - prev) / prev * 100);
+          out[i].amplitude = round2((out[i].high - out[i].low) / prev * 100);
+        }
+      }
+      return out.sort(function (x, y) { return x.date < y.date ? -1 : 1; });
+    });
+  }
+  /* 新浪日K：JSONP 变量赋值，字段为对象 {day,open,high,low,close,volume} */
+  function sinaGetKline(secid, limit) {
+    var sym = qqCode(secid);
+    var varName = '__wks_' + Math.random().toString(36).slice(2, 8);
+    var url = SINA_KLINE_HOST + 'var%20' + varName + '=/CN_MarketDataService.getKLineData?symbol=' + sym +
+      '&scale=240&ma=no&datalen=' + (limit || 260);
+    return loadVars(url, [varName], BACKUP_TIMEOUT).then(function (vars) {
+      var rows = vars[varName];
+      if (!Array.isArray(rows) || !rows.length) throw new Error('新浪日K数据为空');
+      var out = rows.map(function (r) {
+        var open = +r.open, close = +r.close, high = +r.high, low = +r.low, vol = +r.volume;
+        return { date: r.day, open: open, close: close, high: high, low: low,
+          volume: Math.round(vol / 100), amount: close * vol, amplitude: 0, pct: 0, change: 0, turnover: 0 };
+      });
+      for (var i = 1; i < out.length; i++) {
+        var prev = out[i - 1].close;
+        if (prev) {
+          out[i].change = round2(out[i].close - prev);
+          out[i].pct = round2((out[i].close - prev) / prev * 100);
+          out[i].amplitude = round2((out[i].high - out[i].low) / prev * 100);
+        }
+      }
+      return out.sort(function (x, y) { return x.date < y.date ? -1 : 1; });
+    });
+  }
   function getKline(secid, limit) {
-    return fallback('hist',
-      function () { return emGetKline(secid, limit); },
-      function () { return qqGetKline(secid, limit); },
-      '东方财富', '腾讯行情');
+    /* 4 级备援：东方财富 → 腾讯前复权 → 腾讯不复权 → 新浪，任一可用即恢复详情页 K线 */
+    return fallbackChain('hist', [
+      { name: '东方财富', fn: function () { return emGetKline(secid, limit); } },
+      { name: '腾讯行情', fn: function () { return qqGetKline(secid, limit); } },
+      { name: '腾讯日K', fn: function () { return qqGetKlinePlain(secid, limit); } },
+      { name: '新浪财经', fn: function () { return sinaGetKline(secid, limit); } }
+    ]);
   }
 
   /* 60 分钟 K 线（腾讯 mkline，仅备源）：供多周期共振（日线 + 周线 + 60 分钟）使用 */

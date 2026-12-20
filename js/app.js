@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var APP_VERSION = '1.8.1';
+  var APP_VERSION = '1.8.4';
   /* 更新清单（火山引擎 TOS softprogram/mysoft/version.json）：{version, versionCode, date, url, notes, force}
      更新包 url 指向 TOS 上直接存放的 APK 文件内容（对象名不带 .apk 后缀，如 mysoft/stockpan-update.bin），
      原生层下载后直接保存为 .apk 并调起系统安装 */
@@ -11,6 +11,8 @@
 
   var S = {
     page: 'watch',
+    /* 页面历史栈：栈底恒为首页 watch，记录 tab 页导航顺序，供系统返回键/全面屏手势逐页回退 */
+    pageStack: ['watch'],
     quotes: {},
     klineCache: {},
     selected: null,
@@ -179,10 +181,12 @@
       bd.style.right = 'auto';
     }
   }
-  function openModal(html, onClose) {
+  function openModal(html, onClose, opts) {
     closeModal();
     var root = $('#modalRoot');
-    root.innerHTML = '<div class="modal-backdrop"><div class="modal" role="dialog" aria-modal="true">' + html + '</div></div>';
+    /* 检查更新等无输入框弹窗走屏幕居中；其余弹窗仍顶部对齐以避让软键盘 */
+    var bdCls = 'modal-backdrop' + (opts && opts.centered ? ' modal-center' : '');
+    root.innerHTML = '<div class="' + bdCls + '"><div class="modal" role="dialog" aria-modal="true">' + html + '</div></div>';
     S.modalCleanup = [];
     if (typeof onClose === 'function') S.modalCleanup.push(onClose);
     $('.modal-backdrop', root).addEventListener('click', function (e) {
@@ -577,9 +581,24 @@
   }
 
   /* ---------- 页面切换 ---------- */
-  function switchPage(page) {
+  /* 切换 tab 页。mode:
+     - 默认/'push'：新导航压栈（连续点到同一页不重复压栈）
+     - 'back'：返回到已记录的上一页，调用方已出栈；这里只做兜底对齐，不再压栈
+     - 'reset'：重置历史（通知直达、hash 初始化等入口），栈底恒为首页 watch */
+  function switchPage(page, mode) {
     if (S.detailOpen) closeDetail(true);
     destroyCharts();
+    if (mode === 'reset') {
+      S.pageStack = ['watch'];
+      if (page !== 'watch') S.pageStack.push(page);
+    } else if (mode === 'back') {
+      if (S.pageStack[S.pageStack.length - 1] !== page) {
+        var idx = S.pageStack.lastIndexOf(page);
+        S.pageStack = idx >= 0 ? S.pageStack.slice(0, idx + 1) : ['watch', page];
+      }
+    } else if (S.pageStack[S.pageStack.length - 1] !== page) {
+      S.pageStack.push(page);
+    }
     S.page = page;
     $$('.page').forEach(function (p) { p.classList.toggle('active', p.id === 'page-' + page); });
     $$('.nav-item').forEach(function (n) { n.classList.toggle('active', n.getAttribute('data-page') === page); });
@@ -1210,7 +1229,7 @@
     if (pageEl) { pageEl.classList.remove('open'); pageEl.setAttribute('aria-hidden', 'true'); }
     var body = $('#detailBody');
     if (body) body.innerHTML = '';
-    if (!keepPage && S.detailFrom && S.page !== S.detailFrom) switchPage(S.detailFrom);
+    if (!keepPage && S.detailFrom && S.page !== S.detailFrom) switchPage(S.detailFrom, 'back');
   }
 
   function renderDetailTab() {
@@ -3624,7 +3643,7 @@
         '<button class="ghost-btn" id="btnUpdateLater" data-action="close-modal">稍后再说</button>' +
         '<button class="primary-btn" id="btnUpdateNow" data-action="do-update">立即更新</button>' +
       '</div>'
-    );
+    , null, { centered: true });
   }
   /** 立即更新：原生环境从 TOS 直接下载 APK（直链内容即安装包）→ 保存为 .apk → 调起系统安装；浏览器环境打开下载链接 */
   function doUpdate() {
@@ -3701,7 +3720,7 @@
           '<div class="modal-head"><h3>检查更新</h3><button class="close-btn" data-action="close-modal">×</button></div>' +
           '<div class="update-box"><div class="update-ok">当前版本 v' + esc(APP_VERSION) + '</div><div class="update-cur">已是最新版本</div></div>' +
           '<div class="modal-foot"><button class="primary-btn" data-action="close-modal">知道了</button></div>'
-        );
+        , null, { centered: true });
       }
     }).catch(function () {
       S.updateChecking = false;
@@ -3750,7 +3769,7 @@
     if (!secid) return false;
     S.klineFull = false;
     closeModal();
-    if (S.page !== 'watch') switchPage('watch');
+    if (S.page !== 'watch') switchPage('watch', 'reset');
     openDetail(String(secid), tab === 'kline' ? 'kline' : 'trend');
     return true;
   }
@@ -3764,7 +3783,8 @@
     } catch (e) {}
   }
 
-  /* 全面屏手势/系统返回键：应用内阅读层 → 弹窗 → 详情页 → 回首页；返回 false 表示交给系统退出 */
+  /* 全面屏手势/系统返回键：阅读层 → 弹窗 → 详情页 → 按页面历史逐页回退；
+     栈底（首页 watch）再返回则交还系统退出。返回 false 表示交给系统退出。 */
   function handleBack() {
     if (S.docOverlayOpen) { closeDoc(); return true; }
     if (S.webOverlayOpen) { closeWebOverlay(); return true; }
@@ -3777,7 +3797,11 @@
       return true;
     }
     if (S.detailOpen) { closeDetail(); return true; }
-    if (S.page && S.page !== 'watch') { switchPage('watch'); return true; }
+    if (S.pageStack.length > 1) {
+      S.pageStack.pop();
+      switchPage(S.pageStack[S.pageStack.length - 1], 'back');
+      return true;
+    }
     return false;
   }
 
@@ -4164,8 +4188,9 @@
     renderWatch();
     var hash = (location.hash || '').replace('#', '');
     var pageHash = hash === 'history' ? 'ai' : hash;
-    if (['watch', 'alerts', 'strategy', 'news', 'heat', 'ai', 'me'].indexOf(pageHash) >= 0) switchPage(pageHash);
+    if (['watch', 'alerts', 'strategy', 'news', 'heat', 'ai', 'me'].indexOf(pageHash) >= 0) switchPage(pageHash, 'reset');
     window.__handleBack = handleBack;
+    window.__getPageStack = function () { return S.pageStack.slice(); };
     window.__openDetail = function (secid, tab) { try { openDetail(secid, tab); return true; } catch (e) { return false; } };
     window.__scanNewStock = function (secid) { try { scanNewStock(secid); return true; } catch (e) { return false; } };
     window.__getScanState = function () { return { busy: S.scanBusy, keys: Object.keys(S.scanResults || {}), ts: S.scanTs || 0 }; };
