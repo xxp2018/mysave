@@ -1,15 +1,35 @@
-/* 应用外壳离线缓存；行情接口不缓存，保证刷新时取实时数据 */
-var CACHE = 'sdtool-shell-v28';
+/* 应用外壳离线缓存；行情接口不缓存，保证刷新时取实时数据。
+   v35：内置配置独立为 js/llm-builtin.js（不进 Git，仅随包分发，离线容忍缺失）；AI 综合预测页面隐藏设置入口、关闭推理思考以稳定输出 JSON。
+   模型约 25MB，逐个缓存并容忍单项失败，不阻塞外壳安装。 */
+var CACHE = 'sdtool-shell-v35';
 var SHELL = [
   './', './index.html', './css/style.css',
   './js/chart.umd.min.js', './js/api.js', './js/store.js', './js/stats.js',
-  './js/infer.js', './js/features.js', './js/ai-engine.js', './js/app.js',
+  './js/infer.js', './js/features.js', './js/ai-engine.js', './js/llm-judge.js', './js/app.js',
   './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png'
 ];
+var AI_ASSETS = [
+  './ai/index_snapshot.json', './models/manifest.json',
+  './models/xgb_t1.json', './models/xgb_t2.json', './models/xgb_t3.json', './models/xgb_t4.json', './models/xgb_t5.json',
+  './models/lgb_t1.json', './models/lgb_t2.json', './models/lgb_t3.json', './models/lgb_t4.json', './models/lgb_t5.json',
+  './models/xgb_ret5.json', './models/lgb_ret5.json'
+];
+
+function cacheOne(c, url) {
+  return fetch(url, { cache: 'reload' }).then(function (res) {
+    if (!res || res.status !== 200) throw new Error('bad status ' + (res && res.status));
+    return c.put(url, res);
+  }).catch(function () { /* 单个资源失败不影响安装，联网时会再缓存 */ });
+}
 
 self.addEventListener('install', function (e) {
   e.waitUntil(caches.open(CACHE).then(function (c) {
-    return c.addAll(SHELL);
+    return c.addAll(SHELL).then(function () {
+      return Promise.all(AI_ASSETS.map(function (u) { return cacheOne(c, u); })).then(function () {
+        /* 内置大模型配置仅随安装包分发（不入 Git），缺失时容忍，不影响离线安装 */
+        return cacheOne(c, './js/llm-builtin.js');
+      });
+    });
   }).then(function () { return self.skipWaiting(); }));
 });
 

@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var APP_VERSION = '1.7.2';
+  var APP_VERSION = '1.7.9';
   /* 更新清单（火山引擎 TOS softprogram/mysoft/version.json）：{version, versionCode, date, url, notes, force}
      更新包 url 指向 TOS 上直接存放的 APK 文件内容（对象名不带 .apk 后缀，如 mysoft/stockpan-update.bin），
      原生层下载后直接保存为 .apk 并调起系统安装 */
@@ -60,10 +60,15 @@
     newsToken: 0,
     newsUpdated: 0,
     aiSecid: null,
-    aiHorizons: [4, 5],
+    aiHorizons: [1, 2, 3, 4, 5],
     aiResult: null,
     aiBusy: false,
     aiError: '',
+    aiToken: 0,
+    detailAiToken: 0,
+    detailLlmToken: 0,
+    llmState: null,      /* 详情页 AI 综合预测卡片状态：{secid, tab, phase, key, ...} */
+    llmListenersReady: false,
     webOverlayOpen: false,
     docOverlayOpen: false,
     docFont: 16,
@@ -299,6 +304,25 @@
     return proxy;
   }
   function hasNativeNotify() { return !!capBridge(); }
+
+  /* AI 综合预测原生后台插件（APK 内）：后台线程请求大模型接口（内置方舟密钥），完成后系统通知 + llmDone 事件 */
+  function llmNative() { return !!capBridge(); }
+  function llmNativeCall(method, args) {
+    if (!llmNative()) return Promise.reject(new Error('非原生环境'));
+    return window.Capacitor.nativePromise('LlmJudge', method, args || {});
+  }
+  function ensureLlmNativeListener() {
+    if (S.llmListenersReady || !llmNative()) return;
+    S.llmListenersReady = true;
+    var cap = capBridge();
+    if (cap && cap.addListener) {
+      try {
+        cap.addListener('LlmJudge', 'llmDone', function (ev) {
+          try { onLlmNativeDone(ev || {}); } catch (e) {}
+        });
+      } catch (e) {}
+    }
+  }
 
   /* 把提醒规则/开关/阈值同步给原生层，供后台定时检查使用 */
   function syncNativeAlerts() {
@@ -588,7 +612,7 @@
   function ensureKline(secid, force) {
     var c = S.klineCache[secid];
     if (!force && c && Date.now() - c.ts < 10 * 60 * 1000) return Promise.resolve(c.data);
-    return API.getKline(secid, 520).then(function (data) {
+    return API.getKline(secid, 1500).then(function (data) {
       S.klineCache[secid] = { ts: Date.now(), data: data };
       return data;
     });
@@ -1179,6 +1203,9 @@
     cleanupKlineInteractions();
     S.detailOpen = false;
     S.klineFull = false;
+    S.detailAiToken++;
+    S.detailLlmToken++;
+    S.llmState = null;
     var pageEl = $('#detailPage');
     if (pageEl) { pageEl.classList.remove('open'); pageEl.setAttribute('aria-hidden', 'true'); }
     var body = $('#detailBody');
@@ -1228,7 +1255,9 @@
         '<div class="chart-card"><div class="chart-title">分时走势 · 当日分时</div><div class="chart-note">可切换 分时 / 日K / 周K / 60分 周期；每分钟价格与均价，仅为行情记录</div>' +
         detailPeriodBar() +
         '<div class="chart-box tall"><canvas id="detailChart"></canvas></div><div class="chart-foot">历史行情数据 · 非投资建议</div></div>' +
+        '<div id="detailLlmCard"></div>' +
         detailFoot(secid);
+      initDetailLlm(secid, 'trend', null, q);
       if (!pts.length) return;
       makeChart('detailChart', 'line', {
         labels: pts.map(function (p) { return p.time; }),
@@ -1280,9 +1309,10 @@
         klineToolbarHtml(S.klineView, rows.length, false) +
         '<div class="chart-box kline-box"><canvas id="klineCanvas"></canvas></div>' +
         '<div class="chart-foot">可缩放/平移查看 · 历史数据复盘 · 红涨绿跌 · 仅供学习参考</div></div>' +
-        sigHtml + '<div id="detailAiCard"></div>' + detailFoot(secid);
+        '<div id="detailLlmCard"></div>' + sigHtml + '<div id="detailAiCard"></div>' + detailFoot(secid);
       /* 首次绘制 */
       redrawDetailKline(rows);
+      initDetailLlm(secid, period, daily, q, all);
       loadDetailAI(secid, daily, all);
       var cv = document.getElementById('klineCanvas');
       if (cv) S.klineCleanup = bindKlineInteractions(cv, rows, S.klineView, function () {
@@ -1444,7 +1474,12 @@
       '<div class="form-row"><div class="field"><label>行情数据源</label><div class="skin-row">' +
       '<span class="skin-chip active" style="cursor:default">' + esc((window.API && API.getSource) ? API.getSource() : '检测中') + '</span>' +
       '<button class="ghost-btn" data-action="reset-source">重新检测</button></div>' +
-      '<p class="hint">自动在东方财富 / 腾讯 / 新浪公开行情接口间切换，主源不可用时启用备用源。全部数据仅用于历史统计与行情记录，非投资建议。</p></div></div>';
+      '<p class="hint">自动在东方财富 / 腾讯 / 新浪公开行情接口间切换，主源不可用时启用备用源。全部数据仅用于历史统计与行情记录，非投资建议。</p></div></div>' +
+      llmSettingsHtml();
+  }
+  /* 设置页：AI 综合预测（DeepSeek）配置与用量 → 1.7.8 起改为打包内置密钥/模型，页面隐藏设置入口 */
+  function llmSettingsHtml() {
+    return '';
   }
   function optNum(raw) {
     if (raw == null || String(raw).trim() === '') return null;
@@ -2497,29 +2532,240 @@
 
   /* ---------- AI 统计推演（端侧本地推理） ---------- */
   function fmtPct(v) { return (Number(v) * 100).toFixed(2) + '%'; }
+  function fmtSignedPct(v) {
+    if (v == null || !isFinite(Number(v))) return '—';
+    var n = Number(v) * 100;
+    return (n > 0 ? '+' : '') + n.toFixed(2) + '%';
+  }
+  function fmtInt(n) { return Number(n).toLocaleString('zh-CN'); }
+  /* 由 manifest.decision 动态解析参考阈值/排除前缀；1～5 日均为预测周期（不再区分观察期） */
+  function aiDecisionInfo(decision) {
+    var d = decision || {};
+    var all = [1, 2, 3, 4, 5];
+    var names = function (arr) { return arr.map(function (h) { return h + '日'; }).join('、'); };
+    return {
+      all: all,
+      active: all,
+      inactive: [],
+      threshold: Number(d.marginThreshold == null ? 0.5 : d.marginThreshold),
+      allNames: names(all),
+      activeNames: names(all),
+      inactiveNames: '',
+      excludePrefixes: (d.excludePrefixes || []).map(String)
+    };
+  }
+  /* 推理结果必须与当前选择的股票和周期一致，避免切换后旧结果串台 */
+  function aiResultMatches(r) {
+    if (!r || r.secid !== S.aiSecid) return false;
+    var want = S.aiHorizons.slice().sort(function (a, b) { return a - b; }).join(',');
+    var got = (r.horizons || []).map(function (x) { return x.horizon; }).sort(function (a, b) { return a - b; }).join(',');
+    return want === got;
+  }
+  function aiIntradayNote(intraday, date) {
+    if (!intraday) return '';
+    return '<div class="ai-intraday">盘中提示：当前处于交易时段，最新一根为 ' + esc(date || '当日') +
+      ' 未收盘 K 线，结果仅供参考，收盘后数值可能变化。</div>';
+  }
+  /* 模型训练与样本外信息（来自 manifest.training） */
+  function aiTrainingHtml(training, activeH) {
+    if (!training) return '';
+    var lines = [], head = [], dr = training.dataRange || [];
+    if (dr.length === 2) head.push('训练数据 ' + dr[0] + ' ~ ' + dr[1]);
+    if (training.stocks) head.push(fmtInt(training.stocks) + ' 只股票');
+    if (training.rows) head.push(fmtInt(training.rows) + ' 行特征样本');
+    if (head.length) lines.push(head.join(' · '));
+    var fr = training.finalTrain || {};
+    var cut = (activeH || []).map(function (h) {
+      var t = fr[String(h)];
+      if (!t) return '';
+      var x = t.xgb || {}, l = t.lgb || {};
+      var end = [x.range && x.range[1], l.range && l.range[1]].filter(Boolean).sort().pop();
+      var rows = Math.max(Number(x.rows) || 0, Number(l.rows) || 0);
+      return end ? (h + '日最终训练截至 ' + end + (rows ? '（' + fmtInt(rows) + ' 行）' : '')) : '';
+    }).filter(Boolean);
+    if (cut.length) lines.push(cut.join('；'));
+    var tr = training.testRange || {}, trs = [];
+    (activeH || []).forEach(function (h) {
+      var t = tr[String(h)];
+      if (!t) return;
+      ['xgb', 'lgb'].forEach(function (k) { var rg = t[k]; if (rg && rg.length === 2) trs.push(rg[0], rg[1]); });
+    });
+    if (trs.length) { trs.sort(); lines.push('样本外测试区间 ' + trs[0] + ' ~ ' + trs[trs.length - 1]); }
+    var rg = training.regression;
+    if (rg) {
+      var rft = rg.finalTrain || {};
+      var rEnds = [(rft.xgb && rft.xgb.range) || [], (rft.lgb && rft.lgb.range) || []]
+        .map(function (r) { return r[1]; }).filter(Boolean).sort();
+      var rRows = Math.max(Number((rft.xgb || {}).rows) || 0, Number((rft.lgb || {}).rows) || 0);
+      var rEnd = rEnds.length ? rEnds[rEnds.length - 1] : '';
+      if (rEnd) lines.push((rg.horizon || 5) + '日收益回归最终训练截至 ' + rEnd + (rRows ? '（' + fmtInt(rRows) + ' 行）' : ''));
+      var rtr = rg.testRange || [];
+      if (rtr.length === 2) lines.push('收益回归样本外测试区间 ' + rtr[0] + ' ~ ' + rtr[1]);
+      var ro = rg.oos || {};
+      var rparts = [];
+      if (ro.hit != null) rparts.push('方向命中率 ' + (Number(ro.hit) * 100).toFixed(2) + '%');
+      if (ro.ic != null) rparts.push('IC ' + Number(ro.ic).toFixed(3));
+      if (ro.dailyIc != null) rparts.push('日截面IC ' + Number(ro.dailyIc).toFixed(3));
+      if (ro.mae != null) rparts.push('MAE ' + (Number(ro.mae) * 100).toFixed(2) + '%');
+      if (ro.n) rparts.push(fmtInt(ro.n) + ' 股日');
+      if (rparts.length) lines.push('收益回归样本外：' + rparts.join(' · '));
+    }
+    var oos = training.oos || {};
+    var oosTxt = (activeH || []).map(function (h) {
+      var o = oos[String(h)];
+      if (!o) return '';
+      var win = Number(o.win), net = Number(o.net);
+      return h + '日 胜率 ' + (isFinite(win) ? (win * 100).toFixed(2) + '%' : '—') +
+        ' · 均值净收益 ' + (isFinite(net) ? signNum(net * 100, 2) + '%' : '—') +
+        (o.n ? ' · ' + fmtInt(o.n) + ' 股日' : '') +
+        (o.thr != null ? '（差值阈值 ' + Number(o.thr).toFixed(2) + '）' : '');
+    }).filter(Boolean);
+    if (oosTxt.length) lines.push('样本外检验：' + oosTxt.join('；'));
+    if (!lines.length) return '';
+    return '<div class="ai-meta">' + lines.map(function (t) { return '<div>' + esc(t) + '</div>'; }).join('') + '</div>';
+  }
 
+  /* 五日收益回归：直接预测未来 5 日收益率，输出「预计涨跌幅」 */
+  function aiRegStatLine(training) {
+    var rg = training && training.regression;
+    if (!rg) return '';
+    var ro = rg.oos || {};
+    var parts = [];
+    if (ro.hit != null) parts.push('样本外方向命中率 ' + (Number(ro.hit) * 100).toFixed(2) + '%');
+    if (ro.ic != null) parts.push('IC ' + Number(ro.ic).toFixed(3));
+    if (ro.mae != null) parts.push('MAE ' + (Number(ro.mae) * 100).toFixed(2) + '%');
+    return parts.join(' · ');
+  }
+
+  function aiRegressionCard(r) {
+    var g = r && r.regression;
+    if (!g || !isFinite(Number(g.value))) return '';
+    var v = Number(g.value);
+    var cls = v > 0 ? 'up' : (v < 0 ? 'down' : 'flat');
+    var dirTxt = v > 0 ? '预计上涨' : (v < 0 ? '预计下跌' : '预计持平');
+    var parts = [];
+    if (g.xgb != null && isFinite(Number(g.xgb))) parts.push('XGBoost ' + fmtSignedPct(g.xgb));
+    if (g.lgb != null && isFinite(Number(g.lgb))) parts.push('LightGBM ' + fmtSignedPct(g.lgb));
+    var stats = aiRegStatLine(r.training);
+    return '<div class="ai-horizon-card ai-reg-card">' +
+      '<div class="ai-horizon-head"><strong>预计未来 ' + esc(g.horizon) + ' 日涨跌幅</strong>' +
+      '<span class="ai-signal ' + cls + '">收益回归</span></div>' +
+      '<div class="ai-reg-value ' + cls + '">' + fmtSignedPct(v) + '<em>' + dirTxt + '</em></div>' +
+      (parts.length ? '<div class="ai-reg-sub">双模型融合：' + esc(parts.join(' · ')) + '</div>' : '') +
+      '<div class="ai-status-note">回归模型直接估计未来 ' + esc(g.horizon) + ' 个交易日收益率（固定 ' + esc(g.horizon) + ' 日，不随所选分类周期变化），与三分类模型并行独立训练' +
+      (stats ? '（' + esc(stats) + '）' : '') + '；方向命中率接近五成、幅度误差较大，仅作幅度参考，不构成投资建议。</div>' +
+      '</div>';
+  }
+
+  function aiDirClsOf(dir) { return dir === '涨' ? 'up' : (dir === '跌' ? 'down' : 'flat'); }
   function aiHorizonCard(r) {
+    if (r.excluded || !r.proba) {
+      return '<div class="ai-horizon-card ai-excluded">' +
+        '<div class="ai-horizon-head"><strong>' + r.horizon + ' 日</strong>' +
+        '<span class="ai-signal flat">' + esc(r.signal || '不参与') + '</span></div>' +
+        '<div class="ai-status-note">该代码按排除规则不参与预测，不输出概率与方向。</div></div>';
+    }
     var bars = ['跌', '震荡', '涨'].map(function (label, i) {
       var cls = i === 0 ? 'down' : (i === 2 ? 'up' : 'flat');
-      var val = r.proba[i];
+      var val = Number(r.proba[i]) || 0;
       return '<div class="ai-prob-row"><span class="ai-prob-label ' + cls + '">' + label + '</span>' +
         '<span class="ai-prob-track"><span class="ai-prob-fill ' + cls + '" style="width:' + Math.max(0, Math.min(100, val * 100)).toFixed(2) + '%"></span></span>' +
         '<span class="ai-prob-val">' + fmtPct(val) + '</span></div>';
     }).join('');
-    var th = Number(r.threshold == null ? (S.aiResult ? S.aiResult.decision.marginThreshold : 0.5) : r.threshold);
-    /* 只有「观察周期且差值未达标」才用警示色；非观察周期/被排除用中性色 */
-    var signalCls = r.passed ? 'up' : ((r.excluded || !r.active) ? 'flat' : 'down');
-    var statusNote = '';
-    if (r.excluded) statusNote = '该代码不参与统计观察信号';
-    else if (!r.active) statusNote = '该周期仅展示三分类概率，不生成观察信号';
-    else if (!r.passed) statusNote = '差值 ' + signNum(r.margin, 4) + '，低于阈值 ' + th.toFixed(2) + '，未形成观察信号';
     return '<div class="ai-horizon-card">' +
       '<div class="ai-horizon-head"><strong>' + r.horizon + ' 日</strong>' +
-      '<span class="ai-signal ' + signalCls + '">' + esc(r.signal) + '</span></div>' +
+      '<span class="ai-signal ' + aiDirClsOf(r.signal) + '">预计' + esc(r.signal) + '</span></div>' +
       bars +
       '<div class="ai-margin">看涨-看跌差值 <b class="' + (r.margin >= 0 ? 'up' : 'down') + '">' + signNum(r.margin, 4) + '</b>' +
-      ' · 阈值 ' + th.toFixed(2) + '</div>' +
-      (statusNote ? '<div class="ai-status-note' + (r.excluded || !r.active ? '' : ' warn') + '">' + esc(statusNote) + '</div>' : '') +
+      ' · 取概率最高一类</div>' +
+      '</div>';
+  }
+
+  /* ---------- 下个交易日预测（固定 h=1，双模型分别输出 + 共振/分歧） ---------- */
+  function aiNdDirTxt(dir) { return dir === '涨' ? '预计上涨' : (dir === '跌' ? '预计下跌' : '预计震荡'); }
+  function aiNdConfCls(c) { return c === '高' ? 'high' : (c === '中' ? 'mid' : 'low'); }
+  function aiNdProbOf(proba, dir) {
+    var arr = proba || [];
+    var i = dir === '跌' ? 0 : (dir === '震荡' ? 1 : 2);
+    return Number(arr[i]) || 0;
+  }
+  function aiNdNums(proba) {
+    var p = proba || [];
+    return '<span class="up">涨 ' + fmtPct(p[2]) + '</span>' +
+      '<span class="flat">震荡 ' + fmtPct(p[1]) + '</span>' +
+      '<span class="down">跌 ' + fmtPct(p[0]) + '</span>';
+  }
+  function aiNdSourceText(nd, r) {
+    var w = Array.isArray(nd.weights) ? nd.weights : [];
+    var parts = ['XGBoost / LightGBM 端侧本地推理（次日 1 日三分类模型 xgb_t1 / lgb_t1）'];
+    if (w.length >= 2 && isFinite(Number(w[0])) && isFinite(Number(w[1]))) {
+      parts.push('融合权重 XGBoost ' + (Number(w[0]) * 100).toFixed(2) + '% / LightGBM ' + (Number(w[1]) * 100).toFixed(2) + '%');
+    }
+    if (r && r.date) parts.push('数据截至 ' + r.date + (r.intraday ? ' 盘中' : ' 收盘'));
+    if (r && r.rows) parts.push('窗口 ' + r.rows + ' 根日K');
+    if (r && r.featureVersion) parts.push('特征版本 ' + r.featureVersion);
+    return parts.join(' · ');
+  }
+  function aiNdRiskText(nd, r) {
+    var t = (r && r.training) || {};
+    var o = (t.oos || {})['1'];
+    var tr = ((t.testRange || {})['1'] || {});
+    var rg = (tr.xgb || tr.lgb || []);
+    var range = (rg && rg.length === 2) ? (rg[0] + ' ~ ' + rg[1]) : '';
+    var tail = '共振/分歧仅表示两模型方向是否一致，不代表确定性；模型仅基于历史量价统计，不构成任何投资建议。';
+    if (!o) return '风险提示：次日涨跌方向为三分类统计判断，历史准确率有限；' + tail;
+    var seg = '样本外信号胜率 ' + (Number(o.win) * 100).toFixed(2) + '%';
+    if (o.net != null && isFinite(Number(o.net))) seg += '、均值净收益 ' + signNum(Number(o.net) * 100, 2) + '%';
+    if (o.n) seg += '（' + fmtInt(o.n) + ' 股日' + (range ? '，测试区间 ' + range : '') + '）';
+    var weak = Number(o.win) < 0.5 ? '，胜率不足五成' : '';
+    return '风险提示：次日方向为三分类（涨 / 震荡 / 跌）统计判断，' + seg + weak + '；' + tail;
+  }
+  function aiNdModelRow(name, m) {
+    if (!m || !m.proba) return '';
+    var cls = aiDirClsOf(m.dir);
+    return '<div class="ai-nd-model">' +
+      '<div class="ai-nd-mhead"><b>' + esc(name) + '</b>' +
+      '<span class="ai-signal ' + cls + '">' + esc(aiNdDirTxt(m.dir)) + '</span>' +
+      '<em class="ai-nd-mprob ' + cls + '">' + fmtPct(m.top) + '</em>' +
+      '<i class="ai-nd-conf ' + aiNdConfCls(m.confidence) + '">置信度 ' + esc(m.confidence || '—') + '</i></div>' +
+      '<div class="ai-nd-mnums">' + aiNdNums(m.proba) + '</div>' +
+      '</div>';
+  }
+  function aiNdHead(nd) {
+    var cls = aiDirClsOf(nd.direction);
+    var same = !!nd.sameDirection;
+    var tagCls = same ? ('same ' + cls) : 'diff';
+    var tag = '<span class="ai-nd-tag ' + tagCls + '">' + esc(nd.resonance || (same ? '共振' : '分歧')) + '</span>';
+    var note = same
+      ? '两模型方向一致（' + esc(aiNdDirTxt(nd.xgb && nd.xgb.dir)) + '），综合方向取两模型共识，置信度取两者较低档。'
+      : '两模型方向不一致，综合方向取双模型融合概率最高的一类，置信度统一为低。';
+    var prob = aiNdProbOf(nd.blend && nd.blend.proba, nd.direction);
+    return {
+      tag: tag, note: note,
+      main: '<div class="ai-nd-main">' +
+        '<span class="ai-nd-big ' + cls + '">' + esc(aiNdDirTxt(nd.direction)) + '</span>' +
+        '<span class="ai-nd-pct ' + cls + '">' + fmtPct(prob) + '</span>' +
+        '<span class="ai-nd-conf ' + aiNdConfCls(nd.confidence) + '">置信度 ' + esc(nd.confidence || '—') + '</span>' +
+        '</div>'
+    };
+  }
+  function aiNextDayCard(r) {
+    var nd = r && r.nextDay;
+    if (!nd || !nd.blend || !nd.xgb || !nd.lgb) return '';
+    var h = aiNdHead(nd);
+    return '<div class="ai-horizon-card ai-nd-card">' +
+      '<div class="ai-horizon-head"><strong>下个交易日预测</strong>' + h.tag + '</div>' +
+      h.main +
+      '<div class="ai-nd-note">' + h.note + '</div>' +
+      '<div class="ai-nd-models">' +
+      aiNdModelRow('XGBoost', nd.xgb) +
+      aiNdModelRow('LightGBM', nd.lgb) +
+      '</div>' +
+      '<div class="ai-nd-fuse"><b>双模型融合</b><span class="ai-signal ' + aiDirClsOf(nd.direction) + '">' + esc(aiNdDirTxt(nd.direction)) + '</span>' +
+      '<em class="ai-nd-mprob ' + aiDirClsOf(nd.direction) + '">' + fmtPct(aiNdProbOf(nd.blend.proba, nd.direction)) + '</em>' +
+      '<div class="ai-nd-mnums">' + aiNdNums(nd.blend.proba) + '</div></div>' +
+      '<div class="ai-nd-src">信号来源：' + esc(aiNdSourceText(nd, r)) + '</div>' +
+      '<div class="ai-status-note">' + esc(aiNdRiskText(nd, r)) + '</div>' +
       '</div>';
   }
 
@@ -2547,25 +2793,42 @@
       result = '<div class="panel"><div class="loading">正在本地加载模型并计算特征…</div></div>';
     } else if (S.aiError) {
       result = '<div class="panel"><div class="empty">推理失败：' + esc(S.aiError) + '</div></div>';
-    } else if (S.aiResult) {
+    } else if (S.aiResult && aiResultMatches(S.aiResult)) {
       var r = S.aiResult;
+      var info = aiDecisionInfo(r.decision);
+      var hint, summary;
+      var dirTxts = (r.horizons || []).map(function (x) { return x.horizon + '日 ' + (x.signal || '—'); });
+      if (r.excluded) {
+        hint = '该代码（前缀 ' + esc(info.excludePrefixes.join('、') || '排除') + '）按排除规则不参与预测，端侧不输出概率、预计涨跌幅与方向。';
+        summary = '当前自选 ' + watch.length + ' 只 · 该股票不参与预测';
+      } else {
+        hint = '1～5 日全部直接输出预测方向：取融合概率最高的一类（涨 / 震荡 / 跌）。';
+        summary = '当前自选 ' + watch.length + ' 只 · 本次所选周期预测：' + esc(dirTxts.join('、'));
+      }
       var f = r.features || {};
-      var th = Number((r.decision || {}).marginThreshold || 0.5);
-      var activeRes = (r.horizons || []).filter(function (x) { return x.active; });
-      var hit = activeRes.filter(function (x) { return x.passed; }).length;
+      var featHtml = '';
+      if (r.features) {
+        featHtml = '<div class="ai-feature-strip">关键特征：MA20 ' + fmtPct(f.MA20) + ' · RSI6 ' + Number(f.RSI6).toFixed(2) +
+          ' · BOLL ' + Number(f.BOLL).toFixed(3) + ' · 量比 ' + Number(f.VR).toFixed(2) + '</div>';
+      }
+      var metaActive = (r.horizons && r.horizons.length) ? r.horizons.map(function (x) { return x.horizon; }) : info.active;
       result = '<div class="ai-result-head"><span>' + esc((r.code || '') + ' · ' + (r.date || '')) + '</span>' +
         '<span class="report-meta">' + r.rows + ' 根K线 · 特征版本 ' + esc(r.featureVersion || '') + '</span></div>' +
-        '<div class="ai-hint">仅 h=4/h=5 参与统计观察；1/2/3 日仅展示概率，不生成观察信号。</div>' +
-        '<div class="ai-watch-summary">当前自选 ' + watch.length + ' 只 · 本次 h4/h5 触发 ' + hit + '/' + activeRes.length +
-        '（阈值 ' + th.toFixed(2) + ' 较严，多数股票-日为「未触发」属正常）</div>' +
-        r.horizons.map(aiHorizonCard).join('') +
-        '<div class="ai-feature-strip">关键特征：MA20 ' + fmtPct(f.MA20) + ' · RSI6 ' + Number(f.RSI6).toFixed(2) +
-        ' · BOLL ' + Number(f.BOLL).toFixed(3) + ' · 量比 ' + Number(f.VR).toFixed(2) + '</div>';
+        aiIntradayNote(r.intraday, r.date) +
+        '<div class="ai-hint">' + hint + '</div>' +
+        '<div class="ai-watch-summary">' + summary + '</div>' +
+        aiNextDayCard(r) +
+        (r.horizons || []).map(aiHorizonCard).join('') +
+        aiRegressionCard(r) +
+        featHtml +
+        aiTrainingHtml(r.training, metaActive);
     } else {
-      result = '<div class="panel"><div class="empty">选择股票与周期后，点击「本地推理」开始统计推演。</div></div>';
+      result = '<div class="panel"><div class="empty">' +
+        (S.aiResult ? '已切换股票或周期，请重新点击「本地推理」。' : '选择股票与周期后，点击「本地推理」开始统计推演。') +
+        '</div></div>';
     }
     box.innerHTML = '<div class="selector-bar">' + selector + '</div>' +
-      '<div class="ai-toolbar"><span class="sub-title-inline">观察周期</span><div class="news-tabs">' + horizonChips + '</div>' +
+      '<div class="ai-toolbar"><span class="sub-title-inline">推演周期</span><div class="news-tabs">' + horizonChips + '</div>' +
       '<button class="primary-btn small" data-action="ai-run"' + (S.aiBusy ? ' disabled' : '') + '>' + (S.aiBusy ? '推理中…' : '本地推理') + '</button></div>' +
       result;
   }
@@ -2575,14 +2838,20 @@
       toast('推理组件未就绪', '请确认应用资源完整'); return;
     }
     if (S.aiBusy) return;
-    if (!S.aiHorizons.length) { toast('请选择观察周期'); return; }
-    S.aiBusy = true; S.aiError = ''; renderAI();
-    window.AIEngine.run(S.aiSecid, { horizons: S.aiHorizons.slice() }).then(function (r) {
+    if (!S.aiHorizons.length) { toast('请选择推演周期'); return; }
+    var secid = S.aiSecid, horizons = S.aiHorizons.slice();
+    var token = ++S.aiToken;
+    S.aiBusy = true; S.aiError = ''; S.aiResult = null; renderAI();
+    window.AIEngine.run(secid, { horizons: horizons }).then(function (r) {
+      if (token !== S.aiToken) return;
       S.aiResult = r;
     }).catch(function (err) {
+      if (token !== S.aiToken) return;
       S.aiError = String(err && err.message || err);
     }).then(function () {
-      S.aiBusy = false; renderAI();
+      if (token !== S.aiToken) return;
+      S.aiBusy = false;
+      if (S.page === 'ai') renderAI();
     });
   }
 
@@ -2596,30 +2865,93 @@
   }
   function aiDirCls(dir) { return dir === '涨' ? 'up' : (dir === '跌' ? 'down' : 'flat'); }
 
+  function aiRegressionDetail(res) {
+    var g = res && res.regression;
+    if (!g || !isFinite(Number(g.value))) return '';
+    var v = Number(g.value);
+    var cls = v > 0 ? 'up' : (v < 0 ? 'down' : 'flat');
+    var parts = [];
+    if (g.xgb != null && isFinite(Number(g.xgb))) parts.push('XGBoost ' + fmtSignedPct(g.xgb));
+    if (g.lgb != null && isFinite(Number(g.lgb))) parts.push('LightGBM ' + fmtSignedPct(g.lgb));
+    var stats = aiRegStatLine(res.training);
+    return '<div class="sp-block"><div class="sp-block-title">五日收益回归 · 预计未来 ' + esc(g.horizon) + ' 个交易日涨跌幅</div>' +
+      '<div class="ai-reg-detail"><span class="ai-reg-value ' + cls + '">' + fmtSignedPct(v) + '</span>' +
+      (parts.length ? '<span class="ai-reg-sub">双模型融合：' + esc(parts.join(' · ')) + '</span>' : '') + '</div>' +
+      '<div class="ai-status-note">回归模型直接估计未来 ' + esc(g.horizon) + ' 日收益率（固定 ' + esc(g.horizon) + ' 日，不随所选分类周期变化），与三分类模型并行独立训练' +
+      (stats ? '（' + esc(stats) + '）' : '') + '；方向命中率接近五成、幅度误差较大，仅作幅度参考，不构成投资建议。</div></div>';
+  }
+
+  /* 详情页：下个交易日预测区块（固定 h=1，与所选分类周期无关） */
+  function aiNextDayDetail(res) {
+    var nd = res && res.nextDay;
+    if (!nd || !nd.blend || !nd.xgb || !nd.lgb) return '';
+    var h = aiNdHead(nd);
+    function row(name, m) {
+      if (!m || !m.proba) return '';
+      var cls = aiDirClsOf(m.dir);
+      return '<div class="ai-nd-model">' +
+        '<div class="ai-nd-mhead"><b>' + esc(name) + '</b>' +
+        '<span class="ai-signal ' + cls + '">' + esc(m.dir) + '</span>' +
+        '<em class="ai-nd-mprob ' + cls + '">' + fmtPct(m.top) + '</em>' +
+        '<i class="ai-nd-conf ' + aiNdConfCls(m.confidence) + '">置信度 ' + esc(m.confidence || '—') + '</i></div>' +
+        '<div class="ai-nd-mnums">' + aiNdNums(m.proba) + '</div>' +
+        '</div>';
+    }
+    var b = nd.blend, bcls = aiDirClsOf(nd.direction);
+    return '<div class="sp-block"><div class="sp-block-title">下个交易日预测 · 次日涨跌方向</div>' +
+      '<div class="ai-nd-detail">' +
+      '<div class="ai-nd-dhead">' + h.tag + h.main + '</div>' +
+      '<div class="ai-nd-note">' + h.note + '</div>' +
+      '<div class="ai-nd-models">' + row('XGBoost', nd.xgb) + row('LightGBM', nd.lgb) + '</div>' +
+      '<div class="ai-nd-fuse"><b>双模型融合</b>' +
+      '<span class="ai-signal ' + bcls + '">' + esc(aiNdDirTxt(nd.direction)) + '</span>' +
+      '<em class="ai-nd-mprob ' + bcls + '">' + fmtPct(aiNdProbOf(b.proba, nd.direction)) + '</em>' +
+      '<div class="ai-nd-mnums">' + aiNdNums(b.proba) + '</div></div>' +
+      '<div class="ai-nd-src">信号来源：' + esc(aiNdSourceText(nd, res)) + '</div>' +
+      '<div class="ai-status-note">' + esc(aiNdRiskText(nd, res)) + '</div>' +
+      '</div></div>';
+  }
+
   function detailAiHtml(res, all) {
     var hs = (res.horizons || []).slice().sort(function (a, b) { return a.horizon - b.horizon; });
     if (!hs.length) return '';
-    var active = hs.filter(function (r) { return r.active; });
-    var use = active.length ? active : hs;
+    var info = aiDecisionInfo(res.decision);
+    var subLine = 'XGBoost + LightGBM 端侧本地推理 · 截至 ' + esc(res.date || '') + (res.intraday ? ' 盘中' : ' 收盘') +
+      ' · 窗口 ' + res.rows + ' 根日K' + (info.allNames ? ' · 预测周期 ' + esc(info.allNames) : '');
+    if (res.excluded) {
+      return '<div class="signal-panel ai-detail">' +
+        '<div class="sp-head"><div><div class="sp-title">AI 模型研判 · 传统组合对照</div>' +
+        '<div class="sp-sub">' + subLine + '</div></div>' +
+        '<span class="ai-consist flat">不参与预测</span></div>' +
+        aiIntradayNote(res.intraday, res.date) +
+        '<div class="ai-status-note">该代码（' + esc(res.code || '') + '，前缀 ' + esc(info.excludePrefixes.join('、') || '排除') +
+        '）按排除规则不参与预测，端侧不输出概率、预计涨跌幅与方向；上方传统组合指标仍可参考。</div>' +
+        aiTrainingHtml(res.training, info.all) +
+        '</div>';
+    }
+    var active = hs;
+    var use = hs;
     var xgbDir = aiVoteDir(use.map(function (r) { return r.xgb ? r.xgb.argmax : '—'; }));
     var lgbDir = aiVoteDir(use.map(function (r) { return r.lgb ? r.lgb.argmax : '—'; }));
     var aiDir = aiVoteDir(use.map(function (r) { return r.argmax; }));
     var trad = all && all.byId && all.byId.weighted ? all.byId.weighted : null;
     var tradState = trad ? normState(trad.state) : '—';
-    var tradDir = tradState === '看涨' ? '涨' : (tradState === '看跌' ? '跌' : (tradState === '观望' ? '震荡' : '—'));
+    /* 传统组合「观望」= 无方向，不再映射成「震荡」（震荡是 AI 三分类的中间类） */
+    var tradDir = tradState === '看涨' ? '涨' : (tradState === '看跌' ? '跌' : '—');
     var strat = (all && all.strategies) ? all.strategies : [];
-    var nBull = 0, nBear = 0, nWatch = 0;
+    var nBull = 0, nBear = 0, nWatch = 0, nCombo = 0;
     strat.forEach(function (s) {
-      if (!s) return;
+      if (!s || s.id === 'weighted' || s.type === 'weighted') return;
+      nCombo++;
       var st = normState(s.state);
       if (st === '看涨') nBull++; else if (st === '看跌') nBear++; else nWatch++;
     });
     var consist;
     if (!trad || aiDir === '—') consist = { cls: 'flat', text: '数据不足' };
-    else if (aiDir === '分歧') consist = { cls: 'flat', text: 'AI 双周期方向分歧' };
-    else if (aiDir === tradDir) consist = { cls: 'same', text: 'AI 与传统组合一致' };
-    else if (tradDir === '震荡') consist = { cls: 'flat', text: '传统组合观望，AI 倾向' + aiDir };
+    else if (aiDir === '分歧') consist = { cls: 'flat', text: 'AI 各周期方向分歧' };
+    else if (tradDir === '—') consist = { cls: 'flat', text: '传统组合观望（无方向），AI 倾向' + aiDir };
     else if (aiDir === '震荡') consist = { cls: 'flat', text: 'AI 倾向震荡，传统组合' + tradState };
+    else if (aiDir === tradDir) consist = { cls: 'same', text: 'AI 与传统组合一致' };
     else consist = { cls: 'diff', text: 'AI 与传统组合方向相反' };
 
     function modelNote(v) {
@@ -2631,7 +2963,7 @@
     var xgbNote = modelNote('xgb'), lgbNote = modelNote('lgb');
     var fuseNote = use.map(function (r) { return r.horizon + '日 ' + r.argmax + ' ' + fmtPct(aiMaxProb(r)); }).join(' · ');
     var tradNote = trad
-      ? ('加权评分 ' + (trad.score > 0 ? '+' : '') + trad.score + ' · 8 组合 看涨 ' + nBull + ' / 看跌 ' + nBear + ' / 观望 ' + nWatch)
+      ? ('加权评分 ' + (trad.score > 0 ? '+' : '') + trad.score + ' · 其余 ' + nCombo + ' 组合 看涨 ' + nBull + ' / 看跌 ' + nBear + ' / 观望 ' + nWatch)
       : '暂无传统组合信号';
 
     var fuseRows = hs.map(function (r) {
@@ -2641,22 +2973,21 @@
         '<i class="up" style="width:' + (pUp / sum * 100).toFixed(2) + '%"></i>' +
         '<i class="flat" style="width:' + (pFlat / sum * 100).toFixed(2) + '%"></i>' +
         '<i class="down" style="width:' + (pDown / sum * 100).toFixed(2) + '%"></i></span>';
-      var tagCls = r.passed ? 'up' : ((r.excluded || !r.active) ? 'flat' : 'down');
-      var mgTxt = r.active
-        ? ('差值 ' + signNum(r.margin, 4) + ' · 阈值 ' + Number(r.threshold || 0.5).toFixed(2))
-        : '非观察周期';
+      var tagCls = r.excluded ? 'flat' : aiDirClsOf(r.signal);
       return '<div class="ai-fuse-row">' +
         '<div class="ai-fuse-top"><strong>' + r.horizon + ' 日</strong>' +
         '<span class="ai-signal ' + tagCls + '">' + esc(r.signal) + '</span></div>' +
         bar +
-        '<div class="ai-fuse-nums"><span class="up">涨 ' + fmtPct(pUp) + '</span><span class="flat">震荡 ' + fmtPct(pFlat) + '</span><span class="down">跌 ' + fmtPct(pDown) + '</span><em>' + mgTxt + '</em></div>' +
+        '<div class="ai-fuse-nums"><span class="up">涨 ' + fmtPct(pUp) + '</span><span class="flat">震荡 ' + fmtPct(pFlat) + '</span><span class="down">跌 ' + fmtPct(pDown) + '</span><em>差值 ' + signNum(r.margin, 4) + '</em></div>' +
         '</div>';
     }).join('');
 
+    var metaH = hs.map(function (r) { return r.horizon; });
     return '<div class="signal-panel ai-detail">' +
       '<div class="sp-head"><div><div class="sp-title">AI 模型研判 · 传统组合对照</div>' +
-      '<div class="sp-sub">XGBoost + LightGBM 端侧本地推理 · 截至 ' + esc(res.date || '') + ' 收盘 · 方向取观察周期 h4/h5</div></div>' +
+      '<div class="sp-sub">' + subLine + '</div></div>' +
       '<span class="ai-consist ' + consist.cls + '">' + esc(consist.text) + '</span></div>' +
+      aiIntradayNote(res.intraday, res.date) +
       '<div class="ai-dir-list">' +
       '<div class="ai-dir-row"><span class="ai-dir-name">传统组合指标</span>' +
       '<span class="sp-state sm ' + signalStateClass(tradState) + '">' + esc(tradState) + '</span>' +
@@ -2671,11 +3002,13 @@
       '<span class="sp-state sm ' + (aiDir === '涨' ? 'bull' : (aiDir === '跌' ? 'bear' : 'flat')) + '">' + esc(aiDir) + '</span>' +
       '<span class="ai-dir-note">' + esc(fuseNote) + '</span></div>' +
       '</div>' +
+      aiNextDayDetail(res) +
       '<div class="sp-block"><div class="sp-block-title">双模型融合概率 · 未来 1～5 个交易日（涨 / 震荡 / 跌）</div>' +
       '<div class="ai-fuse-list">' + fuseRows + '</div></div>' +
-      (use.some(function (r) { return r.passed; }) ? '' :
-        '<div class="ai-status-note">注：4/5 日融合差值均低于 ' + Number(use[0].threshold || 0.5).toFixed(2) + '，AI 方向仅为概率倾向，未形成统计观察信号；与传统组合对照仅供参考。</div>') +
-      '<p class="hint">AI 方向取 4/5 日融合概率最高的一类；1/2/3 日仅展示概率。传统组合看涨/看跌/观望与 AI 涨/跌/震荡逐项对照。模型仅基于历史量价统计，不构成投资建议。</p>' +
+      aiRegressionDetail(res) +
+      '<p class="hint">AI 方向取 ' + esc(info.allNames || '1～5日') + '融合概率最高的一类（逐周期直出预测方向）' +
+      '。传统组合看涨/看跌为有方向信号，观望视为无方向，与 AI 涨/跌/震荡逐项对照。模型仅基于历史量价统计，不构成投资建议。</p>' +
+      aiTrainingHtml(res.training, metaH) +
       '</div>';
   }
 
@@ -2686,18 +3019,497 @@
       box.innerHTML = '<div class="signal-panel ai-detail"><div class="sp-title">AI 模型研判 · 传统组合对照</div><div class="hint">推理组件未加载，暂不可用。</div></div>';
       return;
     }
+    var token = ++S.detailAiToken;
     box.innerHTML = '<div class="signal-panel ai-detail"><div class="sp-title">AI 模型研判 · 传统组合对照</div><div class="loading">正在本地加载模型并推理 1～5 日概率…</div></div>';
-    /* 用最近 260 根日K，与 AI 推演页口径一致 */
-    var rows = (daily && daily.length > 260) ? daily.slice(-260) : daily;
+    /* 用尽量长的历史窗口（上限与 AI 推演页一致），减少 OBV/EMA/ADX 预热偏差 */
+    var limit = (window.AIEngine && window.AIEngine.KLINE_LIMIT) || 1500;
+    var rows = (daily && daily.length > limit) ? daily.slice(-limit) : daily;
+    if (!rows || !rows.length) {
+      box.innerHTML = '<div class="signal-panel ai-detail"><div class="sp-title">AI 模型研判 · 传统组合对照</div><div class="hint">缺少日K数据，暂不可用。</div></div>';
+      return;
+    }
     window.AIEngine.run(secid, { rows: rows, horizons: [1, 2, 3, 4, 5] }).then(function (res) {
+      if (token !== S.detailAiToken) return;
       var cur = document.getElementById('detailAiCard');
       if (!cur || S.detailSecid !== secid) return;
       cur.innerHTML = detailAiHtml(res, all);
     }).catch(function (err) {
+      if (token !== S.detailAiToken) return;
       var cur = document.getElementById('detailAiCard');
       if (!cur || S.detailSecid !== secid) return;
       cur.innerHTML = '<div class="signal-panel ai-detail"><div class="sp-title">AI 模型研判 · 传统组合对照</div><div class="empty">本地推理失败：' + esc(String(err && err.message || err)) + '</div></div>';
     });
+  }
+
+  /* ================= AI 综合预测（大模型，1.7.8 内置配置）：详情页卡片置于 AI 模型研判之上 ================= */
+  function llmRound(v, d) { var n = Number(v); return isFinite(n) ? Number(n.toFixed(d == null ? 4 : d)) : null; }
+  function llmDirWord(d) { return d === '涨' ? '上涨' : (d === '跌' ? '下跌' : '震荡'); }
+  function llmDirCls(d) { return d === '涨' ? 'up' : (d === '跌' ? 'down' : 'flat'); }
+  function llmConfCls(c) { return c === '高' ? 'high' : (c === '中' ? 'mid' : 'low'); }
+  function fmtDateTime(ts) {
+    var d = new Date(ts || 0), p = function (n) { return n < 10 ? '0' + n : '' + n; };
+    return p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
+  }
+  function llmQuotaLine() {
+    if (!window.LlmJudge) return '';
+    var q = LlmJudge.quota();
+    return '今日剩余 ' + q.dayLeft + '/' + q.dayLimit + ' 次 · 本月估算 ¥' + q.monthCost.toFixed(2) + '/' + Math.round(q.monthBudget);
+  }
+  function llmKeyNow(st) {
+    if (!window.LlmJudge || !st) return '';
+    var cfg = LlmJudge.getConfig();
+    return LlmJudge.cacheKey({
+      secid: st.secid, date: st.date, intraday: st.intraday, model: cfg.model,
+      promptVersion: LlmJudge.PROMPT_VERSION, modelVersion: st.modelVersion || 'na'
+    });
+  }
+  function llmPendingMap() { if (!S.llmPending) S.llmPending = {}; return S.llmPending; }
+
+  function llmBaseBrief(st) {
+    var b = st && st.base;
+    if (!b) return '';
+    if (b.excluded) return '<div class="llm-base"><div class="llm-base-title">端侧基准信号（本地模型，不消耗 token）</div><div class="llm-base-row">· 该代码不参与端侧模型预测，综合判断仅依据行情、指标与资讯</div></div>';
+    var parts = [];
+    if (b.nextDay) parts.push('次日模型方向 <b class="' + llmDirCls(b.nextDay.direction) + '">' + esc(b.nextDay.direction) + '</b>（' + esc(b.nextDay.resonance) + ' · 置信度' + esc(b.nextDay.confidence) + '）');
+    if (b.regression) {
+      var rdir = b.regression.value > 0 ? '涨' : (b.regression.value < 0 ? '跌' : '震荡');
+      parts.push('未来 ' + b.regression.horizon + ' 日预计涨跌幅 <b class="' + llmDirCls(rdir) + '">' + fmtSignedPct(b.regression.value) + '</b>');
+    }
+    var w = st.all && st.all.byId && st.all.byId.weighted;
+    if (w) parts.push('综合加权评分 <b>' + (w.score > 0 ? '+' : '') + w.score + '（' + esc(normState(w.state)) + '）</b>');
+    if (!parts.length) return '';
+    return '<div class="llm-base"><div class="llm-base-title">端侧基准信号（本地模型，不消耗 token）</div>' +
+      parts.map(function (p) { return '<div class="llm-base-row">· ' + p + '</div>'; }).join('') + '</div>';
+  }
+
+  function llmHeadHtml(fromCache, st) {
+    var badge = fromCache ? '<span class="llm-tag cache">缓存</span>' :
+      ((st && st.phase === 'result') ? '<span class="llm-tag fresh">已生成</span>' : '');
+    return '<div class="sp-head"><div><div class="sp-title">AI 综合预测</div>' +
+      '<div class="sp-sub">大模型 + 端侧双模型 / 技术指标 / 资讯公告 · 下个交易日方向</div></div>' + badge + '</div>';
+  }
+
+  function llmResultHtml(st) {
+    var r = st.result, m = st.meta || {};
+    var cfg = window.LlmJudge ? LlmJudge.getConfig() : { model: '' };
+    var modelName = (m && m.model) || cfg.model || '';
+    var when = m && m.ts ? fmtDateTime(m.ts) : '';
+    var asOf = st.date || (m && m.date) || '';
+    var sess = st.intraday ? '盘中' : '收盘';
+    var fromCache = st.from === 'cache';
+    var html = '<div class="signal-panel llm-card">' + llmHeadHtml(fromCache, st) +
+      '<div class="llm-dhead"><span class="llm-dir ' + llmDirCls(r.direction) + '">' + esc(llmDirWord(r.direction)) + '</span>' +
+      '<span class="llm-conf ' + llmConfCls(r.confidence) + '">置信度 ' + esc(r.confidence) + '</span>' +
+      '<span class="llm-date">数据截至 ' + esc(asOf) + ' ' + sess + '</span></div>' +
+      '<div class="llm-summary">' + esc(r.summary) + '</div>';
+    if (r.basis && r.basis.length) {
+      html += '<div class="llm-sec"><div class="llm-sec-title">判断依据</div><ul class="llm-list">' +
+        r.basis.map(function (b) { return '<li>' + esc(b) + '</li>'; }).join('') + '</ul></div>';
+    }
+    if (r.risks && r.risks.length) {
+      html += '<div class="llm-sec"><div class="llm-sec-title">主要风险</div><ul class="llm-list risk">' +
+        r.risks.map(function (b) { return '<li>' + esc(b) + '</li>'; }).join('') + '</ul></div>';
+    }
+    if (st.lastErr) html += '<div class="llm-err">重新生成失败：' + esc(st.lastErr) + '（当前展示的仍是上一次结果）</div>';
+    var qres = window.LlmJudge ? LlmJudge.quota() : { blocked: '' };
+    var blkRes = st.blocked || qres.blocked;
+    if (blkRes) html += '<div class="llm-err">' + (blkRes === 'day'
+      ? '今日调用次数已用完（每设备每日 ' + LlmJudge.DAILY_LIMIT + ' 次），明日 0 点重置；以上为已生成结果，仍可继续查看。'
+      : '本月 token 预算（' + LlmJudge.MONTHLY_BUDGET + ' 元）已用完，下月 1 日重置；以上为已生成结果，仍可继续查看。') + '</div>';
+    html += '<div class="llm-actions"><button class="ghost-btn" data-action="llm-regen" data-secid="' + esc(st.secid) + '"' + (blkRes ? ' disabled' : '') + '>重新生成</button>' +
+      '<span class="llm-quota">' + esc(llmQuotaLine()) + '</span></div>';
+    html += '<div class="llm-meta">大模型 ' + esc(modelName) + (when ? ' · 生成于 ' + esc(when) : '') +
+      (fromCache ? ' · 缓存结果（同股同日同口径不重复调用，不耗 token 与次数）' : '') + '</div></div>';
+    return html;
+  }
+
+  function llmCardHtml() {
+    var st = S.llmState;
+    if (!st) return '';
+    if (!window.LlmJudge) return '<div class="signal-panel llm-card">' + llmHeadHtml(false, st) + '<div class="llm-err">AI 综合预测模块未加载，暂不可用。</div></div>';
+    var cfg = LlmJudge.getConfig();
+    var hasKey = !!cfg.apiKey;
+    if (st.phase === 'result' && st.result) return llmResultHtml(st);
+    var body = '';
+    if (st.phase === 'running') {
+      body = '<div class="llm-running"><span class="llm-spin"></span><span>生成中… ' +
+        (llmNative() ? '可离开本页或切到后台，完成后会通过系统通知提示；' : '') + '请稍候（约 5~20 秒）</span></div>' + llmBaseBrief(st);
+    } else if (st.phase === 'error') {
+      body = '<div class="llm-err">生成失败：' + esc(st.err || '未知错误') + '</div>' +
+        '<div class="llm-actions"><button class="primary-btn small" data-action="llm-run" data-secid="' + esc(st.secid) + '">重试</button>' +
+        '<span class="llm-quota">' + esc(llmQuotaLine()) + '</span></div>' + llmBaseBrief(st);
+    } else {
+      var main;
+      var blk = st.blocked || LlmJudge.quota().blocked;
+      if (!hasKey) {
+        main = '<div class="llm-err">大模型服务尚未配置（内置密钥缺失），暂不可调用。</div>';
+      } else if (!st.baseReady) {
+        main = '<div class="llm-running"><span class="llm-spin"></span><span>正在准备端侧基准信号…</span></div>';
+      } else if (blk) {
+        main = '<div class="llm-err">' + (blk === 'day'
+          ? '今日调用次数已用完（每设备每日 ' + LlmJudge.DAILY_LIMIT + ' 次），明日 0 点重置。'
+          : '本月 token 预算（' + LlmJudge.MONTHLY_BUDGET + ' 元）已用完，下月 1 日重置。') + '</div>';
+      } else {
+        main = '<div class="llm-intro">结合端侧双模型次日预测、技术指标、传统组合评分与近期新闻公告，由大模型综合给出下个交易日涨 / 震荡 / 跌判断。不预生成、不批量，仅在点击时调用一次。</div>';
+      }
+      body = main + '<div class="llm-actions"><button class="primary-btn small" data-action="llm-run" data-secid="' + esc(st.secid) + '"' +
+        ((!hasKey || blk || !st.baseReady) ? ' disabled' : '') + '>AI 综合预测</button>' +
+        '<span class="llm-quota">' + esc(llmQuotaLine()) + '</span></div>' + llmBaseBrief(st);
+    }
+    return '<div class="signal-panel llm-card">' + llmHeadHtml(false, st) + body + '</div>';
+  }
+
+  function renderLlmCard() {
+    var box = document.getElementById('detailLlmCard');
+    if (!box) return;
+    var st = S.llmState;
+    if (!st || S.detailSecid !== st.secid) { box.innerHTML = ''; return; }
+    box.innerHTML = llmCardHtml();
+  }
+
+  function llmApplyEntry(entry, st, from) {
+    if (!st || !entry || !entry.result) return;
+    st.phase = 'result'; st.result = entry.result; st.meta = entry; st.from = from || 'cache';
+    st.err = ''; st.lastErr = ''; st.blocked = ''; st.runningKey = ''; st.key = entry.key || st.key;
+    renderLlmCard();
+  }
+
+  function pullNativeStored(st, key) {
+    ensureLlmNativeListener();
+    llmNativeCall('getStored', { key: key }).then(function (r) {
+      if (!r || !r.found || !r.entry) return;
+      if (S.llmState !== st || !st.baseReady) return;
+      if (LlmJudge.getCache(key)) return;
+      var res = LlmJudge.parseResult(r.entry.content);
+      if (!res) return;
+      var cfg = LlmJudge.getConfig();
+      LlmJudge.settle(cfg.model, r.entry.usage || null);
+      var e = { key: key, result: res, ts: r.entry.ts || Date.now(), model: cfg.model, date: st.date, intraday: st.intraday,
+        secid: st.secid, name: r.entry.name || st.name, code: r.entry.code || st.code, usage: r.entry.usage || null };
+      LlmJudge.setCache(key, e);
+      llmApplyEntry(e, st, 'fresh');
+    }).catch(function () {});
+  }
+
+  function initDetailLlm(secid, period, daily, q, all) {
+    var token = ++S.detailLlmToken;
+    var box = document.getElementById('detailLlmCard');
+    if (!box) return;
+    q = q || S.quotes[secid] || null;
+    var stock = Store.getWatch().filter(function (s) { return s.secid === secid; })[0] || {};
+    var st = {
+      secid: secid, period: period, phase: 'idle', date: '', intraday: false, modelVersion: 'na',
+      baseReady: false, base: null, all: all || null, q: q, daily: daily || null,
+      result: null, meta: null, from: 'none', err: '', lastErr: '', blocked: '', runningKey: '', key: '',
+      code: (q && q.code) || stock.code || String(secid || '').split('.')[1] || '',
+      name: (q && q.name) || stock.name || ''
+    };
+    S.llmState = st;
+    renderLlmCard();
+    if (!window.AIEngine) { st.baseReady = true; renderLlmCard(); return; }
+    var ready = (daily && daily.length) ? Promise.resolve(daily)
+      : ((window.API && API.getKline) ? API.getKline(secid, AIEngine.KLINE_LIMIT || 1500).catch(function () { return null; }) : Promise.resolve(null));
+    ready.then(function (rows) {
+      if (token !== S.detailLlmToken || S.llmState !== st) return;
+      if (!rows || !rows.length) { st.baseReady = true; renderLlmCard(); return; }
+      st.daily = rows;
+      st.date = rows[rows.length - 1].date || '';
+      st.intraday = marketState().cls === 'live' && st.date === Store.dateStr();
+      if (!st.all && window.Stats && Stats.evaluateAll) { try { st.all = Stats.evaluateAll(rows, evalOptionsFor(secid)); } catch (e) {} }
+      renderLlmCard();
+      return window.AIEngine.init().then(function (manifest) {
+        if (token !== S.detailLlmToken || S.llmState !== st) return;
+        st.modelVersion = (manifest && manifest.generatedAt) || 'na';
+        var limit = AIEngine.KLINE_LIMIT || 1500;
+        var use = rows.length > limit ? rows.slice(-limit) : rows;
+        return window.AIEngine.run(secid, { rows: use, horizons: [1, 2, 3, 4, 5] }).then(function (res) {
+          if (token !== S.detailLlmToken || S.llmState !== st) return;
+          st.base = res; st.baseReady = true;
+          st.date = res.date || st.date; st.intraday = !!res.intraday;
+          var key = llmKeyNow(st); st.key = key;
+          var hit = window.LlmJudge ? LlmJudge.getCache(key) : null;
+          if (hit) { llmApplyEntry(hit, st, 'cache'); }
+          else { renderLlmCard(); if (llmNative() && window.LlmJudge) pullNativeStored(st, key); }
+        }).catch(function () {
+          if (token === S.detailLlmToken && S.llmState === st) { st.baseReady = true; renderLlmCard(); }
+        });
+      });
+    }).catch(function () {
+      if (token === S.detailLlmToken && S.llmState === st) { st.baseReady = true; renderLlmCard(); }
+    });
+  }
+
+  /* 端侧数据摘要（压缩后给大模型：行情 + 近5日走势 + 37 特征 + 模型输出 + 传统评分 + 新闻/公告标题 + 市场环境） */
+  function llmQuoteInfo(st) {
+    var q = st.q || (S.quotes && S.quotes[st.secid]) || null;
+    if (!q) return null;
+    var out = {
+      price: llmRound(q.price, 2), prevClose: llmRound(q.prevClose, 2), open: llmRound(q.open, 2),
+      high: llmRound(q.high, 2), low: llmRound(q.low, 2), pct: llmRound(q.pct, 2), change: llmRound(q.change, 2),
+      turnoverRatePct: llmRound(q.turnover, 2), volumeRatio: llmRound(q.volRatio, 2), amplitudePct: llmRound(q.amplitude, 2),
+      amountYi: llmRound((Number(q.amount) || 0) / 1e8, 2)
+    };
+    Object.keys(out).forEach(function (k) { if (out[k] == null || out[k] === 0 && k === 'prevClose') { if (out[k] == null) delete out[k]; } });
+    return out;
+  }
+  function llmKlineInfo(rows) {
+    if (!rows || rows.length < 21) return null;
+    var n = rows.length, c = Number(rows[n - 1].close);
+    function ret(k) { var p = rows[n - 1 - k]; return p ? llmRound((c / Number(p.close) - 1) * 100, 2) : null; }
+    var win = rows.slice(-60), hi = -Infinity, lo = Infinity;
+    win.forEach(function (r) { hi = Math.max(hi, Number(r.high) || Number(r.close)); lo = Math.min(lo, Number(r.low) || Number(r.close)); });
+    var vols = 0, cnt = 0;
+    rows.slice(-6, -1).forEach(function (r) { var v = Number(r.volume); if (isFinite(v)) { vols += v; cnt++; } });
+    var volMa = cnt ? vols / cnt : 0, lastVol = Number(rows[n - 1].volume);
+    var upDays = 0;
+    for (var i = n - 1; i > 0 && Number(rows[i].close) > Number(rows[i - 1].close); i--) upDays++;
+    return {
+      ret1dPct: ret(1), ret5dPct: ret(5), ret20dPct: ret(20),
+      high60: llmRound(hi, 2), low60: llmRound(lo, 2),
+      fromHigh60Pct: hi > 0 ? llmRound((c / hi - 1) * 100, 2) : null,
+      fromLow60Pct: lo > 0 ? llmRound((c / lo - 1) * 100, 2) : null,
+      volVsPrev5Avg: volMa > 0 ? llmRound(lastVol / volMa, 2) : null,
+      consecutiveUpDays: upDays
+    };
+  }
+  function llmFeatureInfo(base) {
+    var f = base && base.features;
+    if (!f) return null;
+    var out = {};
+    Object.keys(f).forEach(function (k) { out[k] = llmRound(f[k], 5); });
+    return out;
+  }
+  function llmModelInfo(base) {
+    if (!base) return null;
+    if (base.excluded) return { excluded: true, note: '该代码按规则不参与端侧模型预测，无概率输出' };
+    function tri(p) { return p ? { down: llmRound(p[0], 4), flat: llmRound(p[1], 4), up: llmRound(p[2], 4) } : null; }
+    var nd = base.nextDay;
+    var out = {
+      note: '端侧 XGBoost / LightGBM 三分类（跌/震荡/涨）+ 五日收益回归；t日收盘数据预测之后交易日',
+      nextDay: nd ? {
+        direction: nd.direction, resonance: nd.resonance, confidence: nd.confidence,
+        xgb: { dir: nd.xgb.dir, proba: tri(nd.xgb.proba), lead: llmRound(nd.xgb.lead, 4), confidence: nd.xgb.confidence },
+        lgb: { dir: nd.lgb.dir, proba: tri(nd.lgb.proba), lead: llmRound(nd.lgb.lead, 4), confidence: nd.lgb.confidence },
+        fused: { dir: nd.blend.dir, proba: tri(nd.blend.proba), margin: llmRound(nd.blend.margin, 4) }
+      } : null,
+      horizons1to5: (base.horizons || []).map(function (h) {
+        return { horizon: h.horizon, fusedDir: h.argmax, fusedProba: tri(h.proba), margin: llmRound(h.margin, 4),
+          xgbDir: h.xgb ? h.xgb.argmax : null, lgbDir: h.lgb ? h.lgb.argmax : null };
+      }),
+      return5d: base.regression ? {
+        expectedReturnPct: llmRound(base.regression.value * 100, 2),
+        xgbPct: llmRound(base.regression.xgb * 100, 2),
+        lgbPct: base.regression.lgb != null ? llmRound(base.regression.lgb * 100, 2) : null
+      } : null
+    };
+    if (base.training && base.training.dataRange) out.trainDataRange = base.training.dataRange.join('~');
+    if (base.training && base.training.oos && base.training.oos['1']) out.nextDayOosWinRate = llmRound(base.training.oos['1'].win, 4);
+    return out;
+  }
+  function llmTradInfo(all) {
+    if (!all || !all.byId) return null;
+    var w = all.byId.weighted;
+    if (!w) return null;
+    return {
+      weighted: {
+        name: w.name, state: normState(w.state), strength: w.strength, score: w.score,
+        divergence: w.divergence || '无', evidence: (w.evidence || []).slice(0, 8).map(normText)
+      },
+      strategies: (all.strategies || []).filter(function (s) { return s && !s.type && s.id !== 'weighted'; })
+        .map(function (s) { return { name: s.name, state: normState(s.state), score: s.score }; })
+    };
+  }
+  function llmNewsInfo(secid) {
+    var c = S.newsCache[secid];
+    var p;
+    if (c && Date.now() - c.ts < 10 * 60 * 1000 && ((c.news && c.news.length) || (c.ann && c.ann.length))) {
+      p = Promise.resolve(c);
+    } else if (window.API && API.getStockNews) {
+      p = Promise.race([
+        API.getStockNews(secid, 12).then(function (r) {
+          S.newsCache[secid] = { news: r.news || [], ann: r.ann || [], failed: !!r.failed, ts: Date.now() };
+          return S.newsCache[secid];
+        }),
+        new Promise(function (resolve) { setTimeout(function () { resolve({ news: [], ann: [], failed: true, timeout: true }); }, 6000); })
+      ]).catch(function () { return { news: [], ann: [], failed: true }; });
+    } else {
+      p = Promise.resolve({ news: [], ann: [], failed: true });
+    }
+    return p.then(function (r) {
+      var news = (r.news || []).slice(0, 6).map(function (x) {
+        return { date: String(x.time || '').slice(0, 10), title: String(x.title || '').slice(0, 60) };
+      }).filter(function (x) { return x.title; });
+      var anns = (r.ann || []).slice().sort(function (a, b) {
+        return (a.cat === '风险提示' ? 0 : 1) - (b.cat === '风险提示' ? 0 : 1);
+      });
+      var risk = anns.filter(function (x) { return x.cat === '风险提示'; }).slice(0, 2);
+      var ann = anns.slice(0, 6).map(function (x) {
+        return { date: String(x.time || '').slice(0, 10), title: String(x.title || '').slice(0, 60), cat: x.cat || '其他' };
+      });
+      var riskJobs = risk.map(function (x) {
+        if (!x.id || !API.getAnnContent) return Promise.resolve(null);
+        return Promise.race([
+          API.getAnnContent(x.id), new Promise(function (resolve) { setTimeout(function () { resolve(null); }, 3500); })
+        ]).then(function (d) {
+          if (!d || !d.text) return null;
+          return { date: String(x.time || '').slice(0, 10), title: String(x.title || '').slice(0, 60), excerpt: String(d.text).replace(/\s+/g, ' ').slice(0, 300) };
+        }).catch(function () { return null; });
+      });
+      return Promise.all(riskJobs).then(function (rk) {
+        return {
+          news: news, announcements: ann, riskAnnouncements: rk.filter(Boolean),
+          newsFailed: (!!r.failed || !!r.timeout) && !news.length && !ann.length
+        };
+      });
+    });
+  }
+  function buildLlmSummary(st) {
+    return llmNewsInfo(st.secid).then(function (nw) {
+      return {
+        asOf: st.date,
+        session: st.intraday ? '盘中（未收盘）' : '收盘',
+        stock: { code: st.code, name: st.name },
+        quote: llmQuoteInfo(st),
+        recentPrice: llmKlineInfo(st.daily),
+        features37: llmFeatureInfo(st.base),
+        model: llmModelInfo(st.base),
+        traditional: llmTradInfo(st.all),
+        news: nw.news,
+        announcements: nw.announcements,
+        riskAnnouncements: nw.riskAnnouncements,
+        newsFailed: nw.newsFailed
+      };
+    });
+  }
+
+  function llmFailCurrent(secid, key, msg) {
+    var st = S.llmState;
+    if (st && st.secid === secid && st.runningKey === key) {
+      st.runningKey = '';
+      st.err = msg;
+      st.phase = st.result ? 'result' : 'error';
+      if (st.result) st.lastErr = msg;
+      renderLlmCard();
+      toast('AI 综合预测失败', msg + '；可继续参考端侧基准信号', true);
+    }
+    if (S.page === 'me') renderSettings();
+  }
+
+  function llmApplyFresh(secid, entry) {
+    var st = S.llmState;
+    if (!st || st.secid !== secid) return;
+    if (st.runningKey && st.runningKey !== entry.key) return;
+    llmApplyEntry(entry, st, 'fresh');
+    if (S.page === 'me') renderSettings();
+  }
+
+  /* 统一完成处理：原生事件 / 原生 Promise / 浏览器 fetch 都汇聚到这里（按 key 去重） */
+  function llmFinish(key, r) {
+    var pend = llmPendingMap();
+    var ctx = pend[key];
+    if (!ctx || !window.LlmJudge) return;
+    delete pend[key];
+    if (!r || !r.ok) {
+      var msg = String((r && r.error) || '请求失败');
+      LlmJudge.refund();
+      llmFailCurrent(ctx.secid, key, msg);
+      return;
+    }
+    LlmJudge.settle(ctx.model, r.usage || null);
+    var res = LlmJudge.parseResult(r.content);
+    if (!res) {
+      llmFailCurrent(ctx.secid, key, '大模型返回内容无法解析为结构化结论');
+      return;
+    }
+    var entry = {
+      key: key, result: res, ts: Date.now(), model: ctx.model, date: ctx.date || '', intraday: ctx.intraday,
+      secid: ctx.secid, name: ctx.name || '', code: ctx.code || '', usage: r.usage || null
+    };
+    LlmJudge.setCache(key, entry);
+    llmApplyFresh(ctx.secid, entry);
+  }
+  function onLlmNativeDone(ev) { llmFinish(ev.key, ev); }
+
+  function llmRun(secid, force) {
+    var st = S.llmState;
+    if (!st || st.secid !== secid) return;
+    if (st.phase === 'running') { toast('正在生成中', '完成后卡片会自动显示结果', false); return; }
+    if (!window.LlmJudge) { toast('大模型模块未加载', '', true); return; }
+    var cfg = LlmJudge.getConfig();
+    if (!cfg.apiKey) { toast('大模型服务尚未配置', '内置密钥缺失，暂不可调用', true); return; }
+    if (!st.baseReady) { toast('端侧基准信号仍在准备', '请稍候 1~2 秒再点击', false); return; }
+    var key = llmKeyNow(st);
+    st.key = key;
+    if (!force) {
+      var hit = LlmJudge.getCache(key);
+      if (hit) { llmApplyEntry(hit, st, 'cache'); return; }
+    }
+    var rv = LlmJudge.reserve();
+    if (!rv.ok) {
+      st.blocked = rv.reason; renderLlmCard();
+      toast(rv.reason === 'day' ? '今日调用次数已达上限' : '本月 token 预算已用完',
+        rv.reason === 'day' ? ('每设备每日最多 ' + LlmJudge.DAILY_LIMIT + ' 次，明日 0 点重置；已生成的结果仍可在缓存中查看')
+          : ('本月估算费用已达 ' + LlmJudge.MONTHLY_BUDGET + ' 元上限，下月 1 日重置'), true);
+      return;
+    }
+    st.blocked = ''; st.phase = 'running'; st.err = ''; st.lastErr = ''; st.from = 'fresh'; st.runningKey = key;
+    renderLlmCard();
+    var model = cfg.model;
+    var pend = llmPendingMap();
+    pend[key] = { secid: secid, model: model, date: st.date, intraday: st.intraday, name: st.name, code: st.code, ts: Date.now() };
+    buildLlmSummary(st).then(function (summary) {
+      var body = LlmJudge.buildBody(model, LlmJudge.buildMessages(summary));
+      if (llmNative()) {
+        ensureLlmNativeListener();
+        llmNativeCall('run', {
+          key: key, secid: secid, code: st.code, name: st.name, apiKey: cfg.apiKey, apiBase: cfg.apiBase, model: model,
+          body: JSON.stringify(body), notify: true, tab: st.period === 'trend' ? 'trend' : 'kline'
+        }).then(function (r) {
+          if (r && r.pending) return;
+          llmFinish(key, r || {});
+        }).catch(function (e) {
+          llmFinish(key, { ok: false, error: String((e && e.message) || e || '后台任务启动失败') });
+        });
+      } else {
+        LlmJudge.httpChat(cfg, body).then(function (r) {
+          llmFinish(key, { ok: true, content: r.content, usage: r.usage });
+        }).catch(function (e) {
+          llmFinish(key, { ok: false, error: String((e && e.message) || e || '请求失败') });
+        });
+      }
+    }).catch(function (e) {
+      llmFinish(key, { ok: false, error: '摘要准备失败：' + String((e && e.message) || e) });
+    });
+  }
+
+  /* 设置页：保存 / 清除 API Key、清空缓存 */
+  function saveLlmSettings() {
+    if (!window.LlmJudge) return;
+    var keyEl = $('#llmKey'), modelEl = $('#llmModel');
+    var key = keyEl ? String(keyEl.value || '').trim() : '';
+    var model = modelEl ? String(modelEl.value || '').trim() : '';
+    if (!model) model = LlmJudge.DEFAULT_MODEL;
+    if (!/^[\w.\-:]{1,60}$/.test(model)) { toast('模型名称格式有误', '仅支持字母、数字、点、横线、下划线', true); return; }
+    if (key && !/^[\x21-\x7e]+$/.test(key)) { toast('API Key 格式有误', '请检查是否包含空格或中文', true); return; }
+    LlmJudge.setConfig({ apiKey: key, model: model });
+    renderSettings();
+    toast(key ? 'AI 综合预测配置已保存' : '已保存（未填写 API Key，暂不可调用）', 'API Key 仅保存在本机，不随导出数据上传');
+  }
+  function clearLlmKey() {
+    if (!window.LlmJudge) return;
+    var cfg = LlmJudge.getConfig();
+    if (!cfg.apiKey) { toast('尚未填写 API Key'); return; }
+    if (!window.confirm('确定清除本机保存的 DeepSeek API Key？清除后将无法调用 AI 综合预测（已生成的缓存结果仍可查看）。')) return;
+    LlmJudge.setConfig({ apiKey: '' });
+    renderSettings();
+    toast('API Key 已清除');
+  }
+  function clearLlmCache() {
+    if (!window.LlmJudge) return;
+    if (!window.confirm('确定清空全部 AI 综合预测缓存结果？（不会重置今日次数与本月用量）')) return;
+    LlmJudge.clearCache();
+    renderSettings();
+    toast('AI 综合预测缓存已清空');
   }
 
   /* ---------- 历史复盘 ---------- */
@@ -3253,15 +4065,22 @@
         addStock({ secid: secid, code: btn.getAttribute('data-code'), name: btn.getAttribute('data-name') });
         syncNativeAlerts();
       }
-      else if (action === 'ai-stock') { S.aiSecid = secid; renderAI(); }
+      else if (action === 'ai-stock') { S.aiSecid = secid; S.aiResult = null; S.aiError = ''; S.aiBusy = false; S.aiToken++; renderAI(); }
       else if (action === 'ai-horizon') {
         var h = Number(btn.getAttribute('data-h'));
         var idx = S.aiHorizons.indexOf(h);
         if (idx >= 0) S.aiHorizons.splice(idx, 1); else S.aiHorizons.push(h);
         S.aiHorizons.sort(function (a, b) { return a - b; });
+        S.aiResult = null; S.aiError = ''; S.aiBusy = false; S.aiToken++;
         renderAI();
       }
       else if (action === 'ai-run') { runAI(); }
+      else if (action === 'llm-run') { llmRun(secid || (S.llmState && S.llmState.secid), false); }
+      else if (action === 'llm-regen') { llmRun(secid || (S.llmState && S.llmState.secid), true); }
+      else if (action === 'save-llm') { saveLlmSettings(); }
+      else if (action === 'clear-llm-key') { clearLlmKey(); }
+      else if (action === 'clear-llm-cache') { clearLlmCache(); }
+      else if (action === 'goto-llm-settings') { /* 1.7.8 起隐藏设置入口，保留动作名兼容旧缓存页面 */ }
       else if (action === 'gen-report') { generateDailyReport().then(function () { renderHistory(); toast('报告已生成', '仅用于个人复盘学习'); }); }
       else if (action === 'pick-date') { S.historyDate = btn.getAttribute('data-date'); renderHistory(); }
       else if (action === 'export') { exportData(); }
@@ -3353,6 +4172,8 @@
     window.__openAnnouncement = function (item) { try { openAnnouncement(item); return true; } catch (e) { return false; } };
     window.__aiRun = function (secid) { if (secid) S.aiSecid = secid; runAI(); return true; };
     window.__aiResult = function () { return S.aiResult; };
+    window.__llmRun = function (secid, force) { try { llmRun(secid || (S.llmState && S.llmState.secid), !!force); return true; } catch (e) { return false; } };
+    window.__llmState = function () { return S.llmState; };
     window.__openFromNotification = function (secid, tab) {
       try { return handleNativeRoute(secid, tab); } catch (e) { return false; }
     };
@@ -3366,6 +4187,7 @@
       syncNativeAlerts();
       pullNativeLogs();
       consumeNativeRoute();
+      ensureLlmNativeListener();
       // 前台时恢复监听：切回页面主动拉一次，保证离线期间的通知记录可见；并处理通知点击路由
       document.addEventListener('visibilitychange', function () {
         if (!document.hidden) { syncNativeAlerts(); pullNativeLogs(); consumeNativeRoute(); }

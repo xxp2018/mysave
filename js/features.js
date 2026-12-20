@@ -114,8 +114,25 @@
     return map;
   }
 
-  /* market.SH/SZ/CYB 为 [{date, close}]；未提供时对应特征为 NaN（模型走缺失分支） */
-  function computeFeatures(rows, market) {
+  /* 行业收益查表：快照 market.dates + market.industryRet[industryCode]（与 dates 对齐，缺失为 null）
+     与训练侧一致：有行业映射且行业收益有效则用行业收益，否则退回上证指数收益。
+     dateIndex 为 dates 的日期→下标映射（由 computeFeatures 预建后传入）。 */
+  function industryReturnAt(market, code, date, shRet, dateIndex) {
+    if (!market || code == null || code === '' || !market.stockIndustry || !market.industryRet) return shRet;
+    var ic = market.stockIndustry[String(code)];
+    var arr = ic ? market.industryRet[ic] : null;
+    if (!arr) return shRet;
+    var idx = dateIndex ? dateIndex[date] : null;
+    if (idx == null) return shRet;
+    var raw = arr[idx];
+    if (raw == null) return shRet; // JSON null 表示该日行业收益缺失，不能当 0
+    var v = Number(raw);
+    return isFinite(v) ? v : shRet;
+  }
+
+  /* market.SH/SZ/CYB 为 [{date, close}]；可选 market.dates / industryRet / stockIndustry（行业指数收益快照）。
+     未提供时对应特征为 NaN（模型走缺失分支）；code 为 6 位股票代码，用于匹配行业归属。 */
+  function computeFeatures(rows, market, code) {
     if (!Array.isArray(rows) || rows.length < 20) throw new Error('K 线数据不足 20 根');
     market = market || {};
     var n = rows.length;
@@ -233,7 +250,14 @@
     var mktStd = rollingStd(marketRets, 20);
     marketSeries.forEach(function (r, idx) { mktVolMap[r.date] = mktStd[idx] * Math.sqrt(252); });
 
-    var indRet = isFinite(shMap[d]) ? shMap[d] : NaN; // App 无行业指数，保持训练时的市场基准兜底
+    /* 行业收益：优先行业指数（与训练特征口径一致），无映射/行业数据缺失时退回上证收益 */
+    var dateIndex = null;
+    if (market.dates && market.industryRet) {
+      dateIndex = {};
+      for (i = 0; i < market.dates.length; i++) dateIndex[market.dates[i]] = i;
+    }
+    var indRet = industryReturnAt(market, code, d, isFinite(shMap[d]) ? shMap[d] : NaN, dateIndex);
+    if (!isFinite(indRet)) indRet = isFinite(shMap[d]) ? shMap[d] : NaN;
     out.SH_INDEX_RET = shRet;
     out.SZ_INDEX_RET = szRet;
     out.CYB_INDEX_RET = cybRet;
@@ -247,6 +271,7 @@
     return ordered;
   }
 
-  global.FeatureEngine = { FEATURE_NAMES: FEATURE_NAMES, computeFeatures: computeFeatures };
+  /* 供训练导出脚本/校验脚本复用的特征计算入口 */
+  global.FeatureEngine = { FEATURE_NAMES: FEATURE_NAMES, computeFeatures: computeFeatures, industryReturnAt: industryReturnAt };
   if (typeof module !== 'undefined' && module.exports) module.exports = global.FeatureEngine;
 })(typeof window !== 'undefined' ? window : globalThis);

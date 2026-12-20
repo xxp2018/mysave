@@ -15,3 +15,6 @@ local.properties
 # OS
 .DS_Store
 Thumbs.db
+
+# 打包内置密钥配置（仅随安装包分发，不入库）
+js/llm-builtin.js
