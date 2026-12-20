@@ -1,12 +1,12 @@
 {
-  "version": "1.8.4",
-  "versionCode": 29,
+  "version": "1.8.5",
+  "versionCode": 30,
   "date": "2026-12-20",
   "url": "https://softprogram.tos-cn-beijing.volces.com/mysoft/stockpan-update.bin",
   "notes": [
-    "修复部分网络下详情页 K线 加载失败：新增腾讯不复权与新浪两级备用数据源，主接口异常时自动切换",
-    "检查更新弹窗屏幕垂直居中；AI 综合预测每设备每日调用上限 20 次",
-    "离线缓存更新（v40）"
+    "首页删除自选股改为 App 内统一弹窗样式：屏幕居中、取消/确认双按钮，与检查更新弹窗一致",
+    "确认删除前明确提示相关价格提醒会一并移除，避免误删",
+    "离线缓存更新（v41）"
   ],
   "force": false
 }

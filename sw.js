@@ -6,7 +6,7 @@
    v39：检查更新弹窗改为屏幕垂直居中；AI 综合预测每设备每日调用上限由 10 次提高到 20 次。
    v40：K线 数据扩充为 4 级备援（东方财富→腾讯前复权→腾讯不复权→新浪），主源/前复权被拦截时详情页仍能加载。
    模型约 25MB，逐个缓存并容忍单项失败，不阻塞外壳安装。 */
-var CACHE = 'sdtool-shell-v40';
+var CACHE = 'sdtool-shell-v41';
 var SHELL = [
   './', './index.html', './css/style.css',
   './js/chart.umd.min.js', './js/api.js', './js/store.js', './js/stats.js',

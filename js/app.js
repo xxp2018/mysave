@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var APP_VERSION = '1.8.4';
+  var APP_VERSION = '1.8.5';
   /* 更新清单（火山引擎 TOS softprogram/mysoft/version.json）：{version, versionCode, date, url, notes, force}
      更新包 url 指向 TOS 上直接存放的 APK 文件内容（对象名不带 .apk 后缀，如 mysoft/stockpan-update.bin），
      原生层下载后直接保存为 .apk 并调起系统安装 */
@@ -3907,9 +3907,20 @@
       else if (action === 'pin') { Store.togglePin(secid); renderWatch(); renderAlertForm(); }
       else if (action === 'del-watch') {
         var st = Store.getWatch().filter(function (s) { return s.secid === secid; })[0] || {};
-        if (window.confirm('确定从自选列表删除「' + st.name + '」？相关提醒也会一并删除。')) {
-          Store.removeWatch(secid); delete S.quotes[secid]; renderWatch(); renderAlertForm(); renderAlerts(); syncNativeAlerts();
-        }
+        openModal(
+          '<div class="modal-head"><h3>删除自选股</h3><button class="close-btn" data-action="close-modal">×</button></div>' +
+          '<div class="update-box"><div class="update-ok">确定删除「' + esc(st.name || secid) + '」？</div>' +
+          '<div class="update-cur">相关价格提醒也会一并删除，此操作不可恢复。</div></div>' +
+          '<div class="modal-foot">' +
+            '<button class="ghost-btn" data-action="close-modal">取消</button>' +
+            '<button class="primary-btn" data-action="confirm-del-watch" data-secid="' + esc(secid) + '">确认删除</button>' +
+          '</div>'
+        , null, { centered: true });
+      }
+      else if (action === 'confirm-del-watch') {
+        if (!secid) return;
+        Store.removeWatch(secid); delete S.quotes[secid]; renderWatch(); renderAlertForm(); renderAlerts(); syncNativeAlerts();
+        closeModal();
       }
       else if (action === 'set-alert') {
         if (S.detailOpen) closeDetail(true);
