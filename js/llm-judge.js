@@ -71,6 +71,7 @@
   var MONTHLY_BUDGET = 100;      // 每月 token 预算（元人民币，按 token 估算累加，超限停止调用）
   var CACHE_KEEP_DAYS = 90;      // 缓存保留天数
   var CACHE_MAX = 200;           // 缓存条数上限
+  var CARRYOVER_DAYS = 1;        // 结果跨交易日沿用：生成当天 + 之后 1 个交易日仍展示，再下一个交易日需重新生成
   var REQ_TIMEOUT_MS = 45000;
 
   /* 保守按峰时价估算（元 / 百万 tokens），仅用于月度预算硬上限；当前服务方可在内置配置中覆盖 price */
@@ -221,6 +222,123 @@
   }
   function clearCache() { return write('llm_cache', {}); }
 
+  /* ---------- 跨交易日沿用：交易日变化后仍沿用上一次结果 ----------
+     精确键含交易日，下一个交易日一来就查不到。沿用按「交易日」而非自然日判定：
+     周末与法定节假日不产生新交易日，所以周五生成的结果到下周一仍然有效。
+     生成当天与之后 1 个交易日（diff ≤ CARRYOVER_DAYS）可沿用，再下一个交易日需重新生成。
+     仅沿用同一只股票 + 同一套口径（模型 / 提示词版本 / 端侧模型版本），避免跨模型串用。 */
+  var TRADE_CAL_URL = 'ai/trade_calendar.json';
+  var tradeCal = null, tradeCalLoading = false, tradeCalDone = false, tradeCalWaiters = [];
+
+  /* 只真正加载一次：成功后直接回调日历；失败过也直接回调 null，
+     由 tradingDaysBetween 内部回退到「非周末」口径，不重复请求。 */
+  function onTradeCalReady(fn) {
+    fn = fn || function () {};
+    if (tradeCalDone) { try { fn(tradeCal); } catch (e) {} return; }
+    tradeCalWaiters.push(fn);
+    if (tradeCalLoading) return;
+    tradeCalLoading = true;
+    var done = function (cal) {
+      tradeCal = cal;
+      tradeCalDone = true;
+      tradeCalLoading = false;
+      var ws = tradeCalWaiters; tradeCalWaiters = [];
+      ws.forEach(function (f) { try { f(cal); } catch (e) {} });
+    };
+    try {
+      if (typeof global.fetch !== 'function') { done(null); return; }
+      global.fetch(TRADE_CAL_URL, { cache: 'no-cache' }).then(function (r) {
+        return r && r.ok ? r.json() : null;
+      }).then(function (j) {
+        var arr = j && j.dates;
+        if (!arr || !arr.length) { done(null); return; }
+        var set = {};
+        arr.forEach(function (d) { set[String(d).slice(0, 10)] = 1; });
+        done({ set: set, from: String(j.from || arr[0]).slice(0, 10), to: String(j.to || arr[arr.length - 1]).slice(0, 10) });
+      }).catch(function () { done(null); });
+    } catch (e) { done(null); }
+  }
+
+  function dateStrOf(d) { return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
+  /* 某一天是否交易日：日历覆盖范围内以日历为准，范围外回退到「非周末」判断 */
+  function isTradingDay(d) {
+    var dt = (d instanceof Date) ? d : new Date(d);
+    if (isNaN(dt.getTime())) return false;
+    var ds = dateStrOf(dt);
+    var cal = tradeCal;
+    if (cal && cal.set) {
+      if (ds >= cal.from && ds <= cal.to) return !!cal.set[ds];
+    }
+    return dt.getDay() !== 0 && dt.getDay() !== 6;
+  }
+  function dayIndexOf(ts) {
+    var d = new Date(ts || 0);
+    if (isNaN(d.getTime())) return null;
+    return Math.floor(new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime() / 86400000);
+  }
+  /* 自然日差：日历不可用时的兜底口径 */
+  function daysBetween(ts, nowTs) {
+    var a = dayIndexOf(ts);
+    if (a == null) return null;
+    var now = new Date(nowTs == null ? Date.now() : nowTs);
+    if (isNaN(now.getTime())) now = new Date();
+    return Math.floor(new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime() / 86400000) - a;
+  }
+  /* 交易日差：从生成日到今天的交易日个数（不含生成日当天）。
+     周五→周一 = 1（周末不计），周一→周二 = 1，周一→周三 = 2。
+     nowTs 仅测试注入用，正常运行传空取当前时间。 */
+  function tradingDaysBetween(ts, nowTs) {
+    var from = new Date(ts || 0);
+    if (isNaN(from.getTime())) return null;
+    var start = new Date(from.getFullYear(), from.getMonth(), from.getDate());
+    var now = new Date(nowTs == null ? Date.now() : nowTs);
+    if (isNaN(now.getTime())) now = new Date();
+    var end = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    if (end < start) return -1;
+    var cal = tradeCal;
+    var n = 0;
+    var cur = new Date(start.getTime());
+    while (true) {
+      cur.setDate(cur.getDate() + 1);
+      if (cur > end) break;
+      var ds = dateStrOf(cur);
+      var isTrading;
+      if (cal && cal.set) {
+        /* 日历覆盖范围内以日历为准；超出范围（如未来新增年份）回退到工作日判断 */
+        if (ds >= cal.from && ds <= cal.to) isTrading = !!cal.set[ds];
+        else isTrading = cur.getDay() !== 0 && cur.getDay() !== 6;
+      } else {
+        isTrading = cur.getDay() !== 0 && cur.getDay() !== 6;
+      }
+      if (isTrading) n++;
+    }
+    return n;
+  }
+  function carryCache(parts) {
+    parts = parts || {};
+    if (!parts.secid) return null;
+    var cache = read('llm_cache', {}) || {};
+    var wantModel = String(parts.model || getConfig().model || DEFAULT_MODEL);
+    var wantPrompt = String(parts.promptVersion || PROMPT_VERSION);
+    var wantMv = String(parts.modelVersion == null ? '' : parts.modelVersion);
+    var best = null, bestTs = 0;
+    Object.keys(cache).forEach(function (k) {
+      var e = cache[k];
+      if (!e || !e.ts || !e.result) return;
+      /* 口径从键里解析（键格式：secid|date|盘中/收盘|model|promptVersion|modelVersion），
+         这样对历史缓存同样生效，不依赖 entry 是否冗余存了这些字段 */
+      var seg = String(k).split('|');
+      if (seg.length < 6) return;
+      if (seg[0] !== String(parts.secid)) return;
+      if (seg[3] !== wantModel || seg[4] !== wantPrompt || seg[5] !== wantMv) return;
+      if (String(e.secid || '') && String(e.secid) !== String(parts.secid)) return;
+      var diff = tradingDaysBetween(e.ts);
+      if (diff == null || diff < 0 || diff > CARRYOVER_DAYS) return;
+      if (e.ts > bestTs) { bestTs = e.ts; best = e; }
+    });
+    return best;
+  }
+
   /* ---------- 提示词 ---------- */
   var SYSTEM_PROMPT = [
     '你是A股短线量化研究助手。用户会给你一只A股截至某交易日的结构化摘要，包含：行情快照；端侧XGBoost / LightGBM三分类模型对下个交易日及未来1~5个交易日的涨/震荡/跌概率、两模型共振或分歧；五日收益回归模型的预计涨跌幅；37项技术指标；传统综合加权评分；近期新闻标题与公告标题（含风险类公告正文节选）。',
@@ -360,11 +478,16 @@
     ACTIVE_PROVIDER: function () { return builtin().name; },
     PROVIDERS: listProviders, builtinConfig: builtin,
     setActiveProvider: setActiveProvider, resetProvider: resetProvider,
-    DAILY_LIMIT: DAILY_LIMIT, MONTHLY_BUDGET: MONTHLY_BUDGET,
+    DAILY_LIMIT: DAILY_LIMIT, MONTHLY_BUDGET: MONTHLY_BUDGET, CARRYOVER_DAYS: CARRYOVER_DAYS,
     getConfig: getConfig, setConfig: setConfig, resetConfig: resetConfig,
     priceOf: priceOf, estimateCost: estimateCost,
     usage: usage, quota: quota, reserve: reserve, refund: refund, settle: settle,
     cacheKey: cacheKey, getCache: getCache, setCache: setCache, clearCache: clearCache,
+    carryCache: carryCache, daysBetween: daysBetween, tradingDaysBetween: tradingDaysBetween,
+    isTradingDay: isTradingDay,
+    preloadTradeCalendar: onTradeCalReady,
+    isTradeCalReady: function () { return tradeCalDone; },
+    getTradeCal: function () { return tradeCal; },
     buildMessages: buildMessages, buildBody: buildBody,
     parseApiResponse: parseApiResponse, parseResult: parseResult,
     normalizeDirection: normalizeDirection, normalizeConfidence: normalizeConfidence,

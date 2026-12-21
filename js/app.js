@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var APP_VERSION = '1.8.5';
+  var APP_VERSION = '1.8.8';
   /* 更新清单（火山引擎 TOS softprogram/mysoft/version.json）：{version, versionCode, date, url, notes, force}
      更新包 url 指向 TOS 上直接存放的 APK 文件内容（对象名不带 .apk 后缀，如 mysoft/stockpan-update.bin），
      原生层下载后直接保存为 .apk 并调起系统安装 */
@@ -1191,12 +1191,13 @@
   }
 
   /* 个股详情：独立页面（覆盖层，非弹窗），可返回上一页并支持全面屏手势返回 */
-  function openDetail(secid, tab) {
+  function openDetail(secid, tab, nameHint) {
     if (!secid) return;
     var q = S.quotes[secid];
     var stock = Store.getWatch().filter(function (s) { return s.secid === secid; })[0] || {};
-    var name = (q && q.name) || stock.name || secid;
-    var code = (q && q.code) || stock.code || '';
+    /* 名称优先取行情/自选；热门板块等来源会传入 nameHint，避免标题退化成只剩代码 */
+    var name = (q && q.name) || stock.name || String(nameHint || '').trim() || '';
+    var code = (q && q.code) || stock.code || String(secid).split('.')[1] || '';
     if (!S.detailOpen) S.detailFrom = S.page || 'watch';
     S.detailSecid = secid;
     /* 详情默认日K、最近10根；仅显式指定 trend 时才进入分时 */
@@ -1208,12 +1209,34 @@
     var pageEl = $('#detailPage');
     if (pageEl) { pageEl.classList.add('open'); pageEl.setAttribute('aria-hidden', 'false'); }
     var titleEl = $('#detailTitle');
-    if (titleEl) titleEl.textContent = name + (code ? ' ' + code : '');
+    if (titleEl) titleEl.textContent = detailTitleText(name, code);
     var fullBtn = $('#detailFullBtn');
     if (fullBtn) fullBtn.setAttribute('data-secid', secid);
     $('#detailBody').innerHTML = '<div class="loading">正在读取行情数据…</div>';
     if (pageEl) pageEl.scrollTop = 0;
     renderDetailTab();
+    /* 名称未知（如热门板块里未加自选的股票）→ 异步取行情补全标题，避免只显示代码 */
+    if (!name) fillDetailTitle(secid);
+  }
+  /* 详情标题：有名称则「名称 代码」，只有代码时仅显示代码（绝不把 secid 当名称） */
+  function detailTitleText(name, code) {
+    var n = String(name || '').trim(), c = String(code || '').trim();
+    if (n && c && n !== c) return n + ' ' + c;
+    return n || c || '行情详情';
+  }
+  var _detailNameToken = 0;
+  function fillDetailTitle(secid) {
+    if (!window.API || !API.getQuotes) return;
+    var token = ++_detailNameToken;
+    API.getQuotes([secid]).then(function (list) {
+      if (token !== _detailNameToken || S.detailSecid !== secid) return;
+      var q = (list && list[0]) || null;
+      var nm = q && q.name ? String(q.name).trim() : '';
+      if (!nm) return;
+      if (!S.quotes[secid]) S.quotes[secid] = q;
+      var titleEl = $('#detailTitle');
+      if (titleEl) titleEl.textContent = detailTitleText(nm, (q && q.code) || String(secid).split('.')[1] || '');
+    }).catch(function () {});
   }
   /* 关闭详情页：回到进入前的页面；silent 用于 switchPage 内部切换时跳过重复渲染 */
   function closeDetail(keepPage) {
@@ -1768,7 +1791,7 @@
     box.innerHTML = head + '<div class="scan-list">' + list.map(function (r) {
       var c = signalStateClass(r.state);
       var pcls = dirClass(r.pct);
-      return '<div class="scan-row" data-action="detail" data-secid="' + esc(r.secid) + '" data-tab="kline">' +
+      return '<div class="scan-row" data-action="detail" data-secid="' + esc(r.secid) + '" data-tab="kline" data-name="' + esc(r.name) + '">' +
         '<div class="scan-main"><div class="scan-name">' + esc(r.name) + ' <span class="stock-code">' + esc(r.code) + '</span></div>' +
         '<div class="scan-sub">现价 ' + Number(r.price || 0).toFixed(2) + ' <span class="' + pcls + '">' + signNum(r.pct || 0) + '%</span> · 组合同向 多' + r.upN + ' / 空' + r.downN + '（' + r.enabledN + ' 项启用）' + (r.divergence ? ' · ' + esc(r.divergence) : '') + '</div></div>' +
         '<div class="scan-right"><span class="sp-state sm ' + c + '">' + esc(r.state) + '</span>' +
@@ -2472,7 +2495,7 @@
   function stockRowHtml(row, idx, showAdd) {
     var cls = dirClass(row.pct);
     var sid = esc(row.secid || '');
-    return '<div class="heat-item" data-action="detail" data-secid="' + sid + '" role="button" aria-label="查看' + esc(row.name) + '详情"><div class="heat-item-head">' +
+    return '<div class="heat-item" data-action="detail" data-secid="' + sid + '" data-name="' + esc(row.name) + '" role="button" aria-label="查看' + esc(row.name) + '详情"><div class="heat-item-head">' +
       '<span class="heat-rank">' + (idx + 1) + '</span>' +
       '<span class="heat-name">' + esc(row.name) + ' <span class="stock-code">' + esc(row.code) + '</span></span>' +
       '<span class="heat-pct ' + cls + '">' + signNum(row.pct) + '%</span>' +
@@ -2483,7 +2506,7 @@
       '</div>' +
       (row.billboardReason ? '<div class="heat-reason">上榜原因：' + esc(row.billboardReason) + '</div>' : '') +
       '<div class="heat-actions">' +
-      '<button class="mini-btn" data-action="detail" data-secid="' + sid + '">查看详情</button>' +
+      '<button class="mini-btn" data-action="detail" data-secid="' + sid + '" data-name="' + esc(row.name) + '">查看详情</button>' +
       (showAdd ? '<button class="mini-btn" data-action="add-hot" data-secid="' + sid + '" data-code="' + esc(row.code) + '" data-name="' + esc(row.name) + '">加自选</button>' : '') +
       '</div></div>';
   }
@@ -3082,6 +3105,17 @@
       promptVersion: LlmJudge.PROMPT_VERSION, modelVersion: st.modelVersion || 'na'
     });
   }
+  /* 跨交易日沿用：同股同口径、生成于今天或上一交易日的结果，交易日变了也直接展示。
+     判定按交易日而非自然日：周末与节假日不产生新交易日，周五生成的结果到下周一仍然有效，
+     再下一个交易日（如周二）才需要重新生成。 */
+  function llmCarryHit(st) {
+    if (!window.LlmJudge || !st || !LlmJudge.carryCache) return null;
+    var cfg = LlmJudge.getConfig();
+    return LlmJudge.carryCache({
+      secid: st.secid, model: cfg.model,
+      promptVersion: LlmJudge.PROMPT_VERSION, modelVersion: st.modelVersion || 'na'
+    });
+  }
   function llmPendingMap() { if (!S.llmPending) S.llmPending = {}; return S.llmPending; }
 
   function llmBaseBrief(st) {
@@ -3102,8 +3136,10 @@
   }
 
   function llmHeadHtml(fromCache, st) {
-    var badge = fromCache ? '<span class="llm-tag cache">缓存</span>' :
-      ((st && st.phase === 'result') ? '<span class="llm-tag fresh">已生成</span>' : '');
+    var from = st && st.from;
+    var badge = (from === 'cache' || fromCache) ? '<span class="llm-tag cache">缓存</span>' :
+      (from === 'carry' ? '<span class="llm-tag carry">沿用</span>' :
+        ((st && st.phase === 'result') ? '<span class="llm-tag fresh">已生成</span>' : ''));
     return '<div class="sp-head"><div><div class="sp-title">AI 综合预测</div>' +
       '<div class="sp-sub">大模型 + 端侧双模型 / 技术指标 / 资讯公告 · 下个交易日方向</div></div>' + badge + '</div>';
   }
@@ -3113,9 +3149,11 @@
     var cfg = window.LlmJudge ? LlmJudge.getConfig() : { model: '' };
     var modelName = (m && m.model) || cfg.model || '';
     var when = m && m.ts ? fmtDateTime(m.ts) : '';
-    var asOf = st.date || (m && m.date) || '';
-    var sess = st.intraday ? '盘中' : '收盘';
     var fromCache = st.from === 'cache';
+    var fromCarry = st.from === 'carry';
+    /* 沿用时展示的必须是那条结果自己的交易日与口径，不能套用今天的日期 */
+    var asOf = (fromCarry && m && m.date) ? m.date : (st.date || (m && m.date) || '');
+    var sess = (fromCarry ? !!(m && m.intraday) : st.intraday) ? '盘中' : '收盘';
     var html = '<div class="signal-panel llm-card">' + llmHeadHtml(fromCache, st) +
       '<div class="llm-dhead"><span class="llm-dir ' + llmDirCls(r.direction) + '">' + esc(llmDirWord(r.direction)) + '</span>' +
       '<span class="llm-conf ' + llmConfCls(r.confidence) + '">置信度 ' + esc(r.confidence) + '</span>' +
@@ -3138,7 +3176,8 @@
     html += '<div class="llm-actions"><button class="ghost-btn" data-action="llm-regen" data-secid="' + esc(st.secid) + '"' + (blkRes ? ' disabled' : '') + '>重新生成</button>' +
       '<span class="llm-quota">' + esc(llmQuotaLine()) + '</span></div>';
     html += '<div class="llm-meta">大模型 ' + esc(modelName) + (when ? ' · 生成于 ' + esc(when) : '') +
-      (fromCache ? ' · 缓存结果（同股同日同口径不重复调用，不耗 token 与次数）' : '') + '</div></div>';
+      (fromCarry ? ' · 沿用上次结果（生成于 ' + esc(fmtDateTime(m && m.ts)) + '，本交易日尚未重新生成；下一个交易日起需重新生成）'
+        : (fromCache ? ' · 缓存结果（同股同日同口径不重复调用，不耗 token 与次数）' : '')) + '</div></div>';
     return html;
   }
 
@@ -3189,7 +3228,9 @@
   function llmApplyEntry(entry, st, from) {
     if (!st || !entry || !entry.result) return;
     st.phase = 'result'; st.result = entry.result; st.meta = entry; st.from = from || 'cache';
-    st.err = ''; st.lastErr = ''; st.blocked = ''; st.runningKey = ''; st.key = entry.key || st.key;
+    st.err = ''; st.lastErr = ''; st.blocked = ''; st.runningKey = '';
+    /* 沿用旧结果时保留本次（今日）缓存键，避免把昨天的键写回状态影响后续重新生成判断 */
+    if (from !== 'carry') st.key = entry.key || st.key;
     renderLlmCard();
   }
 
@@ -3225,6 +3266,8 @@
     };
     S.llmState = st;
     renderLlmCard();
+    /* 交易日历用于判定「跨交易日沿用」，尽早开始加载，避免判定时还没就绪退回自然日口径 */
+    if (window.LlmJudge && LlmJudge.preloadTradeCalendar) { try { LlmJudge.preloadTradeCalendar(); } catch (e) {} }
     if (!window.AIEngine) { st.baseReady = true; renderLlmCard(); return; }
     var ready = (daily && daily.length) ? Promise.resolve(daily)
       : ((window.API && API.getKline) ? API.getKline(secid, AIEngine.KLINE_LIMIT || 1500).catch(function () { return null; }) : Promise.resolve(null));
@@ -3248,7 +3291,12 @@
           var key = llmKeyNow(st); st.key = key;
           var hit = window.LlmJudge ? LlmJudge.getCache(key) : null;
           if (hit) { llmApplyEntry(hit, st, 'cache'); }
-          else { renderLlmCard(); if (llmNative() && window.LlmJudge) pullNativeStored(st, key); }
+          else {
+            /* 交易日已变（次日打开）但上次结果仍在沿用窗口内 → 直接展示，不打扰用户 */
+            var carry = llmCarryHit(st);
+            if (carry) { llmApplyEntry(carry, st, 'carry'); }
+            else { renderLlmCard(); if (llmNative() && window.LlmJudge) pullNativeStored(st, key); }
+          }
         }).catch(function () {
           if (token === S.detailLlmToken && S.llmState === st) { st.baseReady = true; renderLlmCard(); }
         });
@@ -3462,6 +3510,9 @@
     if (!force) {
       var hit = LlmJudge.getCache(key);
       if (hit) { llmApplyEntry(hit, st, 'cache'); return; }
+      /* 交易日已变但上次结果仍在沿用窗口内：直接展示，不消耗次数 */
+      var carry = llmCarryHit(st);
+      if (carry) { llmApplyEntry(carry, st, 'carry'); return; }
     }
     var rv = LlmJudge.reserve();
     if (!rv.ok) {
@@ -3838,7 +3889,7 @@
         if (!sid) { toast('代码格式有误', '请输入 6 位沪深 A 股代码', true); return; }
         addStock({ secid: sid, code: String(code).replace(/\D/g, ''), name: '自定义代码 ' + String(code).replace(/\D/g, '') });
       }
-      else if (action === 'detail') { openDetail(secid, btn.getAttribute('data-tab')); }
+      else if (action === 'detail') { openDetail(secid, btn.getAttribute('data-tab'), btn.getAttribute('data-name') || ''); }
       else if (action === 'close-detail') { closeDetail(); }
       else if (action === 'check-update') { checkUpdate(); }
       else if (action === 'do-update') { doUpdate(); }

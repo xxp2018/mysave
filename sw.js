@@ -5,8 +5,9 @@
    v38：全面屏手势/系统返回键按页面历史栈逐页回退（弹窗/详情等覆盖层优先关闭），首页才交还系统退出。
    v39：检查更新弹窗改为屏幕垂直居中；AI 综合预测每设备每日调用上限由 10 次提高到 20 次。
    v40：K线 数据扩充为 4 级备援（东方财富→腾讯前复权→腾讯不复权→新浪），主源/前复权被拦截时详情页仍能加载。
+   v44：AI 预测结果的跨日沿用改为按「交易日」判定（周末与节假日不计），周五生成的结果到下周一仍沿用。
    模型约 25MB，逐个缓存并容忍单项失败，不阻塞外壳安装。 */
-var CACHE = 'sdtool-shell-v41';
+var CACHE = 'sdtool-shell-v44';
 var SHELL = [
   './', './index.html', './css/style.css',
   './js/chart.umd.min.js', './js/api.js', './js/store.js', './js/stats.js',
@@ -14,7 +15,7 @@ var SHELL = [
   './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png'
 ];
 var AI_ASSETS = [
-  './ai/index_snapshot.json', './models/manifest.json',
+  './ai/index_snapshot.json', './ai/trade_calendar.json', './models/manifest.json',
   './models/xgb_t1.json', './models/xgb_t2.json', './models/xgb_t3.json', './models/xgb_t4.json', './models/xgb_t5.json',
   './models/lgb_t1.json', './models/lgb_t2.json', './models/lgb_t3.json', './models/lgb_t4.json', './models/lgb_t5.json',
   './models/xgb_ret5.json', './models/lgb_ret5.json'
