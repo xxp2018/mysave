@@ -193,8 +193,54 @@
    * 训练样本：窗口 3 期作为 context，预测第 4 期；只反传最后一步（截断 BPTT），
    * 保留门控记忆，避免长序列在浏览器里训练过慢。固定随机种子保证结果可复现。
    */
+  /* LSTM 结果缓存：训练只吃 seq 的最后 80 期（start = length-80），
+   * 因此结论只取决于「尾部那一段」，与历史总长度无关。
+   * 训练是固定种子的确定性过程，给定同样的尾部必得同样结果，故可以安全地落到
+   * localStorage：重开 App 不必重训。每期新数据只让指纹换一次，仍只训一次。
+   * 用「多槽」而非单槽：红/蓝两侧、以及历史尾部都会各占一格，单槽会互相踢掉。
+   */
+  var LSTM_MAX = 8;
+  var LSTM_KEY = 'datamonitor.lstm.predict.v1';
+  var lstmMap = null;
+
+  function lstmSeqKey(seq) {
+    var n = seq.length, start = Math.max(0, n - 80), s = '';
+    for (var i = start; i < n; i++) s += seq[i].charAt(0);
+    return n + ':' + s;
+  }
+
+  function lstmCacheGet(ck) {
+    if (!lstmMap) {
+      try {
+        var raw = global.localStorage && global.localStorage.getItem(LSTM_KEY);
+        lstmMap = raw ? JSON.parse(raw) : {};
+      } catch (e) { lstmMap = {}; }
+      if (!lstmMap || typeof lstmMap !== 'object') lstmMap = {};
+    }
+    return lstmMap[ck] || null;
+  }
+
+  function lstmCachePut(ck, res) {
+    if (!lstmMap) lstmMap = lstmCacheGet('__init__') || {};
+    lstmMap[ck] = res;
+    var ks = Object.keys(lstmMap);
+    while (ks.length > LSTM_MAX) delete lstmMap[ks.shift()];
+    try {
+      if (global.localStorage) global.localStorage.setItem(LSTM_KEY, JSON.stringify(lstmMap));
+    } catch (e) { /* 配额满就只在内存里缓存 */ }
+  }
+
   function lstm(seq) {
     if (seq.length < 12) return out(smooth(zero()), 'LSTM', 0, '样本不足12期');
+    var ck = lstmSeqKey(seq);
+    var hit = lstmCacheGet(ck);
+    if (hit) return hit;
+    var res = lstmTrain(seq);
+    lstmCachePut(ck, res);
+    return res;
+  }
+
+  function lstmTrain(seq) {
     var H = 6, D = 4, G = 4;
     var seed = 20261214;
     function rnd() { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x7fffffff * 2 - 1; }
@@ -346,6 +392,7 @@
   }
 
   // ==================== 规律评分与综合 ====================
+
   function analyze(records) {
     var cleaned = clean(records);
     var list = [
@@ -492,17 +539,56 @@
     return true;
   }
 
-  /** 生成对下一期的预测，并登记 pending 等待下一期核对；同时缓存完整结果供和局时保持显示 */
-  function forecast(state) {
-    var result = analyze(state.records);
-    if (!state.prediction) state.prediction = { correct: 0, total: 0, history: [], pending: null };
-    // 单双（奇偶）六算法推测随主预测一起缓存：和局时 currentForecast 沿用，不重新分析
-    if (global.Parity && typeof global.Parity.forecast === 'function') {
-      try { result.parity = global.Parity.forecast(state.records); } catch (e) { console.warn('parity forecast failed', e); }
+  /**
+   * 生成对下一期的预测，并登记 pending 等待下一期核对；同时缓存完整结果供和局时保持显示。
+   *
+   * 复用条件（冷启动最关键的优化）：
+   *   「待校验的期号」与「当前记录条数」一致，且关注模式没变 —— 说明这一期还没开出新结果，
+   *   上次算出的预测依然成立，直接返回缓存。
+   *   没有这条时，每次打开 App（init → renderAll）都会把六算法 + 单双两翼 + 终极6
+   *   全部重算一遍，冷 JIT 下约 100ms（6x 手机上有 600ms 以上），界面在算完前无法响应。
+   *
+   * 附带修掉的 bug：ultimateBoost 原本每次 forecast 都会递减，而 renderAll 会被
+   * 启动/新数据/导入多次触发，导致「关注模式命中后加权 2 期」实际只生效不到 2 期。
+   * 复用后递减严格跟着「新的一期」走。
+   */
+  var lastRuleSig = '';
+
+  function ruleSig(rules) {
+    return (rules || []).join(',');
+  }
+
+  /**
+   * forecast 的分子步骤：主分析（六算法 + 序列模式）。
+   * 拆出来是为了让调用方能把「主分析 / 单双 / 终极6」分成三个任务执行，
+   * 否则冷启动时它们叠在同一个任务里，就是一次 600ms 的主线程阻塞。
+   *
+   * 这里同样要查缓存：分拍路径与「AI 模型就绪后重绘」可能同时想算同一份数据，
+   * 不查就会白算一遍（实测确实重复跑了一次 analyze）。
+   */
+  function analyzePart(state) {
+    var recs = state.records || [];
+    var p = state.prediction;
+    if (p && p.lastForecast && p.pending && p.pending.afterIndex === recs.length &&
+        p.lastForecastRuleSig === ruleSig(state.customRules)) {
+      return p.lastForecast;
     }
-    // 终极6（红=6 且红>蓝）六算法+红号规律推测，同样随主预测缓存。
-    // 关注模式（规律页手动添加的 996 之类）命中时，接下来两期按「规律 50% + 六算法 50%」加权，
-    // boostLeft 记在 state 里，逐期递减。
+    var result = analyze(recs);
+    if (!state.prediction) state.prediction = { correct: 0, total: 0, history: [], pending: null };
+    return result;
+  }
+
+  /** forecast 的分子步骤：单双（奇偶）两翼 */
+  function parityPart(state, result) {
+    if (global.Parity && typeof global.Parity.forecast === 'function') {
+      try { result.parity = global.Parity.forecast(state.records); }
+      catch (e) { console.warn('parity forecast failed', e); }
+    }
+    return result;
+  }
+
+  /** forecast 的分子步骤：终极6（含关注模式加权与 boostNext 递推） */
+  function ultimatePart(state, result) {
     if (global.Ultimate && typeof global.Ultimate.forecast === 'function') {
       try {
         var ub = state.prediction.ultimateBoost || { left: 0, code: '' };
@@ -519,6 +605,11 @@
         }
       } catch (e) { console.warn('ultimate forecast failed', e); }
     }
+    return result;
+  }
+
+  /** forecast 的收尾：登记 pending（等下一期核对）与缓存 */
+  function commitForecast(state, result) {
     state.prediction.pending = {
       afterIndex: (state.records || []).length,
       pick: result.pick,
@@ -527,7 +618,22 @@
       time: Date.now()
     };
     state.prediction.lastForecast = result;
+    state.prediction.lastForecastRuleSig = ruleSig(state.customRules);
     return result;
+  }
+
+  function forecast(state) {
+    var recs = state.records || [];
+    var p = state.prediction;
+    if (p && p.pending && p.lastForecast &&
+        p.pending.afterIndex === recs.length &&
+        p.lastForecastRuleSig === ruleSig(state.customRules)) {
+      return p.lastForecast;
+    }
+    var result = analyzePart(state);
+    parityPart(state, result);
+    ultimatePart(state, result);
+    return commitForecast(state, result);
   }
 
   /** 和局时保持预测不变：沿用上一次 forecast 的完整结果，不重新分析 */
@@ -549,6 +655,10 @@
     SIDE: SIDE,
     clean: clean,
     analyze: analyze,
+    analyzePart: analyzePart,
+    parityPart: parityPart,
+    ultimatePart: ultimatePart,
+    commitForecast: commitForecast,
     settle: settle,
     forecast: forecast,
     currentForecast: currentForecast,

@@ -142,8 +142,50 @@
   }
 
   // 5) 轻量 LSTM：输入 one-hot(2) → 隐层 4 → softmax(2)，截断 BPTT，16 轮，固定种子
+  /* 缓存按序列尾部指纹：训练只吃最后 80 期，结论与历史总长无关；
+   * 固定种子 → 确定性，可落 localStorage 复用（红/蓝两侧各占一格，故用多槽）。 */
+  var LSTM_MAX = 8;
+  var LSTM_KEY = 'datamonitor.lstm.parity.v1';
+  var lstmMap = null;
+
+  function lstmSeqKey(seq) {
+    var n = seq.length, start = Math.max(0, n - 80), s = '';
+    for (var i = start; i < n; i++) s += seq[i].charAt(0);
+    return n + ':' + s;
+  }
+
+  function lstmCacheGet(ck) {
+    if (!lstmMap) {
+      try {
+        var raw = global.localStorage && global.localStorage.getItem(LSTM_KEY);
+        lstmMap = raw ? JSON.parse(raw) : {};
+      } catch (e) { lstmMap = {}; }
+      if (!lstmMap || typeof lstmMap !== 'object') lstmMap = {};
+    }
+    return lstmMap[ck] || null;
+  }
+
+  function lstmCachePut(ck, res) {
+    if (!lstmMap) lstmMap = {};
+    lstmMap[ck] = res;
+    var ks = Object.keys(lstmMap);
+    while (ks.length > LSTM_MAX) delete lstmMap[ks.shift()];
+    try {
+      if (global.localStorage) global.localStorage.setItem(LSTM_KEY, JSON.stringify(lstmMap));
+    } catch (e) { /* 配额满就只在内存里缓存 */ }
+  }
+
   function lstm(seq) {
     if (seq.length < 12) return out(smooth(zero()), 'LSTM', 0, '样本不足12期');
+    var ck = lstmSeqKey(seq);
+    var hit = lstmCacheGet(ck);
+    if (hit) return hit;
+    var res = lstmTrain(seq);
+    lstmCachePut(ck, res);
+    return res;
+  }
+
+  function lstmTrain(seq) {
     var H = 4, D = 2, G = 4, seed = 20261215;
     function rnd() { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x7fffffff * 2 - 1; }
     function mat(r, c) { var a = new Float64Array(r * c); for (var i = 0; i < a.length; i++) a[i] = rnd() * 0.4; return a; }
@@ -298,8 +340,26 @@
     };
   }
 
+  /* 结果缓存：单双预测内部要跑两遍六算法（蓝侧 + 红侧），每遍还带 LSTM 训练，
+   * 冷启动单次约 13ms。渲染流程会在启动、新数据、切页时多次触发，数据没变时
+   * 结论必然相同，按数据指纹缓存即可省掉全部重复计算。 */
+  var fcCache = { key: '', result: null };
+
+  function fingerprint(records) {
+    var recs = records || [];
+    var n = recs.length;
+    if (!n) return '0';
+    var a = recs[n - 1] || {}, b = recs[n - 2] || {};
+    return n + '|' + (a.time || 0) + '|' + a.red + '_' + a.blue + '|' + (b.time || 0);
+  }
+
   function forecast(records) {
-    return { blue: analyzeSide(records, 'blue'), red: analyzeSide(records, 'red') };
+    var key = fingerprint(records);
+    if (fcCache.key === key && fcCache.result) return fcCache.result;
+    var res = { blue: analyzeSide(records, 'blue'), red: analyzeSide(records, 'red') };
+    fcCache.key = key;
+    fcCache.result = res;
+    return res;
   }
 
   global.Parity = {

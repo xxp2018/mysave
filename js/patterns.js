@@ -310,31 +310,45 @@
    * 和局期不参与判定（既不算命中也不算未中）。
    * 零假设基线：模型倾向哪一侧，就用历史该侧的实际占比作为无信息时的期望命中率 ——
    * 这才是「什么都没学到、只是跟着先验走」能达到的水平。
+   *
+   * 累加器形态（acc）是为了增量：五个计数器都只增不改，把已回放部分存下来，
+   * 下次只从断点往后算。旧版每次都从第 0 期重跑，1201 期约 1120 次 forecastItems，
+   * 每次内部又是一轮 O(n) 扫描，合计千万级比较，冷 JIT 下约 40ms，
+   * 6x CPU 节流的手机上接近 300ms —— 这是首次打开「点都点不了」的主要来源之一。
    */
-  function verifyItems(list) {
-    var hit = 0, total = 0, skipped = 0, baseSum = 0;
-    var redSeen = 0, validSeen = 0;   // 历史里红侧出现次数 / 有效期数，用于滚动先验
-    for (var t = 0; t < list.length; t++) {
+  function newAcc() {
+    return { hit: 0, total: 0, skipped: 0, baseSum: 0, redSeen: 0, validSeen: 0 };
+  }
+
+  function verifyAcc(list, from, acc) {
+    acc = acc || newAcc();
+    for (var t = from; t < list.length; t++) {
       var cur = list[t];
       if (t >= VERIFY_MIN_HISTORY && cur.result !== 'tie') {
         var pf = forecastItems(list.slice(0, t));
         if (pf && pf.samples > 0) {
           var pick = (pf.dist.redBig + pf.dist.ultimate6) >= pf.dist.blueBig ? 'red' : 'blue';
           var actual = cur.result === 'blueBig' ? 'blue' : 'red';
-          var redRate = validSeen > 0 ? redSeen / validSeen : 0.5;
-          total++;
-          if (pick === actual) hit++;
+          var redRate = acc.validSeen > 0 ? acc.redSeen / acc.validSeen : 0.5;
+          acc.total++;
+          if (pick === actual) acc.hit++;
           // 倾向红侧时基线是 P(红)，倾向蓝侧时基线是 P(蓝)
-          baseSum += pick === 'red' ? redRate : (1 - redRate);
+          acc.baseSum += pick === 'red' ? redRate : (1 - redRate);
         } else {
-          skipped++;
+          acc.skipped++;
         }
       }
       if (cur.result !== 'tie') {
-        validSeen++;
-        if (cur.result !== 'blueBig') redSeen++;
+        acc.validSeen++;
+        if (cur.result !== 'blueBig') acc.redSeen++;
       }
     }
+    return acc;
+  }
+
+  /** 由累加器算出对外的检验结论 */
+  function accToResult(acc) {
+    var hit = acc.hit, total = acc.total, baseSum = acc.baseSum, skipped = acc.skipped;
     if (!total) {
       return {
         samples: 0, hit: 0, rate: 0, baseRate: 0, edge: 0, p: 1, passed: false,
@@ -370,18 +384,75 @@
     };
   }
 
+  /* ---------- 验证结果的持久断点 ----------
+   * verifyAcc 的累加器只增不改，可以整体存进 localStorage：下次只算断点之后的新增期。
+   * 断点用「期数 + 末期时间」校验，历史被清空/换机/导入旧数据时自动失效重建。
+   */
+  var VERIFY_SNAP_KEY = 'datamonitor.verifySnap.v1';
+  var VERIFY_VER = 1;    // 验证口径变更时改这个版本号，旧断点自动作废
+
+  function snapLoad() {
+    try {
+      var raw = global.localStorage && global.localStorage.getItem(VERIFY_SNAP_KEY);
+      if (!raw) return null;
+      var s = JSON.parse(raw);
+      if (!s || s.ver !== VERIFY_VER || !s.acc || typeof s.count !== 'number') return null;
+      var a = s.acc;
+      if (typeof a.hit !== 'number' || typeof a.total !== 'number' ||
+          typeof a.baseSum !== 'number' || typeof a.validSeen !== 'number' ||
+          typeof a.redSeen !== 'number' || typeof a.skipped !== 'number') return null;
+      return s;
+    } catch (e) { return null; }
+  }
+
+  function snapSave(acc, count, throughTime) {
+    try {
+      if (!global.localStorage) return;
+      global.localStorage.setItem(VERIFY_SNAP_KEY, JSON.stringify({
+        ver: VERIFY_VER, acc: acc, count: count, throughTime: throughTime, at: Date.now()
+      }));
+    } catch (e) { /* 配额满就退回全量重算，不影响结论 */ }
+  }
+
   /**
-   * 带缓存的验证入口：序列长度或末尾两期时间变化时才重算。
-   * 一次完整回放是 O(n²) 级（1200 期约百万次比较），手机上不宜每帧跑，
-   * 故按「数据指纹」缓存，同一天的数据只算一次。
+   * 带缓存的验证入口：内存缓存按数据指纹；指纹不匹配时依次尝试
+   *   ① 构建期预置断点（window.PATTERN_VERIFY_BASELINE，首装就有，无需冷算）
+   *   ② 上次运行存下的 localStorage 断点
+   *   ③ 都没有才做一次全量回放
+   * 断点都带「期数 + 末期时间」校验，历史被清空/换机/导入旧数据时自动失效。
    */
   var cache = { key: '', result: null };
+
+  /** 从候选断点里挑一个与当前数据对齐的，返回 {acc, from} 或 null */
+  function pickSnap(list) {
+    var cands = [global.PATTERN_VERIFY_BASELINE, snapLoad()];
+    for (var i = 0; i < cands.length; i++) {
+      var s = cands[i];
+      if (!s || typeof s.count !== 'number') continue;
+      if (s.ver != null && s.ver !== VERIFY_VER) continue;
+      if (!s.acc) continue;
+      // count 必须落在当前数据范围内，且该位置的时间戳与断点一致
+      if (s.count < VERIFY_MIN_HISTORY || s.count > list.length) continue;
+      if ((list[s.count - 1] || {}).time !== s.throughTime) continue;
+      return { acc: s.acc, from: s.count };
+    }
+    return null;
+  }
+
   function verify(records) {
     var list = items(records);
     var n = list.length;
-    var key = n + '|' + (n ? list[n - 1].time : 0) + '|' + (n > 1 ? list[n - 2].time : 0);
+    var lastTime = n ? list[n - 1].time : 0;
+    var key = n + '|' + lastTime + '|' + (n > 1 ? list[n - 2].time : 0);
     if (cache.key === key && cache.result) return cache.result;
-    var res = verifyItems(list);
+
+    var picked = n > VERIFY_MIN_HISTORY ? pickSnap(list) : null;
+    var acc = picked ? picked.acc : null;
+    var from = picked ? picked.from : 0;
+    acc = verifyAcc(list, from, acc);
+    var res = accToResult(acc);
+    // 断点推进到最新一期，下次（以及下次冷启动）直接接着算
+    if (n > VERIFY_MIN_HISTORY) snapSave(acc, n, lastTime);
     cache.key = key;
     cache.result = res;
     return res;

@@ -171,8 +171,50 @@
   }
 
   // 5) 轻量 LSTM：输入 one-hot(2) → 隐层 4 → softmax(2)
+  /* 缓存按序列尾部指纹：训练只吃最后 80 期，结论与历史总长无关；
+   * 固定种子 → 确定性，可落 localStorage 复用。 */
+  var LSTM_MAX = 8;
+  var LSTM_KEY = 'datamonitor.lstm.ultimate.v1';
+  var lstmMap = null;
+
+  function lstmSeqKey(seq) {
+    var n = seq.length, start = Math.max(0, n - 80), s = '';
+    for (var i = start; i < n; i++) s += seq[i].charAt(0);
+    return n + ':' + s;
+  }
+
+  function lstmCacheGet(ck) {
+    if (!lstmMap) {
+      try {
+        var raw = global.localStorage && global.localStorage.getItem(LSTM_KEY);
+        lstmMap = raw ? JSON.parse(raw) : {};
+      } catch (e) { lstmMap = {}; }
+      if (!lstmMap || typeof lstmMap !== 'object') lstmMap = {};
+    }
+    return lstmMap[ck] || null;
+  }
+
+  function lstmCachePut(ck, res) {
+    if (!lstmMap) lstmMap = {};
+    lstmMap[ck] = res;
+    var ks = Object.keys(lstmMap);
+    while (ks.length > LSTM_MAX) delete lstmMap[ks.shift()];
+    try {
+      if (global.localStorage) global.localStorage.setItem(LSTM_KEY, JSON.stringify(lstmMap));
+    } catch (e) { /* 配额满就只在内存里缓存 */ }
+  }
+
   function lstm(seq) {
     if (seq.length < 12) return out(smooth(zero()), 'LSTM', 0, '样本不足12期');
+    var ck = lstmSeqKey(seq);
+    var hit = lstmCacheGet(ck);
+    if (hit) return hit;
+    var res = lstmTrain(seq);
+    lstmCachePut(ck, res);
+    return res;
+  }
+
+  function lstmTrain(seq) {
     var H = 4, D = 2, G = 4, seed = 20261216;
     function rnd() { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x7fffffff * 2 - 1; }
     function mat(r, c) { var a = new Float64Array(r * c); for (var i = 0; i < a.length; i++) a[i] = rnd() * 0.4; return a; }
@@ -317,7 +359,32 @@
     return null;
   }
 
+  /* 结果缓存：数据没变、关注模式状态没变时结论必然相同，直接复用。
+   * 内部含 LSTM 训练与多次全量扫描，冷启动单次约 7ms，渲染流程会多次触发。 */
+  var fcCache = { key: '', result: null };
+
+  function fingerprint(records, opts) {
+    var recs = records || [];
+    var n = recs.length;
+    var a = n ? recs[n - 1] : {}, b = n > 1 ? recs[n - 2] : {};
+    var rules = ((opts && opts.customRules) || []).join(',');
+    var boost = (opts && opts.boostLeft) || 0;
+    // possibleDigits 是「可能出现的数字」影响 patternEvidence 之外的候选，不参与缓存键；
+    // 关注模式码与剩余加权期数必须进键，否则命中后第二期会拿到旧的加权结果。
+    return n + '|' + (a.time || 0) + '|' + a.red + '_' + a.blue + '|' +
+      (b.time || 0) + '|' + rules + '|' + boost;
+  }
+
   function forecast(records, opts) {
+    var key = fingerprint(records, opts);
+    if (fcCache.key === key && fcCache.result) return fcCache.result;
+    var res = forecastInner(records, opts);
+    fcCache.key = key;
+    fcCache.result = res;
+    return res;
+  }
+
+  function forecastInner(records, opts) {
     var seq = seqOf(records);
     var pe = patternEvidence(records);
     var list = [ngram(seq), markov(seq), bayes(records), lstm(seq), sliding(seq)];

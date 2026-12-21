@@ -190,4 +190,58 @@ public class GlyphShapeLogicTest {
         GlyphShape.Glyph g = rich(1, 0.20, 0.33, 0.45, 300, 60, 0, 0, 9, 34, 46);
         assertEquals("证据互相矛盾时不得硬判", -1, GlyphShape.ringVerdict69(g));
     }
+
+    /* ---------------- 「蓝 6 被识别成 1」回归 ---------------- */
+
+    /**
+     * 核心回归：被裁掉左侧的圆胖字形（环形残片）不得被判成 1。
+     *
+     * 旧规则只看 aspect ≤ 0.42 且 fill ≥ 0.35 就判 1，6 的环被裁掉一截后正好落进这条规则
+     * （实测 Arial Bold 左裁 40~55% 时 aspect≈0.32~0.40、fill≈0.55，稳定判 1）。
+     * 现在这条无条件兜底已删除，classify 在无环 + 模板无明确结论时必须不给结论。
+     */
+    @Test
+    public void narrowFatFragmentIsNotOne() {
+        // 复刻被裁 6 的实测特征：无环、aspect=0.40、fill=0.55、模板也判不出（matchDigit=-1）
+        GlyphShape.Glyph g = new GlyphShape.Glyph();
+        g.holes = 0;
+        g.fill = 0.55;
+        g.w = 21; g.h = 53;
+        g.matchDigit = -1;
+        g.matchScore = 0f;
+        g.matchMargin = 0f;
+        g.mask = new boolean[g.w * g.h];
+        GlyphShape.classifyForTest(g);
+        assertEquals("窄且实的环形残片不得被判成 1", -1, g.digit);
+    }
+
+    /** 真正的 1 仍应由模板匹配正常判出，不依赖已删除的兜底 */
+    @Test
+    public void realOneStillComesFromTemplate() {
+        GlyphShape.Glyph g = new GlyphShape.Glyph();
+        g.holes = 0;
+        g.fill = 0.45;
+        g.w = 13; g.h = 35;
+        g.matchDigit = 1;
+        g.matchScore = 0.90f;
+        g.matchMargin = 0.30f;   // 模板明确
+        g.mask = new boolean[g.w * g.h];
+        GlyphShape.classifyForTest(g);
+        assertEquals("模板明确是 1 时照常判 1", 1, g.digit);
+    }
+
+    /** 模板很弱（不够 sure）时也不许兜底猜成 1 */
+    @Test
+    public void weakTemplateDoesNotGuessOne() {
+        GlyphShape.Glyph g = new GlyphShape.Glyph();
+        g.holes = 0;
+        g.fill = 0.40;
+        g.w = 15; g.h = 48;
+        g.matchDigit = 1;
+        g.matchScore = 0.50f;    // 低于 0.58 的 sure 门槛
+        g.matchMargin = 0.01f;   // 低于 0.05
+        g.mask = new boolean[g.w * g.h];
+        GlyphShape.classifyForTest(g);
+        assertEquals("模板不够自信时不应给定论", -1, g.digit);
+    }
 }

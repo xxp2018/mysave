@@ -85,10 +85,20 @@
     renderIssueRow(recs.length ? recs[recs.length - 1] : null, recs.length, 'latest');
   }
 
+  /**
+   * 概率卡 + 预测区。拆成两段是为了首屏：
+   *   统计部分（样本数、四类占比、图表）只需几毫秒，必须先出；
+   *   预测部分要跑六算法 + 单双两翼 + 终极6 + 序列模式样本外验证，冷 JIT 下 600ms 以上，
+   *   放在首帧里就会让界面「白屏且点不动」。故 init 时分两段走（见 renderAll）。
+   */
   function renderProbAndPrediction() {
+    renderStatsCards();
+    renderPrediction();
+  }
+
+  /** 第一段：只做统计与概率卡，纯数字运算，毫秒级 */
+  function renderStatsCards() {
     var state = Store.state;
-    // 防御：预测模块缺失时只跳过预测区，绝不让整页渲染连锁失败
-    if (!Predict) { console.warn('predict module missing, skip forecast panel'); return; }
     var range = state.settings.statRange;
     var pool = Stats.sliceRange(state.records, range);
     var st = Stats.computeStats(pool);
@@ -111,6 +121,13 @@
       var card = document.querySelector('.prob-card[data-key="' + k + '"]');
       if (card) { card.classList.remove('flash'); void card.offsetWidth; card.classList.add('flash'); }
     });
+  }
+
+  /** 第二段：结算 + 生成预测 + 渲染三块预测卡（较重） */
+  function renderPrediction() {
+    var state = Store.state;
+    // 防御：预测模块缺失时只跳过预测区，绝不让整页渲染连锁失败
+    if (!Predict) { console.warn('predict module missing, skip forecast panel'); return; }
 
     // 两套预测各自结算/生成，互不干扰；每期数据都会同时喂给它们。
     // 和局（settled==='hold'）是打平：不参与命中统计，预测保持不变，只顺延验证目标。
@@ -125,7 +142,73 @@
       } catch (e) { console.warn('AI forecast failed', e); }
     }
     Store.save();
+    paintPrediction(f, settled, aiF, aiSettled);
+  }
 
+  /** 关注模式签名：与 Predict 内部保持同一口径，用于判断预测缓存是否仍然有效 */
+  function ruleSigJs(rules) { return (rules || []).join(','); }
+
+  /**
+   * 首屏专用：把预测段切成多拍执行，每拍之间让出主线程。
+   * 冷启动时六算法一次要跑 300~600ms（手机 6x 节流），作为单个任务就是一次长阻塞，
+   * 期间点击无响应。拆成 settle / analyze / 单双 / 终极6 / 渲染 五拍后，
+   * 单次阻塞降到 1/5 左右，用户体感从「点了没反应」变成「稍等一下下」。
+   *
+   * 只在首屏走这条路；新数据、导入、切页仍用同步的 renderPrediction，
+   * 那些场景对「立刻出结果」的要求更高，且不在启动关键路径上。
+   */
+  function renderPredictionChunked() {
+    var state = Store.state;
+    if (!Predict) return;
+    // 缓存命中时整条链路是 0ms，没必要分拍，直接同步走完
+    var p = state.prediction;
+    var cached = p && p.pending && p.lastForecast &&
+      p.pending.afterIndex === (state.records || []).length && p.lastForecastRuleSig === ruleSigJs(state.customRules);
+    if (cached) { renderPrediction(); return; }
+
+    var settled = Predict.settle(state);
+    if (settled === 'hold') {
+      // 和局沿用上次结果，本来就不重算，直接同步渲染
+      renderPrediction();
+      return;
+    }
+
+    var result = null, usedCache = false;
+    var steps = [
+      function () {
+        result = Predict.analyzePart(state);
+        // analyzePart 命中缓存时 result 就是上次的完整结果（含 parity / ultimate），
+        // 无需再跑两翼，直接跳到渲染
+        usedCache = !!(result && result.parity && result.ultimate);
+      },
+      function () { if (!usedCache) Predict.parityPart(state, result); },
+      function () {
+        if (!usedCache) { Predict.ultimatePart(state, result); Predict.commitForecast(state, result); }
+      },
+      function () {
+        var aiSettled = false, aiF = null;
+        if (AIPredict && AIPredict.isReady()) {
+          try {
+            aiSettled = AIPredict.settle(state);
+            aiF = (aiSettled === 'hold') ? AIPredict.currentForecast(state) : AIPredict.forecast(state);
+          } catch (e) { console.warn('AI forecast failed', e); }
+        }
+        try { Store.save(); } catch (e) {}
+        paintPrediction(result, settled, aiF, aiSettled);
+      }
+    ];
+    (function next(i) {
+      if (i >= steps.length) return;
+      setTimeout(function () {
+        try { steps[i](); } catch (e) { console.warn('chunked prediction step ' + i + ' failed', e); }
+        next(i + 1);
+      }, 0);
+    })(0);
+  }
+
+  /** 第三段：把已经算好的预测画进 DOM（只做渲染，不做计算） */
+  function paintPrediction(f, settled, aiF, aiSettled) {
+    var state = Store.state;
     var tab = (state.settings.forecastTab === 'ai') ? 'ai' : 'calc';
     // 警告条默认先收起：模型是异步加载的，加载中可能显示过「正在加载…」，
     // 就绪后必须主动隐藏，否则会一直挂在首页（即使设置页 4 个模型都已加载）。
@@ -601,10 +684,23 @@
     box.classList.toggle('custom', !!u.custom);
   }
 
-  function renderAll() {
+  /**
+   * 整页重绘。defer 为 true 时（仅首屏调用）把最重的预测段推到下一帧：
+   * 用户先看到统计与图表、能立刻点导航，预测在几十毫秒后补上。
+   * 其余场景（新数据到达、导入、切页）必须同步出结果，保持原行为。
+   */
+  function renderAll(defer) {
     renderLatest();
-    renderProbAndPrediction();
+    renderStatsCards();
     if (Chart) { try { Chart.draw(Store.state.records); } catch (e) { console.warn('chart draw failed', e); } }
+    if (!defer) { renderPrediction(); return; }
+    // 首屏拆成「先出画面、再出预测」两拍。用 rAF 保证第一帧真的提交之后再算，
+    // 否则计算会把首帧一起拖住，用户看到的还是白屏。
+    requestAnimationFrame(function () {
+      setTimeout(function () {
+        try { renderPredictionChunked(); } catch (e) { console.warn('deferred prediction failed', e); }
+      }, 0);
+    });
   }
 
   function rangeText(r) {
@@ -1805,10 +1901,12 @@
   }
 
   /* ---------------- 关于预测系统 ---------------- */
-  var APP_VERSION = '1.42';
+  var APP_VERSION = '1.44';
   /** 版本更新记录（最新的在最前）。date 用于展示，desc 为该版改动摘要。 */
   var CHANGELOG = [
-    { ver: '1.42', date: '2026-12-21', tag: '当前版本', desc: '修好三处：① 首页「实时趋势」长期使用后整块空白——画布宽度会随记录数线性增长，上千期后单张画布宽到两万像素以上，超出 WebView 的贴图上限时干脆什么都不画，也没有任何提示；现在只画最近 96 列并把像素比封顶，画布尺寸与记录总量无关，截断时在下方注明「仅显示最近 96 列」，更早的仍可在历史明细查看。② 抓帧实拍「蓝 9 被识别成 6」——旧的 6/9 判别只看闭合环的质心高度、单阈值一刀切，环被抗锯齿削细或环底粘连时质心就漂移，真 9 因此被判成 6；改为多证据加权投票（孔洞外接框中心 + 环外上下笔画量 + 顶底横带跨度），任一强证据成立即可定案、证据矛盾时宁可弃权交回 OCR，另加「切到的可能不是这个数字」时自动降权，避免用错对象去翻正确的 OCR。③ 窄屏终极6 卡片的标题行——徽标不再被挤到第二行，320dp 小屏改为标题独占一行、百分数落到下一行，不再出现「…」截断。' },
+    { ver: '1.44', date: '2026-12-21', tag: '当前版本', desc: '修「首次打开点都点不了」。原因是首屏把整套计算都压在同一个任务里同步跑完才交给浏览器绘制：六算法要跑三遍（主预测 / 单双蓝侧 / 单双红侧），每遍都带一次 LSTM 训练，再加上序列模式的样本外逐期回放——那是一段 O(n²) 的嵌套扫描，1200 期冷算在手机上要 600ms 以上，期间界面白屏、点击完全无响应。四处改动：① 首屏拆拍——先画出统计与图表（毫秒级），预测段分成结算 / 主分析 / 单双 / 终极6 / 渲染五拍，每拍之间让出主线程，单次阻塞从 961ms 降到 190ms 左右；② 预测结果复用——数据没变、关注模式没变时直接返回上次结果，不再每次打开都重算（顺带修好「关注模式命中后加权两期」实际只生效一期的问题：以前每次重绘都递减一次）；③ 序列模式验证断点预置进安装包，首装不再跑那次 O(n²) 全量回放，日常只补新增期；④ LSTM 结果按序列尾部指纹缓存并持久化，红蓝两侧、三个模块各自留一格，不会互相踢掉。规律页也改为进入时才渲染（它首屏本来就不可见）。' },
+    { ver: '1.43', date: '2026-12-21', desc: '两处修复：① 抓帧实拍「蓝 6 被识别成 1」——旧的兜底规则只要「字形窄且实」（宽高比 ≤ 0.42、fill ≥ 0.35）就判 1，完全不看形状。6 的环被左侧裁掉一截后（选区偏右、或与上一个数字粘连被切走一块），环不再闭合、宽高比从 0.64 掉到 0.32~0.40，正好落进这条规则；用真实字体实测，Arial Bold 左裁 40~55% 时稳定判成 1。试过加形状守卫，但被裁的 0/8/3/2 与真 1 在各项统计量上严重重叠，任何阈值都会误伤，故直接删掉这条没有可靠判据的硬猜——真 1 由 OCR 与模板匹配正常识别，与原 6/9 裁决同一个原则：证据不足时宁可这一帧不写，也不写错。② 「实测命中率」不随记录更新——增量回放有一段 120 期的截断（注释写着「超出改为分段」但分段从没实现），新增超过 120 期后每一期都被静默丢弃，命中率就此冻结（实测库内 1501 期时明细仍停在 1102 期）。改为把已回放部分持久化成快照、下次只补新增期，代价与新增期数成正比、与历史总长无关，既覆盖到最新一期，又不会每次打开都全量重算。' },
+    { ver: '1.42', date: '2026-12-21', desc: '修好三处：① 首页「实时趋势」长期使用后整块空白——画布宽度会随记录数线性增长，上千期后单张画布宽到两万像素以上，超出 WebView 的贴图上限时干脆什么都不画，也没有任何提示；现在只画最近 96 列并把像素比封顶，画布尺寸与记录总量无关，截断时在下方注明「仅显示最近 96 列」，更早的仍可在历史明细查看。② 抓帧实拍「蓝 9 被识别成 6」——旧的 6/9 判别只看闭合环的质心高度、单阈值一刀切，环被抗锯齿削细或环底粘连时质心就漂移，真 9 因此被判成 6；改为多证据加权投票（孔洞外接框中心 + 环外上下笔画量 + 顶底横带跨度），任一强证据成立即可定案、证据矛盾时宁可弃权交回 OCR，另加「切到的可能不是这个数字」时自动降权，避免用错对象去翻正确的 OCR。③ 窄屏终极6 卡片的标题行——徽标不再被挤到第二行，320dp 小屏改为标题独占一行、百分数落到下一行，不再出现「…」截断。' },
     { ver: '1.41', date: '2026-12-21', desc: '实时悬浮窗新增最新一期比分：白色小字那一行在原概率右侧显示「6:9」，左边数字是蓝、右边数字是红，各自上色。同时专门加固了悬浮窗的存活能力——只开悬浮窗不采集时也挂一个最低优先级常驻通知，让进程获得前台优先级，不再被系统当成普通后台页随手回收（表现为悬浮窗突然消失或闪退）；采集途中被回收后服务会自动重建并恢复上次的选区参数；后台运行时不回传预览大图（每帧两张 base64 JPEG 是内存压力的主要来源），从源头上降低被 OOM 杀掉的概率。桌面小组件同步显示比分。' },
     { ver: '1.40', date: '2026-12-21', desc: '「未验证」徽标的完整说明改为点一下就能看到：手机上原本把鼠标悬停才出现的解释文字改成点击徽标弹出气泡（再点一次或点空白处收起），不再只有「未验证」三个字。同时修好标题行的折行——窄屏上徽标保持单行，右侧「实测 X% · 基线 50.0% · N 期」整体换到第二行，不再把徽标拆成两截。' },
     { ver: '1.39', date: '2026-12-21', desc: '统一「基线 + 实测命中率」口径：首页标题右侧的「规律强度」（算法分布集中度的合成值，跟命中率无关）改为显示样本外实测命中率与 50% 随机基线；终极6 / 单双 / 大小三块卡上方新增统一口径声明，说明三块共用同一组算法、这套算法在 N 期回放里命中多少、是否真的跑赢瞎猜；所有「六算法」「六算法+规律」「XGBoost」徽标统一标注「未验证」。准确率卡两条进度条补上 50% 刻度线，避免把 50.8% 看成明显领先。' },
@@ -2484,11 +2582,14 @@
     Store.applyTheme();
     Chart.init();
     bindEvents();
-    renderAll();
+    // 首屏只做「看得见 + 点得动」的部分；最重的预测段推到下一帧（见 renderAll 注释）
+    renderAll(true);
     renderHistory();
     renderRules();
     renderMining();
-    renderPatterns();
+    // 规律页首屏并不可见（默认在首页），而 renderPatterns 会触发一次序列模式的
+    // 样本外回放（冷算 300ms 以上）。它随 switchView('rules') 会重新渲染，
+    // 因此首屏不跑，等用户真的点进规律页再算。
     renderSettings();
     renderAbout();
     renderChangelog();
@@ -2517,7 +2618,10 @@
             AIPredict.forecast(Store.state);
             Store.save();
           } catch (e) { console.warn('AI forecast after init failed', e); }
-          renderProbAndPrediction();
+          // 只补算 AI 那一路并重绘预测区。原先调 renderProbAndPrediction()，
+          // 会把六算法整条链路连同样本外验证一起重跑一遍（首屏多花 300ms 以上），
+          // 而这里真正需要的只是「AI 结果就绪了，把卡片换成 AI 的」。
+          renderPrediction();
         }
         if (!ok) renderAINotice();
         Store.log(ok ? 'AI(XGBoost) 模型加载完成' : ('AI 模型加载失败：' + AIPredict.lastError()));

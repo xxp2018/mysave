@@ -18,7 +18,6 @@
   'use strict';
 
   var MIN_HISTORY = 100;    // 首折最少历史期数
-  var INCREMENTAL_CAP = 120; // 增量回放最多补这么多次 analyze，超出改为分段
 
   function normSf(z) {
     var x = Math.abs(z), t = 1 / (1 + 0.2316419 * x);
@@ -95,6 +94,38 @@
              redSide: redSide || 0, validSide: validSide || 0 };
   }
 
+  /* ---------- 持久基线折入：让「每期都变」变成 O(新增期数) ----------
+   * 回放每期要跑一次 Predict.analyze。1200 期约 1200 次，单次全量在手机上要十几秒。
+   * 旧代码为此加了 INCREMENTAL_CAP=120 的截断，把超出的期数直接丢掉（命中率从此冻结），
+   * 这是「命中率不随记录变」的真正原因；但直接改成全量重放又会让每次打开都卡十几秒。
+   *
+   * 做法：把「已经回放过的部分」的累加结果持久化到 localStorage，
+   * 下次只回放「之后新增的那几期」，代价与新增期数成正比、与历史总长无关。
+   * 用「期数 + 末期时间戳」做校验，历史被清空/换机/导入旧数据时自动失效重建。
+   */
+  var SNAP_KEY = 'datamonitor.laneSnap.v1';
+  var SNAP_SAVE_EVERY = 20;  // 每攒够这么多新期落一次盘，避免每期都写 localStorage
+                             // （攒 20 期才落盘 = 单次 compute 最多回放 19 期，约 0.5s 上限）
+
+  function snapLoad() {
+    try {
+      var raw = global.localStorage && global.localStorage.getItem(SNAP_KEY);
+      if (!raw) return null;
+      var s = JSON.parse(raw);
+      if (!s || !s.acc || !s.throughTime || typeof s.throughCount !== 'number') return null;
+      return s;
+    } catch (e) { return null; }
+  }
+
+  function snapSave(acc, throughTime, throughCount) {
+    try {
+      if (!global.localStorage) return;
+      global.localStorage.setItem(SNAP_KEY, JSON.stringify({
+        acc: acc, throughTime: throughTime, throughCount: throughCount, at: Date.now()
+      }));
+    } catch (e) { /* 配额满就算了，下次全量重放 */ }
+  }
+
   // 结果缓存：数据指纹变化才重算
   var cache = { key: '', result: null };
 
@@ -103,6 +134,14 @@
     if (!n) return '0';
     var a = records[n - 1] || {}, b = records[n - 2] || {};
     return n + '|' + (a.time || 0) + '|' + (a.red) + '_' + (a.blue) + '|' + (b.time || 0);
+  }
+
+  /** 在 recs 里定位预置末期之后的位置（按 time 对齐，防止期号跳变） */
+  function findStart(recs, throughTime, fallbackCount) {
+    for (var i = recs.length - 1; i >= 0; i--) {
+      if ((recs[i].time || 0) === throughTime) return i + 1;
+    }
+    return fallbackCount;
   }
 
   /**
@@ -130,25 +169,34 @@
       acc.prior = { hit: 0, n: 0, unavailable: true };
 
       // 找到预置末期在数组里的位置（按 time 对齐，防止期号跳变）
-      var start = -1;
-      for (var i = recs.length - 1; i >= 0; i--) {
-        if ((recs[i].time || 0) === base.throughTime) { start = i + 1; break; }
-      }
-      if (start < 0) start = base.records; // 找不到就按条数对齐
+      var baseStart = findStart(recs, base.throughTime, base.records);
+      var baseFrom = Math.max(baseStart, MIN_HISTORY);
       mode = 'baseline+incremental';
-      if (start < recs.length) {
-        var to = Math.min(recs.length, start + INCREMENTAL_CAP);
-        replay(recs, Math.max(start, MIN_HISTORY), to, acc);
-        replayN = Math.max(0, to - Math.max(start, MIN_HISTORY));
+      // 增量必须覆盖到最新一期（旧版在这里截断到 120 期，超出就丢掉，命中率因此冻结）。
+      // 从持久快照接着算：只回放快照末期之后的新增期，代价 O(新增)，与历史总长无关。
+      var snap = snapLoad();
+      var resumeFrom = baseFrom;   // 默认从预置末期开始
+      if (snap && snap.throughCount >= baseFrom && snap.throughCount <= recs.length) {
+        var ok = (recs[snap.throughCount - 1] || {}).time === snap.throughTime;
+        if (ok) {
+          // 快照可用：用它替换掉预置基线，避免重复累加
+          acc = JSON.parse(JSON.stringify(snap.acc));
+          resumeFrom = snap.throughCount;
+          mode = 'snapshot+incremental';
+        }
       }
-      acc.redSide = base.redSide;
-      acc.validSide = base.validSide;
-      // 增量期同步补先验计数（和局同样不计入，口径与 replay 一致）
-      for (var j = start; j < recs.length && j < start + INCREMENTAL_CAP; j++) {
-        if (recs[j].result === 'tie') continue;
-        acc.validSide++;
-        if (recs[j].result === 'redBig' || recs[j].result === 'ultimate6') acc.redSide++;
+      if (resumeFrom < recs.length) {
+        // 一次性把新增期全部算完（旧版在这里截断到 120 期，超出直接丢，命中率因此冻结）。
+        // 代价与「新增期数」成正比、与历史总长无关：日常每期只新增 1 期，
+        // 攒到 SNAP_SAVE_EVERY 期才落一次盘，所以单次最多回放 SNAP_SAVE_EVERY 期。
+        replay(recs, resumeFrom, recs.length, acc);
+        replayN = recs.length - resumeFrom;
+        var lastT = (recs[recs.length - 1] || {}).time || 0;
+        if (replayN >= SNAP_SAVE_EVERY || snap == null) {
+          snapSave(acc, lastT, recs.length);
+        }
       }
+      // 先验计数（红/蓝占比）由 replay 内部同步维护，这里不再重复累加
     } else {
       // 没有预置或数据对不上：现算最后 N 期
       mode = 'live';

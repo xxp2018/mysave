@@ -1,11 +1,12 @@
 /* ============ sw.js — Service Worker（离线缓存） ============ */
-var CACHE = 'datamonitor-v1.42';
+var CACHE = 'datamonitor-v1.44';
 var ASSETS = [
   './',
   './index.html',
   './css/style.css',
   './js/store.js',
   './js/stats.js',
+  './js/pattern-verify-baseline.js',
   './js/patterns.js',
   './js/parity.js',
   './js/ultimate.js',
