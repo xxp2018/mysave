@@ -119,6 +119,19 @@ window.Store = (function () {
     write('alertLogs', list.slice(0, 400));
   }
 
+  /* ---------- 相对低位判定参数（v1.8.9） ----------
+     只存用户改过的字段，缺省由 LowZone.cfg() 补默认值，升级加新参数时不必迁移数据。 */
+  function getLowZoneCfg() {
+    var c = read('lowZoneCfg', null);
+    return (c && typeof c === 'object') ? c : {};
+  }
+  function setLowZoneCfg(patch) {
+    return write('lowZoneCfg', Object.assign(getLowZoneCfg(), patch || {}));
+  }
+  function resetLowZoneCfg() {
+    return write('lowZoneCfg', {});
+  }
+
   /* ---------- 策略广场配置 / 信号订阅 / 信号历史 ---------- */
   var DEFAULT_STRATEGY_CFG = {
     enabled: { maMacd: true, maKdj: true, maRsi: true, volPrice: true, boll: true, resonance: true, multiPeriod: true, weighted: true },
@@ -264,6 +277,7 @@ window.Store = (function () {
     getSettings: getSettings, setSettings: setSettings,
     getSnapshots: getSnapshots, getDay: getDay, saveQuotes: saveQuotes,
     getStrategyCfg: getStrategyCfg, setStrategyCfg: setStrategyCfg,
+    getLowZoneCfg: getLowZoneCfg, setLowZoneCfg: setLowZoneCfg, resetLowZoneCfg: resetLowZoneCfg,
     getSignalSubs: getSignalSubs, setSignalSubs: setSignalSubs,
     getSignalLogs: getSignalLogs, addSignalLog: addSignalLog,
     getLastSignals: getLastSignals, setLastSignals: setLastSignals,

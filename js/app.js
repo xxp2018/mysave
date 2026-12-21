@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var APP_VERSION = '1.8.8';
+  var APP_VERSION = '1.10.1';
   /* 更新清单（火山引擎 TOS softprogram/mysoft/version.json）：{version, versionCode, date, url, notes, force}
      更新包 url 指向 TOS 上直接存放的 APK 文件内容（对象名不带 .apk 后缀，如 mysoft/stockpan-update.bin），
      原生层下载后直接保存为 .apk 并调起系统安装 */
@@ -38,6 +38,8 @@
     updateListener: null,
     klineView: { count: 20, offset: 0, sub: 'vol', cross: null, boll: false, period: 'day' },
     klineFull: false,
+    klineFullPrevCount: null,
+    klineFullRedraw: null,
     klineCleanup: null,
     klineEventCache: null,
     weekCache: {},
@@ -67,6 +69,8 @@
     aiBusy: false,
     aiError: '',
     aiToken: 0,
+    aiRank: null,        /* 自选股相对强弱排序状态：{busy, res, err} */
+    aiRankToken: 0,
     detailAiToken: 0,
     detailLlmToken: 0,
     llmState: null,      /* 详情页 AI 综合预测卡片状态：{secid, tab, phase, key, ...} */
@@ -75,9 +79,13 @@
     docOverlayOpen: false,
     docFont: 16,
     sigCheckBusy: false,
+    lzCheckBusy: false,
     btStart: '',
     btEnd: '',
     btFee: 0.03,
+    /* v1.8.9 相对低位：判定结果按 secid 缓存，图上标注按 rows 引用缓存（重载K线自动失效） */
+    lowZoneResult: {},
+    lzMarkCache: null,
     btSlip: 0.02
   };
 
@@ -164,6 +172,51 @@
     } catch (e) {}
   }
 
+  /* ---------- 全屏 K 线：横屏 ----------
+     APK 内用原生插件真旋转（configChanges 已含 orientation，不重建 Activity，页面状态不丢）；
+     浏览器/PWA 用 Screen Orientation API（需全屏才生效）；都不支持时退化 CSS 全屏铺满，
+     只把画布撑到屏幕尺寸，不改方向，用户自己转手机也能看。 */
+  var _orientPlugin = null;
+  function orientNative() {
+    if (!capBridge()) return null;
+    if (!_orientPlugin) {
+      var proxy = {};
+      ['lockLandscape', 'unlock'].forEach(function (m) {
+        proxy[m] = function () { return window.Capacitor.nativePromise('ScreenOrientation', m, {}); };
+      });
+      _orientPlugin = proxy;
+    }
+    return _orientPlugin;
+  }
+  function isPortrait() {
+    try { return window.innerHeight >= window.innerWidth; } catch (e) { return true; }
+  }
+  /* 进入横屏：先试原生，再试浏览器全屏+方向锁，都失败就保持竖屏但铺满 */
+  function enterFullLandscape() {
+    var op = orientNative();
+    if (op) { op.lockLandscape().catch(function () {}); return Promise.resolve('native'); }
+    var el = document.documentElement;
+    var so = window.screen && screen.orientation;
+    var enter = (el.requestFullscreen && !document.fullscreenElement)
+      ? el.requestFullscreen().catch(function () { return null; })
+      : Promise.resolve(null);
+    return enter.then(function () {
+      if (so && so.lock) return so.lock('landscape').then(function () { return 'web'; }).catch(function () { return 'css'; });
+      return 'css';
+    }).catch(function () { return 'css'; });
+  }
+  function exitFullLandscape() {
+    var op = orientNative();
+    if (op) { op.unlock().catch(function () {}); return; }
+    try {
+      var so = window.screen && screen.orientation;
+      if (so && so.unlock) so.unlock();
+    } catch (e) {}
+    try {
+      if (document.fullscreenElement && document.exitFullscreen) document.exitFullscreen().catch(function () {});
+    } catch (e) {}
+  }
+
   /* ---------- 通用弹窗 ---------- */
   var _vvHandler = null;
   /* 软键盘弹出时 visualViewport 会变小，把遮罩收缩到键盘上方的可视区域，
@@ -184,13 +237,14 @@
   function openModal(html, onClose, opts) {
     closeModal();
     var root = $('#modalRoot');
-    /* 检查更新等无输入框弹窗走屏幕居中；其余弹窗仍顶部对齐以避让软键盘 */
-    var bdCls = 'modal-backdrop' + (opts && opts.centered ? ' modal-center' : '');
+    /* 检查更新等无输入框弹窗走屏幕居中；K线横屏全屏走铺满；其余弹窗仍顶部对齐以避让软键盘 */
+    var bdCls = 'modal-backdrop' + (opts && opts.centered ? ' modal-center' : '') + (opts && opts.full ? ' modal-fs' : '');
     root.innerHTML = '<div class="' + bdCls + '"><div class="modal" role="dialog" aria-modal="true">' + html + '</div></div>';
     S.modalCleanup = [];
     if (typeof onClose === 'function') S.modalCleanup.push(onClose);
     $('.modal-backdrop', root).addEventListener('click', function (e) {
-      if (e.target === $('.modal-backdrop', root)) closeModal();
+      /* 铺满模式下点空白不关闭：横屏看 K 线时容易误触，必须点关闭按钮或按返回 */
+      if (e.target === $('.modal-backdrop', root) && !(opts && opts.full)) closeModal();
     });
     /* 键盘/视口变化：动态贴合可视区域；输入框聚焦时滚动到可见处 */
     applyModalViewport();
@@ -387,7 +441,7 @@
         key: key, title: title, body: body,
         log: logObj ? JSON.stringify(logObj) : '{}',
         secid: (log && log.secid) ? log.secid : '',
-        tab: (log && (log.type === 'sig' || log.type === 'long' || log.type === 'short')) ? 'kline' : 'trend'
+        tab: (log && (log.type === 'sig' || log.type === 'long' || log.type === 'short' || log.type === 'lz')) ? 'kline' : 'trend'
       }).catch(function () {});
       return;
     }
@@ -532,6 +586,62 @@
     }).catch(function () { S.sigCheckBusy = false; });
   }
 
+  /* 低位信号提醒（v1.8.9）：只对勾选了「低位信号」条件的自选股检查。
+     判定用日K收盘数据，盘中不出提醒；风控否决的股票不会触发。
+     同一只股票同一个结论等级每自然日只提醒一次，避免反复打扰。 */
+  function checkLowZoneAlerts() {
+    if (!window.LowZone || !LowZone.evaluate) return;
+    var alerts = Store.getAlerts().filter(function (a) {
+      return a.enabled !== false && a.secid && !!a.lzLevel;
+    });
+    if (!alerts.length) return;
+    if (S.lzCheckBusy) return;
+    S.lzCheckBusy = true;
+    var bySecid = {};
+    alerts.forEach(function (a) { bySecid[a.secid] = true; });
+    /* 盘中不推：只跳过「最后一根是今天、且今天还没收盘」的股票，用昨收数据算出的结论照常可用 */
+    var todayStr = Store.dateStr();
+    var live = marketState().cls === 'live';
+    Promise.all(Object.keys(bySecid).map(function (sid) {
+      return ensureKline(sid).then(function (rows) {
+        if (!rows || rows.length < 120) return null;
+        var lastDate = String(rows[rows.length - 1].date || '');
+        if (live && lastDate === todayStr) return null;
+        var res = null;
+        try { res = LowZone.evaluate(rows, {}); } catch (e) { return null; }
+        return res ? { secid: sid, res: res } : null;
+      }).catch(function () { return null; });
+    })).then(function (list) {
+      var map = {};
+      list.forEach(function (x) { if (x) map[x.secid] = x.res; });
+      var today = Store.dateStr();
+      var rank = { none: 0, watch: 1, candidate: 2, confirm: 3 };
+      alerts.forEach(function (a) {
+        var res = map[a.secid];
+        if (!res || res.veto && res.veto.vetoed) return;
+        var st = res.state || 'none';
+        var need = a.lzLevel === 'confirm' ? 3 : 2;
+        if ((rank[st] || 0) < need) return;
+        var trig = a.triggered || {};
+        /* 同日同等级只推一次；等级升级（候选→确认）允许再推一次 */
+        var lastRank = typeof trig.lzRank === 'number' ? trig.lzRank : 0;
+        if (trig.lzDate === today && lastRank >= (rank[st] || 0)) return;
+        trig.lzDate = today; trig.lzRank = rank[st] || 0;
+        Store.updateAlert(a.id, { triggered: trig });
+        var low = res.low || {};
+        var lvl = st === 'confirm' ? '条件成立' : '候选';
+        var name = a.name || '', code = a.code || '';
+        notify('低位信号提醒 · ' + lvl, name + ' ' + code + '：' + (res.reason || '') +
+          '（低位分 ' + (low.score == null ? '--' : low.score) + '）' +
+          '。仅为技术指标统计结果，不预测最低价、不构成投资建议。', {
+          secid: a.secid, code: code, name: name, type: 'lz',
+          target: low.score, text: '相对低位信号达到' + lvl
+        });
+      });
+      S.lzCheckBusy = false;
+    }).catch(function () { S.lzCheckBusy = false; });
+  }
+
   function refreshAll(manual) {
     if (S.refreshing) return Promise.resolve();
     S.refreshing = true;
@@ -554,6 +664,7 @@
       checkAbnormal(quotes);
       checkPriceAlerts(quotes);
       checkAlertSignals();
+      checkLowZoneAlerts();
       quotes.forEach(function (q) { S.quotes[q.secid] = q; });
       Store.saveQuotes(quotes);
       S.lastUpdate = Date.now();
@@ -996,6 +1107,54 @@
       });
     }
 
+    /* 相对低位信号标记（v1.8.9）：◇ 观察 / ◆ 候选 / ▲ 条件成立 / ▼ 否决。
+       用独立图标 + 画在 K 线外侧，不抢占上面金叉死叉的优先级，两套标记可同时出现。 */
+    var lzMarks = opts.lowZone || null;
+    if (!lzMarks && window.LowZone && window.LowZone.markers) {
+      var lzCache = S.lzMarkCache;
+      if (!lzCache || lzCache.rows !== rows) {
+        try { lzCache = { rows: rows, marks: LowZone.markers(rows) }; } catch (e) { lzCache = { rows: rows, marks: [] }; }
+        S.lzMarkCache = lzCache;
+      }
+      lzMarks = lzCache.marks;
+    }
+    if (lzMarks && lzMarks.length) {
+      ctx.save();
+      ctx.font = '9px -apple-system, BlinkMacSystemFont, sans-serif';
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      lzMarks.forEach(function (mk) {
+        var rel = mk.i - start;
+        if (rel < 0 || rel >= n) return;
+        var d = data[rel];
+        var cx = padL + step * (rel + 0.5);
+        var isUp = mk.state === 'confirm';
+        var isVeto = mk.state === 'veto';
+        var col = isVeto ? DOWN : (isUp ? UP : (mk.state === 'candidate' ? '#2563eb' : '#b45309'));
+        /* 放在 K 线外侧更远处，避免和上方金叉标记重叠 */
+        var y = isUp ? yP(d.low) + 22 : (isVeto ? yP(d.high) - 22 : yP(d.low) + 22);
+        ctx.fillStyle = col;
+        ctx.strokeStyle = col;
+        ctx.lineWidth = 1.2;
+        if (mk.state === 'watch' || mk.state === 'candidate') {
+          /* 空心菱形 */
+          ctx.beginPath();
+          ctx.moveTo(cx, y - 5); ctx.lineTo(cx + 4, y); ctx.lineTo(cx, y + 5); ctx.lineTo(cx - 4, y);
+          ctx.closePath(); ctx.stroke();
+        } else if (isUp) {
+          /* 实心三角向上 */
+          ctx.beginPath();
+          ctx.moveTo(cx, y - 5); ctx.lineTo(cx - 4, y + 3); ctx.lineTo(cx + 4, y + 3);
+          ctx.closePath(); ctx.fill();
+        } else {
+          /* 实心三角向下（否决） */
+          ctx.beginPath();
+          ctx.moveTo(cx, y + 5); ctx.lineTo(cx - 4, y - 3); ctx.lineTo(cx + 4, y - 3);
+          ctx.closePath(); ctx.fill();
+        }
+      });
+      ctx.restore();
+    }
+
     /* 副图 */
     ctx.save();
     ctx.strokeStyle = GRID; ctx.lineWidth = 1;
@@ -1244,7 +1403,14 @@
     destroyCharts();
     cleanupKlineInteractions();
     S.detailOpen = false;
-    S.klineFull = false;
+    /* 详情页被强制关闭时，若横屏全屏还开着，必须先恢复屏幕方向，否则会卡在横屏 */
+    if (S.klineFull) {
+      S.klineFull = false;
+      S.klineFullRedraw = null;
+      exitFullLandscape();
+      closeModal();
+    }
+    if (S.klineFullPrevCount != null) { S.klineView.count = S.klineFullPrevCount; S.klineFullPrevCount = null; }
     S.detailAiToken++;
     S.detailLlmToken++;
     S.llmState = null;
@@ -1347,14 +1513,15 @@
         '<div class="chart-card">' +
         '<div class="chart-title">' + periodName(period) + ' · 蜡烛图 <button class="inline-expand" data-action="kline-full" data-secid="' + esc(secid) + '" title="全屏放大">⛶ 全屏放大</button></div>' +
         '<div class="chart-note">可切换 分时 / 日K / 周K / 60分 周期；红涨绿跌；主图叠加 MA5/10/20 与 BOLL 布林带，副图支持成交量 / MACD / KDJ / RSI / OBV，图上标注金叉、死叉、突破、背离信号点</div>' +
-        '<div class="kline-legend"><span><i class="lg-up"></i>上涨</span><span><i class="lg-down"></i>下跌</span><span><i class="lg-ma5"></i>MA5</span><span><i class="lg-ma10"></i>MA10</span><span><i class="lg-ma20"></i>MA20</span><span class="lg-sig">▲▼ 金叉/死叉/突破/背离</span></div>' +
+        '<div class="kline-legend"><span><i class="lg-up"></i>上涨</span><span><i class="lg-down"></i>下跌</span><span><i class="lg-ma5"></i>MA5</span><span><i class="lg-ma10"></i>MA10</span><span><i class="lg-ma20"></i>MA20</span><span class="lg-sig">▲▼ 金叉/死叉/突破/背离</span><span class="lg-lz">◇观察 ◆候选 ▲条件成立 ▼否决</span></div>' +
         klineToolbarHtml(S.klineView, rows.length, false) +
         '<div class="chart-box kline-box"><canvas id="klineCanvas"></canvas></div>' +
         '<div class="chart-foot">可缩放/平移查看 · 历史数据复盘 · 红涨绿跌 · 仅供学习参考</div></div>' +
-        '<div id="detailLlmCard"></div>' + sigHtml + '<div id="detailAiCard"></div>' + detailFoot(secid);
+        '<div id="detailLlmCard"></div>' + sigHtml + '<div id="detailLowZone"></div>' + '<div id="detailAiCard"></div>' + detailFoot(secid);
       /* 首次绘制 */
       redrawDetailKline(rows);
       initDetailLlm(secid, period, daily, q, all);
+      initDetailLowZone(secid, period, daily);
       loadDetailAI(secid, daily, all);
       var cv = document.getElementById('klineCanvas');
       if (cv) S.klineCleanup = bindKlineInteractions(cv, rows, S.klineView, function () {
@@ -1382,7 +1549,8 @@
     var ro = $('#klineReadoutFull') || $('#klineReadout'); if (ro) ro.innerHTML = klineReadoutHtml(rows, S.klineView);
     var cEl = $('.kline-count'); if (cEl) cEl.textContent = S.klineView.count + '根';
   }
-  /* 全屏放大 K 线：独立弹窗，共用同一视图状态 */
+  /* 全屏放大 K 线：切横屏 + 铺满全屏，共用同一视图状态。
+     横屏后画布高度按「屏幕高 - 工具栏/读数高度」算，尽量把 K 线撑大。 */
   function openKlineFull(secid) {
     if (secid) S.detailSecid = secid;
     Promise.all([ensureKline(secid, false), ensureM60(secid).catch(function () { return null; })]).then(function (arr) {
@@ -1394,15 +1562,22 @@
       if (!rows || !rows.length) { period = 'day'; S.klineView.period = 'day'; rows = daily; }
       S.klineView.count = Math.max(8, Math.min(S.klineView.count, rows.length));
       S.klineView.offset = Math.max(0, Math.min(S.klineView.offset, rows.length - S.klineView.count));
+      /* 横屏很宽，按原根数会显得稀；临时放大根数，退出时还原，不影响详情页视图 */
+      if (S.klineFullPrevCount == null) S.klineFullPrevCount = S.klineView.count;
+      S.klineView.count = Math.max(S.klineView.count, Math.min(80, rows.length));
+      S.klineFull = true;
       openModal(
-        '<div class="modal-head"><h3>' + esc(secid) + ' · ' + periodName(period) + '放大查看</h3><button class="close-btn" data-action="close-full">×</button></div>' +
+        '<div class="modal-head kline-fs-head"><h3>' + esc(secid) + ' · ' + periodName(period) + ' · 横屏查看</h3>' +
+        '<button class="close-btn" data-action="close-full" aria-label="退出横屏">×</button></div>' +
         '<div class="kline-full-wrap">' +
         klineToolbarHtml(S.klineView, rows.length, true) +
         '<div class="chart-box kline-full-box"><canvas id="klineCanvasFull"></canvas></div>' +
-        '<div class="chart-foot">双指捏合/滚轮缩放 · 拖动平移 · 长按查看某日详情 · 历史数据 · 非投资建议</div>' +
+        '<div class="chart-foot">双指捏合/滚轮缩放 · 拖动平移 · 长按查看某日详情 · 退出后自动切回竖屏 · 非投资建议</div>' +
         '</div>',
-        function () { cleanupKlineInteractions(); }
+        function () { cleanupKlineInteractions(); },
+        { full: true }
       );
+      enterFullLandscape();
       var cv = document.getElementById('klineCanvasFull');
       function redrawFull() {
         if (!document.getElementById('klineCanvasFull')) return;
@@ -1413,9 +1588,24 @@
       }
       redrawFull();
       S.klineCleanup = bindKlineInteractions(cv, rows, S.klineView, redrawFull, function () {});
-      /* 全屏画布尺寸在弹窗插入后确定，延迟重绘一次 */
+      /* 旋转/尺寸变化后画布 clientHeight 才确定，延迟重绘一次；再监听 resize 兜底 */
       setTimeout(redrawFull, 60);
+      setTimeout(redrawFull, 320);
+      S.klineFullRedraw = redrawFull;
     }).catch(function () { toast('日K线数据暂不可用', '', true); });
+  }
+  function closeKlineFull() {
+    S.klineFull = false;
+    S.klineFullRedraw = null;
+    exitFullLandscape();
+    /* 还原进全屏前的根数，避免详情页 K 线被撑得过密 */
+    if (S.klineFullPrevCount != null) {
+      S.klineView.count = S.klineFullPrevCount;
+      S.klineFullPrevCount = null;
+      clampKlineView();
+    }
+    closeModal();
+    if (S.detailOpen) renderDetailTab();
   }
 
   /* ---------- 价格 / 涨跌幅 / 量比 / 信号提醒 ---------- */
@@ -1429,6 +1619,7 @@
     if (a.sigLong != null) out.push('看涨评分≥' + a.sigLong);
     if (a.sigShort != null) out.push('看跌评分≤' + a.sigShort);
     if (a.sigStrong) out.push('仅强信号');
+    if (a.lzLevel) out.push('低位信号≥' + (a.lzLevel === 'confirm' ? '条件成立' : '候选'));
     return out;
   }
   function alertCondText(a) {
@@ -1455,6 +1646,12 @@
       '<div class="form-row"><div class="field"><label>看涨评分 ≥</label><input id="alertSigLong" type="number" step="1" inputmode="numeric" placeholder="如 40"></div>' +
       '<div class="field"><label>看跌评分 ≤（负数）</label><input id="alertSigShort" type="number" step="1" inputmode="numeric" placeholder="如 -40"></div></div>' +
       '<label class="check-pill"><input type="checkbox" id="alertSigStrong"><span>仅推送信号强度为「强」的条件</span></label>' +
+      '<div class="alert-sec-title">相对低位与入场信号（v1.8.9 · 收盘后判定）</div>' +
+      '<div class="field"><label>触发的低位信号等级</label><select id="alertLzLevel">' +
+      '<option value="">不启用</option>' +
+      '<option value="candidate">候选及以上（相对低位 + 止跌确认）</option>' +
+      '<option value="confirm">仅「条件成立」（低位 + 止跌 + 入场）</option>' +
+      '</select><p class="hint">低位信号按日K收盘计算，盘中只作暂定，收盘后才推送。风控否决（高位放量派发、放量破前低、单日破位等）会直接压制信号，不会推送。</p></div>' +
       '<button class="primary-btn" data-action="add-alert" style="width:100%">保存提醒设置</button>' +
       '<p class="hint">所有提醒仅提示数值或技术指标统计结果，不附带任何买入或卖出建议。价位、涨跌幅、量比条件在后台也会由系统定时检查；信号评分条件在 App 打开、刷新或批量扫描时检查。同一条件每自然日提醒一次。</p>';
   }
@@ -1470,7 +1667,8 @@
       var q = S.quotes[a.secid];
       var trig = a.triggered || {};
       var hit = trig.upperDate === today || trig.lowerDate === today || trig.pctUpDate === today ||
-        trig.pctDownDate === today || trig.volDate === today || trig.sigLongDate === today || trig.sigShortDate === today;
+        trig.pctDownDate === today || trig.volDate === today || trig.sigLongDate === today || trig.sigShortDate === today ||
+        trig.lzDate === today;
       function val(v) { return v != null && isFinite(v) ? v : ''; }
       return '<div class="alert-card' + (hit ? ' triggered' : '') + '">' +
         '<div class="alert-top"><div><div class="alert-name">' + esc(a.name) + ' <span class="stock-code">' + esc(a.code) + '</span></div>' +
@@ -1486,6 +1684,11 @@
         '<div class="field"><label>信号强度</label><label class="check-pill strong-pill"><input type="checkbox" id="strong-' + esc(a.id) + '"' + (a.sigStrong ? ' checked' : '') + '><span>仅强信号</span></label></div>' +
         '<div class="field"><label>看涨评分 ≥</label><input id="sgl-' + esc(a.id) + '" type="number" step="1" inputmode="numeric" value="' + val(a.sigLong) + '" placeholder="如 40"></div>' +
         '<div class="field"><label>看跌评分 ≤</label><input id="sgs-' + esc(a.id) + '" type="number" step="1" inputmode="numeric" value="' + val(a.sigShort) + '" placeholder="如 -40"></div>' +
+        '<div class="field"><label>低位信号</label><select id="lzl-' + esc(a.id) + '">' +
+        '<option value=""' + (!a.lzLevel ? ' selected' : '') + '>不启用</option>' +
+        '<option value="candidate"' + (a.lzLevel === 'candidate' ? ' selected' : '') + '>候选及以上</option>' +
+        '<option value="confirm"' + (a.lzLevel === 'confirm' ? ' selected' : '') + '>仅条件成立</option>' +
+        '</select></div>' +
         '</div>' +
         '<div class="card-actions">' +
         '<button class="mini-btn primary" data-action="save-alert" data-id="' + esc(a.id) + '">保存条件</button>' +
@@ -1517,7 +1720,106 @@
       '<span class="skin-chip active" style="cursor:default">' + esc((window.API && API.getSource) ? API.getSource() : '检测中') + '</span>' +
       '<button class="ghost-btn" data-action="reset-source">重新检测</button></div>' +
       '<p class="hint">自动在东方财富 / 腾讯 / 新浪公开行情接口间切换，主源不可用时启用备用源。全部数据仅用于历史统计与行情记录，非投资建议。</p></div></div>' +
-      llmSettingsHtml();
+      llmSettingsHtml() +
+      lowZoneSettingsHtml();
+  }
+  /* 设置页：相对低位信号参数（v1.8.9）。全部阈值可配置，恢复默认只清本地覆盖项。 */
+  function lowZoneSettingsHtml() {
+    if (!window.LowZone) return '';
+    var c = LowZone.cfg();
+    var w = c.weights || {};
+    var pct = function (k) { return Math.round((w[k] || 0) * 100); };
+    var f = function (label, id, val, step, unit, hint) {
+      return '<div class="lz-cfg-field"><label>' + esc(label) + '</label>' +
+        '<input id="' + id + '" type="number" step="' + step + '" value="' + esc(val) + '">' +
+        (hint ? '<span class="unit">' + esc(hint) + '</span>' : (unit ? '<span class="unit">' + esc(unit) + '</span>' : '')) +
+        '</div>';
+    };
+    return '<div class="lz-cfg-card">' +
+      '<div class="switch-label" style="margin-bottom:4px">相对低位与入场信号参数</div>' +
+      '<p class="hint" style="margin-top:0">以下阈值仅影响「相对低位识别」的判定口径，用于历史统计与复盘。' +
+      '放宽条件会让更多股票进入观察；收紧条件只保留极端形态。修改后重新进入个股详情即生效。</p>' +
+
+      '<div class="lz-cfg-sub">低位判定</div>' +
+      '<div class="lz-cfg-grid">' +
+      f('回看窗口（交易日）', 'lzWindow', c.window, 10, '根', '越大越严格，250 约一年') +
+      f('低位分达标线', 'lzScoreMin', c.scoreMin, 1, '分', '位置分需达到该值') +
+      f('区间分位命中线', 'lzPctHit', Math.round(c.pctRankHit * 100), 1, '%', '现价在区间内的位置') +
+      f('回撤命中线', 'lzDdHit', c.drawdownHit, 1, '%', '距区间高点跌幅，负数') +
+      '</div>' +
+
+      '<div class="lz-cfg-sub">量能与放量（长期无量后突然放量的判别口径）</div>' +
+      '<div class="lz-cfg-grid">' +
+      f('量能基线窗口', 'lzVolBase', c.volBaseline, 5, '日', '取中位数，抗偶发放量污染') +
+      f('放量倍数', 'lzVolSurge', c.volSurge, 0.1, '倍', '当日量 / 基线量') +
+      f('缩量比例', 'lzShrink', c.shrinkRatio, 0.05, '倍', '低于该比例视为缩量') +
+      f('放量持续检验', 'lzVolPersist', c.volPersistBars, 1, '根', '后续跌破实体下沿即失效') +
+      '</div>' +
+
+      '<div class="lz-cfg-sub">止跌 / 入场确认</div>' +
+      '<div class="lz-cfg-grid">' +
+      f('不创新低观察窗', 'lzStopDays', c.stopDropDays, 1, '日', '') +
+      f('站上均线', 'lzEntryMa', c.entryMa, 1, '日', '收盘站上该均线算一项') +
+      f('RSI 超卖线', 'lzRsiOversold', c.rsiOversold, 1, '', '') +
+      f('KDJ 的 J 超卖线', 'lzJOversold', c.jOversold, 1, '', '') +
+      '</div>' +
+
+      '<div class="lz-cfg-sub">风控否决（一票否决）</div>' +
+      '<div class="lz-cfg-grid">' +
+      f('高位区判定分位', 'lzHighPct', Math.round(c.highZonePct * 100), 1, '%', '高于该分位视为高位') +
+      f('单日破位跌幅', 'lzCrash', c.crashPct, 0.5, '%', '负数，如 -7') +
+      f('波动失控倍数', 'lzAtrSpike', c.atrSpikeRatio, 0.1, '倍', 'ATR 占价比 / 60日均值') +
+      '</div>' +
+
+      '<div class="lz-cfg-sub">低位分权重（自动归一化）</div>' +
+      '<div class="lz-cfg-grid">' +
+      f('区间分位', 'lzWpct', pct('pctRank'), 5, '', '') +
+      f('回撤幅度', 'lzWdd', pct('drawdown'), 5, '', '') +
+      f('MA60 乖离', 'lzWma', pct('maBias'), 5, '', '') +
+      f('布林位置', 'lzWboll', pct('bollPos'), 5, '', '') +
+      f('超卖程度', 'lzWos', pct('oversold'), 5, '', '') +
+      '</div>' +
+      '<p class="hint">前两项（区间分位 + 回撤）合成「位置分」，决定是否构成相对低位；' +
+      '后三项合成「择时分」，只作加成参考。这是为了避免长期横盘磨底时，' +
+      'MA 乖离/布林/RSI 天然中性而把典型低位形态误判掉。</p>' +
+
+      '<div class="lz-cfg-actions">' +
+      '<button class="primary-btn" data-action="save-lzcfg">保存参数</button>' +
+      '<button class="ghost-btn" data-action="reset-lzcfg">恢复默认</button></div>' +
+      '</div>';
+  }
+  function saveLowZoneCfg() {
+    if (!window.LowZone) return;
+    var g = function (id) { var el = $('#' + id); return el ? el.value : ''; };
+    var numOf = function (id) { var v = optNum(g(id)); return v; };
+    var patch = {};
+    var map = {
+      lzWindow: 'window', lzScoreMin: 'scoreMin', lzVolBase: 'volBaseline', lzVolSurge: 'volSurge',
+      lzShrink: 'shrinkRatio', lzVolPersist: 'volPersistBars', lzStopDays: 'stopDropDays',
+      lzEntryMa: 'entryMa', lzRsiOversold: 'rsiOversold', lzJOversold: 'jOversold',
+      lzCrash: 'crashPct', lzAtrSpike: 'atrSpikeRatio'
+    };
+    Object.keys(map).forEach(function (id) { var v = numOf(id); if (v != null) patch[map[id]] = v; });
+    var pHit = numOf('lzPctHit'); if (pHit != null) patch.pctRankHit = pHit / 100;
+    var dHit = numOf('lzDdHit'); if (dHit != null) patch.drawdownHit = dHit;
+    var hPct = numOf('lzHighPct'); if (hPct != null) patch.highZonePct = hPct / 100;
+    var wp = numOf('lzWpct'), wd = numOf('lzWdd'), wm = numOf('lzWma'), wb = numOf('lzWboll'), wo = numOf('lzWos');
+    if (wp != null && wd != null && wm != null && wb != null && wo != null) {
+      if (wp + wd + wm + wb + wo <= 0) { toast('权重不能全为 0', '至少给一项正权重', true); return; }
+      patch.weights = { pctRank: wp / 100, drawdown: wd / 100, maBias: wm / 100, bollPos: wb / 100, oversold: wo / 100 };
+    }
+    /* 关系校验：命中线必须比满分线宽松，否则分项永远拿不到分 */
+    var merged = LowZone.cfg(patch);
+    if (merged.pctRankHit <= merged.pctRankFull) { toast('区间分位命中线需大于满分线', '满分线固定为 ' + Math.round(merged.pctRankFull * 100) + '%', true); return; }
+    if (merged.drawdownHit <= merged.drawdownFull) { toast('回撤命中线需大于满分线', '满分线固定为 ' + merged.drawdownFull + '%', true); return; }
+    if (merged.maBiasHit <= merged.maBiasFull) { toast('乖离命中线需大于满分线', '满分线固定为 ' + merged.maBiasFull + '%', true); return; }
+    if (merged.bollHit <= merged.bollFull) { toast('布林位置命中线需大于满分线', '满分线固定为 ' + merged.bollFull, true); return; }
+    Store.setLowZoneCfg(patch);
+    renderSettings();
+    /* 参数变了，已缓存的面板结论和图上标注都要作废 */
+    S.lowZoneResult = {};
+    S.lzMarkCache = null;
+    toast('低位信号参数已保存', '重新进入个股详情即按新口径判定');
   }
   /* 设置页：AI 综合预测配置与用量 → 1.7.8 起改为打包内置密钥/模型，页面隐藏设置入口；1.8.0 支持多服务方切换 */
   function llmSettingsHtml() {
@@ -1537,8 +1839,8 @@
     if (f.sigShort != null && f.sigShort >= 0) { if (toastErr) toast('看跌评分阈值应为负数，如 -40', '', true); return false; }
     if (f.sigLong != null && f.sigShort != null && f.sigLong <= f.sigShort) { if (toastErr) toast('信号阈值关系有误', '看涨评分阈值应大于看跌评分阈值', true); return false; }
     var any = f.upper != null || f.lower != null || f.pctUp != null || f.pctDown != null || f.volRatio != null ||
-      f.sigLong != null || f.sigShort != null || f.sigStrong;
-    if (!any) { if (toastErr) toast('请至少填写一个提醒条件', '可填写价位、涨跌幅、量比或信号评分条件', true); return false; }
+      f.sigLong != null || f.sigShort != null || f.sigStrong || !!f.lzLevel;
+    if (!any) { if (toastErr) toast('请至少填写一个提醒条件', '可填写价位、涨跌幅、量比、信号评分或低位信号条件', true); return false; }
     return true;
   }
   function addAlertFromForm() {
@@ -1549,7 +1851,8 @@
       pctUp: optNum(($('#alertPctUp') || {}).value), pctDown: optNum(($('#alertPctDown') || {}).value),
       volRatio: optNum(($('#alertVol') || {}).value),
       sigLong: optNum(($('#alertSigLong') || {}).value), sigShort: optNum(($('#alertSigShort') || {}).value),
-      sigStrong: !!($('#alertSigStrong') || {}).checked
+      sigStrong: !!($('#alertSigStrong') || {}).checked,
+      lzLevel: (($('#alertLzLevel') || {}).value || '')
     };
     if (!validateAlertFields(f, true)) return;
     var stock = Store.getWatch().filter(function (s) { return s.secid === secid; })[0] || {};
@@ -1558,6 +1861,108 @@
     }, f));
     toast('提醒已保存', '条件：' + alertCondText(f));
     renderAlertForm(); renderAlerts();
+  }
+
+  /* ================= 相对低位识别与入场信号面板（v1.8.9） =================
+     展示六层流水线的结论：四态徽标 + 位置/择时双评分 + 命中/未命中清单 + 风控否决 + 历史表现。
+     所有依据都要能看到实际数值，用户才知道「为什么是这个结论」。 */
+  function lowZonePanelHtml(res, secid) {
+    if (!res || res.ready === false) {
+      return '<div class="chart-card lz-card"><div class="chart-title">相对低位与入场信号</div>' +
+        '<div class="empty">' + esc((res && res.reason) || '日K数据不足，暂无法判定相对低位') + '</div></div>';
+    }
+    var st = res.state || 'none';
+    var tagCls = st + (res.provisional ? ' provisional' : '');
+    var low = res.low || {}, stop = res.stop || {}, entry = res.entry || {}, veto = res.veto || {};
+
+    var html = '<div class="chart-card lz-card">' +
+      '<div class="lz-head"><div class="lz-title">相对低位与入场信号' +
+      (res.intraday ? '<span class="lz-tag provisional">盘中未收盘</span>' : '') +
+      '</div><span class="lz-tag ' + tagCls + '">' + esc(res.stateText || '') + '</span></div>' +
+
+      /* 双评分：位置分决定资格，择时分作参考 */
+      '<div class="lz-score-row">' +
+        '<div class="lz-score-main">' + (low.score == null ? '--' : low.score) + '<small>分</small></div>' +
+        '<div class="lz-bars">' +
+          '<div class="lz-bar-line"><span>位置</span><span class="lz-bar"><i style="width:' + Math.max(0, Math.min(100, low.positionScore || 0)) + '%"></i></span><b>' + (low.positionScore == null ? '--' : low.positionScore) + '</b></div>' +
+          '<div class="lz-bar-line"><span>择时</span><span class="lz-bar"><i class="timing" style="width:' + Math.max(0, Math.min(100, low.timingScore || 0)) + '%"></i></span><b>' + (low.timingScore == null ? '--' : low.timingScore) + '</b></div>' +
+        '</div>' +
+      '</div>' +
+      '<div class="lz-reason">' + esc(res.reason || '') + '</div>';
+
+    /* 风控否决：优先级最高，放最前面 */
+    if (veto.vetoed && veto.hits && veto.hits.length) {
+      html += '<div class="lz-veto"><div class="lz-veto-title">风控否决（一票否决，优先于全部信号）</div>' +
+        veto.hits.map(function (h) {
+          return '<div class="lz-veto-row"><b>' + esc(h.name) + '</b>：' + esc(h.text) + '</div>';
+        }).join('') + '</div>';
+    }
+
+    /* 低位分项 */
+    html += lowItemsHtml('相对低位判定（位置类决定资格）', low.items, low.hitCount);
+    /* 止跌 / 入场 */
+    html += lowItemsHtml('止跌确认', stop.items, stop.hitCount, '需 ≥2 项');
+    html += lowItemsHtml('入场确认', entry.items, entry.hitCount, '需 ≥1 项');
+
+    /* 历史表现（该股该信号在历史上的实际表现） */
+    html += lowBacktestHtml(res.bt, res.date);
+
+    /* 口径说明与免责声明 */
+    html += '<div class="lz-note">判定口径：日K前复权，信号以<b>收盘价</b>确认；盘中只作暂定。' +
+      '量能基线取 60 日<b>中位数</b>（不用 5 日均量，避免被偶发放量污染而判不出「突然放量」）。' +
+      '放量须同时满足位置与持续性检验：低位放量才加分，高位放量视为派发直接否决，放量后跌破实体下沿视为一日游。</div>' +
+      '<div class="lz-disclaimer">以上为技术指标的统计计算与历史复盘，不预测最低价、不承诺收益，不构成投资建议。' +
+      '技术信号存在失效与滞后，请自行判断风险。</div>' +
+      '</div>';
+    return html;
+  }
+
+  function lowItemsHtml(title, items, hitCount, needText) {
+    if (!items || !items.length) return '';
+    var cnt = hitCount == null ? items.filter(function (x) { return x.hit; }).length : hitCount;
+    var html = '<div class="lz-group"><div class="lz-group-title"><span>' + esc(title) + '</span>' +
+      '<span class="count">命中 ' + cnt + '/' + items.length + (needText ? ' · ' + esc(needText) : '') + '</span></div>';
+    items.forEach(function (it) {
+      html += '<div class="lz-item ' + (it.hit ? 'hit' : 'miss') + '">' +
+        '<span class="mk">' + (it.hit ? '✓' : '·') + '</span>' +
+        '<span class="txt"><b>' + esc(it.name || '') + '</b> · ' + esc(it.text || '') + '</span></div>';
+    });
+    return html + '</div>';
+  }
+
+  function lowBacktestHtml(bt, curDate) {
+    if (!bt) return '';
+    if (bt.ok === false) {
+      return '<div class="lz-bt"><div class="lz-group-title"><span>历史表现</span></div>' +
+        '<div class="lz-note">' + esc(bt.reason || '样本不足，暂无法回测') + '</div></div>';
+    }
+    if (!bt.total) {
+      return '<div class="lz-bt"><div class="lz-group-title"><span>历史表现</span></div>' +
+        '<div class="lz-note">' + esc(bt.note || '当前可见区间内未出现过「条件成立」信号，无历史样本') + '</div></div>';
+    }
+    var hs = bt.horizons || {};
+    var keys = Object.keys(hs).filter(function (k) { return hs[k] && hs[k].n > 0; })
+      .sort(function (a, b) { return (+a) - (+b); });
+    var html = '<div class="lz-bt"><div class="lz-group-title"><span>历史表现 · 该信号触发 ' + bt.total + ' 次</span>' +
+      '<span class="count">持有期收益统计</span></div>';
+    if (!keys.length) {
+      html += '<div class="lz-note">信号触发次数较少或均在区间末端，暂无完整的持有期收益样本。</div>';
+    } else {
+      html += '<div class="lz-bt-grid">' + keys.map(function (k) {
+        var h = hs[k];
+        var wr = h.winRate;
+        var wrCls = wr >= 50 ? 'up' : 'down';
+        return '<div class="lz-bt-cell">' +
+          '<div class="k">持有 ' + esc(k) + ' 日 · ' + h.n + ' 次</div>' +
+          '<div class="v ' + wrCls + '">' + (wr == null ? '--' : wr + '%') + '</div>' +
+          '<div class="s">胜率 · 均值 ' + (h.avg == null ? '--' : (h.avg > 0 ? '+' : '') + h.avg + '%') + '</div>' +
+          '<div class="s">最差 ' + (h.worst == null ? '--' : h.worst + '%') + ' · 回撤 ' + (h.maxDD == null ? '--' : h.maxDD + '%') + '</div>' +
+          '</div>';
+      }).join('') + '</div>';
+    }
+    html += '<div class="lz-note">回测规则：信号收盘后判定，入场取当日收盘价，持有 N 日后收盘价计算收益；' +
+      '超出数据末尾的样本不计入（不使用未来数据），连续同向信号只取首次。样本 ' + bt.total + ' 次，样本量小则统计意义有限。</div>';
+    return html + '</div>';
   }
 
   /* ================= 组合信号面板 / 策略广场 / 批量扫描 / 回测 ================= */
@@ -1853,6 +2258,7 @@
       renderWatch();
       checkSignalSubs(S.scanResults);
       checkAlertSignals();
+      checkLowZoneAlerts();
       if (S.page === 'alerts') renderSignalSubs();
     });
   }
@@ -1882,6 +2288,7 @@
         renderScanResults();
         checkSignalSubs(results);
         checkAlertSignals();
+        checkLowZoneAlerts();
         renderWatch();
         if (S.page === 'alerts') renderSignalSubs();
         var upN = 0, downN = 0;
@@ -2714,12 +3121,139 @@
         '<span class="ai-prob-track"><span class="ai-prob-fill ' + cls + '" style="width:' + Math.max(0, Math.min(100, val * 100)).toFixed(2) + '%"></span></span>' +
         '<span class="ai-prob-val">' + fmtPct(val) + '</span></div>';
     }).join('');
-    return '<div class="ai-horizon-card">' +
-      '<div class="ai-horizon-head"><strong>' + r.horizon + ' 日</strong>' +
-      '<span class="ai-signal ' + aiDirClsOf(r.signal) + '">预计' + esc(r.signal) + '</span></div>' +
-      bars +
-      '<div class="ai-margin">看涨-看跌差值 <b class="' + (r.margin >= 0 ? 'up' : 'down') + '">' + signNum(r.margin, 4) + '</b>' +
-      ' · 取概率最高一类</div>' +
+    /* 门槛口径已改为「最高概率」：低于门槛显示信号不明确，并标出倾向与门槛值 */
+    var clear = r.clear !== false;
+    var gate = Number(r.threshold);
+    var maxP = Number(r.maxProba == null ? Math.max.apply(null, r.proba) : r.maxProba);
+    var headSig = clear
+      ? '<span class="ai-signal ' + aiDirClsOf(r.signal) + '">预计' + esc(r.signal) + '</span>'
+      : '<span class="ai-signal unclear">信号不明确</span>';
+    var gateLine = '<div class="ai-margin">最高概率 <b class="' + (clear ? 'up' : 'flat') + '">' + fmtPct(maxP) + '</b>' +
+      ' · 门槛 ' + fmtPct(gate) + (r.calibrated ? ' · 已概率校准' : '') + '</div>';
+    var unclearNote = clear ? '' :
+      '<div class="ai-status-note">最高概率未达该方向门槛，判为信号不明确；倾向<b>' + esc(r.lean || '—') +
+      '</b>仅作弱参考，不构成方向结论。</div>';
+    /* 如实披露：过门槛≠方向可靠。涨/跌类样本外命中率提升有限、覆盖率极低，
+       必须把该类自己的历史命中率与覆盖率标出来，不能让整体准确率冒充方向能力。 */
+    var oosNote = '';
+    var go = r.gateOos;
+    if (clear && go && isFinite(go.acc)) {
+      var weak = (r.classKey === 'up' || r.classKey === 'down');
+      oosNote = '<div class="ai-oos-note' + (weak ? ' weak' : '') + '">该方向历史过门槛命中率 <b>' +
+        fmtPct(go.acc) + '</b>' + (go.cover == null ? '' : ' · 出现频率 ' + fmtPct(go.cover)) +
+        (weak ? '（样本外提升有限，仅作弱参考）' : '') + '</div>';
+    }
+    return '<div class="ai-horizon-card' + (clear ? '' : ' ai-unclear') + '">' +
+      '<div class="ai-horizon-head"><strong>' + r.horizon + ' 日</strong>' + headSig + '</div>' +
+      bars + gateLine + oosNote + unclearNote +
+      '</div>';
+  }
+
+  /* 二分类「涨 vs 不涨」通道卡片：只讲相对强弱与样本外排序能力，不给买卖建议 */
+  /* 二分类通道的样本外提升幅度：Top10% 命中率 - 当日基准命中率。
+     实测随周期快速衰减（h1 约 +8pp，h4 仅 +2pp），必须显式标出弱周期，
+     否则用户会把长周期的分位排序当成同样可靠。 */
+  function aiBinLift(o) {
+    if (!o) return null;
+    if (o.lift != null && isFinite(Number(o.lift))) return Number(o.lift);
+    if (o.topHit != null && o.baseHit != null) return Number(o.topHit) - Number(o.baseHit);
+    return null;
+  }
+  /* 弱：AUC < 0.56 或 提升 < 3pp —— 排序能力已接近噪声 */
+  function aiBinWeak(o) {
+    if (!o) return false;
+    var lift = aiBinLift(o);
+    var auc = o.auc == null ? null : Number(o.auc);
+    if (auc == null && lift == null) return false;
+    return (auc != null && auc < 0.56) || (lift != null && lift < 0.03);
+  }
+
+  function aiBinaryCard(r) {
+    var b = r && r.binary;
+    if (!b || !b.byHorizon) return '';
+    var hs = Object.keys(b.byHorizon).map(Number).sort(function (x, y) { return x - y; });
+    if (!hs.length) return '';
+    var thr = Number(b.upThreshold || 0.015);
+    var rows = hs.map(function (h) {
+      var it = b.byHorizon[String(h)];
+      var o = (b.oos || {})[String(h)] || {};
+      var stat = [];
+      if (o.auc != null) stat.push('AUC ' + Number(o.auc).toFixed(3));
+      if (o.topHit != null && o.baseHit != null) {
+        stat.push('每日前10%上涨占比 ' + (Number(o.topHit) * 100).toFixed(1) + '%（基准 ' + (Number(o.baseHit) * 100).toFixed(1) + '%）');
+      }
+      var lift = aiBinLift(o);
+      if (lift != null) stat.push('提升 ' + (lift >= 0 ? '+' : '') + (lift * 100).toFixed(1) + 'pp');
+      return '<div class="ai-bin-row' + (aiBinWeak(o) ? ' weak' : '') + '"><span class="ai-bin-h">' + h + ' 日' +
+        (aiBinWeak(o) ? '<i class="ai-bin-weak">弱</i>' : '') + '</span>' +
+        '<span class="ai-bin-track"><span class="ai-bin-fill" style="width:' + Math.max(0, Math.min(100, Number(it.pUp) * 100)).toFixed(2) + '%"></span></span>' +
+        '<span class="ai-bin-val">' + fmtPct(it.pUp) + '</span>' +
+        (stat.length ? '<span class="ai-bin-stat">' + esc(stat.join(' · ')) + '</span>' : '') + '</div>';
+    }).join('');
+    return '<div class="ai-horizon-card ai-bin-card">' +
+      '<div class="ai-horizon-head"><strong>上涨概率（涨 vs 不涨）</strong>' +
+      '<span class="ai-signal flat">相对强弱</span></div>' +
+      rows +
+      '<div class="ai-status-note">独立二分类通道：概率指「未来 h 日收益超过 ' + (thr * 100).toFixed(1) +
+      '%」的可能性，用于同一交易日候选池内的相对强弱排序。样本外检验显示其排序能力强于绝对方向判断能力，' +
+      '但提升幅度随周期迅速衰减：1 日最明显，3 日及以后已接近噪声（标注「弱」的周期不建议据此排序）；' +
+      '概率高不代表一定上涨，不构成投资建议、不承诺收益。</div>' +
+      '</div>';
+  }
+
+  /* 相对强弱排序面板（方案4/5）：批量算自选股，按当日横截面分位分档 */
+  function aiRankRowsHtml(res) {
+    var items = (res && res.items) || [];
+    if (!items.length) return '<div class="empty">没有可排序的样本（需至少 260 根日K，且不含排除代码）。</div>';
+    if (!res.ranked) {
+      return '<div class="empty">同一交易日样本不足 5 只，暂不做分位排序（小样本分位易失真）。' +
+        '当前可比较样本 ' + res.n + ' 只。</div>';
+    }
+    return '<div class="ai-rank-list">' + items.map(function (it) {
+      if (it.rank == null) {
+        return '<div class="ai-rank-row na"><span class="ai-rank-no">—</span>' +
+          '<span class="ai-rank-name">' + esc(it.name || it.code) + '</span>' +
+          '<span class="ai-rank-sub">' + esc(it.date || '') + ' 数据日期不同，不参与同日排序</span></div>';
+      }
+      var binCls = it.bin <= 1 ? 'up' : (it.bin >= res.bins ? 'down' : 'flat');
+      var retTxt = it.ret5 == null ? '—' : fmtSignedPct(it.ret5);
+      var retBinTxt = it.retBin == null ? '' : '（收益分位第 ' + it.retBin + ' 档）';
+      return '<div class="ai-rank-row" data-action="detail" data-secid="' + esc(it.secid) + '" data-tab="kline" data-name="' + esc(it.name || '') + '">' +
+        '<span class="ai-rank-no ' + binCls + '">' + it.rank + '</span>' +
+        '<span class="ai-rank-name">' + esc(it.name || it.code) + ' <em class="stock-code">' + esc(it.code) + '</em></span>' +
+        '<span class="ai-rank-pct">' + fmtPct(it.pUp) + '</span>' +
+        '<span class="ai-rank-bin ' + binCls + '">第 ' + it.bin + '/' + res.bins + ' 档</span>' +
+        '<span class="ai-rank-sub">5日收益回归 ' + retTxt + retBinTxt + '</span>' +
+        '</div>';
+    }).join('') + '</div>';
+  }
+
+  function aiRankCard() {
+    var st = S.aiRank;
+    if (!st) return '';
+    if (st.busy) {
+      return '<div class="ai-horizon-card ai-rank-card"><div class="ai-horizon-head"><strong>自选股相对强弱排序</strong></div>' +
+        '<div class="loading">正在逐只本地推理并排序…</div></div>';
+    }
+    if (st.err) {
+      return '<div class="ai-horizon-card ai-rank-card"><div class="ai-horizon-head"><strong>自选股相对强弱排序</strong></div>' +
+        '<div class="empty">排序失败：' + esc(st.err) + '</div></div>';
+    }
+    var res = st.res;
+    if (!res) return '';
+    var o = res.oos || {};
+    var meta = [];
+    if (res.date) meta.push('数据截至 ' + res.date);
+    meta.push('周期 ' + res.horizon + ' 日');
+    meta.push('样本 ' + res.n + ' 只');
+    if (o.auc != null) meta.push('样本外 AUC ' + Number(o.auc).toFixed(3));
+    if (o.lift != null) meta.push('前10%超额 ' + (Number(o.lift) * 100).toFixed(2) + 'pp');
+    return '<div class="ai-horizon-card ai-rank-card">' +
+      '<div class="ai-horizon-head"><strong>自选股相对强弱排序</strong>' +
+      '<span class="ai-signal flat">第 1 档最强</span></div>' +
+      '<div class="ai-rank-meta">' + esc(meta.join(' · ')) + '</div>' +
+      aiRankRowsHtml(res) +
+      '<div class="ai-status-note">' + esc(res.note || '') + '</div>' +
       '</div>';
   }
 
@@ -2743,6 +3277,7 @@
     if (w.length >= 2 && isFinite(Number(w[0])) && isFinite(Number(w[1]))) {
       parts.push('融合权重 XGBoost ' + (Number(w[0]) * 100).toFixed(2) + '% / LightGBM ' + (Number(w[1]) * 100).toFixed(2) + '%');
     }
+    if (nd.calibrated) parts.push('已 isotonic 概率校准');
     if (r && r.date) parts.push('数据截至 ' + r.date + (r.intraday ? ' 盘中' : ' 收盘'));
     if (r && r.rows) parts.push('窗口 ' + r.rows + ' 根日K');
     if (r && r.featureVersion) parts.push('特征版本 ' + r.featureVersion);
@@ -2776,16 +3311,28 @@
   function aiNdHead(nd) {
     var cls = aiDirClsOf(nd.direction);
     var same = !!nd.sameDirection;
-    var tagCls = same ? ('same ' + cls) : 'diff';
-    var tag = '<span class="ai-nd-tag ' + tagCls + '">' + esc(nd.resonance || (same ? '共振' : '分歧')) + '</span>';
-    var note = same
-      ? '两模型方向一致（' + esc(aiNdDirTxt(nd.xgb && nd.xgb.dir)) + '），综合方向取两模型共识，置信度取两者较低档。'
-      : '两模型方向不一致，综合方向取双模型融合概率最高的一类，置信度统一为低。';
+    /* 未过 max 门槛时统一按「信号不明确」呈现，方向降级为倾向 */
+    var clear = nd.clear !== false;
+    var tagCls = !clear ? 'unclear' : (same ? ('same ' + cls) : 'diff');
+    var tagTxt = !clear ? '信号不明确' : (nd.resonance || (same ? '共振' : '分歧'));
+    var tag = '<span class="ai-nd-tag ' + tagCls + '">' + esc(tagTxt) + '</span>';
+    var note;
+    if (!clear) {
+      note = '最高概率 ' + fmtPct(nd.maxProba == null ? aiNdProbOf(nd.blend && nd.blend.proba, nd.direction) : nd.maxProba) +
+        ' 未达该方向门槛 ' + fmtPct(nd.gate) + '，判为信号不明确；倾向' + esc(nd.direction) +
+        '仅作弱参考，置信度统一为低。';
+    } else if (same) {
+      note = '两模型方向一致（' + esc(aiNdDirTxt(nd.xgb && nd.xgb.dir)) + '），综合方向取两模型共识，置信度取两者较低档。';
+    } else {
+      note = '两模型方向不一致，综合方向取双模型融合概率最高的一类，置信度统一为低。';
+    }
     var prob = aiNdProbOf(nd.blend && nd.blend.proba, nd.direction);
+    var bigTxt = clear ? aiNdDirTxt(nd.direction) : '信号不明确';
+    var bigCls = clear ? cls : 'flat';
     return {
       tag: tag, note: note,
       main: '<div class="ai-nd-main">' +
-        '<span class="ai-nd-big ' + cls + '">' + esc(aiNdDirTxt(nd.direction)) + '</span>' +
+        '<span class="ai-nd-big ' + bigCls + '">' + esc(bigTxt) + '</span>' +
         '<span class="ai-nd-pct ' + cls + '">' + fmtPct(prob) + '</span>' +
         '<span class="ai-nd-conf ' + aiNdConfCls(nd.confidence) + '">置信度 ' + esc(nd.confidence || '—') + '</span>' +
         '</div>'
@@ -2844,7 +3391,7 @@
         hint = '该代码（前缀 ' + esc(info.excludePrefixes.join('、') || '排除') + '）按排除规则不参与预测，端侧不输出概率、预计涨跌幅与方向。';
         summary = '当前自选 ' + watch.length + ' 只 · 该股票不参与预测';
       } else {
-        hint = '1～5 日全部直接输出预测方向：取融合概率最高的一类（涨 / 震荡 / 跌）。';
+        hint = '1～5 日取融合并校准后概率最高的一类（涨 / 震荡 / 跌）；最高概率未达该方向门槛时标注「信号不明确」，不当作方向结论。';
         summary = '当前自选 ' + watch.length + ' 只 · 本次所选周期预测：' + esc(dirTxts.join('、'));
       }
       var f = r.features || {};
@@ -2861,6 +3408,7 @@
         '<div class="ai-watch-summary">' + summary + '</div>' +
         aiNextDayCard(r) +
         (r.horizons || []).map(aiHorizonCard).join('') +
+        aiBinaryCard(r) +
         aiRegressionCard(r) +
         featHtml +
         aiTrainingHtml(r.training, metaActive);
@@ -2869,10 +3417,39 @@
         (S.aiResult ? '已切换股票或周期，请重新点击「本地推理」。' : '选择股票与周期后，点击「本地推理」开始统计推演。') +
         '</div></div>';
     }
+    var rankBusy = !!(S.aiRank && S.aiRank.busy);
     box.innerHTML = '<div class="selector-bar">' + selector + '</div>' +
       '<div class="ai-toolbar"><span class="sub-title-inline">推演周期</span><div class="news-tabs">' + horizonChips + '</div>' +
       '<button class="primary-btn small" data-action="ai-run"' + (S.aiBusy ? ' disabled' : '') + '>' + (S.aiBusy ? '推理中…' : '本地推理') + '</button></div>' +
-      result;
+      result +
+      '<div class="ai-toolbar ai-rank-toolbar"><span class="sub-title-inline">相对强弱</span>' +
+      '<button class="mini-btn primary" data-action="ai-rank"' + (rankBusy ? ' disabled' : '') + '>' +
+      (rankBusy ? '排序中…' : '按自选股排序') + '</button>' +
+      '<span class="hint-inline">同一交易日候选池内比较上涨概率分位，不给买卖建议</span></div>' +
+      aiRankCard();
+  }
+
+  /* 相对强弱排序：批量本地推理自选股，按当日横截面分位分档（方案4/5） */
+  function runAiRank() {
+    if (!window.AIEngine || !window.AIEngine.rankBatch) { toast('推理组件未就绪'); return; }
+    if (S.aiRank && S.aiRank.busy) return;
+    var watch = Store.sortWatch(Store.getWatch());
+    if (!watch.length) { toast('还没有自选股'); return; }
+    var token = ++S.aiRankToken;
+    S.aiRank = { busy: true, res: null, err: '' };
+    if (S.page === 'ai') renderAI();
+    var items = watch.map(function (s) { return { secid: s.secid, name: s.name || s.code }; });
+    var h = (S.aiHorizons && S.aiHorizons.length) ? Math.min.apply(null, S.aiHorizons) : 1;
+    window.AIEngine.rankBatch(items, { horizon: h }).then(function (res) {
+      if (token !== S.aiRankToken) return;
+      S.aiRank = { busy: false, res: res, err: '' };
+    }).catch(function (err) {
+      if (token !== S.aiRankToken) return;
+      S.aiRank = { busy: false, res: null, err: String(err && err.message || err) };
+    }).then(function () {
+      if (token !== S.aiRankToken) return;
+      if (S.page === 'ai') renderAI();
+    });
   }
 
   function runAI() {
@@ -2954,6 +3531,37 @@
       '</div></div>';
   }
 
+  /* 详情页：二分类「涨 vs 不涨」通道（相对强弱参考，不给买卖建议） */
+  function aiBinaryDetail(res) {
+    var b = res && res.binary;
+    if (!b || !b.byHorizon) return '';
+    var hs = Object.keys(b.byHorizon).map(Number).sort(function (x, y) { return x - y; });
+    if (!hs.length) return '';
+    var thr = Number(b.upThreshold || 0.015);
+    var rows = hs.map(function (h) {
+      var it = b.byHorizon[String(h)];
+      var o = (b.oos || {})[String(h)] || {};
+      var stat = [];
+      if (o.auc != null) stat.push('AUC ' + Number(o.auc).toFixed(3));
+      if (o.topHit != null && o.baseHit != null) {
+        stat.push('每日前10%上涨占比 ' + (Number(o.topHit) * 100).toFixed(1) + '% / 基准 ' + (Number(o.baseHit) * 100).toFixed(1) + '%');
+      }
+      var lift = aiBinLift(o);
+      if (lift != null) stat.push('提升 ' + (lift >= 0 ? '+' : '') + (lift * 100).toFixed(1) + 'pp');
+      return '<div class="ai-bin-row' + (aiBinWeak(o) ? ' weak' : '') + '"><span class="ai-bin-h">' + h + ' 日' +
+        (aiBinWeak(o) ? '<i class="ai-bin-weak">弱</i>' : '') + '</span>' +
+        '<span class="ai-bin-track"><span class="ai-bin-fill" style="width:' + Math.max(0, Math.min(100, Number(it.pUp) * 100)).toFixed(2) + '%"></span></span>' +
+        '<span class="ai-bin-val">' + fmtPct(it.pUp) + '</span>' +
+        (stat.length ? '<span class="ai-bin-stat">' + esc(stat.join(' · ')) + '</span>' : '') + '</div>';
+    }).join('');
+    return '<div class="sp-block"><div class="sp-block-title">上涨概率（涨 vs 不涨）· 相对强弱参考</div>' +
+      rows +
+      '<div class="ai-status-note">独立二分类通道：概率指「未来 h 日收益超过 ' + (thr * 100).toFixed(1) +
+      '%」的可能性，用于同一交易日候选池内的相对强弱排序。样本外检验显示其排序能力强于绝对方向判断能力，' +
+      '但提升幅度随周期迅速衰减：1 日最明显，3 日及以后已接近噪声（标注「弱」的周期不建议据此排序）；' +
+      '概率高不代表一定上涨，不构成投资建议、不承诺收益。</div></div>';
+  }
+
   function detailAiHtml(res, all) {
     var hs = (res.horizons || []).slice().sort(function (a, b) { return a.horizon - b.horizon; });
     if (!hs.length) return '';
@@ -3015,12 +3623,15 @@
         '<i class="up" style="width:' + (pUp / sum * 100).toFixed(2) + '%"></i>' +
         '<i class="flat" style="width:' + (pFlat / sum * 100).toFixed(2) + '%"></i>' +
         '<i class="down" style="width:' + (pDown / sum * 100).toFixed(2) + '%"></i></span>';
-      var tagCls = r.excluded ? 'flat' : aiDirClsOf(r.signal);
-      return '<div class="ai-fuse-row">' +
+      var clear = r.clear !== false;
+      var tagCls = r.excluded ? 'flat' : (clear ? aiDirClsOf(r.signal) : 'unclear');
+      var maxP = Number(r.maxProba == null ? Math.max(pDown, pFlat, pUp) : r.maxProba);
+      return '<div class="ai-fuse-row' + (clear ? '' : ' ai-unclear') + '">' +
         '<div class="ai-fuse-top"><strong>' + r.horizon + ' 日</strong>' +
         '<span class="ai-signal ' + tagCls + '">' + esc(r.signal) + '</span></div>' +
         bar +
-        '<div class="ai-fuse-nums"><span class="up">涨 ' + fmtPct(pUp) + '</span><span class="flat">震荡 ' + fmtPct(pFlat) + '</span><span class="down">跌 ' + fmtPct(pDown) + '</span><em>差值 ' + signNum(r.margin, 4) + '</em></div>' +
+        '<div class="ai-fuse-nums"><span class="up">涨 ' + fmtPct(pUp) + '</span><span class="flat">震荡 ' + fmtPct(pFlat) + '</span><span class="down">跌 ' + fmtPct(pDown) + '</span>' +
+        '<em>最高 ' + fmtPct(maxP) + ' / 门槛 ' + fmtPct(Number(r.threshold)) + '</em></div>' +
         '</div>';
     }).join('');
 
@@ -3047,8 +3658,9 @@
       aiNextDayDetail(res) +
       '<div class="sp-block"><div class="sp-block-title">双模型融合概率 · 未来 1～5 个交易日（涨 / 震荡 / 跌）</div>' +
       '<div class="ai-fuse-list">' + fuseRows + '</div></div>' +
+      aiBinaryDetail(res) +
       aiRegressionDetail(res) +
-      '<p class="hint">AI 方向取 ' + esc(info.allNames || '1～5日') + '融合概率最高的一类（逐周期直出预测方向）' +
+      '<p class="hint">AI 方向取 ' + esc(info.allNames || '1～5日') + '融合并校准后概率最高的一类；最高概率未达该方向门槛时标注「信号不明确」' +
       '。传统组合看涨/看跌为有方向信号，观望视为无方向，与 AI 涨/跌/震荡逐项对照。模型仅基于历史量价统计，不构成投资建议。</p>' +
       aiTrainingHtml(res.training, metaH) +
       '</div>';
@@ -3249,6 +3861,54 @@
       LlmJudge.setCache(key, e);
       llmApplyEntry(e, st, 'fresh');
     }).catch(function () {});
+  }
+
+  /* 相对低位面板初始化：算四态结论 + 历史表现，异步填充，不阻塞 K 线首绘 */
+  var _lowZoneToken = 0;
+  function initDetailLowZone(secid, period, daily) {
+    var box = document.getElementById('detailLowZone');
+    if (!box) return;
+    if (!window.LowZone) { box.innerHTML = ''; return; }
+    var token = ++_lowZoneToken;
+    box.innerHTML = '<div class="chart-card lz-card"><div class="lz-head"><div class="lz-title">相对低位与入场信号</div></div>' +
+      '<div class="loading">正在判定相对低位…</div></div>';
+    var rows = (daily && daily.length) ? daily : null;
+    var ready = rows ? Promise.resolve(rows)
+      : ((window.API && API.getKline) ? API.getKline(secid, 1500).catch(function () { return null; }) : Promise.resolve(null));
+    ready.then(function (list) {
+      if (token !== _lowZoneToken) return;
+      if (!list || !list.length) {
+        if (box = document.getElementById('detailLowZone')) {
+          box.innerHTML = '<div class="chart-card lz-card"><div class="chart-title">相对低位与入场信号</div>' +
+            '<div class="empty">暂无可用的日K线数据，无法判定相对低位</div></div>';
+        }
+        return;
+      }
+      /* 盘中未收盘时只给「暂定」态，收盘后才算确认 */
+      var intraday = marketState().cls === 'live' && String(list[list.length - 1].date) === Store.dateStr();
+      var res = null;
+      try { res = LowZone.evaluate(list, { intraday: intraday }); } catch (e) { res = null; }
+      if (!res) {
+        if (box = document.getElementById('detailLowZone')) {
+          box.innerHTML = '<div class="chart-card lz-card"><div class="chart-title">相对低位与入场信号</div>' +
+            '<div class="empty">判定过程出错，请稍后重试</div></div>';
+        }
+        return;
+      }
+      /* 历史表现：只在有样本时才算，避免每次进详情都跑一遍长循环 */
+      try { res.bt = LowZone.backtest(list, {}); } catch (e) { res.bt = null; }
+      if (token !== _lowZoneToken) return;
+      if (box = document.getElementById('detailLowZone')) box.innerHTML = lowZonePanelHtml(res, secid);
+      S.lowZoneResult = S.lowZoneResult || {};
+      S.lowZoneResult[secid] = res;
+      /* 图上标注需要在算出结果后刷新一次 */
+      try { redrawDetailKline(periodKlineRows(secid, S.klineView.period || 'day')); } catch (e) {}
+    }).catch(function () {
+      if (token !== _lowZoneToken) return;
+      var el = document.getElementById('detailLowZone');
+      if (el) el.innerHTML = '<div class="chart-card lz-card"><div class="chart-title">相对低位与入场信号</div>' +
+        '<div class="empty">判定失败，请稍后重试</div></div>';
+    });
   }
 
   function initDetailLlm(secid, period, daily, q, all) {
@@ -3818,7 +4478,7 @@
   /* 通知点击直达个股详情：原生层把 secid/tab 通过 evaluateJavascript 或 consumeRoute 传入 */
   function handleNativeRoute(secid, tab) {
     if (!secid) return false;
-    S.klineFull = false;
+    if (S.klineFull) { S.klineFull = false; S.klineFullRedraw = null; exitFullLandscape(); }
     closeModal();
     if (S.page !== 'watch') switchPage('watch', 'reset');
     openDetail(String(secid), tab === 'kline' ? 'kline' : 'trend');
@@ -3842,9 +4502,16 @@
     var root = $('#modalRoot');
     if (root && root.innerHTML.trim()) {
       var wasFull = S.klineFull;
-      S.klineFull = false;
-      closeModal();
-      if (wasFull && S.detailOpen) renderDetailTab();
+      if (wasFull) {
+        /* 横屏全屏：必须走同一收尾逻辑，否则屏幕方向会卡在横屏 */
+        S.klineFull = false;
+        S.klineFullRedraw = null;
+        exitFullLandscape();
+        closeModal();
+        if (S.detailOpen) renderDetailTab();
+      } else {
+        closeModal();
+      }
       return true;
     }
     if (S.detailOpen) { closeDetail(); return true; }
@@ -3919,7 +4586,7 @@
         redrawKlineActive();
       }
       else if (action === 'kline-full') { S.klineFull = true; openKlineFull(secid || S.detailSecid); }
-      else if (action === 'close-full') { S.klineFull = false; closeModal(); renderDetailTab(); }
+      else if (action === 'close-full') { closeKlineFull(); }
       else if (action === 'refresh-news') { toast('正在刷新自选资讯'); loadNews(true); }
       else if (action === 'news-type') {
         S.newsFilter = btn.getAttribute('data-type') || 'all';
@@ -3985,7 +4652,8 @@
         var f = {
           upper: fval('up'), lower: fval('down'), pctUp: fval('pup'), pctDown: fval('pdn'),
           volRatio: fval('vr'), sigLong: fval('sgl'), sigShort: fval('sgs'),
-          sigStrong: !!($('#strong-' + id) || {}).checked
+          sigStrong: !!($('#strong-' + id) || {}).checked,
+          lzLevel: (($('#lzl-' + id) || {}).value || '')
         };
         if (!validateAlertFields(f, true)) return;
         // 条件变更后重置当日触发标记，使新条件当日仍可生效
@@ -4011,6 +4679,14 @@
         S.klineCache = {}; S.heatCache = {};
         refreshAll(true);
         toast('正在重新检测数据源', '将重新探测主源并自动选择可用接口');
+      }
+      else if (action === 'save-lzcfg') { saveLowZoneCfg(); }
+      else if (action === 'reset-lzcfg') {
+        if (!window.LowZone) return;
+        Store.resetLowZoneCfg();
+        S.lowZoneResult = {}; S.lzMarkCache = null;
+        renderSettings();
+        toast('已恢复默认参数', '低位判定回到出厂口径');
       }
       else if (action === 'select-stock') { S.selected = secid; renderPage(S.page); }
       /* ---- 策略广场 / 组合信号 / 扫描 / 回测 / 信号订阅 ---- */
@@ -4161,6 +4837,7 @@
         renderAI();
       }
       else if (action === 'ai-run') { runAI(); }
+      else if (action === 'ai-rank') { runAiRank(); }
       else if (action === 'llm-run') { llmRun(secid || (S.llmState && S.llmState.secid), false); }
       else if (action === 'llm-regen') { llmRun(secid || (S.llmState && S.llmState.secid), true); }
       else if (action === 'save-llm') { saveLlmSettings(); }
@@ -4194,6 +4871,21 @@
 
     window.addEventListener('online', function () { refreshAll(false); });
     window.addEventListener('offline', function () { var n = $('#netStatus'); n.textContent = '离线'; n.className = 'status-chip status-soft offline'; });
+    /* 横屏全屏看 K 线时旋转屏幕，画布尺寸会变，必须重绘（canvas 不会自动缩放内容） */
+    var _fsResizeTimer = null;
+    function onViewportResize() {
+      if (!S.klineFullRedraw) return;
+      if (_fsResizeTimer) clearTimeout(_fsResizeTimer);
+      _fsResizeTimer = setTimeout(function () {
+        _fsResizeTimer = null;
+        if (S.klineFullRedraw) { try { S.klineFullRedraw(); } catch (e) {} }
+      }, 120);
+    }
+    window.addEventListener('resize', onViewportResize);
+    window.addEventListener('orientationchange', function () {
+      /* 部分安卓机 orientationchange 早于布局更新，延迟一点再算 */
+      setTimeout(onViewportResize, 260);
+    });
   }
 
   function toggleNotify() {
@@ -4261,6 +4953,28 @@
     window.__aiResult = function () { return S.aiResult; };
     window.__llmRun = function (secid, force) { try { llmRun(secid || (S.llmState && S.llmState.secid), !!force); return true; } catch (e) { return false; } };
     window.__llmState = function () { return S.llmState; };
+    window.__getLowZoneState = function () {
+      return { keys: Object.keys(S.lowZoneResult || {}), markCache: S.lzMarkCache ? (S.lzMarkCache.marks || []).length : null };
+    };
+    window.__seedLowZoneState = function () {
+      S.lowZoneResult = { '1.600519': { state: 'watch' } };
+      S.lzMarkCache = { rows: [], marks: [{ i: 0, state: 'watch' }] };
+    };
+    window.__checkLowZoneAlerts = function () { try { checkLowZoneAlerts(); return true; } catch (e) { return false; } };
+    window.__clearKlineCache = function () { S.klineCache = {}; S.lzMarkCache = null; S.lowZoneResult = {}; return true; };
+    /* 全屏横屏 K 线测试钩子 */
+    window.__openKlineFull = function (secid) { try { openKlineFull(secid); return true; } catch (e) { return false; } };
+    window.__klineFullState = function () {
+      return {
+        open: !!document.querySelector('.modal-backdrop.modal-fs'),
+        title: (($('.kline-fs-head h3') || {}).textContent) || '',
+        klineFull: S.klineFull,
+        count: S.klineView.count,
+        prevCount: S.klineFullPrevCount == null ? null : S.klineFullPrevCount,
+        canvas: !!document.getElementById('klineCanvasFull')
+      };
+    };
+    window.__klineCount = function () { return S.klineView.count; };
     window.__openFromNotification = function (secid, tab) {
       try { return handleNativeRoute(secid, tab); } catch (e) { return false; }
     };

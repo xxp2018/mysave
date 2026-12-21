@@ -152,11 +152,11 @@ window.Stats = (function () {
 
   /* ================= PRD 指标库 + 八大组合策略引擎 =================
      指标库：MA(5/10/20/60)、EMA(12/26)、MACD(12/26/9)、KDJ(9/3/3)、
-     RSI(6/12/24)、VOL(5/10 日均量)、OBV、BOLL(20,2)。
+     RSI(6/12/24)、VOL(5/10 日均量)、OBV、BOLL(20,2)、ATR(14)。
      所有指标在任意第 i 根仅使用 [0..i] 的数据，不含未来函数。 */
   var IND_DEFAULTS = {
     ma: [5, 10, 20, 60], ema: [12, 26], macd: [12, 26, 9], kdj: [9, 3, 3],
-    rsi: [6, 12, 24], vol: [5, 10], bollN: 20, bollK: 2
+    rsi: [6, 12, 24], vol: [5, 10], bollN: 20, bollK: 2, atrN: 14
   };
   function ema(arr, n) {
     if (!arr.length) return [];
@@ -169,6 +169,27 @@ window.Stats = (function () {
     var s = 0, k;
     for (k = i - n + 1; k <= i; k++) s += arr[k];
     return s / n;
+  }
+  /* ATR：真实波幅 TR 的 Wilder 平滑，口径与 js/features.js 的 ATR 计算保持一致
+     （TR = max(H-L, |H-PC|, |L-PC|)，alpha = 1/n，首值取首个有效 TR） */
+  function atrSeries(highs, lows, closes, n) {
+    n = n || 14;
+    var tr = [], i, out = [];
+    for (i = 0; i < closes.length; i++) {
+      var a = highs[i] - lows[i];
+      if (i === 0) tr.push(a);
+      else {
+        var pc = closes[i - 1];
+        tr.push(Math.max(a, Math.abs(highs[i] - pc), Math.abs(lows[i] - pc)));
+      }
+    }
+    var alpha = 1 / n, prev = null;
+    for (i = 0; i < tr.length; i++) {
+      if (!isFinite(tr[i])) { out.push(null); continue; }
+      prev = prev == null ? tr[i] : alpha * tr[i] + (1 - alpha) * prev;
+      out.push(prev);
+    }
+    return out;
   }
   function rsiSeries(closes, n) {
     var out = [null], i, gains = 0, losses = 0, avgG = 0, avgL = 0;
@@ -195,7 +216,8 @@ window.Stats = (function () {
         ma: params.ma || IND_DEFAULTS.ma, ema: params.ema || IND_DEFAULTS.ema,
         macd: params.macd || IND_DEFAULTS.macd, kdj: params.kdj || IND_DEFAULTS.kdj,
         rsi: params.rsi || IND_DEFAULTS.rsi, vol: params.vol || IND_DEFAULTS.vol,
-        bollN: params.bollN || IND_DEFAULTS.bollN, bollK: params.bollK || IND_DEFAULTS.bollK
+        bollN: params.bollN || IND_DEFAULTS.bollN, bollK: params.bollK || IND_DEFAULTS.bollK,
+        atrN: params.atrN || IND_DEFAULTS.atrN
       };
     }
     var closes = list.map(function (d) { return +d.close || 0; });
@@ -206,6 +228,7 @@ window.Stats = (function () {
     var dif = closes.map(function (_, i) { return e1[i] - e2[i]; });
     var dea = ema(dif, p.macd[2]);
     var rsiA = rsiSeries(closes, p.rsi[0]), rsiB = rsiSeries(closes, p.rsi[1]), rsiC = rsiSeries(closes, p.rsi[2]);
+    var atrA = atrSeries(highs, lows, closes, p.atrN);
     var obv = [], acc = 0;
     for (var oi = 0; oi < list.length; oi++) {
       if (oi === 0) acc = vols[0] || 0;
@@ -256,7 +279,10 @@ window.Stats = (function () {
         volRatio10: pv10 ? vols[i] / pv10 : null,
         obv: obv[i],
         bollMid: bollMid, bollUp: bollUp, bollLo: bollLo,
-        bollWidth: bollWidth, bollPctB: bollPctB
+        bollWidth: bollWidth, bollPctB: bollPctB,
+        atr14: atrA[i],
+        /* ATR 占收盘价的比例：跨股票可比的无量纲波动率 */
+        atrPct: atrA[i] != null && closes[i] ? atrA[i] / closes[i] * 100 : null
       });
     }
     return out;

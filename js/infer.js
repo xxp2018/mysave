@@ -342,6 +342,66 @@
     return p[p.length - 1];
   }
 
+  /* ---------- 概率校准（方案3：逐类 isotonic 分段线性插值） ----------
+     校准表来自训练侧 config/calibration.json（校准集取自非测试段末尾，绝不用测试段拟合），
+     经 manifest.calibration 随包下发。表结构 { "0": {x:[...],y:[...]}, "1":..., "2":... }。
+     训练侧拟合带 balanced 样本权重，与 class_weight=balanced 口径一致：
+     不带权重会把概率拉回真实先验，样本外 86.4% 判震荡、macro-F1 0.435→0.343（已实测否决）。
+     插值口径与 Python 侧 np.interp 完全一致：区间外取端点值（clip），x 必须单调不减。 */
+  function interp(x, xs, ys) {
+    var n = xs.length;
+    if (!n) return x;
+    if (x <= xs[0]) return ys[0];
+    if (x >= xs[n - 1]) return ys[n - 1];
+    var lo = 0, hi = n - 1;
+    while (hi - lo > 1) {
+      var mid = (lo + hi) >> 1;
+      if (xs[mid] <= x) lo = mid; else hi = mid;
+    }
+    var x0 = xs[lo], x1 = xs[hi];
+    if (x1 === x0) return ys[hi];
+    return ys[lo] + (ys[hi] - ys[lo]) * (x - x0) / (x1 - x0);
+  }
+
+  /* 校验并规范化校准表；非法（点数不足 / x 非单调 / y 越界）返回 null 走降级 */
+  function normalizeCalibration(calib, nClass) {
+    if (!calib || typeof calib !== 'object') return null;
+    nClass = Number(nClass) || 3;
+    var out = [];
+    for (var c = 0; c < nClass; c++) {
+      var t = calib[String(c)];
+      if (!t || !Array.isArray(t.x) || !Array.isArray(t.y)) return null;
+      if (t.x.length < 2 || t.x.length !== t.y.length) return null;
+      var xs = [], ys = [];
+      for (var i = 0; i < t.x.length; i++) {
+        var xv = Number(t.x[i]), yv = Number(t.y[i]);
+        if (!isFinite(xv) || !isFinite(yv)) return null;
+        if (i && xv < xs[i - 1]) return null;
+        if (yv < 0 || yv > 1) return null;
+        xs.push(xv); ys.push(yv);
+      }
+      out.push({ x: xs, y: ys });
+    }
+    return out;
+  }
+
+  /* 逐类插值后按行重新归一化（与训练侧 _apply_calibrators 一致）。
+     calib 可以是原始表对象或已 normalize 的数组；非法时原样返回 proba。 */
+  function calibrate(proba, calib) {
+    if (!Array.isArray(proba) || !proba.length) return proba;
+    var tables = Array.isArray(calib) ? calib : normalizeCalibration(calib, proba.length);
+    if (!tables || tables.length !== proba.length) return proba;
+    var out = new Array(proba.length), sum = 0;
+    for (var c = 0; c < proba.length; c++) {
+      var v = interp(Number(proba[c]) || 0, tables[c].x, tables[c].y);
+      if (!isFinite(v) || v < 0) v = 0;
+      out[c] = v; sum += v;
+    }
+    if (!(sum > 0)) return proba;
+    for (var i = 0; i < out.length; i++) out[i] = out[i] / sum;
+    return out;
+  }
+
   /* 看涨-看跌差值，与第五阶段决策规则一致 */
   function margin(proba) {
     if (!Array.isArray(proba) || proba.length < 3) return 0;
@@ -375,6 +435,9 @@
     blendValue: blendValue,
     blend: blend,
     blendProba: blendProba,
+    interp: interp,
+    normalizeCalibration: normalizeCalibration,
+    calibrate: calibrate,
     margin: margin,
     label: label
   };

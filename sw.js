@@ -6,19 +6,31 @@
    v39：检查更新弹窗改为屏幕垂直居中；AI 综合预测每设备每日调用上限由 10 次提高到 20 次。
    v40：K线 数据扩充为 4 级备援（东方财富→腾讯前复权→腾讯不复权→新浪），主源/前复权被拦截时详情页仍能加载。
    v44：AI 预测结果的跨日沿用改为按「交易日」判定（周末与节假日不计），周五生成的结果到下周一仍沿用。
+   v45：新增相对低位与入场信号（六层流水线 + 四态结论 + K线标注 + 参数配置 + 自选提醒），仅作统计复盘。
+   v46：详情页 K 线「全屏放大」改为真横屏（原生插件旋转 + 整屏铺满 + 旋转后重绘 + 退出还原方向与根数）。
+   v47：首页顶部导航图标改用桌面 App 同款图标（红底蜡烛图 + 白色圆角底座）。
+   v48：AI 准确性五项升级——屏蔽大盘环境特征重训（31/37）、均衡加权 isotonic 概率校准、
+        max 概率按类别置信门槛（替代旧 margin）、二分类「涨vs不涨」通道 + 同日横截面分位排序、
+        回归收益分位分档；未达门槛显示「信号不明确」而非反向信号。
+   v49：顶部导航图标白边收至最细（1px）；AI 综合预测接口切回原来的火山方舟 DeepSeek。
    模型约 25MB，逐个缓存并容忍单项失败，不阻塞外壳安装。 */
-var CACHE = 'sdtool-shell-v44';
+var CACHE = 'sdtool-shell-v49';
 var SHELL = [
   './', './index.html', './css/style.css',
   './js/chart.umd.min.js', './js/api.js', './js/store.js', './js/stats.js',
-  './js/infer.js', './js/features.js', './js/ai-engine.js', './js/llm-judge.js', './js/app.js',
+  './js/infer.js', './js/features.js', './js/ai-engine.js', './js/low-zone.js', './js/llm-judge.js', './js/app.js',
   './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png'
 ];
 var AI_ASSETS = [
   './ai/index_snapshot.json', './ai/trade_calendar.json', './models/manifest.json',
   './models/xgb_t1.json', './models/xgb_t2.json', './models/xgb_t3.json', './models/xgb_t4.json', './models/xgb_t5.json',
   './models/lgb_t1.json', './models/lgb_t2.json', './models/lgb_t3.json', './models/lgb_t4.json', './models/lgb_t5.json',
-  './models/xgb_ret5.json', './models/lgb_ret5.json'
+  './models/xgb_ret5.json', './models/lgb_ret5.json',
+  /* v48 二分类「涨vs不涨」通道：5 周期 × 双模型，用于同日横截面分位排序 */
+  './models/xgb_bin_t1.json', './models/xgb_bin_t2.json', './models/xgb_bin_t3.json',
+  './models/xgb_bin_t4.json', './models/xgb_bin_t5.json',
+  './models/lgb_bin_t1.json', './models/lgb_bin_t2.json', './models/lgb_bin_t3.json',
+  './models/lgb_bin_t4.json', './models/lgb_bin_t5.json'
 ];
 
 function cacheOne(c, url) {
