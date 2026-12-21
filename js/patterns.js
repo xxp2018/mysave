@@ -183,7 +183,11 @@
    * 只看"最近序列命中了哪些模式前缀"，再把它们的历史目标数字折算成结果分布。
    */
   function forecast(records) {
-    var list = items(records);
+    return forecastItems(items(records));
+  }
+
+  /** forecast 的内部实现：直接吃已清洗好的序列，便于回测时复用，避免重复建表 */
+  function forecastItems(list) {
     var bias = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]; // 0..9 的目标数字倾向
     var hits = [];
     var n = list.length;
@@ -276,9 +280,118 @@
     return { dist: normDist(zeroDist()), bias: [0,0,0,0,0,0,0,0,0,0], hits: [], samples: 0, note: note };
   }
 
+  /* ==================== 样本外验证（决定这一路信号是否可信） ==================== */
+  /*
+   * 背景：上面的 forecast 是「先看最近命中哪些模式前缀，再把历史目标数字折算成分布」。
+   * 这类启发式规则在有限样本里必然能找出看着很准的，但未经样本外检验就拿来加权，
+   * 等于把噪声当信号送进综合概率。因此这里加一道门槛：
+   *   逐期滚动回放——第 t 期只用 [0, t) 建规则并预测，再与该期真实结果核对；
+   *   与零假设基线（恒猜同一侧的自然命中率）做单侧二项检验；
+   *   只有样本外命中率显著高于基线，才判为可信，否则调用方把这一路权重归零。
+   * 纯统计计算，无外部依赖。
+   */
+
+  var VERIFY_MIN_HISTORY = 80;   // 首折最少历史期数，太少时规则表本身不稳
+  var VERIFY_MIN_SAMPLES = 40;   // 至少这么多期有模式信号，才谈得上检验
+  var VERIFY_ALPHA = 0.05;       // 显著性水平（单侧，只关心「是否优于随机」）
+  var VERIFY_MIN_EDGE = 0.01;    // 除显著外还要高出至少 1pp，避免大样本下微小差异被当增益
+
+  /** 标准正态下侧尾概率（Abramowitz-Stegun 26.2.17，误差 < 1.5e-7） */
+  function normSf(z) {
+    var x = Math.abs(z), t = 1 / (1 + 0.2316419 * x);
+    var poly = t * (0.319381530 + t * (-0.356563782 + t * (1.781477937 +
+      t * (-1.821255978 + t * 1.330274429))));
+    var cdf = 1 - 0.3989422804014327 * Math.exp(-x * x / 2) * poly;
+    return z >= 0 ? 1 - cdf : cdf;
+  }
+
+  /**
+   * 逐期滚动回放。判定口径与预测侧完全一致：红蓝二分类，ultimate6 计入红侧，
+   * 和局期不参与判定（既不算命中也不算未中）。
+   * 零假设基线：模型倾向哪一侧，就用历史该侧的实际占比作为无信息时的期望命中率 ——
+   * 这才是「什么都没学到、只是跟着先验走」能达到的水平。
+   */
+  function verifyItems(list) {
+    var hit = 0, total = 0, skipped = 0, baseSum = 0;
+    var redSeen = 0, validSeen = 0;   // 历史里红侧出现次数 / 有效期数，用于滚动先验
+    for (var t = 0; t < list.length; t++) {
+      var cur = list[t];
+      if (t >= VERIFY_MIN_HISTORY && cur.result !== 'tie') {
+        var pf = forecastItems(list.slice(0, t));
+        if (pf && pf.samples > 0) {
+          var pick = (pf.dist.redBig + pf.dist.ultimate6) >= pf.dist.blueBig ? 'red' : 'blue';
+          var actual = cur.result === 'blueBig' ? 'blue' : 'red';
+          var redRate = validSeen > 0 ? redSeen / validSeen : 0.5;
+          total++;
+          if (pick === actual) hit++;
+          // 倾向红侧时基线是 P(红)，倾向蓝侧时基线是 P(蓝)
+          baseSum += pick === 'red' ? redRate : (1 - redRate);
+        } else {
+          skipped++;
+        }
+      }
+      if (cur.result !== 'tie') {
+        validSeen++;
+        if (cur.result !== 'blueBig') redSeen++;
+      }
+    }
+    if (!total) {
+      return {
+        samples: 0, hit: 0, rate: 0, baseRate: 0, edge: 0, p: 1, passed: false,
+        verdict: '样本不足', note: '可验证期数不足', skipped: skipped
+      };
+    }
+    var rate = hit / total;
+    var baseRate = baseSum / total;
+    var edge = rate - baseRate;
+    var se = Math.sqrt(Math.max(baseRate * (1 - baseRate), 1e-6) / total);
+    var p = se > 0 ? normSf((rate - baseRate) / se) : 1;
+    var passed = total >= VERIFY_MIN_SAMPLES && p < VERIFY_ALPHA && edge >= VERIFY_MIN_EDGE;
+    var verdict, note, hint;
+    if (total < VERIFY_MIN_SAMPLES) {
+      verdict = '样本不足';
+      note = '样本外仅 ' + total + ' 期可验证，需 ' + VERIFY_MIN_SAMPLES + ' 期以上';
+      hint = '暂不参与综合概率';
+    } else if (passed) {
+      verdict = '已通过验证';
+      note = '样本外命中 ' + (rate * 100).toFixed(1) + '%，高于基线 ' +
+        (edge * 100).toFixed(1) + 'pp（p=' + p.toFixed(4) + '）';
+      hint = '已参与综合加权';
+    } else {
+      verdict = '未通过验证';
+      note = '样本外命中 ' + (rate * 100).toFixed(1) + '%，基线 ' +
+        (baseRate * 100).toFixed(1) + '%，差 ' + (edge >= 0 ? '+' : '') +
+        (edge * 100).toFixed(1) + 'pp（p=' + p.toFixed(3) + '）';
+      hint = '权重已归零，不参与综合概率';
+    }
+    return {
+      samples: total, hit: hit, rate: rate, baseRate: baseRate, edge: edge, p: p,
+      passed: passed, verdict: verdict, note: note, hint: hint, skipped: skipped
+    };
+  }
+
+  /**
+   * 带缓存的验证入口：序列长度或末尾两期时间变化时才重算。
+   * 一次完整回放是 O(n²) 级（1200 期约百万次比较），手机上不宜每帧跑，
+   * 故按「数据指纹」缓存，同一天的数据只算一次。
+   */
+  var cache = { key: '', result: null };
+  function verify(records) {
+    var list = items(records);
+    var n = list.length;
+    var key = n + '|' + (n ? list[n - 1].time : 0) + '|' + (n > 1 ? list[n - 2].time : 0);
+    if (cache.key === key && cache.result) return cache.result;
+    var res = verifyItems(list);
+    cache.key = key;
+    cache.result = res;
+    return res;
+  }
+
   global.Patterns = {
     CLS: CLS,
     mine: mine,
-    forecast: forecast
+    forecast: forecast,
+    /** 样本外验证结果；passed=false 时调用方必须把这一路权重归零 */
+    verify: verify
   };
 })(window);

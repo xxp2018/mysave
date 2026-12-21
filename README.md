@@ -111,13 +111,115 @@ Web 环境**无法真实读取屏幕内容或绕过目标应用的 FLAG_SECURE �
 3. **规律评分**：每种算法权重 = (0.30 + 0.70×样本量归一) × (0.35 + 0.65×分布集中度)；加权求和得综合概率。规律强度 = 55%×综合集中度 + 45%×六算法首位一致度。
 4. **红蓝两侧概率**：终极6按业务定义归入红大；比较红/蓝两侧概率，取大者为本期推测方向。
 5. **命中校验与准确率**：每期登记「对哪一期」的推测。新一期到达后，用真实结果核对推测方向是否命中；命中显示红色、未命中显示绿色。**和局显示绿色「和」，不参与准确率计算**（不计入分母、不改变预测方向，验证顺延到下一期），异常期不计入。命中数/总校验数即预测准确率，并保留最近 60 期逐期校验历史。
-6. **数字序列模式（v6.4 第七路）**：与规律页「996」口径一致，在每期红蓝数字并集上另挖三类模式——**隔期**（AA 后隔 1~2 期随机数字再出目标，如 9,9,0,6）、**连续**（3~4 期递增/递减，如 4→5→6→7）、**交替**（ABAB，如 4,5,4,5）；把最近命中的模式目标数字按「该数字出现时历史结果类别比例」折算成四类分布，作为一路独立信号加权进综合概率。
+6. **数字序列模式（v6.4 第七路，v1.38 起需通过样本外验证）**：与规律页「996」口径一致，在每期红蓝数字并集上另挖三类模式——**隔期**（AA 后隔 1~2 期随机数字再出目标，如 9,9,0,6）、**连续**（3~4 期递增/递减，如 4→5→6→7）、**交替**（ABAB，如 4,5,4,5）；把最近命中的模式目标数字按「该数字出现时历史结果类别比例」折算成四类分布，作为一路独立信号加权进综合概率。
+
+   **验证门槛（v1.38）**：这类启发式规则在有限样本里必然能找出「看着很准」的，直接加权等于把噪声当信号。因此 `Patterns.verify()` 会做逐期滚动回放（第 t 期只用 `[0, t)` 建规则再预测，最少 80 期起步），把样本外命中率与「模型倾向那一侧的历史实际占比」这一零假设基线做单侧二项检验；只有 **样本 ≥40 期 且 p<0.05 且高出基线 ≥1pp** 才判 `passed`，否则 `Predict.analyze` 不把这一路放进加权列表（权重归零），规律页显示「未通过验证」并压暗模式列表，首页方法明细标注该路已被剔除。
+
+   **当前实测结论**：1200 期数据下样本外命中 44.9%、基线 51.1%（差 −6.2pp，p=1.00），**未通过，已被剔除**。构造有规律的数据（68% vs 50%，p=1.5e-14）可正常通过，证明门槛不是「永不通过」的死开关。
+
+### 三·补二：基线 + 实测命中率（v1.38 起，v1.39 统一口径）
+
+预测页每个百分数都是「算法给的权重」，它们本身不含任何关于准度的信息。为了让用户随时能核对「这套东西到底有没有跑赢瞎猜」，界面固定并排两个数字：**本系统样本外实测命中率** 与 **随机基线**。
+
+- **实现**：`js/lanes.js` 提供 `Lanes.compute(records)`，对 6 路算法做逐期滚动回放（第 t 期只用 `[0, t)` 调 `Predict.analyze`，取各路首位类别换方向，与该期真实结果核对）。全量 1100 次 analyze 约 68 秒，手机上不可行，因此构建时用 `build-temp/gen-lane-baseline.js` 预置结果到 **`js/lane-baseline.js`**（勿手改），运行时只对预置末期之后的新增期做增量回放（每期约 1 次 analyze）。
+- **基线口径**：红 542 / 蓝 543，两侧几乎等概率 → 零假设基线取 **50%**；另有「猜多数侧 50.0%」作对照。
+- **判定**：单侧二项检验 + Wilson 95% 区间；只有 p<0.05 且命中率>50% 且样本 ≥100 期才算通过。
+- **展示位置**：首页准确率卡（双栏 + 50% 刻度线 + 判定句）、六路逐条明细表、方法明细每张卡上的「实测 X%」、以及三块预测卡上方的统一口径声明。
+- **实测结论（1200 期，样本外 997 期）**：综合 50.8%（区间 47.7–53.8%，p=0.317）对基线 50.0%；马尔可夫 51.6%、序列挖掘 51.0%、滑动窗口 50.9%、贝叶斯 50.8%、N-gram 50.0%、LSTM 49.8%。**置信区间全部覆盖 50%，六路无一通过显著性检验。** 按功效分析，要在现有 ~1000 期数据上测出 +8pp 优势需要 479 期以上、+5pp 需 1232 期，所以「存在明显规律」这一假设本身与数据不相容。
+- **和局口径**：和局既不算红也不算蓝，**不计入有效期数、也不计入红侧**（v1.39 修正；此前把它计进分母同时计进红侧，会把「猜多数侧」虚抬到 54.3%）。
 
 ## 四、Android APK（已打包）
 
-项目根目录的 **`预测系统-v1.34预测卡片扫光增强版.apk`（约 23MB，universal 全 ABI，versionCode 134 / versionName 1.34）** 是当前最新安装包（另有 `预测系统-v1.34预测卡片扫光增强版-arm64.apk` 约 17MB，仅 arm64 手机）。本版将首页预测卡片扫光的高光透明度由 0.18 提升到 **0.25**（其余不变：首次加载自动播放一次斜向扫光、点击卡片可再次触发、0.7s 不循环），并已上传 OSS 发布。
+项目根目录的 **`预测系统-v1.42趋势图修复与69判别版.apk`（约 23MB，universal 全 ABI，versionCode 142 / versionName 1.42）** 是当前最新安装包（另有 `预测系统-v1.42趋势图修复与69判别版-arm64.apk` 约 17MB，仅 arm64 手机）。本版修掉首页「实时趋势」长期使用后整块空白的问题、加固抓帧里 6 与 9 的结构判别、并让终极6 卡片的标题与徽标不再挤成两行。TOS 通道已发布（`predict-update.zip` / `predict-update-arm64.zip`，`latest.json` 指向 1.42）。上一版 `预测系统-v1.41悬浮窗带比分与防回收版...` 给实时悬浮窗加了最新一期比分并加固后台存活。
 
-本轮改动（v1.34，扫光增强 + OSS 发布）：
+本轮改动（v1.42，趋势图空白 + 6/9 判别 + 终极6 排版）：
+
+- **首页实时趋势长期使用后整块空白（真因是画布超出 WebView 纹理上限，不是没数据）**：`js/chart.js` 的画布宽度按 `PAD*2 + 列数*31 - GAP` 线性增长，600 期就是 CSS 18611px；真机 dpr 2.625~3 下像素宽会到 55833px、位图约 116MB。Android WebView 的画布是 Skia 贴图，宽度超过设备纹理上限（常见 8192 / 16384，个别实现硬限 65535）时**整块画布静默不绘制**——既没有图、也没有占位提示，看起来就像「无数据」。实测 1150 期时 `canvas.width = 44622`、CSS 宽 15418px，而 `getImageData` 统计的墨水像素在 400 / 600 / 900 / 1150 期完全相同（都是 76774），证明「确实画了，但落在视口外或贴图失败」。修法是把画布尺寸与记录总量解耦：新增 `MAX_DRAW_COLS = 96`（只画最近 96 列，更早的看「历史明细」）、`MAX_DPR = 2`、`MAX_PX_W = 8000`，并在超限时反算 dpr（`if (width*dpr > MAX_PX_W) dpr = Math.max(1, MAX_PX_W/width)`）。截断时在画布下方显示 `#chartNote`：「仅显示最近 96 列（更早的在「历史明细」）」，避免用户以为丢数据。
+- **抓帧实拍「蓝 9」有概率识别成「6」**：6 与 9 是同一字形的上下翻转，OCR（ML Kit / Tesseract）与模板 IoU 都会互读错，只能靠几何结构判别。原 `GlyphShape.ringVerdict69()` 只看孔洞质心单阈值硬翻，有两个漏洞：① 约 9.2~9.4% 的样本检不出唯一环，旧逻辑在这些样本上完全采信 OCR、零纠错能力；② 切错字形时可能拿「别人的环」去翻正确的 OCR。改为**多证据加权投票**（`votes69`）：孔洞**外接框中心** `holeCyBox`（比质心稳定，不受环内像素分布影响）权重 2 + **环外笔画量** `massAbove/massBelow` 权重 2 + **顶/底 20% 横带墨迹跨度** `topBandW/botBandW` 权重 1；同侧合计 ≥2 且严格领先才动手，证据矛盾/不足一律返回 -1 交回 OCR 投票——**宁可这一帧不写，也不写错数字**。另加降权保护：模板明确指向「既不是 6 也不是 9」（`matchDigit` 非 6/9 且 `matchScore >= 0.72`）时证据 A 权重降到 1。`ScreenCaptureManager` 侧的覆盖条件同步加严，必须 `verdictStrength69(glyph, ring69) >= 2` 才允许翻。
+- **终极6 预测标题旁边的字被挤到下一行**：360dp 下 `.u6-title` 会折成两行、徽标单独掉下去（卡片高 83px）。改为 flex 单行：`.u6-title { flex-wrap: nowrap }` + `.u6-title-text { flex: 0 0 auto }` + 徽标 `flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis`，右侧数值区 `min-width: 72px; flex: 0 0 auto`。修复后 360dp 标题行高 16px（单行）、卡片高 65px。极窄屏（≤340dp）改 `flex-direction: column` 上下排，徽标完整显示不裁切。
+- **`sw.js` 缓存名同步升到 `datamonitor-v1.42`**。
+
+本项目的历史版本（v1.41 及更早）改动见下方各段。
+
+本轮改动（v1.41，悬浮窗比分 + 防被杀后台）：
+
+- **悬浮窗加最新比分**：白色小字那一行（另一侧概率）右侧追加最新一期比分，形如 `蓝大 37.7%  6:9` —— **左边数字是蓝、右边数字是红**，两个数字用 `SpannableString` 各按自己的颜色上色并加粗，冒号与概率文字保持白色，同一行内并排不折行；没有比分（还没采到下一期）时只显示概率，不留空档。桌面小组件同步显示（RemoteViews 不能用 Spannable，拆成 `widget_score_blue` / `widget_score_red` 两个 TextView 分别着色，无数据时整行 `GONE`，组件 `minHeight` 由 56dp 调到 72dp）。
+- **只开悬浮窗时进程没有任何前台优先级（这是被回收/闪退的主因）**：悬浮窗本身只是 WindowManager 浮层，不是前台组件；只开悬浮窗、不采集时进程就是个普通后台进程，系统内存一紧就最先被清掉。新增 `OverlayKeepAliveService`，挂 `IMPORTANCE_MIN` 常驻通知（通知栏里收起、不响铃不弹、点一下回本应用），让进程拿到前台服务优先级。只在「用户在前台点开启悬浮窗」这一瞬间启动（符合 Android 12+ 禁止后台拉起前台服务的限制），关掉悬浮窗立即结束。清单声明 `foregroundServiceType="specialUse"` + `FOREGROUND_SERVICE_SPECIAL_USE` 权限，Android 14 必需。
+- **采集途中被回收后无法恢复**：`CaptureService` 原本返回 `START_NOT_STICKY`，被回收后彻底停机且用户无感。改为 `START_STICKY`，并把采集参数（选区、算法、endpoint、间隔）落盘到 `predict_capture_args`；服务因回收重建时 `intent` 是 null，从持久化里取回参数继续。注意 MediaProjection 的授权 token 是进程内的，进程被杀后仍需用户重新授权，此时会走 `initFromService` 失败分支如实告知，不会假装在采集。
+- **后台每帧回传两张 base64 JPEG（内存压力主因）**：`emitPreviewPair` 每帧把两个选区的裁剪图压成 base64 传给 WebView，后台没人看却持续吃内存，是长时间后台运行 OOM 的常见来源。新增 `ScreenCapturePlugin.appVisible` 开关（`MainActivity` onResume/onPause 维护），后台直接不发预览图，只回传识别数据这类小对象。
+- **`emit*` 静态桥没有异常保护**：采集线程调用 `notifyListeners` 时若 WebView 已销毁（后台久留被回收 / Activity 重建中）会抛异常，采集线程没人 catch 就直接崩进程，表现为「闪退」。统一收敛到 `safeNotify()`，先判 `getBridge() != null` 再整体 try/catch；`notifyPermissionResult` 的 `call.resolve` 同样加了保护。
+- **`wm.addView` 抛 `BadTokenException`**：用户从系统设置关掉悬浮窗权限后 addView 会失败，原代码吞掉异常但留下半个 `root`，下次 `refresh` 再 addView 直接崩。改为失败即彻底清理所有视图引用并 `return`。
+- **`runJs` 的 `getBridge()` 竞态**：原写法在 runnable 里二次调用 `act.getBridge()`，Activity 销毁过程中会 NPE 崩在浮层的点击处理里。改为先取到 bridge 局部变量再投递。
+
+本轮改动（v1.40，徽标说明可点）：
+
+- **手机点徽标弹说明**：`title` 属性在 Android WebView 里永远不显示（手机没有 hover），之前「未验证」的完整解释在手机上完全不可达。改为 `bindBadgeTip()` 绑点击：点 `六算法并行 · 未验证` / `六算法+规律 · 未验证` / `六算法 · 未验证` / `XGBoost · 未验证` 任一枚标弹出气泡（`position: fixed` + `getBoundingClientRect` 定位，避开预测卡的 `overflow: hidden`），再点一次、点空白处或滚动即收起；6 秒自动消失。徽标加虚线底衬暗示可点，桌面端 `title` 保留。
+- **修好标题行折行**：360px 下 `六算法并行 · 未验证` 会被拆成两行、`· 未验证` 掉下去只剩一个「证」字。改为徽标 `white-space: nowrap` + `.forecast-head { flex-wrap: wrap }` + 右侧数字 `margin-left: auto`，让「实测 50.8% · 基线 50.0% · 997 期」整体换到第二行；360/390 下标题行高 35px（两行）、420 下 17px（单行），徽标始终单行。
+- **`sw.js` 缓存名同步升到 `datamonitor-v1.40`**。
+
+本轮改动（v1.39，口径统一）：
+
+- **首页标题右侧**：原来显示的「规律强度」是各算法分布集中度与首位一致度的合成值，跟命中率无关，容易被读成「预测有多准」。改为 `实测 50.8% · 基线 50.0% · 997 期`。
+- **三块预测卡上方新增统一口径声明**（`#forecastCaveat`）：一句话说清终极6 / 单双 / 大小三块共用同一组算法、这套算法在 997 期样本外回放里命中 50.8%、与随机基线 50.0% 只差 +0.8pp，差值在随机波动范围内、不算跑赢瞎猜。此前三块各报一个百分数，没人管它准不准。
+- **徽标统一标「未验证」**：`六算法并行` / `六算法+规律` / `六算法` / `XGBoost` 全部加 `· 未验证`，避免把并行路数与模型名读成可靠性。
+- **方法明细每张算法卡补实测命中率**（`实测 51.6%` 等，独立一行）：卡上那个 48% 是「给这一类的权重」，不是准确率，两者并排后才不会被误读。
+- **准确率卡两条轨道补 50% 刻度线**（`.acc-mid`）：条长按真实比例画（50.8% 就画 50.8% 长），没有刻度线时 50.8% 与 50.0% 肉眼不可辨。
+- **AI 页签改用模型自身指标**：此前误用六算法的 997 期数字，导致标题写「回测 46.9%」而卡片显示 50.8%。改为 46.9% vs 全猜多数类 54.1%（−7.2pp，等于没学到东西），并隐藏六路明细表（那是六算法的分项，不是模型的分项）。
+- **修掉一处口径 bug**：`Lanes.replay()` 与 `gen-lane-baseline.js` 都把和局既计进 `validSide` 又计进 `redSide`，把「猜多数侧」虚抬到 54.3%。修正后真实值红 542 / 蓝 543 / 有效 1085 → 猜多数侧 **50.05%**，预置文件已重新生成。
+
+本轮改动（v1.37，模型重训 + 指标诚实化）：
+
+**训练数据**
+- 新增 `tools/data/预测系统当天数据_2026-12-21.json`：639 期（期 1569–2207），期号连续无缺、`result` 与 red/blue 完全自洽、无重复、无异常标记。
+- 与 `tools/data/预测系统备份_2026-12-15.json`（562 期，期 49–610）合并去重为 `tools/data/预测系统合计_2026-12-21.json`，共 1201 期（两段期号不重叠，无重复记录）。
+- 训练样本（过滤序列）由 464 增至 **1004**。
+
+**新增 `tools/train_final.py`**
+- 与旧脚本共用 `train_ai_models.py` 的特征工程，保证与 App 端 80 列特征零偏差。
+- 指标改为**滚动时间回测（walk-forward）**：每折只用历史训练、预测之后的期（步长 40 期、首折 300 期），比单次 80/20 划分更接近实盘；单次划分结果保留为 `val_split_acc` 供参考。
+- 写入 `eval_method` / `val_forward_n` / `val_forward_folds` / `verdict` 字段。
+
+**本轮回测结果（18 折 / 704 期）**
+
+| 模型 | 命中率 | 多数类基线 | AUC | 召回 | 结论 |
+|---|---|---|---|---|---|
+| 大小（红大/蓝大） | 46.9% | 55.1% | 0.46 | 0.41 | 无信号，低于基线 |
+| 蓝单双 | 51.6% | 47.2% | 0.53 | 0.55 | 微弱信号 |
+| 红单双 | 50.4% | 49.9% | 0.50 | 0.61 | 无信号 |
+| 终极6 | 92.9% | 94.0% | 0.47 | 0.00 | 无信号（准确率高是类别不平衡所致） |
+
+**数据可预测性检验**（`build-temp/randomness_check.py`、`bias_reproducibility.py`）
+- 相邻期方向无序列依赖：同向率 51.0%–51.3%，二项检验 p=0.51–0.71；滞后 1–15 期最强相关 |r| < 0.16。
+- 红数字分布卡方 p=0.00006、蓝数字 p<0.00001，确实偏离均匀；但用旧备份统计的偏离方向在新样本中**不能稳定复现**（红数字跨样本同质性检验 p<0.0001），属于抽样波动而非可利用的固定偏差。
+- 结论：当前数据不支持"用历史序列预测下一期"的做法，重训不会带来实质提升。
+
+**设置页展示（`js/app.js` renderAIModelPanel）**
+- 类别平衡的模型也显示「全猜多数类即 X%」基线；低于基线标注红色「无增益 · 不如直接猜多数类」，AUC < 0.53 标注「弱」。
+- 终极6 沿用原有「识别力弱 + 猜中率 + 全猜否基线」的如实展示。
+
+**校验**
+- 特征口径：浏览器 `AIPredict.buildFeatureRow` 与 Python 训练脚本逐列比对 560 个单元格，0 偏差。
+- 推理一致性：同一批特征行 Python 与 `js/xgb.js` 概率最大差 1.1e-16。
+- 导入实测：模型包经 `AIPredict.importBundle` 导入成功，`isReady()` 为真、80 特征、预测输出正常、无页面报错。
+- 干净前向测试（旧备份训练 → 今日 639 期测试）：四个模型命中率与基线差均在 ±2% 内、AUC 0.46–0.54，确认无预测力（`build-temp/forward_clean.json`）。
+- 发布：TOS `mysoft/predict-update.zip`（sha256 `1c51ec4b…`）、`predict-update-arm64.zip`、`latest.json`（1.37/137）；OSS `mysoft/predict-v1.37.zip`（同 sha256）、`-arm64.zip`、`latest.json`。两端匿名下载哈希与本地一致，`no-cache` 与 CORS 正常。
+- aapt 校验 versionCode 137 / 1.37；APK 内 `ai-models` 已为新模型（trainedAt 2026-12-21T07:01）。
+
+**旧模型备份**：`build-temp/backup-slim_*.json`、`build-temp/backup-meta.json`（可直接覆盖回 `ai-models/` 回滚）。
+
+上一版（v1.36，双通道分别发包 + OSS 旧用户更新）：
+- 版本统一 136 / 1.36（build.gradle、package.json、sw.js、`APP_VERSION`、关于页、CHANGELOG、README），功能与 v1.35 相同（桌面悬浮窗/小组件、悬浮窗上一期命中红/绿、预测卡片扫光 0.25、赛博主题等）。
+- 分别编译两次：源码默认 `'tos'` 编译 TOS 通道版；临时改 `UPDATE_PROVIDER = 'oss'` 编译 OSS 通道版后再恢复源码为 `'tos'`（并重新 `build-sync` + `cap sync` 让仓库资源与默认通道一致）。
+- 发布：OSS 上传 `mysoft/predict-v1.36.zip`（OSS 通道版 APK 字节，sha256 `8d08b310…`）、`predict-v1.36-arm64.zip`、`latest.json`（1.36 / 136，url 指向 OSS，旧用户继续走 OSS）；TOS 上传 `mysoft/predict-update.zip`（TOS 通道版 APK 字节，sha256 `66b2783b…`，固定名覆盖；旧版本号命名的 `predict-v1.36.zip` 保留）、`mysoft/predict-update-arm64.zip`、`latest.json`（1.36 / 136，`url` 指向 `predict-update.zip`）。
+- 验证：两端匿名下载安装包 sha256 与本地逐字节一致，下载包内 `UPDATE_PROVIDER` 分别为 `oss` / `tos`；清单 200、`no-cache`、CORS 头正常；Playwright 分别用两个通道版页面测试：同版本不弹窗且只请求各自通道清单，模拟 1.37 时正常弹「发现新版本」且下载 url 指向各自通道。aapt 校验 versionCode 136 / 1.36。
+
+上一版（v1.35，检查更新切到火山引擎 TOS）：
+- `js/app.js`：新增 `UPDATE_CHANNELS`（`tos` / `oss` 两套清单地址）与 `UPDATE_PROVIDER`（默认 `'tos'`），`UPDATE_MANIFEST_URL` 由所选通道生成；检查更新/每日自动检查/下载安装流程不变，下载地址取自清单 `url`。
+- TOS 桶：`softprogram`，`cn-beijing`，公网域名 `https://softprogram.tos-cn-beijing.volces.com`，前缀 `mysoft/`，公共读；已用 TOS Python SDK 配置桶 CORS（来源 `*`、方法 `GET/HEAD`、请求头 `*`、暴露 `ETag/Content-Length/Content-Range/Accept-Ranges`）。
+- 发布：TOS 上传 `mysoft/predict-v1.35.zip`、`mysoft/predict-v1.35-arm64.zip`、`mysoft/latest.json`（url 指向 TOS）；OSS 同步 v1.35 安装包与 latest.json（url 指向 OSS）供旧版用户平滑升级，升级后自动走 TOS。
+- 验证：curl 确认 TOS 清单 200、`Access-Control-Allow-Origin: *`、`Cache-Control: no-cache`，安装包匿名下载 sha256 与本地一致；Playwright 模拟 TOS 清单返回 1.36，确认 App 只请求 TOS 清单并弹更新弹窗、下载调用 url 为 TOS 地址，无报错；离线 gradle 编译通过，aapt 校验 versionCode 135 / 1.35。版本统一 135 / 1.35。
+
+上一版（v1.34，扫光增强 + OSS 发布）：
 - `css/style.css`：`.forecast-box::after` 光带渐变中间色由 `rgba(255,255,255,.18)` 改为 `rgba(255,255,255,.25)`，注释同步。
 - 版本统一 134 / 1.34（build.gradle、package.json、sw.js、`APP_VERSION`、关于页、CHANGELOG、README）。
 - 验证：Playwright 取 `::after` 计算样式确认 `rgba(255,255,255,0.25)`、`forecast-sheen`、`0.7s`、`1` 次；aapt versionCode 134 / 1.34，APK 内 `www/css/style.css` 含 `.25`。
@@ -163,7 +265,7 @@ Web 环境**无法真实读取屏幕内容或绕过目标应用的 FLAG_SECURE �
 - 版本统一 128 / 1.28；Playwright 校验 390/360 宽度下命中记录单行显示、字号正确、说明文字已移除。
 
 本轮改动（v1.27，每日自动检查更新与准确率字号）：
-- **每天首次打开自动检查更新**：启动约 0.7 秒后静默拉取 OSS `latest.json` 与当前版本比对，有新版本弹出自定义更新弹窗（新版本号、当前版本、更新日期、更新说明、暂不更新/立即更新）；当天检查成功后在 `localStorage` 记下日期，同一天内再次打开不再请求、不再弹窗；从后台回到前台时同样受每日一次限制。浏览器预览环境点「立即更新」降级为新窗口打开下载链接。
+- **每天首次打开自动检查更新**：启动约 0.7 秒后静默拉取更新通道（默认火山 TOS）的 `latest.json` 与当前版本比对，有新版本弹出自定义更新弹窗（新版本号、当前版本、更新日期、更新说明、暂不更新/立即更新）；当天检查成功后在 `localStorage` 记下日期，同一天内再次打开不再请求、不再弹窗；从后台回到前台时同样受每日一次限制。浏览器预览环境点「立即更新」降级为新窗口打开下载链接。
 - 关于页「检查更新」改用手动触发同一弹窗；下载中显示进度条，失败可重试。
 - **预测准确率字号优化**：预测结果记录由 10px 放大到 12px，支持窄屏自动换行并使命中/未命中靠右对齐；下方「推测基于已发生样本…」说明由 11px 放大到 12.5px 并增加行距。
 - 验证：Playwright 覆盖首次打开弹窗、关闭、当天重开不请求、跨天再次弹窗、立即更新、手动检查全流程；字体截图核对无溢出。
@@ -423,21 +525,54 @@ TEMP=./build-temp TMP=./build-temp JAVA_HOME=./sdk/jdk-17.0.21.1+2 \
 - 概率、模式挖掘与六算法推测均为对已发生事件的回顾统计，不代表未来会重现；预测准确率只反映「历史推测在本数据集上的命中比例」。
 - 请在合法合规范围内使用。
 
-## 六、OSS 发布（应用内「检查更新」）
+## 六、更新发布（应用内「检查更新」：火山引擎 TOS / 阿里云 OSS）
 
-更新清单地址（写在 `js/app.js` 的 `UPDATE_MANIFEST_URL`）：
-`https://oss-pai-oe5b7fk6rsf79npi2j-cn-shanghai.oss-cn-shanghai.aliyuncs.com/mysoft/latest.json`
+`js/app.js` 里同时保留两套更新通道配置 `UPDATE_CHANNELS`，用 `UPDATE_PROVIDER` 选择当前通道（默认 `'tos'` 火山引擎 TOS；`'oss'` 为保留备用的阿里云 OSS）。**切换通道**只需把 `UPDATE_PROVIDER` 改成目标值，重新打包并把 `latest.json`（其中 `url` 指向同一通道的安装包）发到该通道即可，无需改下载/安装逻辑。
+
+| 通道 | 清单地址（`UPDATE_CHANNELS.*.manifest`） | 安装包前缀 |
+|---|---|---|
+| 火山引擎 TOS（当前） | `https://softprogram.tos-cn-beijing.volces.com/mysoft/latest.json` | `mysoft/` |
+| 阿里云 OSS（备用） | `https://oss-pai-oe5b7fk6rsf79npi2j-cn-shanghai.oss-cn-shanghai.aliyuncs.com/mysoft/latest.json` | `mysoft/` |
+
+两套通道都把 APK 以 `.zip` 后缀上传（内容仍是原 APK 字节，`AppUpdaterPlugin.extractApk` 会自动识别「本身即 APK」并复制安装），清单 `url` 指向该 `.zip`。
+
+### 6.1 火山引擎 TOS（默认）
+
+- bucket：`softprogram`，region：`cn-beijing`，endpoint：`tos-cn-beijing.volces.com`，公网访问域名：`https://softprogram.tos-cn-beijing.volces.com`，桶权限公共读；对象前缀 `mysoft/`。
+- 上传工具：`/f/tosutil/tosutil.exe`（凭证由 `tosutil config -e=tos-cn-beijing.volces.com -re=cn-beijing -i=<AK> -k=<SK>` 写入本机配置，AK/SK 不入库）。命令参考：
+
+```bash
+B=tos://softprogram/mysoft
+# 固定覆盖同一个对象名：每次发布都把新包上传为 predict-update.zip（arm64 为 predict-update-arm64.zip）
+/f/tosutil/tosutil.exe cp build-temp/predict-v1.xx.zip $B/predict-update.zip -acl=public-read
+/f/tosutil/tosutil.exe cp build-temp/predict-v1.xx-arm64.zip $B/predict-update-arm64.zip -acl=public-read
+/f/tosutil/tosutil.exe cp build-temp/latest.json $B/latest.json -acl=public-read -contentType=application/json -cacheControl=no-cache
+```
+
+**TOS 发布约定（v1.36 起）**：安装包统一用固定对象名 `mysoft/predict-update.zip`（arm64 用 `mysoft/predict-update-arm64.zip`）**覆盖上传**，TOS 的 `latest.json` 里 `url` 固定写 `https://softprogram.tos-cn-beijing.volces.com/mysoft/predict-update.zip`，不再随版本号换文件名；版本号只体现在 `latest.json` 的 `version` / `versionCode` 中。OSS 通道仍按版本号命名（如 `predict-v1.36.zip`）。
+
+- 桶 CORS 已用 TOS Python SDK（`pip install tos`，用 `TosClientV2.put_bucket_cors`）配置：允许来源 `*`、方法 `GET/HEAD`、请求头 `*`，满足 WebView 跨域拉取 `latest.json`；原生下载走系统 HTTP，不受 CORS 限制。
+
+### 6.2 阿里云 OSS（保留备用）
 
 上传用 `/f/ossutil/ossutil`（凭证在 `~/.ossutilconfig`）。**注意**：配置文件里的 `endpoint` 是带 bucket 的专有域名，ossutil 会再拼一次 bucket 导致证书错误，因此每条命令都要用 `-e oss-cn-shanghai.aliyuncs.com` 覆盖为区域 endpoint；bucket 为 `oss-pai-oe5b7fk6rsf79npi2j-cn-shanghai`。
 
-**阿里云 OSS 禁止用默认域名公网分发 `.apk` 对象**（`ApkDownloadForbidden`，要求绑定 CNAME）。因此 APK 必须以 `.zip` 后缀上传、内容仍是原 APK 字节（`AppUpdaterPlugin.extractApk` 会自动识别「本身即 APK」并复制安装）；清单 `url` 指向该 `.zip`。
+**阿里云 OSS 禁止用默认域名公网分发 `.apk` 对象**（`ApkDownloadForbidden`，要求绑定 CNAME）。因此 APK 必须以 `.zip` 后缀上传、内容仍是原 APK 字节；清单 `url` 指向该 `.zip`。
 
 ```bash
 B=oss://oss-pai-oe5b7fk6rsf79npi2j-cn-shanghai/mysoft
 E="-e oss-cn-shanghai.aliyuncs.com"
-/f/ossutil/ossutil cp build-temp/predict-v1.32.zip $B/predict-v1.32.zip $E --acl public-read -f
+/f/ossutil/ossutil cp build-temp/predict-v1.35.zip $B/predict-v1.35.zip $E --acl public-read -f
 /f/ossutil/ossutil cp build-temp/latest.json $B/latest.json $E \
   --content-type application/json --cache-control no-cache --acl public-read -f
 ```
 
-`latest.json` 格式：`{ version, versionCode, date, url, notes, force }`。`--acl public-read` 保证 App 匿名可下载，`--cache-control no-cache` 保证清单及时生效（OSS 已配 CORS：允许 GET/HEAD、`*`）。发布后「关于预测系统 → 检查更新」与每日自动检查都会读到新版本。
+### 6.3 清单格式
+
+`latest.json`：`{ version, versionCode, date, url, notes, force }`。`url` 必须指向当前启用通道的安装包（TOS 用 `https://softprogram.tos-cn-beijing.volces.com/mysoft/predict-v1.xx.zip`，OSS 用 `https://oss-pai-oe5b7fk6rsf79npi2j-cn-shanghai.oss-cn-shanghai.aliyuncs.com/mysoft/predict-v1.xx.zip`）；清单响应需 `no-cache`。发布后「关于预测系统 → 检查更新」与每日自动检查都会读到新版本。
+
+**与助手沟通切换**：直接说「把更新通道切换到 OSS」或「把更新通道切换到 TOS / 火山」即可，助手会改 `UPDATE_PROVIDER`、重新打包并把清单/安装包发到对应通道（另一通道保持不动）。
+
+### 6.4 双通道分开打包（v1.36 起）
+
+同一个版本可以给两条通道各出一个包：源码默认 `'tos'` 编译 TOS 通道版；再临时把 `js/app.js` 的 `UPDATE_PROVIDER` 改成 `'oss'` → `node build-sync.js && npx cap sync android` → `gradlew assembleDebug` 编译 OSS 通道版，随后把源码改回 `'tos'` 并重新 `node build-sync.js && npx cap sync android`（保持仓库与默认通道一致）。注意改完通道常量必须重新同步资源再编译，避免 Gradle 复用旧 assets 打出错误通道的包；校验方法：`unzip -p <apk> assets/public/js/app.js | grep "UPDATE_PROVIDER = "`。两个包的 `latest.json` 各自 `url` 指向本通道对应安装包（同名对象分别上传到各自桶的 `mysoft/`）。

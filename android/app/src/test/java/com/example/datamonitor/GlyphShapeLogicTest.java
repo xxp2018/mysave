@@ -111,4 +111,83 @@ public class GlyphShapeLogicTest {
         assertEquals(-1, GlyphShape.ringVerdict69(glyph(0, 0.30, 0.50, 0.70, 0.44, 9, 0.80f, 0.20f, 6)));
         assertEquals(-1, GlyphShape.ringVerdict69(glyph(1, 0.05, 0.50, 0.70, 0.15, 9, 0.80f, 0.20f, 6)));
     }
+
+    // ---------- 「蓝 9 被识别成 6」修复：多证据加权投票 ----------
+
+    /** 构造带完整几何证据的字形 */
+    private static GlyphShape.Glyph rich(int holes, double ratio, double cyBox, double fill,
+                                         int above, int below, double topW, double botW,
+                                         int matchDigit, int w, int h) {
+        GlyphShape.Glyph g = new GlyphShape.Glyph();
+        g.holes = holes;
+        g.holeRatio = ratio;
+        g.holeCx = 0.5;
+        g.holeCy = cyBox;
+        g.holeCyBox = cyBox;      // 外接框中心（新证据）
+        g.fill = fill;
+        g.massAbove = above;
+        g.massBelow = below;
+        g.topBandW = topW;
+        g.botBandW = botW;
+        g.matchDigit = matchDigit;
+        g.matchScore = 0.60f;
+        g.matchMargin = 0.05f;
+        g.w = w;
+        g.h = h;
+        return g;
+    }
+
+    /** 核心回归：真 9 的环偏上 —— 三份证据全部指向 9，不能被翻成 6 */
+    @Test
+    public void realNineAllEvidenceAgrees() {
+        GlyphShape.Glyph g = rich(1, 0.21, 0.31, 0.45, 78, 291, 0.90, 0.87, 9, 34, 46);
+        assertEquals("环在上半 + 尾巴在下 = 9", 9, GlyphShape.ringVerdict69(g));
+        assertTrue("证据充分，可推翻 OCR", GlyphShape.verdictStrength69(g, 9) >= 2);
+    }
+
+    /** 真 6：环偏下、上方墨多 —— 判 6 */
+    @Test
+    public void realSixAllEvidenceAgrees() {
+        GlyphShape.Glyph g = rich(1, 0.21, 0.68, 0.45, 295, 80, 0.84, 0.84, 6, 34, 46);
+        assertEquals("环在下半 + 提笔在上 = 6", 6, GlyphShape.ringVerdict69(g));
+        assertTrue(GlyphShape.verdictStrength69(g, 6) >= 2);
+    }
+
+    /**
+     * 旧规则的典型翻车场景：孔洞质心被环内像素带偏到 0.62（旧规则会硬判 6），
+     * 但「外接框中心」仍在 0.32、环外尾巴仍在下 → 必须判 9。
+     * 这正是「蓝 9 有概率识别成 6」的机制。
+     */
+    @Test
+    public void nineWithBiasedCentroidStillNine() {
+        GlyphShape.Glyph g = rich(1, 0.20, 0.32, 0.45, 70, 260, 0.90, 0.86, 9, 34, 46);
+        g.holeCy = 0.62;   // 质心（旧证据）被带偏到下半
+        g.holeCyBox = 0.32; // 外接框中心仍在上半
+        assertEquals("质心被带偏时，外接框中心 + 环外笔画量应把 9 救回来", 9, GlyphShape.ringVerdict69(g));
+    }
+
+    /** 只有横带证据（A、B 都给不出意见）：权重不够，必须弃权而不是硬猜 */
+    @Test
+    public void weakEvidenceAloneAbstains() {
+        GlyphShape.Glyph g = rich(1, 0.15, 0.50, 0.45, 0, 0, 0.95, 0.40, 9, 34, 46);
+        assertEquals("单靠横带跨度不足以定案", -1, GlyphShape.ringVerdict69(g));
+    }
+
+    /** 模板明确指向别的数字 + 证据只有单点：降权后不足以推翻 OCR */
+    @Test
+    public void looksLikeOtherDigitNeedsCorroboration() {
+        // matchDigit=3 且模板很自信（≥0.72）→ A 权重降到 1；B 给不出意见（墨量太少）
+        // → 只剩 1 分，达不到 ≥2 的门槛，必须弃权
+        GlyphShape.Glyph g = rich(1, 0.15, 0.30, 0.45, 0, 0, 0, 0, 3, 34, 46);
+        g.matchScore = 0.80f;
+        assertEquals("切到的可能不是数字时，单点证据不得硬翻 OCR", -1, GlyphShape.ringVerdict69(g));
+        assertEquals(0, GlyphShape.verdictStrength69(g, 9));
+    }
+
+    /** 同一字形下 A、B 互相矛盾（环在上但上方墨多）：票数打平，弃权 */
+    @Test
+    public void contradictedEvidenceAbstains() {
+        GlyphShape.Glyph g = rich(1, 0.20, 0.33, 0.45, 300, 60, 0, 0, 9, 34, 46);
+        assertEquals("证据互相矛盾时不得硬判", -1, GlyphShape.ringVerdict69(g));
+    }
 }

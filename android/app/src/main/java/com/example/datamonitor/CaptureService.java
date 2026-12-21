@@ -60,7 +60,32 @@ public class CaptureService extends Service {
         // 把授权/建通道的最终结果与真实错误原因回传给 JS。
         ScreenCapturePlugin.notifyPermissionResult(displayOk, mgr.getLastError());
 
+        // 采集参数落盘：服务被系统回收后 onStartCommand 拿到的 intent 是 null，
+        // 若不记住上次的选区与间隔，重启后就只能停在「保活模式」，采集中断且用户无感。
         String regionStr = intent != null ? intent.getStringExtra(EXTRA_REGION) : null;
+        String algoIn = intent != null ? intent.getStringExtra(EXTRA_ALGO) : null;
+        String endpointIn = intent != null ? intent.getStringExtra(EXTRA_ENDPOINT) : null;
+        long intervalIn = intent != null ? intent.getLongExtra(EXTRA_INTERVAL, 10000L) : 10000L;
+        if (intent == null) {
+            // 被系统重建：把上次的采集参数取回来
+            try {
+                android.content.SharedPreferences sp =
+                        getSharedPreferences("predict_capture_args", Context.MODE_PRIVATE);
+                regionStr = sp.getString("region", regionStr);
+                algoIn = sp.getString("algo", algoIn);
+                endpointIn = sp.getString("endpoint", endpointIn);
+                intervalIn = sp.getLong("interval", intervalIn);
+            } catch (Throwable ignored) {}
+        } else if (regionStr != null && !regionStr.isEmpty()) {
+            try {
+                getSharedPreferences("predict_capture_args", Context.MODE_PRIVATE).edit()
+                        .putString("region", regionStr)
+                        .putString("algo", algoIn)
+                        .putString("endpoint", endpointIn)
+                        .putLong("interval", intervalIn)
+                        .apply();
+            } catch (Throwable ignored) {}
+        }
         // 双选区："x,y,w,h;x,y,w,h"（分号前蓝、分号后红）
         final String[] segs = regionStr != null ? regionStr.split(";") : new String[0];
         if (segs.length < 2) {
@@ -94,9 +119,9 @@ public class CaptureService extends Service {
                 catch (Throwable t) { regions[s2][i] = 0; }
             }
         }
-        final String algo = intent.getStringExtra(EXTRA_ALGO);
-        final String endpoint = intent.getStringExtra(EXTRA_ENDPOINT);
-        final long interval = Math.max(1000L, intent.getLongExtra(EXTRA_INTERVAL, 10000L));
+        final String algo = algoIn;
+        final String endpoint = endpointIn;
+        final long interval = Math.max(1000L, intervalIn);
 
         // 采集期间保持屏幕常亮：用户此时大多切到被采集的目标软件去看数据，
         // 本应用的窗口标记管不到那边，只能由服务持一把「屏幕不熄」的唤醒锁。
@@ -134,7 +159,11 @@ public class CaptureService extends Service {
             }
         }, "capture-service-poll");
         pollThread.start();
-        return START_NOT_STICKY;
+        // 采集途中被系统回收后自动重建并恢复采集（选区从原生持久化里取回）。
+        // 注意：MediaProjection 的授权 token 是进程内的，进程被杀后需要用户重新授权，
+        // 所以这里能恢复的是「服务与通知」，恢复后若拿不到画面会走 initFromService 失败分支，
+        // 由 notifyPermissionResult 如实告诉 JS「需要重新授权」，不会假装在采集。
+        return START_STICKY;
     }
 
     /**

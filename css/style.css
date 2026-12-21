@@ -264,7 +264,57 @@ svg { width: 20px; height: 20px; fill: currentColor; }
 .forecast-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .forecast-head h3 { font-size: 13px; font-weight: 700; }
 .forecast-badge { font-size: 9px; font-weight: 600; color: var(--accent); background: var(--accent-soft); border-radius: 5px; padding: 2px 6px; margin-left: 4px; vertical-align: 1px; }
+/* 未验证标记：加了它的徽标说明「算法并行数 / 模型名 ≠ 可靠性」，用中性色压低存在感 */
+.forecast-badge.unverified::after,
+.u6-badge.unverified::after,
+.parity-badge.unverified::after {
+  content: ' · 未验证';
+  color: var(--text-2);
+  font-weight: 500;
+  opacity: .9;
+}
+.u6-badge.unverified::after,
+.parity-badge.unverified::after { font-size: 8.5px; }
+/* 手机上 title 属性不显示，点了才弹：虚线底衬暗示可点 */
+.forecast-badge.unverified,
+.u6-badge.unverified,
+.parity-badge.unverified {
+  cursor: pointer !important; position: relative;
+  border-bottom: 1px dashed currentColor;
+  white-space: nowrap;   /* 「· 未验证」不能被拆到第二行，否则只剩一个「证」孤零零掉下去 */
+}
+/* 徽标说明气泡：固定定位、由 JS 算坐标，避免被卡片 overflow 裁掉 */
+.badge-tip {
+  position: fixed; left: 0; top: 0; z-index: 9999;
+  max-width: 260px; padding: 9px 11px; border-radius: 9px;
+  background: rgba(28, 36, 52, .96); color: #fff;
+  font-size: 11px; line-height: 1.65; font-weight: 400;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, .28);
+  opacity: 0; transform: translateY(4px); pointer-events: none;
+  transition: opacity .16s, transform .16s;
+}
+.badge-tip.show { opacity: 1; transform: translateY(0); }
+.badge-tip::after {
+  content: ''; position: absolute; bottom: -5px; left: 18px;
+  width: 10px; height: 10px; background: rgba(28, 36, 52, .96);
+  transform: rotate(45deg);
+}
+.badge-tip.below::after { bottom: auto; top: -5px; }
 .forecast-strength { font-size: 10px; color: var(--text-2); white-space: nowrap; }
+/* 标题行空间紧：h3（含徽标）与右侧实测数字抢宽度时，让右侧数字整体换到第二行，
+   而不是把徽标里的「· 未验证」拆成两行留下一个孤零零的「证」字。 */
+.forecast-head { flex-wrap: wrap; row-gap: 4px; }
+.forecast-head h3 { min-width: 0; flex: 0 1 auto; }
+.forecast-head .forecast-strength { flex: 0 0 auto; margin-left: auto; }
+/* 三块预测卡共用的口径声明：统一说清「这套算法历史上到底准不准」 */
+.forecast-caveat {
+  margin: 9px 0 2px; padding: 8px 10px; border-radius: 8px;
+  background: var(--bg); border: 1px solid var(--line);
+  font-size: 10.5px; line-height: 1.6; color: var(--text-2);
+}
+.forecast-caveat:empty { display: none; }
+.forecast-caveat b { color: var(--text); font-weight: 800; font-variant-numeric: tabular-nums; }
+html[data-theme="cyber"] .forecast-caveat { background: rgba(0,229,255,.05); border-color: rgba(0,229,255,.22); }
 /* 算力预测 / AI预测 切换 tab */
 .forecast-tabs { display: flex; gap: 6px; margin: 10px 0 4px; padding: 3px; background: var(--bg); border-radius: 9px; border: 1px solid var(--line); }
 .forecast-tabs .ftab { flex: 1; border: 0; background: transparent; color: var(--text-2); font-size: 12px; font-weight: 600; padding: 7px 6px; border-radius: 7px; cursor: pointer; font-family: inherit; transition: background .15s, color .15s; }
@@ -333,8 +383,19 @@ svg { width: 20px; height: 20px; fill: currentColor; }
   background: radial-gradient(circle at 82% 18%, rgba(255,255,255,.22), transparent 58%);
 }
 .u6-main { flex: 1; min-width: 0; }
-.u6-title { font-size: 12px; font-weight: 800; color: var(--text); }
-.u6-badge { font-size: 9px; font-weight: 600; color: var(--gold); background: rgba(212,160,23,.16); border-radius: 5px; padding: 1px 5px; margin-left: 4px; }
+/* 标题与徽标必须同一行：窄屏上徽标被挤到第二行时会顶开卡片高度、把下面的说明挤走 */
+.u6-title {
+  font-size: 12px; font-weight: 800; color: var(--text);
+  display: flex; align-items: center; gap: 4px;
+  flex-wrap: nowrap; white-space: nowrap;
+}
+.u6-title-text { flex: 0 0 auto; }
+.u6-badge {
+  font-size: 9px; font-weight: 600; color: var(--gold);
+  background: rgba(212,160,23,.16); border-radius: 5px; padding: 1px 5px;
+  margin-left: 0; white-space: nowrap;
+  flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis;
+}
 .u6-desc { font-size: 9px; color: var(--text-2); margin-top: 2px; }
 .u6-patterns { font-size: 9px; color: var(--gold); margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* 关注模式命中提示：规律 50% + 六算法 50% */
@@ -344,9 +405,26 @@ svg { width: 20px; height: 20px; fill: currentColor; }
   display: inline-block; margin-right: 4px; padding: 0 4px; border-radius: 4px;
   background: rgba(212,160,23,.18); font-weight: 700;
 }
-.u6-right { text-align: right; min-width: 88px; }
+.u6-right { text-align: right; min-width: 72px; flex: 0 0 auto; }
 .u6-val { font-size: 20px; font-weight: 900; color: var(--gold); line-height: 1.1; }
 .u6-state { font-size: 9px; color: var(--text-2); margin-top: 2px; }
+/* 窄屏（多数手机 360~375dp）：把右侧百分数收窄一点，把宽度让给标题行，
+   否则徽标会被挤到第二行，把下面的说明文字整体顶下去 */
+@media (max-width: 380px) {
+  .u6-val { font-size: 18px; }
+  .u6-state { font-size: 8.5px; }
+  .u6-badge { font-size: 8.5px; padding: 1px 4px; }
+  .u6-desc, .u6-patterns, .u6-custom { font-size: 8.5px; }
+}
+/* 极窄屏（≤340dp，如 320dp 小屏）：宽度实在不够，改成上下排——标题行独占整行，
+   百分数落到下面一行，徽标不必折行也不必省略「未验证」 */
+@media (max-width: 340px) {
+  .u6-box { flex-direction: column; align-items: stretch; gap: 6px; }
+  .u6-right { text-align: left; min-width: 0; display: flex; align-items: baseline; gap: 8px; }
+  .u6-val { font-size: 18px; }
+  .u6-state { margin-top: 0; }
+  .u6-badge { overflow: visible; text-overflow: clip; }
+}
 .u6-box.hot {
   border-color: var(--red);
   box-shadow: 0 0 0 1px rgba(229,72,77,.4), 0 0 20px rgba(229,72,77,.35);
@@ -389,6 +467,12 @@ svg { width: 20px; height: 20px; fill: currentColor; }
 .forecast-method.blue .fm-top b { color: var(--blue); }
 .forecast-method.tie .fm-top b, .forecast-method.ultimate6 .fm-top b { color: var(--gold); }
 .forecast-method .fm-note { font-size: 9px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* 该路的样本外实测命中率：与上面的权重百分数区分开，用中性小字 */
+.forecast-method .fm-acc {
+  font-size: 9px; margin-top: 2px; color: var(--text-2); font-variant-numeric: tabular-nums;
+  padding-top: 2px; border-top: 1px dashed var(--line);
+}
+.forecast-method .fm-acc.low { color: var(--gold); }
 .forecast-history { margin-top: 8px; font-size: 10px; color: var(--text-2); line-height: 1.7; }
 .forecast-history .fh-item { display: flex; align-items: center; flex-wrap: nowrap; gap: 6px; padding: 3px 0; border-bottom: 1px dashed var(--line); white-space: nowrap; }
 .forecast-history .fh-item > span:last-child { margin-left: auto; }
@@ -466,6 +550,58 @@ svg { width: 20px; height: 20px; fill: currentColor; }
   background: linear-gradient(90deg, var(--green), var(--accent));
   transition: width .6s cubic-bezier(.22,.61,.36,1);
 }
+
+/* —— 实测 vs 基线双栏：一句话说清「比随便猜强多少」 —— */
+.acc-dual { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 9px; }
+.acc-lane { min-width: 0; }
+.acc-lane-top { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; margin-bottom: 5px; }
+.acc-lane-top span { font-size: 11px; color: var(--text-2); }
+.acc-lane-top b {
+  font-size: 20px; font-weight: 900; line-height: 1; color: var(--accent);
+  font-variant-numeric: tabular-nums; letter-spacing: -.02em;
+}
+.acc-lane.base .acc-lane-top b { color: var(--text-2); font-weight: 800; }
+.acc-lane .acc-track { flex: none; height: 9px; position: relative; }
+/* 50% 刻度：条长按真实比例画，中线给一个可对位的参考点，避免「看起来涨了」 */
+.acc-mid {
+  position: absolute; top: 0; bottom: 0; left: 50%; width: 1px;
+  background: var(--text); opacity: .3; transform: translateX(-.5px);
+}
+html[data-theme="cyber"] .acc-mid { background: #7ff3ff; opacity: .5; }
+.acc-fill.base { background: var(--text-2); opacity: .45; }
+/* 区间数字要完整可读，允许折行而不是省略号（截断会把「47.7–53.8%」变成看不懂的碎片） */
+.acc-lane-note { font-size: 9.5px; line-height: 1.45; color: var(--text-2); margin-top: 4px; }
+html[data-theme="cyber"] .acc-lane-note { color: var(--text-2); }
+.acc-verdict {
+  margin-top: 9px; padding-top: 8px; border-top: 1px dashed var(--line);
+  font-size: 10.5px; line-height: 1.5; color: var(--text-2);
+}
+.acc-verdict b { color: var(--text); font-weight: 800; }
+.acc-verdict .warn { color: var(--gold); font-weight: 800; }
+.acc-verdict .ok { color: var(--green); font-weight: 800; }
+
+/* —— 六路实测命中率明细表 —— */
+.lane-table { margin-top: 10px; }
+.lane-table:empty { display: none; }
+.lane-row {
+  display: grid; grid-template-columns: 62px 1fr 54px 46px; align-items: center;
+  gap: 8px; padding: 5px 0; font-size: 10.5px;
+  border-bottom: 1px solid var(--line);
+}
+.lane-row:last-child { border-bottom: 0; }
+.lane-row.head { color: var(--text-2); font-size: 9.5px; padding-bottom: 4px; }
+.lane-name { color: var(--text); font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lane-bar { position: relative; height: 8px; border-radius: 5px; background: var(--line); overflow: hidden; }
+.lane-bar i { position: absolute; top: 0; bottom: 0; border-radius: 5px; display: block; }
+/* 高于 50% 用绿色、低于用金色：颜色只是辅助，右侧还有文字判定 */
+.lane-bar i.w { background: var(--green); opacity: .75; }
+.lane-bar i.l { background: var(--gold); opacity: .7; }
+.lane-bar .mid { position: absolute; top: -2px; bottom: -2px; width: 1px; background: var(--text-2); opacity: .55; z-index: 2; }
+.lane-rate { text-align: right; font-variant-numeric: tabular-nums; color: var(--text); font-weight: 700; }
+.lane-tag { text-align: right; font-size: 9px; color: var(--text-2); white-space: nowrap; }
+.lane-tag.warn { color: var(--gold); }
+.lane-tag.ok { color: var(--green); }
+.lane-foot { font-size: 9.5px; color: var(--text-2); margin-top: 6px; line-height: 1.5; }
 /* 命中记录紧接在准确率下方，同卡内用虚线分隔 */
 .acc-group .forecast-history {
   margin-top: 10px; padding-top: 8px;
@@ -496,6 +632,9 @@ html[data-theme="dark"] .acc-group { box-shadow: 0 2px 12px rgba(0,0,0,.28); }
 .chart-wrap { position: relative; width: 100%; overflow-x: auto; overflow-y: hidden; border-radius: 10px; background: var(--chart-bg); border: 1px solid var(--line); }
 #trendCanvas { display: block; }
 .chart-empty { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; text-align: center; padding: 20px; font-size: 12px; color: var(--text-2); }
+/* 画布只画最近若干列，截断时给一句说明，避免被误认为数据丢失 */
+.chart-note { margin-top: 7px; font-size: 10px; color: var(--text-2); }
+.chart-note[hidden] { display: none; }
 
 /* ============ 表格 ============ */
 .table-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 10px; }
@@ -522,6 +661,29 @@ html[data-theme="dark"] .acc-group { box-shadow: 0 2px 12px rgba(0,0,0,.28); }
 .pat-desc { flex: 1; color: var(--text-1); min-width: 0; }
 .pat-cnt { color: var(--text-2); flex-shrink: 0; }
 .pat-empty { padding: 8px 9px; font-size: 11px; color: var(--text-2); background: var(--panel-2); border-radius: 7px; }
+
+/* —— 序列模式的样本外验证卡：未通过时压制整块，避免被当成可用信号 —— */
+.pat-audit {
+  display: flex; align-items: flex-start; gap: 9px;
+  padding: 10px 11px; margin-bottom: 12px;
+  border-radius: 9px; font-size: 11px; line-height: 1.55;
+  background: var(--panel-2); border: 1px solid var(--line);
+}
+.pat-audit .pa-dot {
+  width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; margin-top: 5px;
+  background: var(--text-2);
+}
+.pat-audit.pass { background: rgba(47, 174, 106, .09); border-color: rgba(47, 174, 106, .35); }
+.pat-audit.pass .pa-dot { background: var(--green); }
+.pat-audit.fail { background: rgba(212, 160, 23, .10); border-color: rgba(212, 160, 23, .38); }
+.pat-audit.fail .pa-dot { background: var(--gold); }
+.pat-audit .pa-main { flex: 1; min-width: 0; }
+.pat-audit .pa-title { font-weight: 800; font-size: 12px; margin-bottom: 3px; }
+.pat-audit.pass .pa-title { color: var(--green); }
+.pat-audit.fail .pa-title { color: var(--gold); }
+.pat-audit .pa-note { color: var(--text-1); }
+.pat-audit .pa-hint { color: var(--text-2); margin-top: 3px; }
+.pat-muted { opacity: .45; }
 .load-more-wrap { text-align: center; margin-top: 10px; }
 .history-tools { display: flex; gap: 6px; flex-wrap: wrap; }
 .history-tools select, select {

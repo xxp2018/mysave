@@ -358,10 +358,17 @@
     ];
     // 第七路：数字序列模式（隔期 / 连续递增递减 / 交替），口径与规律页「996」一致。
     // 它把最近命中的模式目标数字折算成四类结果分布，作为一路独立信号参与综合。
+    //
+    // 门槛：这类启发式规则必须先在样本外逐期回放中显著优于基线，才有资格参与加权。
+    // 未通过时权重归零（weights 里判断），避免把「样本内看着很准」的噪声当信号。
+    var patternAudit = null;
     if (global.Patterns && typeof global.Patterns.forecast === 'function') {
       try {
         var pf = global.Patterns.forecast(records);
-        if (pf && pf.samples > 0) {
+        patternAudit = typeof global.Patterns.verify === 'function'
+          ? global.Patterns.verify(records) : null;
+        var patternOk = !patternAudit || patternAudit.passed;
+        if (patternOk && pf && pf.samples > 0) {
           list.push(out(norm(pf.dist), '序列模式', pf.samples, pf.note));
         }
       } catch (e) { /* 模式模块异常不影响其余六路 */ }
@@ -421,7 +428,8 @@
       }),
       predRed: topDigit(redFreq),
       predBlue: topDigit(blueFreq),
-      agreeCount: topAgree
+      agreeCount: topAgree,
+      patternAudit: patternAudit
     };
   }
 

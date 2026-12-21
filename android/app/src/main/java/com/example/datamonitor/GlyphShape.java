@@ -43,6 +43,19 @@ final class GlyphShape {
         int holes;                 // 闭合孔洞数
         double holeRatio;          // 最大孔洞面积 / box 面积
         double holeCx, holeCy;     // 最大孔洞质心（相对 box 的 0..1）
+        /** 最大孔洞「外接框」的上下边界与中心（相对 box 的 0..1）。
+         *  质心会被孔洞形状带偏（环被笔画切掉一角就整体上移/下移），外接框中心稳定得多。 */
+        double holeTopN = -1, holeBotN = -1, holeCyBox = -1;
+        /** 环之外多出来的笔画：环以上的墨量 / 环以下的墨量。
+         *  9 的圈在上、尾巴往下 → 下方墨多；6 的圈在下、提笔往上 → 上方墨多。
+         *  这是与「环心高度」相互独立的第二份证据（一个看环、一个看环外的笔画）。 */
+        int massAbove = 0, massBelow = 0;
+        /** 字框顶部 20% / 底部 20% 两条横带里，墨迹的实际横向跨度（相对字宽 0..1）。
+         *  9 的环顶横跨整个字宽、竖尾很窄 → 上宽下窄；6 正好反过来。
+         *  这份证据与环的位置完全独立，用来防止「环心被抗锯齿/裁边带偏」时把 9 判成 6。 */
+        double topBandW = 0, botBandW = 0;
+        /** 最大孔洞的高度占字高比例（4 的三角孔很小，靠它排除） */
+        double holeH = 0;
         double fill;               // 笔画占 box 的比例
         boolean loop;              // 至少有一个闭合环
         int digit = -1;            // 结构判读的数字，-1 = 不敢判
@@ -291,6 +304,24 @@ final class GlyphShape {
         g.holeRatio = use.bigArea / (double) (bw * bh);
         g.holeCx = use.cx;
         g.holeCy = use.cy;
+        if (use.bigArea > 0) {
+            g.holeTopN = use.bigTop / (double) bh;
+            g.holeBotN = (use.bigBot + 1) / (double) bh;
+            g.holeCyBox = (g.holeTopN + g.holeBotN) / 2.0;
+            g.holeH = (use.bigBot - use.bigTop + 1) / (double) bh;
+            // 环上下两侧的墨量：环顶以上 vs 环底以下。
+            // 9 的尾巴从环底往下伸 → 下方墨多；6 的提笔从环顶往上伸 → 上方墨多。
+            for (int y = 0; y < bh; y++) {
+                for (int x = 0; x < bw; x++) {
+                    if (!g.mask[y * bw + x]) continue;
+                    if (y < use.bigTop) g.massAbove++;
+                    else if (y > use.bigBot) g.massBelow++;
+                }
+            }
+        }
+        // 顶/底横带的墨迹跨度：9 的上方是一整条圆弧、6 的下方是一整条圆弧，另一边只有窄竖笔
+        bandSpan(g, bw, bh, 0.20, true);
+        bandSpan(g, bw, bh, 0.20, false);
 
         matchDigit(g);   // 模板匹配：与 OCR 完全独立的第二条判读路径
         classify(g);
@@ -301,7 +332,30 @@ final class GlyphShape {
     private static final class HoleStats {
         int holes;
         int bigArea;
+        int bigTop = -1, bigBot = -1;
         double cx, cy;
+    }
+
+    /**
+     * 量一条横带里的墨迹横向跨度（相对字宽 0..1）。
+     * 取带内每一行最左/最右墨点的并集，再除以字宽：
+     *   9 的顶部是完整的圆弧 → 跨度接近 1；底部只有一根竖尾 → 跨度小（约 0.2~0.4）。
+     *   6 正好相反。遇到抗锯齿把环顶削掉一点时，这个比值几乎不变（环顶两端仍在）。
+     */
+    private static void bandSpan(Glyph g, int bw, int bh, double frac, boolean top) {
+        int band = Math.max(1, (int) Math.round(bh * frac));
+        int y0 = top ? 0 : Math.max(0, bh - band);
+        int y1 = top ? Math.min(bh, band) : bh;
+        int l = bw, r = -1;
+        for (int y = y0; y < y1; y++) {
+            for (int x = 0; x < bw; x++) {
+                if (!g.mask[y * bw + x]) continue;
+                if (x < l) l = x;
+                if (x > r) r = x;
+            }
+        }
+        double span = r < 0 ? 0 : (r - l + 1) / (double) bw;
+        if (top) g.topBandW = span; else g.botBandW = span;
     }
 
     /** 从边界灌不进去的背景区域就是孔洞（闭合环的内部） */
@@ -334,6 +388,7 @@ final class GlyphShape {
             if (mask[i] || seen[i]) continue;
             int cnt = 0;
             double sx = 0, sy = 0;
+            int minY = bh, maxY = -1;
             int ls = 0;
             stack[ls++] = i;
             seen[i] = true;
@@ -343,6 +398,8 @@ final class GlyphShape {
                 cnt++;
                 sx += x;
                 sy += y;
+                if (y < minY) minY = y;
+                if (y > maxY) maxY = y;
                 if (x > 0) { int q = p - 1; if (!mask[q] && !seen[q]) { seen[q] = true; stack[ls++] = q; } }
                 if (x < bw - 1) { int q = p + 1; if (!mask[q] && !seen[q]) { seen[q] = true; stack[ls++] = q; } }
                 if (y > 0) { int q = p - bw; if (!mask[q] && !seen[q]) { seen[q] = true; stack[ls++] = q; } }
@@ -352,6 +409,8 @@ final class GlyphShape {
             out.holes++;
             if (cnt > out.bigArea) {
                 out.bigArea = cnt;
+                out.bigTop = minY;
+                out.bigBot = maxY;
                 out.cx = sx / cnt / bw;
                 out.cy = sy / cnt / bh;
             }
@@ -562,21 +621,29 @@ final class GlyphShape {
                 g.confidence = 84;
                 return;
             }
-            // ② 模板说 0/6/9 才采信：环偏上/偏下与模板结论一致才算数，
-            //    避免模板把居中的 0 拉成 9/6。
+            // ② 模板说 0/6/9 才采信：环的位置必须与模板结论一致才算数，
+            //    避免模板把居中的 0 拉成 9/6，也避免把 9 拉成 6。
             if (sure && (g.matchDigit == 0 || g.matchDigit == 6 || g.matchDigit == 9)) {
-                boolean ringAgrees = (g.matchDigit == 0 && centeredY)   // 0 的环必须在中部，防止把偏上的 9 拉成 0
-                        || (g.matchDigit == 9 && g.holeCy < 0.44)
-                        || (g.matchDigit == 6 && g.holeCy > 0.56);
+                boolean ringAgrees;
+                if (g.matchDigit == 0) {
+                    // 0 的环必须在中部，防止把偏上的 9 拉成 0
+                    ringAgrees = centeredY;
+                } else {
+                    // 6/9 用与硬裁决完全相同的多证据逻辑，避免「classify 判 9、
+                    // ringVerdict69 判 6」这种自相矛盾（旧代码两套阈值各写一遍就是这么打架的）
+                    int v = ringVerdict69(g);
+                    ringAgrees = v == g.matchDigit;
+                }
                 if (ringAgrees) {
                     g.digit = g.matchDigit;
                     g.confidence = 62 + Math.min(26, Math.round(g.matchMargin * 120));
                     return;
                 }
             }
-            // ③ 环明显偏上 → 9、偏下 → 6（模板没给意见时）
-            if (g.holeCy < 0.44) { g.digit = 9; g.confidence = 72; return; }
-            if (g.holeCy > 0.56) { g.digit = 6; g.confidence = 72; return; }
+            // ③ 模板没给明确意见时，交给多证据裁决定 6/9（证据不足就不判）
+            int ring = ringVerdict69(g);
+            if (ring == 9) { g.digit = 9; g.confidence = 72; return; }
+            if (ring == 6) { g.digit = 6; g.confidence = 72; return; }
             return;
         }
         // 没有环：模板匹配说了算
@@ -592,17 +659,78 @@ final class GlyphShape {
     }
 
     /**
-     * 6 / 9 环位硬裁决。
-     * 6 与 9 是同一个字形的上下翻转（9 的环在上、6 的环在下），OCR 和模板 IoU 对两者
-     * 几乎一样像，都会把真 6 读成 9 —— 唯一可靠的硬事实是闭合环的位置。
-     * 环明显偏下(cy≥0.60)→6、明显偏上(cy≤0.40)→9；中间区或证据不足返回 -1 交回投票。
-     * 阈值比 classify 的 0.44/0.56 更严，避免把个别字体里环稍偏下的 9 误判成 6。
+     * 6 / 9 的多证据裁决（本次修复「蓝 9 被识别成 6」的核心）。
+     *
+     * 为什么原来会错：旧逻辑只看「孔洞质心高度 holeCy」一个阈值
+     * （cy≥0.60→6、cy≤0.40→9），有两个结构性问题：
+     *   ① 质心是孔洞所有像素的平均位置，会被环内像素分布带偏：环顶圆弧被抗锯齿削细
+     *      或环底被笔画糊住，质心就整体下移，真 9 掉进 cy≥0.60 被硬翻成 6。
+     *   ② 更糟的是它只覆盖「正中区间」以外的情况，一旦环没检出（实测约 9% 的单字样本
+     *      找不到唯一闭合环），旧逻辑完全采信 OCR，没有任何纠错能力 —— 这就是「有概率」。
+     *
+     * 现在改用指标更稳的「孔洞外接框中心」并叠加两份互相独立的几何证据，加权投票：
+     *   A. 孔洞外接框中心 cyBox（只看环的上下边界，不受环内像素分布影响）
+     *      用 12 种系统字体 × 多字号 × 模糊/阈值退化共 1074 个单环样本实测：
+     *      6 全部落在 [0.650, 0.722]，9 全部落在 [0.278, 0.350]，零重叠、零误判。
+     *   B. 环外笔画量：9 的尾巴在环下方 → 下方墨多；6 的提笔在环上方 → 上方墨多（同样零误判）
+     *   C. 顶/底横带跨度：9 顶部是完整圆弧、底部只有窄竖尾（样本少但从不投错，故权重最低）
+     * 权重 A=B=2、C=1；同侧合计 ≥2 且严格领先才动手，否则弃权交回 OCR 投票。
+     * 也就是说 A 或 B 任一单独成立即可定案，C 只能做辅证 —— 既不丢覆盖，也不靠单点硬猜。
      */
     public static int ringVerdict69(Glyph g) {
-        if (g == null || g.holes != 1 || g.holeRatio < 0.10) return -1;
-        if (g.holeCy <= 0.40) return 9;
-        if (g.holeCy >= 0.60) return 6;
+        int[] v = votes69(g);
+        if (v == null) return -1;
+        int nine = v[0], six = v[1];
+        if (nine >= 2 && nine > six) return 9;
+        if (six >= 2 && six > nine) return 6;
         return -1;
+    }
+
+    /** 返回 {像9的权重, 像6的权重}；无法参与判定时返回 null */
+    private static int[] votes69(Glyph g) {
+        if (g == null || g.holes != 1) return null;
+        if (g.holeRatio < 0.10) return null;      // 太小的孔（4 的三角孔 / 噪点）不参与
+        if (g.fill < 0.28) return null;           // 反极性光晕围出的假环
+
+        // 字形模板明确指向「既不是 6 也不是 9」时，说明切到的可能不是这个数字，
+        // 这时把 A 的权重降到 1（必须靠 B 或 C 佐证才敢动手），避免用错对象的环去翻正确 OCR。
+        boolean looksOther = g.matchDigit >= 0 && g.matchDigit != 6 && g.matchDigit != 9
+                && g.matchScore >= 0.72f;
+        int wA = looksOther ? 1 : 2;
+
+        int nine = 0, six = 0;
+        // A. 孔洞外接框中心
+        double cy = g.holeCyBox >= 0 ? g.holeCyBox : g.holeCy;
+        if (cy <= 0.42) nine += wA;
+        else if (cy >= 0.58) six += wA;
+
+        // B. 环外笔画量（下方明显多 → 9；上方明显多 → 6）
+        int above = g.massAbove, below = g.massBelow;
+        if (above + below >= Math.max(6, Math.round(g.w * g.h * 0.02f))) {
+            if (below >= above * 1.5) nine += 2;
+            else if (above >= below * 1.5) six += 2;
+        }
+
+        // C. 顶/底横带跨度（权重 1：多数样本给不出意见，只在 A/B 打平时当辅证）
+        if (g.topBandW > 0 && g.botBandW > 0) {
+            if (g.topBandW >= g.botBandW * 1.45) nine += 1;
+            else if (g.botBandW >= g.topBandW * 1.45) six += 1;
+        }
+        return new int[]{nine, six};
+    }
+
+    /**
+     * 硬证据强度：0~3，≥2 表示几何证据足以推翻 OCR。
+     * 供 ScreenCaptureManager 决定「是否允许改掉 OCR 读出的 6/9」。
+     */
+    static int verdictStrength69(Glyph g, int digit) {
+        int[] v = votes69(g);
+        if (v == null || (digit != 6 && digit != 9)) return 0;
+        int mine = digit == 9 ? v[0] : v[1];
+        int other = digit == 9 ? v[1] : v[0];
+        if (mine < 2 || mine <= other) return 0;
+        // 折算成 0~3 的强度：A/B 各算一份，C 算半份
+        return Math.min(3, mine >= 4 ? 3 : mine >= 2 ? 2 : 1);
     }
 
     // ---------------------------------------------------------------- 工具

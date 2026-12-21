@@ -93,6 +93,7 @@ public class PredictWidgetProvider extends AppWidgetProvider {
                 v.setTextViewText(R.id.widget_main, "等待数据");
                 v.setTextColor(R.id.widget_main, COLOR_DEFAULT);
                 v.setTextViewText(R.id.widget_sub, "打开 App 开始预测");
+                v.setViewVisibility(R.id.widget_score, android.view.View.GONE);
                 return v;
             }
             boolean red = "red".equals(pick);
@@ -112,6 +113,17 @@ public class PredictWidgetProvider extends AppWidgetProvider {
                 } catch (Throwable ignored) {}
             }
             v.setTextViewText(R.id.widget_sub, sub);
+            // 最新一期比分：左蓝右红（如 6:9）。RemoteViews 用不了 Spannable，
+            // 所以拆成两个 TextView 分别着色，无数据时一起隐藏。
+            int lastBlue = sp.getInt(DesktopState.K_LAST_BLUE, -1);
+            int lastRed = sp.getInt(DesktopState.K_LAST_RED, -1);
+            if (lastBlue >= 0 && lastRed >= 0) {
+                v.setViewVisibility(R.id.widget_score, android.view.View.VISIBLE);
+                v.setTextViewText(R.id.widget_score_blue, String.valueOf(lastBlue));
+                v.setTextViewText(R.id.widget_score_red, String.valueOf(lastRed));
+            } else {
+                v.setViewVisibility(R.id.widget_score, android.view.View.GONE);
+            }
         } catch (Throwable ignored) {}
         return v;
     }

@@ -28,6 +28,10 @@ final class DesktopState {
 
     static final String K_LAST_RESULT = "last_result";  // hit | miss | tie | ""
     static final String K_LAST_ACTUAL = "last_actual";  // 红大 | 蓝大 | ""
+    /** 最新一期的实际比分（左蓝右红），-1 表示暂无。悬浮窗在概率旁显示 6:9 */
+    static final String K_LAST_BLUE = "last_blue";
+    static final String K_LAST_RED = "last_red";
+    static final String K_LAST_ISSUE = "last_issue";
 
     private DesktopState() {}
 
@@ -46,6 +50,14 @@ final class DesktopState {
     static void saveForecast(Context c, String pick, String pickLabel, float pickProb,
                              String otherLabel, float otherProb, String source, long time,
                              String lastResult, String lastActual) {
+        saveForecast(c, pick, pickLabel, pickProb, otherLabel, otherProb, source, time,
+                lastResult, lastActual, -1, -1, "");
+    }
+
+    static void saveForecast(Context c, String pick, String pickLabel, float pickProb,
+                             String otherLabel, float otherProb, String source, long time,
+                             String lastResult, String lastActual,
+                             int lastBlue, int lastRed, String lastIssue) {
         try {
             prefs(c).edit()
                     .putString(K_PICK, pick == null ? "" : pick)
@@ -57,6 +69,9 @@ final class DesktopState {
                     .putLong(K_TIME, time)
                     .putString(K_LAST_RESULT, lastResult == null ? "" : lastResult)
                     .putString(K_LAST_ACTUAL, lastActual == null ? "" : lastActual)
+                    .putInt(K_LAST_BLUE, lastBlue)
+                    .putInt(K_LAST_RED, lastRed)
+                    .putString(K_LAST_ISSUE, lastIssue == null ? "" : lastIssue)
                     .apply();
         } catch (Throwable ignored) {}
     }

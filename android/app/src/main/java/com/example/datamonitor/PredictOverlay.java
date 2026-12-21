@@ -166,6 +166,8 @@ public final class PredictOverlay {
                     try {
                         DesktopState.setOverlayEnabled(ctx, false);
                         detach();
+                        // 关掉悬浮窗就意味着不再需要保活，同步结束前台服务
+                        OverlayKeepAliveService.sync(ctx);
                         runJs("window.dispatchEvent(new Event('dm-desktop-overlay-closed'))");
                     } catch (Throwable ignored) {}
                 }
@@ -261,7 +263,21 @@ public final class PredictOverlay {
             });
 
             applyFromPrefs();
-            wm.addView(root, lp);
+            try {
+                wm.addView(root, lp);
+            } catch (Throwable t) {
+                // 权限刚被回收 / 窗口 token 已失效（如用户从系统设置关掉了悬浮窗权限）
+                // 时 addView 会抛 BadTokenException。这里必须吞掉并清理干净，
+                // 否则下一次 refresh 还会拿这半个 root 去 addView，直接崩掉应用。
+                attached = false;
+                root = null;
+                titleView = null;
+                mainView = null;
+                subView = null;
+                lastView = null;
+                bg = null;
+                return;
+            }
             attached = true;
 
             // 首次布局后校正位置：有记忆坐标就用记忆（并夹在屏内），否则靠右上角默认位
@@ -318,11 +334,42 @@ public final class PredictOverlay {
             titleView.setText("预测系统 · " + source);
             mainView.setText(pickLabel + " " + pct(pickProb));
             mainView.setTextColor(color);
-            subView.setText(otherLabel + " " + pct(otherProb));
+            // 白色小字这一行 = 另一侧概率 + 最新一期比分（左蓝右红），并排在同一行
+            applySubLine(otherLabel + " " + pct(otherProb),
+                    sp.getInt(DesktopState.K_LAST_BLUE, -1),
+                    sp.getInt(DesktopState.K_LAST_RED, -1));
             applyLastResult(sp.getString(DesktopState.K_LAST_RESULT, ""),
                     sp.getString(DesktopState.K_LAST_ACTUAL, ""));
             if (bg != null) bg.setStroke(Math.max(1, dp(1)), color);
         } catch (Throwable ignored) {}
+    }
+
+    /**
+     * 白色小字那一行：左侧另一侧概率，右侧最新一期比分「6:9」。
+     * 比分里左边数字是蓝、右边数字是红，各自上色（用 Spannable 分段，不必拆成两个控件）。
+     * 没有比分时只显示概率，不留空档。
+     */
+    private void applySubLine(String probText, int blue, int red) {
+        if (subView == null) return;
+        String head = probText == null ? "" : probText;
+        if (blue < 0 || red < 0) {
+            subView.setText(head);
+            return;
+        }
+        String b = String.valueOf(blue), r = String.valueOf(red);
+        String tail = "  " + b + ":" + r;          // 两个空格做视觉分隔，不额外加分隔符
+        String text = head + tail;
+        android.text.SpannableString ss = new android.text.SpannableString(text);
+        int bs = head.length() + 2, be = bs + b.length();
+        int rs = be + 1, re = rs + r.length();
+        // 左蓝右红，与用户约定一致；概率文字保持原来的半透明白
+        ss.setSpan(new android.text.style.ForegroundColorSpan(COLOR_BLUE), bs, be,
+                android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        ss.setSpan(new android.text.style.ForegroundColorSpan(COLOR_RED), rs, re,
+                android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        ss.setSpan(new android.text.style.StyleSpan(Typeface.BOLD), bs, re,
+                android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        subView.setText(ss);
     }
 
     /** 上一期命中行：命中红色、未中绿色、和局同样用绿色；无结果显示时隐藏 */
@@ -373,13 +420,15 @@ public final class PredictOverlay {
     private void runJs(final String code) {
         try {
             MainActivity act = MainActivity.current();
-            if (act != null && act.getBridge() != null) {
-                act.runOnUiThread(new Runnable() {
-                    @Override public void run() {
-                        try { act.getBridge().eval(code, null); } catch (Throwable ignored) {}
-                    }
-                });
-            }
+            if (act == null) return;
+            // getBridge() 在 Activity 销毁过程中可能已置空，直接 eval 会 NPE 崩在浮层的点击线程上
+            final com.getcapacitor.Bridge bridge = act.getBridge();
+            if (bridge == null) return;
+            act.runOnUiThread(new Runnable() {
+                @Override public void run() {
+                    try { bridge.eval(code, null); } catch (Throwable ignored) {}
+                }
+            });
         } catch (Throwable ignored) {}
     }
 

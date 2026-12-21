@@ -109,11 +109,11 @@
         </div>
       </div>
 
-      <!-- 下一期推测：六算法并行 → 规律评分 → 综合概率 → 命中校验 -->
+      <!-- 下一期推测：六算法并行 → 加权综合 → 概率展示 → 样本外实测校验 -->
       <div class="forecast-box" id="forecastBox">
         <div class="forecast-head">
           <h3>下一期推测 <span class="forecast-badge" id="forecastBadge">六算法并行</span></h3>
-          <span class="forecast-strength" id="forecastStrength">规律强度 --</span>
+          <span class="forecast-strength" id="forecastStrength">实测 -- · 基线 50.0%</span>
         </div>
         <div class="forecast-tabs" id="forecastTabs">
           <button type="button" class="ftab active" data-ftab="calc">算力预测</button>
@@ -121,10 +121,14 @@
         </div>
         <div class="ai-notice" id="aiNotice" hidden></div>
 
+        <!-- 统一口径声明：下面三块（终极6 / 单双 / 大小）共用同一组算法，
+             命中水平在这里说一次，避免每张卡各写一个漂亮的百分数 -->
+        <div class="forecast-caveat" id="forecastCaveat"></div>
+
         <!-- 终极6：醒目横幅；概率过半时红色闪动，命中时全屏庆祝 -->
         <div class="u6-box" id="u6Box">
           <div class="u6-main">
-            <div class="u6-title">终极6预测 <span class="u6-badge" id="u6Badge">六算法+规律</span></div>
+            <div class="u6-title"><span class="u6-title-text">终极6预测</span> <span class="u6-badge" id="u6Badge">六算法+规律</span></div>
             <div class="u6-desc">红 = 6 且 红 &gt; 蓝（蓝 0–5）</div>
             <div class="u6-patterns" id="u6Patterns">等待样本…</div>
             <!-- 关注模式（规律页添加的 996 等）命中时的加权说明 -->
@@ -184,18 +188,28 @@
         <div class="acc-group" id="accGroup">
           <div class="acc-card">
             <div class="acc-head">
-              <span class="acc-title">预测准确率</span>
+              <span class="acc-title">实测命中率 vs 基线</span>
               <span class="acc-count" id="forecastAccCount">命中 0 / 0 期</span>
             </div>
-            <div class="acc-body">
-              <b class="acc-val" id="forecastAcc">0.0%</b>
-              <div class="acc-track"><i class="acc-fill" id="forecastAccBar"></i></div>
+            <div class="acc-dual">
+              <div class="acc-lane">
+                <div class="acc-lane-top"><span>本系统</span><b id="forecastAcc">0.0%</b></div>
+                <div class="acc-track"><i class="acc-fill" id="forecastAccBar"></i><i class="acc-mid"></i></div>
+                <div class="acc-lane-note" id="forecastAccNote">样本外回放</div>
+              </div>
+              <div class="acc-lane base">
+                <div class="acc-lane-top"><span>随机基线</span><b id="baselineAcc">50.0%</b></div>
+                <div class="acc-track"><i class="acc-fill base" id="baselineAccBar"></i><i class="acc-mid"></i></div>
+                <div class="acc-lane-note" id="baselineAccNote">抛硬币水平</div>
+              </div>
             </div>
+            <div class="acc-verdict" id="accVerdict"></div>
           </div>
           <div class="forecast-history" id="forecastHistory">暂无命中记录，采集两期后开始校验</div>
         </div>
 
         <div class="forecast-methods" id="forecastMethods"></div>
+        <div class="lane-table" id="laneTable"></div>
       </div>
 
     </section>
@@ -260,6 +274,7 @@
         <canvas id="trendCanvas"></canvas>
         <div class="chart-empty" id="chartEmpty">点击「开始」并采集数据后，趋势将在此显示</div>
       </div>
+      <div class="chart-note" id="chartNote" hidden></div>
     </section>
   </div>
 
@@ -338,9 +353,10 @@
         <h2>数字序列模式（隔期 · 连续 · 交替）</h2>
         <button class="btn btn-primary" id="btnRefreshPatterns">刷新</button>
       </div>
-      <p class="hint">在每期红蓝数字上找三类规律，并已纳入下一期推测：<b>隔期</b>如 99 隔一期出现 6（9906）；<b>连续</b>如 4→5→6→7 递增；<b>交替</b>如 4、5、4、5。均为历史复盘归纳，不保证未来复现。</p>
+      <p class="hint">在每期红蓝数字上找三类规律：<b>隔期</b>如 99 隔一期出现 6（9906）；<b>连续</b>如 4→5→6→7 递增；<b>交替</b>如 4、5、4、5。均为历史复盘归纳，不保证未来复现。</p>
+      <div id="patternAudit"></div>
       <div id="patternGroups"></div>
-      <p class="hint small">这些模式作为一路独立信号参与综合概率；命中越多、越近的规律权重越高。</p>
+      <p class="hint small">这一路只有在样本外验证通过后才计入综合概率；未通过时权重自动归零，只作复盘展示。</p>
     </section>
   </div>
 
@@ -476,7 +492,7 @@
       <div class="setting-row">
         <div class="setting-label">实时悬浮窗</div>
         <div>
-          <div class="setting-desc" id="overlayFloatNote">开启后切到其他应用或桌面时，悬浮显示当前倾向与概率，随采集实时刷新；可拖动，点一下回到本应用。</div>
+          <div class="setting-desc" id="overlayFloatNote">开启后切到其他应用或桌面时，悬浮显示当前倾向与概率，并在同一行右侧带最新一期比分（左蓝右红，如 6:9），随采集实时刷新；可拖动，点一下回到本应用。</div>
           <div class="region-actions">
             <button class="btn btn-ghost" id="btnFloatOverlay" type="button">开启悬浮窗</button>
           </div>
@@ -485,13 +501,13 @@
       <div class="setting-row">
         <div class="setting-label">桌面小组件</div>
         <div>
-          <div class="setting-desc" id="widgetNote">在桌面添加后显示最近一次「倾向方向 + 概率」，随采集实时刷新，点击可打开本应用。</div>
+          <div class="setting-desc" id="widgetNote">在桌面添加后显示最近一次「倾向方向 + 概率」与最新一期比分，随采集实时刷新，点击可打开本应用。</div>
           <div class="region-actions">
             <button class="btn btn-ghost" id="btnPinWidget" type="button">添加到桌面</button>
           </div>
         </div>
       </div>
-      <p class="hint small">悬浮窗与小组件展示的是首页当前 tab（算力预测 / AI 预测）的最新结果：采集运行时每来一期都会实时刷新；停止采集后保留最后一次结果。悬浮窗在本应用内会自动收起，切出去再出现。</p>
+      <p class="hint small">悬浮窗与小组件展示的是首页当前 tab（算力预测 / AI 预测）的最新结果：采集运行时每来一期都会实时刷新；停止采集后保留最后一次结果。悬浮窗在本应用内会自动收起，切出去再出现。<br>为了避免切到别的应用后本应用被系统回收（表现为悬浮窗突然消失、闪退），开启悬浮窗后通知栏会常驻一条最低优先级的「悬浮窗运行中」，它只用来保持进程优先级，不响铃不弹窗，关掉悬浮窗即消失。</p>
     </section>
 
     <section class="panel">
@@ -502,7 +518,7 @@
     <section class="panel">
       <button class="cell-row" id="btnAbout" type="button">
         <span class="cell-label">关于预测系统</span>
-        <span class="cell-value"><span id="aboutVersion">v1.34</span><i class="cell-arrow"></i></span>
+        <span class="cell-value"><span id="aboutVersion">v1.37</span><i class="cell-arrow"></i></span>
       </button>
       <p class="hint small">本工具仅对已采集的历史数据做统计与复盘，不推测未来结果、不构成任何决策建议。请在合法合规范围内使用，仅采集你有权获取的数据。</p>
     </section>
@@ -514,7 +530,7 @@
     <section class="panel about-hero">
       <div class="about-logo"><img src="icons/icon-192.png" alt="预测系统图标"></div>
       <div class="about-name">预测系统</div>
-      <div class="about-ver" id="aboutVer">v1.34</div>
+      <div class="about-ver" id="aboutVer">v1.37</div>
     </section>
     <section class="panel">
       <button class="cell-row" id="btnFeatures" type="button">
@@ -546,7 +562,7 @@
         <h3>统计与趋势</h3>
         <p>对已采集的历史数据做大小、单双、和局等结果判定与概率统计，并绘制实时趋势图。</p>
         <h3>预测</h3>
-        <p>提供六算法并行的算力预测，以及内置 XGBoost 模型的 AI 预测；每次采集到新一期都会重新推测并结算命中情况。</p>
+        <p>提供六算法并行的算力预测，以及内置 XGBoost 模型的 AI 预测；每次采集到新一期都会重新推测并结算命中情况。所有概率都配同一套样本外回放实测命中率与随机基线对照，用来核对算法到底有没有跑赢瞎猜。</p>
         <h3>历史与备份</h3>
         <p>历史明细支持筛选、导出全部备份、导出当天数据、导入恢复与清空。</p>
       </div>
@@ -700,6 +716,8 @@
 <script src="js/celebrate.js"></script>
 <script src="js/fire.js"></script>
 <script src="js/predict.js"></script>
+<script src="js/lane-baseline.js"></script>
+<script src="js/lanes.js"></script>
 <script src="js/chart.js"></script>
 <script src="js/capture.js"></script>
 <script src="js/native.js"></script>

@@ -147,15 +147,99 @@
       b.classList.toggle('active', b.dataset.ftab === tab);
     });
     var badge = $('forecastBadge');
-    if (badge) badge.textContent = tab === 'ai' ? 'XGBoost 树模型' : '六算法并行';
+    if (badge) {
+      // 「树模型」这种字眼只增加权威感、不增加信息，和「未验证」挤在一起还会折行
+      badge.textContent = tab === 'ai' ? 'XGBoost' : '六算法并行';
+    }
     var u6b = $('u6Badge');
     if (u6b) u6b.textContent = tab === 'ai' ? 'XGBoost' : '六算法+规律';
     document.querySelectorAll('.parity-badge-dyn').forEach(function (el) {
       el.textContent = tab === 'ai' ? 'XGBoost' : '六算法';
     });
     var st = $('forecastStrength');
-    if (st && tab === 'ai') st.textContent = 'AI 模型 · ' + ((AIPredict && AIPredict.modelInfo().featureCount) || 0) + ' 特征';
+    // 标题右侧的数字由 renderForecast 按「实测命中率 + 基线」写入，这里不再覆盖，
+    // 否则刚写好的验证数字会被「AI 模型 · 80 特征」这种跟准度无关的文案顶掉。
+    if (st && !st.textContent) {
+      st.textContent = tab === 'ai' ? 'AI 模型' : '实测 -- · 基线 50.0%';
+    }
+    // 第二步：所有「几算法」徽标统一打「未验证」标，避免把并行路数读成可靠性
+    var allBadges = [badge, u6b].concat(
+      Array.prototype.slice.call(document.querySelectorAll('.parity-badge-dyn')));
+    allBadges.forEach(function (b) {
+      if (!b) return;
+      b.classList.toggle('unverified', true);
+      b.title = BADGE_TIP;
+      // 手机上 title 不显示（WebView 不支持悬停），绑点击弹气泡
+      bindBadgeTip(b);
+    });
   }
+
+  /** 徽标「未验证」说明的正文，桌面 title 与手机气泡共用同一段 */
+  var BADGE_TIP = '这个数字是算法加权算出来的倾向，不是中奖概率。用实力数据逐期回放核对过：'
+    + '997 期命中 50.8%，随机基线 50.0%，差 0.8 个百分点，属于随机波动，'
+    + '也就是说没能证明它比瞎猜更准。点开「实测命中率 vs 基线」可以看完整明细。';
+
+  var tipEl = null, tipTimer = 0, tipFor = null;
+
+  function ensureTip() {
+    if (tipEl) return tipEl;
+    tipEl = document.createElement('div');
+    tipEl.className = 'badge-tip';
+    document.body.appendChild(tipEl);
+    return tipEl;
+  }
+
+  function hideTip() {
+    if (tipEl) tipEl.classList.remove('show');
+    tipFor = null;
+  }
+
+  /**
+   * 点徽标弹说明气泡。坐标用 getBoundingClientRect + fixed 定位，
+   * 不用父级 absolute —— 预测卡有 overflow:hidden，气泡会被裁掉。
+   */
+  function showTip(anchor) {
+    var el = ensureTip();
+    el.textContent = BADGE_TIP;
+    // 先显示才能量到实际高度
+    el.style.visibility = 'hidden';
+    el.classList.add('show');
+    var r = anchor.getBoundingClientRect();
+    var w = el.offsetWidth, h = el.offsetHeight;
+    var gap = 8;
+    var left = Math.min(Math.max(6, r.left + r.width / 2 - 18), window.innerWidth - w - 6);
+    var below = r.top < h + gap + 10;      // 上方放不下就翻到下面
+    var top = below ? r.bottom + gap : r.top - h - gap;
+    el.style.left = left + 'px';
+    el.style.top = Math.max(6, top) + 'px';
+    el.classList.toggle('below', below);
+    el.style.visibility = '';
+    tipFor = anchor;
+    clearTimeout(tipTimer);
+    tipTimer = setTimeout(hideTip, 6000);
+  }
+
+  function bindBadgeTip(el) {
+    if (el.dataset.tipBound === '1') return;
+    el.dataset.tipBound = '1';
+    el.addEventListener('click', function (ev) {
+      ev.stopPropagation();
+      if (tipFor === el) { hideTip(); return; }
+      showTip(el);
+    });
+  }
+
+  // 点别处 / 滚动就收起，避免气泡留在原地指着已经移走的徽标。
+  // 点在同一个徽标上时不在这里收起，交给它的 click 做开合切换。
+  function hideOnOutside(ev) {
+    if (!tipFor) return;
+    var t = ev.target;
+    if (t === tipFor || (t && tipFor.contains && tipFor.contains(t))) return;
+    hideTip();
+  }
+  document.addEventListener('click', hideOnOutside, true);
+  window.addEventListener('scroll', function () { if (tipFor) hideTip(); }, true);
+  document.addEventListener('touchstart', hideOnOutside, { capture: true, passive: true });
 
   /** AI 不可用时的提示条（模型加载失败/未就绪） */
   function renderAINotice() {
@@ -165,6 +249,46 @@
     el.className = 'ai-notice warn';
     el.textContent = 'AI 模型尚未就绪：' + ((AIPredict && AIPredict.lastError()) || '正在加载…') +
       '。当前显示算力预测；可到「设置 → AI 模型」检查或导入模型包。';
+  }
+
+  /**
+   * 三块预测卡（终极6 / 单双 / 大小）共用同一组算法，命中水平在这里统一说一次。
+   * 单独放在卡片上方，避免每张卡各报一个「好看的百分数」而没人管它准不准。
+   */
+  function renderForecastCaveat(source, laneData) {
+    var box = $('forecastCaveat');
+    if (!box) return;
+    var txt;
+    if (source === 'ai') {
+      var mi = AIPredict ? AIPredict.modelInfo() : null;
+      var main = null;
+      if (mi && mi.items && mi.items.length) {
+        main = mi.items.filter(function (it) { return it.key === 'size'; })[0] || mi.items[0];
+      }
+      if (main && main.acc != null) {
+        var base = main.baseline != null ? main.baseline : 0.5;
+        var diff = (main.acc - base) * 100;
+        txt = '下面三块都用同一个 XGBoost 模型。滚动回测里「大小」命中 <b>' +
+          (main.acc * 100).toFixed(1) + '%</b>，全猜多数侧基线 <b>' + (base * 100).toFixed(1) + '%</b>（' +
+          (diff >= 0 ? '+' : '') + diff.toFixed(1) + 'pp）——' +
+          (diff >= 0 ? '略高于直接猜' : '低于直接猜') + '，概率只表示模型倾向。';
+      } else {
+        txt = '下面三块都用同一个 XGBoost 模型，概率只表示模型倾向，不代表中奖把握。';
+      }
+    } else {
+      var c = laneData && laneData.combo;
+      if (c && c.n) {
+        var d = (c.rate - 0.5) * 100;
+        var sig = c.p < 0.05 && c.rate > 0.5;
+        txt = '下面三块都由同一组六算法加权得出。这套算法在 <b>' + c.n + ' 期</b>样本外回放里命中 <b>' +
+          (c.rate * 100).toFixed(1) + '%</b>，随机基线 <b>50.0%</b>（' + (d >= 0 ? '+' : '') + d.toFixed(1) + 'pp）——' +
+          (sig ? '已达到统计显著。' : '差值在随机波动范围内，<b>不算跑赢瞎猜</b>。') +
+          '概率只表示算法倾向，不代表中奖把握。';
+      } else {
+        txt = '下面三块都由同一组六算法加权得出。样本还在累积，命中水平暂无法核对；概率只表示算法倾向。';
+      }
+    }
+    box.innerHTML = txt;
   }
 
   /** 渲染下一期推测、算法明细、预测准确率与命中历史。source: 'calc' 算力 / 'ai' XGBoost */
@@ -185,32 +309,138 @@
       pickEl.className = 'forecast-pick ' + pick;
     }
     renderSize(f);
-    $('forecastStrength').textContent = '规律强度 ' + f.strength + '% · ' + f.samples + ' 期样本';
+    // 六路样本外实测只算一次，标题右侧 / 口径声明 / 准确率卡共用同一份结果
+    var laneData = null;
+    try { laneData = global.Lanes ? global.Lanes.compute(state.records) : null; } catch (e) { laneData = null; }
+    // 「规律强度」是各算法分布集中度与首位一致度的合成值，容易被读成「预测有多准」，
+    // 但它跟命中率无关。改为显示真正有验证含义的数字（第二步统一口径）。
+    var strengthEl = $('forecastStrength');
+    if (strengthEl) {
+      if (source === 'ai') {
+        var mi = AIPredict ? AIPredict.modelInfo() : null;
+        // modelInfo 返回的是每个模型一条的 items，取「大小」这一项作代表
+        var main = null;
+        if (mi && mi.items && mi.items.length) {
+          main = mi.items.filter(function (it) { return it.key === 'size'; })[0] || mi.items[0];
+        }
+        if (main && main.acc != null) {
+          strengthEl.textContent = '回测 ' + (main.acc * 100).toFixed(1) + '% · 基线 ' +
+            (main.baseline != null ? (main.baseline * 100).toFixed(1) + '%' : '—');
+        } else {
+          strengthEl.textContent = (mi && mi.ready) ? '模型已就绪' : '模型未就绪';
+        }
+      } else {
+        strengthEl.textContent = (laneData && laneData.combo && laneData.combo.n)
+          ? '实测 ' + (laneData.combo.rate * 100).toFixed(1) + '% · 基线 50.0% · ' + laneData.combo.n + ' 期'
+          : '样本累计中 · ' + (f.samples || 0) + ' 期';
+      }
+    }
+    // 三块预测卡共用同一组算法：命中水平统一在卡片上方说一次
+    renderForecastCaveat(source, laneData);
 
     // 方法明细只在「算力预测」下展示；AI tab 的内容已由大小/单双/终极6 三块完整表达，
     // 再列 4 张「XGBoost xx%」卡是重复噪音，用户要求去掉。
     var methodsBox = $('forecastMethods');
     if (methodsBox) methodsBox.hidden = (source === 'ai');
-    if (methodsBox && !methodsBox.hidden) methodsBox.innerHTML = f.methods.map(function (m) {
-      var cls = m.top === 'redBig' || m.top === 'ultimate6' ? 'red'
-        : (m.top === 'blueBig' ? 'blue' : 'tie');
-      return '<div class="forecast-method ' + cls + '" title="' + escapeHtml(m.name + ' · ' + m.note + ' · ' + m.samples + '样本') + '">' +
-        '<div class="fm-top"><span>' + escapeHtml(m.name) + '</span><b>' + (m.prob * 100).toFixed(0) + '%</b></div>' +
-        '<div class="fm-note">' + escapeHtml(m.note) + ' · ' + Stats.RESULT[m.top].label + '</div>' +
-        '</div>';
-    }).join('');
+    if (methodsBox && !methodsBox.hidden) {
+      // 剔除说明单独成行，不能被塞进 3 列网格里占掉一个格子
+      var audit = f.patternAudit;
+      var offHint = (audit && !audit.passed)
+        ? '<p class="hint small" style="margin:0 0 7px;">序列模式这一路未通过样本外验证（' +
+          escapeHtml(audit.note) + '），已从综合概率中剔除。</p>'
+        : '';
+      // 每张卡上的百分数是「它给这一类的权重」，不是准确率。旁边配上该路的样本外
+      // 实测命中率，避免把 48% 这类权重读成「只有 48% 准」或「48% 会中」。
+      var laneMap = {};
+      if (laneData && laneData.lanes) {
+        laneData.lanes.forEach(function (l) { laneMap[l.name] = l; });
+      }
+      methodsBox.innerHTML =
+        (offHint ? '<div style="grid-column:1 / -1;">' + offHint + '</div>' : '') +
+        f.methods.map(function (m) {
+          var cls = m.top === 'redBig' || m.top === 'ultimate6' ? 'red'
+            : (m.top === 'blueBig' ? 'blue' : 'tie');
+          var L = laneMap[m.name];
+          var accTxt = L && L.n ? '实测 ' + (L.rate * 100).toFixed(1) + '%' : '';
+          // 命中率单独占一行：三列网格里 note 是单行省略号，塞进去会被截断
+          return '<div class="forecast-method ' + cls + '" title="' + escapeHtml(m.name + ' · ' + m.note + ' · ' + m.samples + '样本' +
+              (accTxt ? ' · 样本外 ' + L.n + ' 期' + accTxt : '')) + '">' +
+            '<div class="fm-top"><span>' + escapeHtml(m.name) + '</span><b>' + (m.prob * 100).toFixed(0) + '%</b></div>' +
+            '<div class="fm-note">' + escapeHtml(m.note) + ' · ' + Stats.RESULT[m.top].label + '</div>' +
+            (accTxt ? '<div class="fm-acc">' + accTxt + '</div>' : '') +
+            '</div>';
+        }).join('');
+    }
 
     // 单双（奇偶）六算法推测：随主预测缓存，和局时一并沿用
     if (f.parity) renderParity(f.parity);
     // 终极6：概率过半时红色闪动
     if (f.ultimate) renderUltimate(f.ultimate);
 
+    // 实测命中率 vs 基线：左侧是这套算法样本外/滚动回测的真实水平，右侧是对照基线。
+    // 这个对照是诚实的核心——两个数字并排，用户一眼能看出「有没有真本事」。
     var acc = source === 'ai' ? (AIPredict ? AIPredict.accuracy(state) : { rate: 0, correct: 0, total: 0 })
                               : Predict.accuracy(state);
-    $('forecastAcc').textContent = (acc.rate * 100).toFixed(1) + '%';
-    $('forecastAccCount').textContent = '命中 ' + acc.correct + ' / ' + acc.total + ' 期';
-    var accBar = $('forecastAccBar');
-    if (accBar) accBar.style.width = Math.max(0, Math.min(100, acc.rate * 100)).toFixed(1) + '%';
+    // AI 页签用模型自己的滚动回测指标（模型包 meta 里存的是 walk-forward 结果），
+    // 不能拿六算法的 997 期数字充数，否则标题和卡片会给出两个互相矛盾的命中率。
+    var aiMain = null;
+    if (source === 'ai' && AIPredict) {
+      var mi0 = AIPredict.modelInfo();
+      if (mi0 && mi0.items && mi0.items.length) {
+        aiMain = mi0.items.filter(function (it) { return it.key === 'size'; })[0] || mi0.items[0];
+      }
+    }
+
+    var live = (source === 'ai')
+      ? (aiMain && aiMain.acc != null
+          ? { rate: aiMain.acc, hit: null, n: aiMain.samples || 0, lo: null, hi: null,
+              base: aiMain.baseline, p: null, verdict: '' }
+          : null)
+      : (laneData && laneData.combo && laneData.combo.n > 0 ? laneData.combo : null);
+    if (live) {
+      $('forecastAcc').textContent = (live.rate * 100).toFixed(1) + '%';
+      $('forecastAccCount').textContent = (source === 'ai')
+        ? '滚动回测 ' + live.n + ' 期'
+        : '命中 ' + live.hit + ' / ' + live.n + ' 期';
+      var accBar = $('forecastAccBar');
+      // 条长 = 真实比例（50% 刻度线就画在轨道中间，肉眼可对位）
+      if (accBar) accBar.style.width = (live.rate * 100).toFixed(1) + '%';
+      var note = $('forecastAccNote');
+      // 文案压到一行内（栏宽只有半张卡）：期数 + 95% 区间，「样本外」交给 title 与下方判定句说明
+      if (note) {
+        note.textContent = (source === 'ai')
+          ? '滚动时间回测，每折只用历史'
+          : live.n + ' 期 · 95% 区间 ' + (live.lo * 100).toFixed(1) + '–' + (live.hi * 100).toFixed(1) + '%';
+      }
+      var baseBar0 = $('baselineAccBar');
+      if (baseBar0) baseBar0.style.width = ((source === 'ai' && live.base != null ? live.base : 0.5) * 100) + '%';
+      var baseVal = $('baselineAcc');
+      if (baseVal) baseVal.textContent = (source === 'ai' && live.base != null
+        ? (live.base * 100).toFixed(1) : '50.0') + '%';
+      var baseNote0 = $('baselineAccNote');
+      if (baseNote0) {
+        baseNote0.textContent = (source === 'ai') ? '全猜多数类'
+          : (laneData && laneData.prior && laneData.prior.rate
+              ? '猜多数侧 ' + (laneData.prior.rate * 100).toFixed(1) + '%' : '两侧等概率即 50%');
+      }
+    } else {
+      $('forecastAcc').textContent = (acc.rate * 100).toFixed(1) + '%';
+      $('forecastAccCount').textContent = '命中 ' + acc.correct + ' / ' + acc.total + ' 期';
+      var ab2 = null;
+      if (ab2) ab2.style.width = '0%';
+      var n2 = $('forecastAccNote');
+      if (n2) n2.textContent = '样本不足，暂用本机校验';
+      var baseVal2 = $('baselineAcc');
+      if (baseVal2) baseVal2.textContent = '50.0%';
+      var baseNote2 = $('baselineAccNote');
+      if (baseNote2) baseNote2.textContent = '两侧等概率即 50%';
+      var baseBar2 = $('baselineAccBar');
+      if (baseBar2) baseBar2.style.width = '50%';
+    }
+
+    renderAccVerdict(laneData, source, aiMain);
+    // 六路明细只在算力预测下有意义；AI 页签显示六算法表会让人以为是模型的分项结果
+    renderLaneTable(source === 'ai' ? null : laneData);
 
     var hist = (pv && pv.history) || [];
     // 桌面实时悬浮窗 / 小组件：把当前倾向、概率与上一期命中结果推给原生，后台采集时同步刷新
@@ -459,7 +689,7 @@
       : '尚未刷新 · 收录 0 条规律';
   }
 
-  /** 渲染隔期/连续/交替三类数字序列模式（已纳入预测） */
+  /** 渲染隔期/连续/交替三类数字序列模式（是否参与预测由样本外验证决定） */
   function renderPatterns() {
     var box = $('patternGroups');
     if (!box) return;
@@ -467,6 +697,33 @@
     var groups;
     try { groups = global.Patterns.mine(Store.state.records, 6); }
     catch (e) { box.innerHTML = '<p class="hint small">模式挖掘失败</p>'; return; }
+
+    // 先渲染样本外验证结论：未通过时把下面的模式列表整体压暗，避免看起来像可用信号
+    var auditBox = $('patternAudit');
+    var audit = null;
+    try { audit = global.Patterns.verify(Store.state.records); } catch (e) { audit = null; }
+    var muted = false;
+    if (auditBox) {
+      if (!audit) {
+        auditBox.innerHTML = '';
+      } else {
+        var cls = audit.passed ? 'pass' : 'fail';
+        muted = !audit.passed;
+        var icon = audit.passed ? '已通过' : audit.verdict;
+        auditBox.innerHTML =
+          '<div class="pat-audit ' + cls + '">' +
+            '<span class="pa-dot"></span>' +
+            '<div class="pa-main">' +
+              '<div class="pa-title">样本外验证 · ' + escapeHtml(icon) + '</div>' +
+              '<div class="pa-note">' + escapeHtml(audit.note) + '</div>' +
+              '<div class="pa-hint">' + escapeHtml(audit.hint || '') +
+                '（逐期滚动回放 ' + audit.samples + ' 期，只用历史建规则）</div>' +
+            '</div>' +
+          '</div>';
+      }
+    }
+    box.className = muted ? 'pat-muted' : '';
+
     var defs = [
       ['gap', '隔期模式', 'gap'],
       ['run', '连续模式', 'run'],
@@ -484,6 +741,89 @@
         : '<div class="pat-empty">样本不足，继续采集后将自动归纳</div>';
       return '<div class="pat-group"><h4>' + title + '</h4>' + chips + '</div>';
     }).join('');
+  }
+
+  /* ---------------- 渲染：实测命中率 vs 基线 ---------------- */
+
+  /**
+   * 偏差条：以 50% 为中心，长度表示「偏离随机基线多少」。
+   * 用绝对比例画没有信息量（50% 和 51.6% 肉眼看不出差别），
+   * 所以改为画偏差、并在右侧标出真实百分比，避免读者把长度当绝对命中率。
+   * ±6pp 占满半侧；超出则封顶，但仍显示真实数字。
+   */
+  var BAR_SPAN = 0.06;
+  function devWidth(rate) {
+    var d = Math.abs(rate - 0.5) / BAR_SPAN;
+    return Math.min(100, d * 100);
+  }
+
+  /** 一句话结论：本系统比随机基线强还是弱，有没有达到统计显著 */
+  /** 实测 vs 基线的判定句。AI 页签用模型自己的滚动回测指标，不用六算法的结论。 */
+  function renderAccVerdict(d, source, aiMain) {
+    var box = $('accVerdict');
+    if (!box) return;
+    if (source === 'ai') {
+      if (!aiMain || aiMain.acc == null) {
+        box.innerHTML = '模型指标尚未读取，暂无法核对。';
+        return;
+      }
+      var ab = aiMain.baseline != null ? aiMain.baseline : 0.5;
+      var ad = (aiMain.acc - ab) * 100;
+      var atxt = '滚动回测命中 <b>' + (aiMain.acc * 100).toFixed(1) + '%</b>，全猜多数类 <b>' +
+        (ab * 100).toFixed(1) + '%</b>（' + (ad >= 0 ? '+' : '') + ad.toFixed(1) + 'pp）';
+      atxt += ad >= 0
+        ? '，<span class="ok">略高于直接猜</span>，但幅度极小。'
+        : '，<span class="warn">低于直接猜，等于没有学到东西</span>。';
+      box.innerHTML = atxt + '<br>四个模型在历史数据上均未表现出可用于预测的稳定信号。';
+      return;
+    }
+    if (!d || !d.combo || !d.combo.n) {
+      box.innerHTML = '样本不足，还看不出本系统与随机基线的差别。';
+      return;
+    }
+    var c = d.combo;
+    var diff = (c.rate - 0.5) * 100;
+    var sign = diff >= 0 ? '+' : '';
+    var strong = c.p < 0.05 && c.rate > 0.5;
+    var txt = '比随机基线 <b>' + sign + diff.toFixed(1) + 'pp</b>（样本外 ' + c.n + ' 期，p=' + c.p.toFixed(3) + '）';
+    if (strong) {
+      txt += '，<span class="ok">已达到统计显著</span>。';
+    } else if (c.rate > 0.5) {
+      txt += '，<span class="warn">差异在随机波动范围内，不算有本事</span>。';
+    } else {
+      txt += '，<span class="warn">没跑赢随机，等于抛硬币</span>。';
+    }
+    if (d.passedCount === 0 && d.lanes.length) {
+      txt += '<br>' + d.lanes.length + ' 路算法全部未通过显著性检验。';
+    }
+    box.innerHTML = txt;
+  }
+
+  /** 六路算法逐条实测：命中率条 + 95% 区间 + 判定 */
+  function renderLaneTable(d) {
+    var box = $('laneTable');
+    if (!box) return;
+    if (!d || !d.lanes || !d.lanes.length) { box.innerHTML = ''; return; }
+    var head = '<div class="lane-row head"><span>算法</span><span>偏离基线幅度（中线=50%）</span>' +
+      '<span class="lane-rate">实测</span><span class="lane-tag">判定</span></div>';
+    var rows = d.lanes.map(function (l) {
+      var fillCls = l.rate >= 0.5 ? 'w' : 'l';
+      var w = devWidth(l.rate);
+      var left = l.rate >= 0.5 ? 50 : 50 - w;
+      var tagCls = l.passed ? 'ok' : (l.rate >= 0.5 ? '' : 'warn');
+      var tag = l.n < 100 ? '样本少' : (l.passed ? '显著' : (l.rate >= 0.5 ? '不显著' : '偏低'));
+      return '<div class="lane-row">' +
+        '<span class="lane-name">' + escapeHtml(l.name) + '</span>' +
+        '<span class="lane-bar"><i class="' + fillCls + '" style="left:' + left.toFixed(1) +
+          '%;width:' + w.toFixed(1) + '%"></i><span class="mid" style="left:50%"></span></span>' +
+        '<span class="lane-rate">' + (l.rate * 100).toFixed(1) + '%</span>' +
+        '<span class="lane-tag ' + tagCls + '">' + tag + '</span>' +
+        '</div>';
+    }).join('');
+    var foot = '<div class="lane-foot">条长表示偏离 50% 的幅度（±6pp 充满半侧），右侧是真实命中率。' +
+      '每路都只用历史建模型、逐期预测之后那期；“不显著”表示差值在随机波动范围内。' +
+      (d.mode === 'live' ? '（当前为实时计算模式）' : '') + '</div>';
+    box.innerHTML = head + rows + foot;
   }
 
   /* ---------------- 渲染：设置页 ---------------- */
@@ -525,7 +865,10 @@
     renderOverlaySetting();
   }
 
-  /** 桌面实时悬浮窗 / 小组件数据推送：当前倾向方向 + 概率 + 上一期命中结果 */
+  /**
+   * 桌面实时悬浮窗 / 小组件数据推送：
+   * 当前倾向方向 + 概率 + 上一期命中结果 + 最新一期实际比分（左蓝右红）
+   */
   function pushDesktopForecast(f, source, hist) {
     if (!isNativeMode || !Native || !Native.updateDesktopForecast) return;
     if (!f || !f.sideProb) return;
@@ -536,7 +879,14 @@
     // 上一期（最近一次已结算）命中结果：命中红 / 未中绿 / 和局金；无历史则不显示
     var last = hist && hist[0];
     var lastResult = '', lastActual = '';
+    var lastBlue = -1, lastRed = -1, lastIssue = '';
     if (last) {
+      if (last.blue != null && last.red != null) {
+        lastBlue = +last.blue;
+        lastRed = +last.red;
+        if (!isFinite(lastBlue) || !isFinite(lastRed)) { lastBlue = -1; lastRed = -1; }
+        lastIssue = last.issue || '';
+      }
       var isTie = last.isTie === true || last.actual === 'tie' || last.actualLabel === 'tie' || last.hit === null;
       if (isTie) {
         lastResult = 'tie';
@@ -555,6 +905,9 @@
         sourceLabel: source === 'ai' ? 'AI 预测' : '算力预测',
         lastResult: lastResult,
         lastActual: lastActual,
+        lastBlue: lastBlue,
+        lastRed: lastRed,
+        lastIssue: lastIssue,
         time: Date.now()
       }).catch(function () {});
     } catch (e) {}
@@ -579,7 +932,7 @@
     btn.hidden = false;
     if (badge) badge.textContent = desktopState.overlayEnabled ? '悬浮窗已开启' : '未开启';
     if (desktopState.overlayEnabled && desktopState.overlayGranted) {
-      note.textContent = '已开启：切到其他应用或桌面时，悬浮显示当前倾向与概率（如 红大 62.3%），下方显示上一期是否命中（命中红色、未中绿色），随采集实时刷新；可拖动，点一下回到本应用。';
+      note.textContent = '已开启：切到其他应用或桌面时，悬浮显示当前倾向与概率（如 红大 62.3%），白色小字那一行右侧带最新一期比分（如 37.7% 6:9，左边数字是蓝、右边是红），下方显示上一期是否命中（命中红色、未中绿色），随采集实时刷新；可拖动，点一下回到本应用。通知栏会有一条最低优先级的「悬浮窗运行中」，用来让系统不把本应用当普通后台清掉，关掉悬浮窗即消失。';
       btn.textContent = '关闭悬浮窗';
     } else if (!desktopState.overlayGranted) {
       note.textContent = '开启后切到其他应用（或桌面）会悬浮显示当前倾向与概率及上一期命中结果（命中红色、未中绿色），随采集实时刷新。需先允许系统「显示在其他应用上层」权限。';
@@ -1452,14 +1805,22 @@
   }
 
   /* ---------------- 关于预测系统 ---------------- */
-  var APP_VERSION = '1.34';
+  var APP_VERSION = '1.42';
   /** 版本更新记录（最新的在最前）。date 用于展示，desc 为该版改动摘要。 */
   var CHANGELOG = [
-    { ver: '1.34', date: '2026-12-17', tag: '当前版本', desc: '首页预测卡片扫光亮度提升：高光透明度由 0.18 调到 0.25，首次加载自动播放一次斜向扫光，点击卡片可再次触发；0.7 秒不循环，不拦截点击、不遮挡文字。' },
+    { ver: '1.42', date: '2026-12-21', tag: '当前版本', desc: '修好三处：① 首页「实时趋势」长期使用后整块空白——画布宽度会随记录数线性增长，上千期后单张画布宽到两万像素以上，超出 WebView 的贴图上限时干脆什么都不画，也没有任何提示；现在只画最近 96 列并把像素比封顶，画布尺寸与记录总量无关，截断时在下方注明「仅显示最近 96 列」，更早的仍可在历史明细查看。② 抓帧实拍「蓝 9 被识别成 6」——旧的 6/9 判别只看闭合环的质心高度、单阈值一刀切，环被抗锯齿削细或环底粘连时质心就漂移，真 9 因此被判成 6；改为多证据加权投票（孔洞外接框中心 + 环外上下笔画量 + 顶底横带跨度），任一强证据成立即可定案、证据矛盾时宁可弃权交回 OCR，另加「切到的可能不是这个数字」时自动降权，避免用错对象去翻正确的 OCR。③ 窄屏终极6 卡片的标题行——徽标不再被挤到第二行，320dp 小屏改为标题独占一行、百分数落到下一行，不再出现「…」截断。' },
+    { ver: '1.41', date: '2026-12-21', desc: '实时悬浮窗新增最新一期比分：白色小字那一行在原概率右侧显示「6:9」，左边数字是蓝、右边数字是红，各自上色。同时专门加固了悬浮窗的存活能力——只开悬浮窗不采集时也挂一个最低优先级常驻通知，让进程获得前台优先级，不再被系统当成普通后台页随手回收（表现为悬浮窗突然消失或闪退）；采集途中被回收后服务会自动重建并恢复上次的选区参数；后台运行时不回传预览大图（每帧两张 base64 JPEG 是内存压力的主要来源），从源头上降低被 OOM 杀掉的概率。桌面小组件同步显示比分。' },
+    { ver: '1.40', date: '2026-12-21', desc: '「未验证」徽标的完整说明改为点一下就能看到：手机上原本把鼠标悬停才出现的解释文字改成点击徽标弹出气泡（再点一次或点空白处收起），不再只有「未验证」三个字。同时修好标题行的折行——窄屏上徽标保持单行，右侧「实测 X% · 基线 50.0% · N 期」整体换到第二行，不再把徽标拆成两截。' },
+    { ver: '1.39', date: '2026-12-21', desc: '统一「基线 + 实测命中率」口径：首页标题右侧的「规律强度」（算法分布集中度的合成值，跟命中率无关）改为显示样本外实测命中率与 50% 随机基线；终极6 / 单双 / 大小三块卡上方新增统一口径声明，说明三块共用同一组算法、这套算法在 N 期回放里命中多少、是否真的跑赢瞎猜；所有「六算法」「六算法+规律」「XGBoost」徽标统一标注「未验证」。准确率卡两条进度条补上 50% 刻度线，避免把 50.8% 看成明显领先。' },
+    { ver: '1.38', date: '2026-12-21', desc: '序列模式（隔期 / 连续 / 交替）新增样本外验证门槛：这一路必须先通过逐期滚动回放检验（只用历史建规则，与「无信息时」的基线做单侧二项检验）才会参与综合概率，未通过时权重自动归零、只作复盘展示。规律页新增验证结论卡，显示样本外命中率、基线、差距与 p 值；首页方法明细同步标注哪一路被剔除。当前数据下该路样本外命中 44.9%、基线 51.1%（差 -6.2pp），已被剔除。' },
+    { ver: '1.37', date: '2026-12-21', desc: 'AI 模型用截至 12-21 的最新数据重训（合计 1201 期，样本从 464 增至 1004）。模型指标改为滚动时间回测口径（每折只用历史训练、预测之后的期），比单次划分更接近实盘。设置页新增基线对照：类别平衡的模型也会显示「全猜多数类」的命中率，低于基线时标注「无增益 · 不如直接猜多数类」，AUC 接近 0.5 标注「弱」。本轮重训结论：四个模型在历史数据上均未表现出可用于预测的稳定信号。' },
+    { ver: '1.36', date: '2026-12-18', desc: '同步发布版本：功能与 v1.35 完全一致（含桌面悬浮窗/小组件、悬浮窗上一期命中、预测卡片扫光、赛博主题等）；新增阿里云 OSS 通道专用安装包，旧版用户通过 OSS 更新后保持原有 OSS 更新源不变，火山 TOS 通道用户继续走 TOS。' },
+    { ver: '1.35', date: '2026-12-18', desc: '应用内检查更新切换为火山引擎 TOS 对象存储（清单与安装包下载均走 TOS），同时保留阿里云 OSS 通道配置，后续可一键切换更新源。' },
+    { ver: '1.34', date: '2026-12-17', desc: '首页预测卡片扫光亮度提升：高光透明度由 0.18 调到 0.25，首次加载自动播放一次斜向扫光，点击卡片可再次触发；0.7 秒不循环，不拦截点击、不遮挡文字。' },
     { ver: '1.33', date: '2026-12-17', desc: '首页预测卡片新增扫光反光动效：首次加载自动播放一次斜向扫光，点击卡片可再次触发；纯 CSS 实现，0.7 秒不循环，不拦截点击、不遮挡文字。' },
     { ver: '1.32', date: '2026-12-17', desc: '实时悬浮窗新增上一期命中结果显示：命中显示红色「上期命中」，未中显示绿色「上期未中」（附实际方向），和局显示绿色「上期和局」；随每期采集结算同步刷新，没有历史记录时自动隐藏。' },
     { ver: '1.31', date: '2026-12-17', desc: '新增桌面显示（我的 → 桌面显示）：① 实时悬浮窗，在其他应用或桌面上方悬浮显示当前倾向方向与概率，随采集实时刷新，可拖动、点一下回本应用、点 × 关闭，回到本应用自动收起；② 桌面小组件，一键添加到桌面显示最近一次倾向与概率，点击打开本应用。展示内容跟随首页当前「算力预测 / AI 预测」页签。' },
-    { ver: '1.30', date: '2026-12-17', tag: '当前版本', desc: '新增赛博朋克主题：设置 → 外观主题 → 界面模式新增「赛博」，深空网格背景、霓虹描边卡片与按钮、冷青白字体配色，主色调四色入口同步换成霓虹色板；原有布局与全部功能入口不变。' },
+    { ver: '1.30', date: '2026-12-17', desc: '新增赛博朋克主题：设置 → 外观主题 → 界面模式新增「赛博」，深空网格背景、霓虹描边卡片与按钮、冷青白字体配色，主色调四色入口同步换成霓虹色板；原有布局与全部功能入口不变。' },
     { ver: '1.29', date: '2026-12-17', desc: '设置页 AI 模型指标诚实展示：终极6这类类别极不平衡模型不再单列失真的验证准确率，改显示「猜中率 + AUC + 正例占比 + 全猜否基线」并标注识别力弱；训练脚本补充真实召回率/精确率导出。' },
     { ver: '1.28', date: '2026-12-16', desc: '预测准确率命中记录恢复紧凑字号，仅放大实际结果括号内的蓝/红数字且保持单行不换行；删除下方统计说明文字。' },
     { ver: '1.27', date: '2026-12-16', desc: '新增每天首次打开自动检查更新：发现新版本弹窗提示更新说明，可直接下载安装；预测准确率命中记录与下方说明文字放大，窄屏可自动换行。' },
@@ -1481,13 +1842,25 @@
     { ver: '1.11', date: '2026-12-14', desc: '修复选区倒计时第 1 秒闪退；采集中点选区不再闪退。' }
   ];
   /**
-   * 远程版本清单地址（阿里云 OSS）。留空时「检查更新」只做本地版本比对并提示。
-   * 需要的资料：OSS 上 latest.json 的可访问 URL；JSON 形如
+   * 远程版本清单（检查更新）：同时保留火山引擎 TOS 与阿里云 OSS 两套通道。
+   * 切换只需改 UPDATE_PROVIDER 为 'tos' / 'oss' 后重新打包；清单里 url 需指向同一通道的安装包。
+   * latest.json 形如：
    *   { "version": "1.19", "versionCode": 119, "date": "2026-12-20",
-   *     "url": "https://<bucket>.<region>.aliyuncs.com/xxx.apk",
+   *     "url": "https://<bucket>.<endpoint>/mysoft/predict-v1.xx.zip",
    *     "notes": "改动说明", "force": false }
    */
-  var UPDATE_MANIFEST_URL = 'https://oss-pai-oe5b7fk6rsf79npi2j-cn-shanghai.oss-cn-shanghai.aliyuncs.com/mysoft/latest.json';
+  var UPDATE_CHANNELS = {
+    tos: {
+      label: '火山引擎 TOS',
+      manifest: 'https://softprogram.tos-cn-beijing.volces.com/mysoft/latest.json'
+    },
+    oss: {
+      label: '阿里云 OSS',
+      manifest: 'https://oss-pai-oe5b7fk6rsf79npi2j-cn-shanghai.oss-cn-shanghai.aliyuncs.com/mysoft/latest.json'
+    }
+  };
+  var UPDATE_PROVIDER = 'tos';   // 'tos' 火山引擎 TOS（当前） | 'oss' 阿里云 OSS（保留备用）
+  var UPDATE_MANIFEST_URL = (UPDATE_CHANNELS[UPDATE_PROVIDER] || {}).manifest || '';
 
   function renderAbout() {
     var v = 'v' + APP_VERSION;
@@ -1517,7 +1890,7 @@
     return 0;
   }
 
-  /** 拉取远程版本清单（OSS 的 latest.json） */
+  /** 拉取远程版本清单（按 UPDATE_PROVIDER 选择 TOS / OSS 的 latest.json） */
   function fetchUpdateManifest() {
     if (!UPDATE_MANIFEST_URL) return Promise.reject(new Error('未配置更新清单'));
     return fetch(UPDATE_MANIFEST_URL, { cache: 'no-store' }).then(function (r) {
@@ -2005,10 +2378,25 @@
           '），全猜否即 ' + ((1 - posRate) * 100).toFixed(1) + '% · 验证准确率 ' + accTxt + ' 勿作命中率';
         nameHtml += ' <span class="am-warn">识别力弱</span>';
       } else {
+        // 类别平衡的模型：验证准确率可直接比较，但必须和「一直猜多数类」的基线对照，
+        // 否则 46.9% 这种低于基线的结果会被误读成"接近一半、还能用"。
+        var baseRate = m.baseline == null ? null : m.baseline;
+        var below = (baseRate != null && m.acc != null && m.acc < baseRate - 0.01);
+        var weak = (m.auc != null && m.auc < 0.53);
         meta = '验证准确率 ' + accTxt + (m.auc == null ? '' : (' · AUC ' + aucTxt)) +
           ' · 样本 ' + m.samples + (m.positive ? '（正例 ' + m.positive + '）' : '');
+        if (baseRate != null) {
+          meta += '｜全猜多数类即 ' + (baseRate * 100).toFixed(1) + '%';
+        }
+        if (below) {
+          meta += ' · 低于基线，不如直接猜多数类';
+          nameHtml += ' <span class="am-warn">无增益</span>';
+        } else if (weak) {
+          meta += ' · AUC 接近 0.5，信号很弱';
+          nameHtml += ' <span class="am-warn">弱</span>';
+        }
       }
-      return '<div class="ai-model-row' + (imbalanced ? ' warn' : '') + '"><div><div class="am-name">' + nameHtml +
+      return '<div class="ai-model-row' + ((imbalanced || (m.baseline != null && m.acc != null && m.acc < m.baseline - 0.01)) ? ' warn' : '') + '"><div><div class="am-name">' + nameHtml +
         '</div><div class="am-meta">' + escapeHtml(meta) + '</div></div>' +
         '<span class="am-badge ' + (m.loaded ? 'on' : 'off') + '">' + (m.loaded ? '已加载' : '缺失') + '</span></div>';
     }).join('');

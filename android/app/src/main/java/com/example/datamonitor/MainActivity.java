@@ -33,6 +33,8 @@ public class MainActivity extends BridgeActivity {
         current = this;
         // 回到本应用：实时悬浮窗自动收起（首页已有同样内容）；切出去时再出现
         PredictOverlay.setAppForeground(getApplicationContext(), true);
+        // 恢复预览图回传（后台时为了省内存不发大图）
+        ScreenCapturePlugin.setAppVisible(true);
     }
 
     @Override
@@ -40,6 +42,14 @@ public class MainActivity extends BridgeActivity {
         super.onPause();
         // 切到目标软件/桌面：若悬浮窗开关打开且有权限，立即显示最新倾向与概率
         PredictOverlay.setAppForeground(getApplicationContext(), false);
+        // 后台停发预览大图：每帧两张 base64 JPEG 会持续吃内存，久留容易被系统回收
+        ScreenCapturePlugin.setAppVisible(false);
+        // 悬浮窗开着时向系统「表明态度」：这个进程不能随手回收。
+        // 不是隐藏后台运行——只追加一个可回收的优先级提示，系统内存紧张时
+        // 仍可回收，但不会像普通后台页那样被最先清掉。
+        if (DesktopState.isOverlayEnabled(getApplicationContext())) {
+            ScreenCapturePlugin.keepAliveFor(getApplicationContext());
+        }
     }
 
     @Override

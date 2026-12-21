@@ -51,15 +51,38 @@ public class ScreenCapturePlugin extends Plugin {
         current = this;
     }
 
+    /**
+     * 应用是否在前台。采集线程每帧都会回传预览图（两张 base64 JPEG），
+     * 后台时这些数据没人看，却会持续占用内存并压给已经不可见的 WebView，
+     * 长时间后台运行容易触发 OOM 被杀。因此后台只回传「识别数据」这类小对象。
+     */
+    private static volatile boolean appVisible = true;
+
+    static void setAppVisible(boolean visible) {
+        appVisible = visible;
+    }
+
+    /**
+     * 统一的安全回传口：WebView 可能已被销毁（用户在后台久留后系统回收页面，
+     * 或 Activity 重建中），此时 notifyListeners 会抛异常。这类异常发生在
+     * 采集线程，没有人 catch 就会直接把整个进程带崩（表现为「闪退」）。
+     */
+    private static void safeNotify(String event, JSObject data) {
+        ScreenCapturePlugin p = current;
+        if (p == null || data == null) return;
+        try {
+            if (p.getBridge() == null) return;
+            p.notifyListeners(event, data, true);
+        } catch (Throwable ignored) {}
+    }
+
     /** 供前台服务回传诊断事件 */
     public static void emitEvent(String type, String text, String detail) {
-        ScreenCapturePlugin p = current;
-        if (p == null) return;
         JSObject e = new JSObject();
         e.put("type", type);
         e.put("text", text);
         e.put("detail", detail == null ? "" : detail);
-        p.notifyListeners("captureEvent", e, true);
+        safeNotify("captureEvent", e);
     }
 
     /** 供前台服务回传授权/建显示的结果（含失败原因） */
@@ -72,41 +95,38 @@ public class ScreenCapturePlugin extends Plugin {
         JSObject r = new JSObject();
         r.put("granted", granted);
         r.put("reason", reason == null ? "" : reason);
-        call.resolve(r);
+        try { call.resolve(r); } catch (Throwable ignored) {}
     }
 
     /** 供前台服务回传识别数据 */
     public static void emitData(int red, int blue, long timeMs) {
-        ScreenCapturePlugin p = current;
-        if (p == null) return;
         JSObject d = new JSObject();
         d.put("red", red);
         d.put("blue", blue);
         d.put("time", timeMs);
-        p.notifyListeners("captureData", d, true);
+        safeNotify("captureData", d);
     }
 
     /** 供前台服务回传每帧识别区域实拍（界面实时预览） */
     public static void emitPreview(String dataUrl, String caption) {
-        ScreenCapturePlugin p = current;
-        if (p == null || dataUrl == null) return;
+        if (dataUrl == null || !appVisible) return;   // 后台不发大图
         JSObject o = new JSObject();
         o.put("image", dataUrl);
         o.put("caption", caption == null ? "" : caption);
-        p.notifyListeners("capturePreview", o, true);
+        safeNotify("capturePreview", o);
     }
 
     /** 双选区每帧实拍：蓝、红两张图一次回传，界面左右并排显示 */
     public static void emitPreviewPair(String blueUrl, String redUrl,
                                        String blueCaption, String redCaption) {
-        ScreenCapturePlugin p = current;
-        if (p == null) return;
+        // 后台不发：两张 base64 JPEG 每帧几 MB，是后台被 OOM 杀掉的主因
+        if (!appVisible) return;
         JSObject o = new JSObject();
         o.put("blue", blueUrl == null ? "" : blueUrl);
         o.put("red", redUrl == null ? "" : redUrl);
         o.put("blueCaption", blueCaption == null ? "" : blueCaption);
         o.put("redCaption", redCaption == null ? "" : redCaption);
-        p.notifyListeners("capturePreviewPair", o, true);
+        safeNotify("capturePreviewPair", o);
     }
 
     @PluginMethod
@@ -258,6 +278,14 @@ public class ScreenCapturePlugin extends Plugin {
         call.resolve(r);
     }
 
+    /**
+     * 悬浮窗开着时让进程保持前台优先级，避免被系统随手回收。
+     * 只做一件事：确保保活服务在跑（内部会自己判断开关与权限）。
+     */
+    static void keepAliveFor(Context c) {
+        OverlayKeepAliveService.sync(c);
+    }
+
     /** 打开/关闭实时悬浮窗开关：{ ok, needPermission } */
     @PluginMethod
     public void setOverlayEnabled(PluginCall call) {
@@ -272,6 +300,8 @@ public class ScreenCapturePlugin extends Plugin {
             return;
         }
         PredictOverlay.setEnabled(ctx, enabled);
+        // 开关状态变了就同步保活服务：开 → 起服务；关 → 立刻结束
+        OverlayKeepAliveService.sync(ctx);
         r.put("ok", true);
         r.put("needPermission", false);
         call.resolve(r);
@@ -280,7 +310,8 @@ public class ScreenCapturePlugin extends Plugin {
     /**
      * 更新桌面显示内容（悬浮窗 + 小组件共用）：
      * { pick:'red'|'blue', pickLabel:'红大', pickProb:0-100, otherLabel:'蓝大', otherProb:0-100,
-     *   sourceLabel, time, lastResult:'hit'|'miss'|'tie'|'', lastActual:'红大'|'蓝大' }
+     *   sourceLabel, time, lastResult:'hit'|'miss'|'tie'|'', lastActual:'红大'|'蓝大',
+     *   lastBlue, lastRed（最新一期比分，左蓝右红）, lastIssue }
      */
     @PluginMethod
     public void updateDesktopForecast(PluginCall call) {
@@ -303,8 +334,14 @@ public class ScreenCapturePlugin extends Plugin {
             }
             String lastActual = d.optString("lastActual", "");
             if (lastActual == null) lastActual = "";
+            // 最新一期比分：左蓝右红，-1 表示没有（悬浮窗里就不显示这一段）
+            int lastBlue = d.optInt("lastBlue", -1);
+            int lastRed = d.optInt("lastRed", -1);
+            if (lastBlue < 0 || lastRed < 0) { lastBlue = -1; lastRed = -1; }
+            String lastIssue = d.optString("lastIssue", "");
+            if (lastIssue == null) lastIssue = "";
             DesktopState.saveForecast(ctx, pick, pickLabel, pickProb, otherLabel, otherProb, source, time,
-                    lastResult, lastActual);
+                    lastResult, lastActual, lastBlue, lastRed, lastIssue);
             PredictOverlay.refresh(ctx);
             PredictWidgetProvider.push(ctx);
         }

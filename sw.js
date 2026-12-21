@@ -1,5 +1,5 @@
 /* ============ sw.js — Service Worker（离线缓存） ============ */
-var CACHE = 'datamonitor-v1.34';
+var CACHE = 'datamonitor-v1.42';
 var ASSETS = [
   './',
   './index.html',
@@ -12,10 +12,14 @@ var ASSETS = [
   './js/celebrate.js',
   './js/fire.js',
   './js/predict.js',
+  './js/lanes.js',
+  './js/lane-baseline.js',
   './js/chart.js',
   './js/capture.js',
   './js/native.js',
   './js/engine.js',
+  './js/xgb.js',
+  './js/ai-predict.js',
   './js/app.js',
   './manifest.webmanifest'
 ];

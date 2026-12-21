@@ -57,6 +57,18 @@
             android:exported="false"
             android:foregroundServiceType="mediaProjection" />
 
+        <!-- 悬浮窗保活服务：只开悬浮窗不采集时，给进程一个前台优先级，
+             避免用户切到别的 App 后本进程被系统当作普通后台页回收（悬浮窗消失）。
+             通知是最低优先级，不打扰，关掉悬浮窗即结束。 -->
+        <service
+            android:name=".OverlayKeepAliveService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Keeps the user-enabled floating overlay window alive while the app is in the background" />
+        </service>
+
         <!-- 桌面小组件：显示当前倾向方向与概率 -->
         <receiver
             android:name=".PredictWidgetProvider"
@@ -90,6 +102,8 @@
     <!-- MediaProjection：用户授权的屏幕采集，用于读取本机的真实屏幕帧 -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
+    <!-- 悬浮窗保活服务：specialUse 类型（Android 14+ 要求显式声明） -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- 终极6 命中庆祝：全屏震动 -->
     <uses-permission android:name="android.permission.VIBRATE" />
