@@ -1425,15 +1425,16 @@ body.native-shell .dp-head { padding-top: calc(10px + max(env(safe-area-inset-to
    实测（headless Chromium 131）：blur 12~28px 能把背后文字糊成均匀灰雾，
    而 blur 48~56px 反而让残影重新可辨（大半径下采样把小字的高频细节留下了），
    所以早期"加大模糊"的方向是错的。
-   终值 blur(26px) + 白底 .62：足够通透，且滚动时不会把下方表单文字透上来。 */
+   终值 blur(26px)：上下导航白底整体收薄（合成白度 ~.71→.34），
+   让磨砂透出更明显，同时保留上沿略实，避免滚动时把下方表单文字漏上来。 */
 [data-theme="glass"] .app-header {
   /* 双层背景：上层是一条从上往下衰减的白色渐变。
      backdrop-filter 在元素上边缘会因采样溢出而把紧邻的内容"漏"上来，
-     单靠调不透明度/模糊半径治不干净。加这条渐变后上沿永远有足够白度，
-     下沿仍保持通透，玻璃感不受影响。 */
+     单靠调不透明度/模糊半径治不干净。加这条渐变后上沿仍有足够白度，
+     下沿保持通透，玻璃感比旧版 .92/.34 明显增强。 */
   background:
-    linear-gradient(180deg, rgba(255, 255, 255, .92) 0%, rgba(255, 255, 255, .46) 62%, rgba(255, 255, 255, .40) 100%),
-    rgba(255, 255, 255, .34);
+    linear-gradient(180deg, rgba(255, 255, 255, .66) 0%, rgba(255, 255, 255, .28) 62%, rgba(255, 255, 255, .22) 100%),
+    rgba(255, 255, 255, .16);
   backdrop-filter: blur(26px) saturate(200%);
   -webkit-backdrop-filter: blur(26px) saturate(200%);
   border-bottom: 1px solid rgba(255, 255, 255, .82);
@@ -1450,13 +1451,13 @@ body.native-shell .dp-head { padding-top: calc(10px + max(env(safe-area-inset-to
 /* 头部内控件：容器透明度降低后，控件底色同步收薄，
    否则控件会比容器更实，看起来像贴上去的白块。 */
 [data-theme="glass"] .icon-btn {
-  background: rgba(255, 255, 255, .42); border-color: rgba(255, 255, 255, .72);
+  background: rgba(255, 255, 255, .32); border-color: rgba(255, 255, 255, .60);
   color: #d61f1f; box-shadow: 0 2px 8px rgba(20, 30, 60, .06);
 }
-[data-theme="glass"] .icon-btn:active { background: rgba(255, 255, 255, .7); }
-[data-theme="glass"] .status-chip { background: rgba(255, 255, 255, .40); border: 1px solid rgba(255, 255, 255, .68); color: #4b5563; }
+[data-theme="glass"] .icon-btn:active { background: rgba(255, 255, 255, .62); }
+[data-theme="glass"] .status-chip { background: rgba(255, 255, 255, .30); border: 1px solid rgba(255, 255, 255, .56); color: #4b5563; }
 [data-theme="glass"] .status-chip.live { background: rgba(224, 49, 49, .13); color: #c92a2a; border-color: rgba(224, 49, 49, .25); }
-[data-theme="glass"] .status-chip.closed { background: rgba(255, 255, 255, .36); color: #5b6878; }
+[data-theme="glass"] .status-chip.closed { background: rgba(255, 255, 255, .26); color: #5b6878; }
 [data-theme="glass"] .status-soft.live-src { background: rgba(224, 49, 49, .13); color: #c92a2a; border-color: rgba(224, 49, 49, .25); }
 [data-theme="glass"] .status-soft.offline { background: rgba(255, 248, 237, .8); color: #9a3412; border-color: rgba(247, 217, 166, .9); }
 [data-theme="glass"] .status-plain { color: #5b6878; }
@@ -1809,14 +1810,14 @@ body.native-shell .dp-head { padding-top: calc(10px + max(env(safe-area-inset-to
 [data-theme="glass"] .me-id { color: #8b95a6; }
 
 /* ---------- 底部导航：悬浮玻璃条 ---------- */
-/* 底栏：与头部同参数（.62 + blur 26px）。
-   底栏背后是卡片金额大字，比头部要求更严，实测这一档「44亿元」已不会透到「盯盘」上。 */
+/* 底栏：与头部同向收薄（合成白度 ~.75→.39，blur 26px 不变）。
+   底栏背后是卡片金额大字，比头部略实一点点，仍保留明显磨砂透出。 */
 [data-theme="glass"] .bottom-nav {
   /* 渐变也必须是「上沿最白」——底栏与滚动内容相接的是上沿（不是下沿），
      所以方向要与头部一致用 180deg，否则漏上来的正是最需要压住的那一条。 */
   background:
-    linear-gradient(180deg, rgba(255, 255, 255, .92) 0%, rgba(255, 255, 255, .46) 58%, rgba(255, 255, 255, .40) 100%),
-    rgba(255, 255, 255, .34);
+    linear-gradient(180deg, rgba(255, 255, 255, .70) 0%, rgba(255, 255, 255, .32) 58%, rgba(255, 255, 255, .26) 100%),
+    rgba(255, 255, 255, .18);
   backdrop-filter: blur(26px) saturate(200%);
   -webkit-backdrop-filter: blur(26px) saturate(200%);
   border-top: 1px solid rgba(255, 255, 255, .85);
