@@ -1088,6 +1088,33 @@ body.native-shell .dp-head { padding-top: calc(10px + max(env(safe-area-inset-to
 [data-theme="dark"] .ai-nd-conf.high { background: #3a2027; color: #ff8f8f; }
 .ai-nd-detail .ai-nd-main { margin-top: 0; }
 
+/* 下个交易日涨跌 · 二分类 h1（详情页，1.12.8）：相对基准强弱，非绝对方向 */
+.ai-bin-head { display: flex; align-items: center; flex-wrap: wrap; gap: 5px 10px; margin: 2px 0 6px; }
+.ai-bin-big { font-size: 22px; font-weight: 800; line-height: 1.2; }
+.ai-bin-big.up { color: var(--up); }
+.ai-bin-big.down { color: var(--down); }
+.ai-bin-big.flat { color: var(--muted); }
+.ai-bin-tag { font-size: 10px; font-weight: 700; border-radius: 999px; padding: 2px 9px; white-space: nowrap; }
+.ai-bin-tag.up { background: rgba(224,49,49,.12); color: var(--up); }
+.ai-bin-tag.down { background: rgba(15,153,96,.12); color: var(--down); }
+.ai-bin-tag.flat { background: var(--soft, #f7f9fc); color: var(--muted); }
+.ai-bin-main { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 12px; margin-bottom: 8px; }
+.ai-bin-pup { font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.ai-bin-pup.up { color: var(--up); }
+.ai-bin-pup.down { color: var(--down); }
+.ai-bin-pup.flat { color: var(--muted); }
+.ai-bin-base { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.ai-bin-models { display: flex; flex-wrap: wrap; gap: 6px 18px; margin-bottom: 7px; }
+.ai-bin-mrow { display: flex; align-items: baseline; gap: 8px; font-size: 11px; font-variant-numeric: tabular-nums; }
+.ai-bin-mrow span { color: var(--muted); }
+.ai-bin-mrow em { font-style: normal; font-weight: 700; }
+.ai-bin-mrow em.up { color: var(--up); }
+.ai-bin-mrow em.down { color: var(--down); }
+.ai-bin-stats { font-size: 10px; color: var(--muted); line-height: 1.6; padding-top: 7px; border-top: 1px dashed var(--line); }
+[data-theme="dark"] .ai-bin-tag.up { background: #3a2027; color: #ff8f8f; }
+[data-theme="dark"] .ai-bin-tag.down { background: #17332b; color: #4ade80; }
+[data-theme="dark"] .ai-bin-tag.flat { background: #111c2e; color: #94a3b8; }
+
 /* AI 综合预测（1.7.7）：详情页卡片（位于 AI 模型研判之上）+ 设置页用量 */
 .llm-card { border-color: #f0c9c9; }
 [data-theme="dark"] .llm-card { border-color: #6b3a3a; }

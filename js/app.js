@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var APP_VERSION = '1.12.5';
+  var APP_VERSION = '1.12.8';
   /* 更新清单（火山引擎 TOS softprogram/mysoft/version.json）：{version, versionCode, date, url, notes, force}
      更新包 url 指向 TOS 上直接存放的 APK 文件内容（对象名不带 .apk 后缀，如 mysoft/stockpan-update.bin），
      原生层下载后直接保存为 .apk 并调起系统安装 */
@@ -175,6 +175,14 @@
     try {
       var meta = document.querySelector('meta[name="theme-color"]');
       if (meta) meta.setAttribute('content', t === 'glass' ? '#e6ecf7' : (t === 'dark' ? '#0f172a' : '#c62828'));
+    } catch (e) {}
+    /* 液态玻璃皮肤：通知原生把顶部状态栏图标/系统时间改成黑色（浅色背景）；
+       其他皮肤恢复白字红底。仅 APK 原生环境生效，浏览器/PWA 无此插件则静默跳过。 */
+    try {
+      if (window.Capacitor && typeof window.Capacitor.nativePromise === 'function' &&
+          (!window.Capacitor.isNativePlatform || window.Capacitor.isNativePlatform())) {
+        window.Capacitor.nativePromise('StatusBar', 'setLight', { light: t === 'glass' }).catch(function () {});
+      }
     } catch (e) {}
     /* 跟随系统：系统浅/深色切换时同步刷新生效主题 */
     try {
@@ -4000,6 +4008,56 @@
       '</div></div>';
   }
 
+  /* 详情页：下个交易日涨跌 · 二分类 h1（涨 vs 不涨通道）
+     口径：pUp = 次日涨幅超过 upThreshold(默认1.5%) 的概率，基准命中率约 23.7%（不是 50%）。
+     方向用「相对基准的偏离」判定，只表达统计上的强弱倾向，不作为绝对涨跌断言。 */
+  function aiBinaryNextDayDetail(res) {
+    var b = res && res.binary;
+    if (!b || !b.byHorizon) return '';
+    var bh = b.byHorizon['1'];
+    if (!bh || !isFinite(Number(bh.pUp))) return '';
+    var pUp = Number(bh.pUp);
+    var o = (b.oos && b.oos['1']) || {};
+    var base = isFinite(Number(o.baseHit)) ? Number(o.baseHit) : 0.237;
+    var top = isFinite(Number(o.topHit)) ? Number(o.topHit) : null;
+    var auc = isFinite(Number(o.auc)) ? Number(o.auc) : null;
+    var lift = isFinite(Number(o.lift)) ? Number(o.lift) : null;
+    var days = o.days || null;
+    var thr = isFinite(Number(b.upThreshold)) ? Number(b.upThreshold) : 0.015;
+    var ratio = base > 0 ? pUp / base : 1;
+    var dir, cls, tone;
+    if (ratio >= 1.35) { dir = '偏涨'; cls = 'up'; tone = '统计上处于强势区间'; }
+    else if (ratio <= 0.60) { dir = '偏跌'; cls = 'down'; tone = '大概率不涨'; }
+    else { dir = '中性'; cls = 'flat'; tone = '接近同期基准'; }
+    function br(name, v) {
+      if (!isFinite(Number(v))) return '';
+      var mcls = Number(v) >= base ? 'up' : 'down';
+      return '<div class="ai-bin-mrow"><span>' + esc(name) + '</span>' +
+        '<em class="' + mcls + '">' + fmtPct(v) + '</em></div>';
+    }
+    var stat = [];
+    if (auc != null) stat.push('样本外 AUC ' + auc.toFixed(4));
+    if (top != null && base > 0) {
+      stat.push('顶部信号真涨率 ' + fmtPct(top) + ' vs 基准 ' + fmtPct(base) +
+        (lift != null ? '（+' + (lift * 100).toFixed(1) + 'pp）' : ''));
+    } else if (base > 0) {
+      stat.push('基准涨超 ' + fmtPct(thr) + ' 概率 ' + fmtPct(base));
+    }
+    if (days) stat.push('测试 ' + days + ' 个交易日');
+    return '<div class="sp-block"><div class="sp-block-title">下个交易日涨跌 · 二分类模型（h1）</div>' +
+      '<div class="ai-bin-detail">' +
+      '<div class="ai-bin-head">' +
+      '<span class="ai-bin-big ' + cls + '">' + dir + '</span>' +
+      '<span class="ai-bin-tag ' + cls + '">' + esc(tone) + '</span></div>' +
+      '<div class="ai-bin-main"><span class="ai-bin-pup ' + cls + '">涨超 ' + fmtPct(thr) + ' 概率 ' + fmtPct(pUp) + '</span>' +
+      '<span class="ai-bin-base">同期基准 ' + fmtPct(base) + '</span></div>' +
+      '<div class="ai-bin-models">' + br('XGBoost', bh.xgb) + br('LightGBM', bh.lgb) + '</div>' +
+      (stat.length ? '<div class="ai-bin-stats">' + esc(stat.join(' · ')) + '</div>' : '') +
+      '<div class="ai-status-note">' + esc(b.note || '') +
+      ' 该方向为相对强弱的统计倾向，非绝对涨跌判断：单股次日方向准确率约五成，2026 下半年超额已明显回落。仅基于历史量价统计，不构成投资建议、不承诺收益。</div>' +
+      '</div></div>';
+  }
+
   function detailAiHtml(res, all) {
     var hs = (res.horizons || []).slice().sort(function (a, b) { return a.horizon - b.horizon; });
     if (!hs.length) return '';
@@ -4094,6 +4152,7 @@
       '<span class="ai-dir-note">' + esc(fuseNote) + '</span></div>' +
       '</div>' +
       aiNextDayDetail(res) +
+      aiBinaryNextDayDetail(res) +
       '<div class="sp-block"><div class="sp-block-title">双模型融合概率 · 未来 1～5 个交易日（涨 / 震荡 / 跌）</div>' +
       '<div class="ai-fuse-list">' + fuseRows + '</div></div>' +
       aiRegressionDetail(res) +
