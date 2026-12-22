@@ -132,6 +132,19 @@ window.Store = (function () {
     return write('lowZoneCfg', {});
   }
 
+  /* ---------- 选股筛选条件（v1.11.0） ----------
+     与低位判定参数分开存：低位阈值共用 getLowZoneCfg，这里只存「选股怎么筛」。 */
+  function getPickCfg() {
+    var c = read('pickCfg', null);
+    return (c && typeof c === 'object') ? c : {};
+  }
+  function setPickCfg(patch) {
+    return write('pickCfg', Object.assign(getPickCfg(), patch || {}));
+  }
+  function resetPickCfg() {
+    return write('pickCfg', {});
+  }
+
   /* ---------- 策略广场配置 / 信号订阅 / 信号历史 ---------- */
   var DEFAULT_STRATEGY_CFG = {
     enabled: { maMacd: true, maKdj: true, maRsi: true, volPrice: true, boll: true, resonance: true, multiPeriod: true, weighted: true },
@@ -278,6 +291,7 @@ window.Store = (function () {
     getSnapshots: getSnapshots, getDay: getDay, saveQuotes: saveQuotes,
     getStrategyCfg: getStrategyCfg, setStrategyCfg: setStrategyCfg,
     getLowZoneCfg: getLowZoneCfg, setLowZoneCfg: setLowZoneCfg, resetLowZoneCfg: resetLowZoneCfg,
+    getPickCfg: getPickCfg, setPickCfg: setPickCfg, resetPickCfg: resetPickCfg,
     getSignalSubs: getSignalSubs, setSignalSubs: setSignalSubs,
     getSignalLogs: getSignalLogs, addSignalLog: addSignalLog,
     getLastSignals: getLastSignals, setLastSignals: setLastSignals,

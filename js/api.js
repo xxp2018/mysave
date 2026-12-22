@@ -10,6 +10,9 @@ window.API = (function () {
 
   /* ---------------- 数据源配置 ---------------- */
   var EM_QUOTE_HOST = 'https://push2.eastmoney.com/api/qt/';
+  /* 东财 clist 镜像：主源被限频/拦截时的备援（同一套参数，延时行情对选股粗筛足够） */
+  var EM_DELAY_HOST = 'https://push2delay.eastmoney.com/api/qt/';
+  var EM_MIRROR_HOST = 'https://82.push2.eastmoney.com/api/qt/';
   var EM_HIST_HOST = 'https://push2his.eastmoney.com/api/qt/';
   var EM_SEARCH_HOST = 'https://searchapi.eastmoney.com/api/suggest/get';
   var EM_SEARCH_TOKEN = 'D43BF722C8E33BDC906FB84D85E326E8';
@@ -115,8 +118,10 @@ window.API = (function () {
     return run();
   }
   /* 多级备援：主源失败后依次尝试各级备源，任一成功即 heal；全部失败才 reject。
-     供 K线 等被单点拦截风险较高的能力使用。 */
-  function fallbackChain(key, sources) {
+     供 K线 / 全市场列表 等被单点拦截风险较高的能力使用。
+     opts.noFuseSkip = true 时不做熔断跳源：备源顺序是按实测可用性排的，
+     跳过第一个（往往是唯一可用的那个）反而更糟，故这类链路总是从头逐个试。 */
+  function fallbackChain(key, sources, opts) {
     var runAll = function () {
       var i = 0;
       var next = function () {
@@ -128,7 +133,7 @@ window.API = (function () {
       return next();
     };
     /* 熔断期：从第一备源开始尝试（跳过已知失败的主源）；仍全失败则放开主源重试一次 */
-    if (blocked(key) && sources.length > 1) {
+    if (!(opts && opts.noFuseSkip) && blocked(key) && sources.length > 1) {
       var j = 1;
       var nextBak = function () {
         if (j >= sources.length) { heal(key); return runAll(); }
@@ -619,9 +624,13 @@ window.API = (function () {
     return row;
   }
   function emClist(fs, fid, pz, fields) {
-    var url = EM_QUOTE_HOST + 'clist/get?pn=1&pz=' + pz + '&po=1&np=1&fltt=2&invt=2' +
+    return emClistOn(EM_QUOTE_HOST, fs, fid, pz, fields);
+  }
+  /* 指定主机的 clist 调用：主源被限频时可用延时镜像/镜像域名，参数完全一致 */
+  function emClistOn(host, fs, fid, pz, fields, timeout) {
+    var url = host + 'clist/get?pn=1&pz=' + pz + '&po=1&np=1&fltt=2&invt=2' +
       '&fid=' + fid + '&fs=' + encodeURIComponent(fs) + '&fields=' + fields;
-    return jsonp(url, PRIMARY_TIMEOUT).then(function (res) {
+    return jsonp(url, timeout || PRIMARY_TIMEOUT).then(function (res) {
       if (!res || !res.data || !res.data.diff) throw new Error('列表数据为空');
       var diff = Array.isArray(res.data.diff) ? res.data.diff : [res.data.diff];
       return diff.map(mapListRow);
@@ -691,6 +700,154 @@ window.API = (function () {
   function emRiseRank(pz) {
     return emClist('m:0+t:6,m:0+t:80,m:1+t:2,m:1+t:23', 'f3', pz || 30, 'f12,f13,f14,f2,f3,f4,f5,f6,f8');
   }
+
+  /* ---------------- 全市场列表（选股粗筛专用） ----------------
+     选股需要「全 A + 价格 + 成交额」，与榜单接口不同：必须尽量取全量、并且价格缺失
+     （停牌/退市/未开盘）的行要能识别出来。四级备援：
+       1) 东财 push2 主源           4.5s 超时，快速降级
+       2) 东财 push2delay 延时镜像  同一套参数，延时行情对粗筛无影响
+       3) 东财 82.push2 镜像域名    同一套参数
+       4) 新浪全市场分页            GBK+JSONP，按成交额降序翻页（页数由 maxPages 控制）
+     返回 { rows, source, delayed, total, truncated }，调用方据此标注数据来源。 */
+  var ALL_A_FS = 'm:0+t:6,m:0+t:80,m:1+t:2,m:1+t:23';   // 深主板/创业板/沪主板/科创板（不含北交所）
+  var ALL_A_FIELDS = 'f12,f13,f14,f2,f3,f4,f5,f6,f8,f15,f16,f17,f18';
+
+  /* 东财 clist 单页实测最多返回 100 条（pz 再大也只给 100），所以必须按 pn 翻页。
+     opts.maxPages 决定翻几页；按 total 判断是否已到底，提前结束避免空跑。 */
+  function emAllAPaged(host, opts) {
+    opts = opts || {};
+    var pages = Math.max(1, Math.min(60, opts.maxPages || 12));
+    var pageSize = 100;
+    var out = [], seen = {}, total = 0;
+    var i = 1;
+    var label = host.indexOf('delay') >= 0 ? '东方财富(延时)' : (host.indexOf('82.') === 0 ? '东方财富(镜像)' : '东方财富');
+    function step() {
+      if (i > pages) return Promise.resolve(out);
+      var url = host + 'clist/get?pn=' + i + '&pz=' + pageSize + '&po=1&np=1&fltt=2&invt=2' +
+        '&fid=f6&fs=' + encodeURIComponent(ALL_A_FS) + '&fields=' + ALL_A_FIELDS;
+      return jsonp(url, BACKUP_TIMEOUT).then(function (res) {
+        if (!res || !res.data || !res.data.diff) throw new Error('列表数据为空');
+        if (res.data.total) total = Number(res.data.total) || total;
+        var diff = Array.isArray(res.data.diff) ? res.data.diff : [res.data.diff];
+        if (!diff.length) return out;
+        diff.forEach(function (d) {
+          var row = mapListRow(d);
+          if (!row.secid || seen[row.secid]) return;
+          seen[row.secid] = 1; out.push(row);
+        });
+        /* 已取满 total 或本页不足整页 → 到底了 */
+        if ((total && out.length >= total) || diff.length < pageSize) return out;
+        i++;
+        return step();
+      });
+    }
+    return step().then(function (rows) {
+      if (!rows.length) throw new Error('列表数据为空');
+      return { rows: rows, source: label, delayed: host.indexOf('delay') >= 0, total: total };
+    });
+  }
+
+  /* 新浪全市场：按成交额降序翻页。粗筛只关心「价格 + 成交额门槛」，
+     按成交额降序取前 maxPages×100 只即可覆盖到门槛线以下，
+     不需要真把 5000+ 只全拉下来（那是 55+ 次请求，必然被限频）。
+
+     实测该接口会偶发 502/连接被重置（约 10~15% 概率），但隔一会儿重试即恢复。
+     因此单页失败不放弃整批：重试 maxRetry 次，仍失败则跳过该页继续翻下一页，
+     只要累计拿到足够行数就算成功——避免「一页 502 就整条数据源 reject」。 */
+  function sinaAllA(maxPages, opts) {
+    opts = opts || {};
+    var pages = Math.max(1, Math.min(60, maxPages || 12));
+    var maxRetry = Math.max(0, Math.min(3, opts.retry === undefined ? 2 : opts.retry));
+    var out = [], seen = {}, failed = 0;
+
+    function fetchPage(p) {
+      var varName = '__wba_' + p + '_' + Math.random().toString(36).slice(2, 7);
+      var url = SINA_RANK_HOST + 'var%20' + varName + '=/Market_Center.getHQNodeData' +
+        '?page=' + p + '&num=100&sort=amount&asc=0&node=hs_a&symbol=&_s_r_a=page';
+      return loadVars(url, [varName], BACKUP_TIMEOUT).then(function (vars) {
+        var data = vars[varName];
+        return Array.isArray(data) ? data : (data && data.data) || [];
+      });
+    }
+    /* 带重试的单页拉取；重试间隔递增，避免把偶发 502 放大成限频 */
+    function fetchWithRetry(p, left) {
+      return fetchPage(p).catch(function (e) {
+        if (left <= 0) { failed++; return null; }
+        var wait = 260 * (maxRetry - left + 1);
+        return new Promise(function (r) { setTimeout(r, wait); })
+          .then(function () { return fetchWithRetry(p, left - 1); });
+      });
+    }
+
+    function step() {
+      if (pages <= 0) return Promise.resolve(out);
+      var i = 1;
+      var next = function () {
+        if (i > pages) return Promise.resolve(out);
+        var p = i++;
+        return fetchWithRetry(p, maxRetry).then(function (rows) {
+          if (rows === null) return next();               // 本页多次重试仍失败 → 跳过
+          var added = 0;
+          rows.forEach(function (d) {
+            var symbol = String(d.symbol || '');
+            if (/^bj/i.test(symbol)) return;               // 北交所排除
+            var sid = emSecid(symbol) || secidOf(d.code);
+            if (!sid || seen[sid]) return;
+            seen[sid] = 1; added++;
+            out.push({
+              code: String(d.code || '').replace(/\D/g, ''),
+              market: /^sh/i.test(symbol) ? 1 : 0,
+              name: String(d.name || d.code || ''),
+              price: Number(d.trade) || 0,
+              pct: round2(d.changepercent),
+              change: round2(d.pricechange),
+              volume: (Number(d.volume) || 0) / 100,        // 新浪 volume 为股，统一成「手」
+              amount: Number(d.amount) || 0,
+              turnover: round2(d.turnoverratio),
+              open: Number(d.open) || 0, high: Number(d.high) || 0,
+              low: Number(d.low) || 0, prevClose: Number(d.settlement) || 0,
+              secid: sid
+            });
+          });
+          /* 整页无数据 = 已到底（新浪总页数有限），提前结束避免空跑 */
+          if (!rows.length) return out;
+          return next();
+        });
+      };
+      return next();
+    }
+
+    return step().then(function (rows) {
+      if (!rows.length) throw new Error('新浪全市场列表为空');
+      /* 首两页都失败 → 大概率是整体不可用，交给下一级备源，不要勉强出结果 */
+      if (rows.length < pages * 50 && failed >= 2) throw new Error('新浪全市场列表不完整');
+      return { rows: rows, source: '新浪行情', delayed: false, failedPages: failed };
+    });
+  }
+
+  /* 全市场 A 股列表（选股粗筛用）。opts: { maxPages }
+     实测（同一网络实测 6 轮）：东财三个域名的 clist 全部 socket hang up，完全不可用；
+     新浪分页稳定可用（单页 500~700ms，偶发 502 可重试恢复）。
+     故备源顺序按「实测可用性」排列，而不是按主次：新浪优先，东财作为环境变化后的兜底。
+     东财能给出 total 便于判断截断，新浪拿不到 total，故用行数反推。
+     返回 { rows, source, delayed, total, truncated }：
+       total    = 数据源报告的全市场总数（东财给 total，新浪不提供则为 0）
+       truncated= 是否因翻页上限而没取全（true 时界面要提示「仅覆盖成交额前 N 只」） */
+  function getAllAStocks(opts) {
+    opts = opts || {};
+    var pages = Math.max(1, Math.min(60, opts.maxPages || 12));
+    return fallbackChain('list', [
+      { name: '新浪行情', fn: function () { return sinaAllA(pages); } },
+      { name: '东方财富', fn: function () { return emAllAPaged(EM_QUOTE_HOST, { maxPages: pages }); } },
+      { name: '东方财富(延时)', fn: function () { return emAllAPaged(EM_DELAY_HOST, { maxPages: pages }); } },
+      { name: '东方财富(镜像)', fn: function () { return emAllAPaged(EM_MIRROR_HOST, { maxPages: pages }); } }
+    ], { noFuseSkip: true }).then(function (r) {
+      var total = Number(r.total) || 0;
+      /* 取到的行数明显少于数据源总数，或本就没拿到总数但已顶到翻页上限 → 视为截断 */
+      var truncated = total > 0 ? r.rows.length < total * 0.95 : r.rows.length >= pages * 100 - 100;
+      return { rows: r.rows, source: r.source, delayed: !!r.delayed, total: total, truncated: truncated };
+    });
+  }
   /* 龙虎榜行 → 统一行结构（东财数据中心字段） */
   function mapDragonRow(d) {
     var code = String(d.SECURITY_CODE || '');
@@ -759,7 +916,7 @@ window.API = (function () {
     getQuotes: getQuotes, getKline: getKline, getKline60: getKline60, getTrends: getTrends, search: search,
     getStockNews: getStockNews, getAnnContent: getAnnContent,
     getSectors: getSectors, getSectorStocks: getSectorStocks, getPopularStocks: getPopularStocks,
-    getDragonTiger: getDragonTiger,
+    getDragonTiger: getDragonTiger, getAllAStocks: getAllAStocks,
     getSource: getSource, resetFuse: resetFuse
   };
 })();

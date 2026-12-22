@@ -628,6 +628,10 @@ body.native-shell .app-header { padding-top: calc(10px + max(env(safe-area-inset
 .wt-div { font-style: normal; font-size: 9px; color: #b45309; background: var(--warn-bg); border-radius: 5px; padding: 1px 5px; }
 
 /* ---- 暗色皮肤适配 ---- */
+/* .chart-card 基础样式把背景写死成 #fff，且长期没进暗色覆盖列表，
+   导致暗色下详情页 K 线卡是「白底 + 浅色字」，标题几乎读不出来。
+   这里补上；canvas 本身只 clearRect 不填底，改成深色不影响绘图。 */
+[data-theme="dark"] .chart-card { background: #182235; border-color: var(--line); }
 [data-theme="dark"] .signal-panel, [data-theme="dark"] .strategy-card,
 [data-theme="dark"] .scan-row, [data-theme="dark"] .bt-cell, [data-theme="dark"] .weight-cell,
 [data-theme="dark"] .custom-item, [data-theme="dark"] .check-pill, [data-theme="dark"] .signal-log { background: #182235; border-color: var(--line); }
@@ -680,6 +684,7 @@ body.native-shell .app-header { padding-top: calc(10px + max(env(safe-area-inset
   flex: none; display: flex; align-items: center; gap: 10px;
   padding: calc(10px + env(safe-area-inset-top, 0px)) 12px 10px;
   background: var(--primary); color: #fff;
+  position: relative; z-index: 2;
 }
 body.native-shell .dp-head { padding-top: calc(10px + max(env(safe-area-inset-top, 0px), 26px)); }
 .dp-back, .dp-tool {
@@ -691,7 +696,13 @@ body.native-shell .dp-head { padding-top: calc(10px + max(env(safe-area-inset-to
 .dp-back svg, .dp-tool svg { width: 18px; height: 18px; }
 .dp-title { flex: 1; min-width: 0; font-size: 16px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .dp-tabs { flex: none; display: flex; gap: 8px; margin: 0; padding: 10px 14px 0; background: var(--bg); }
-.dp-body { flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 12px 14px calc(28px + env(safe-area-inset-bottom)); }
+.dp-body {
+  flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch;
+  padding: 12px 14px calc(28px + env(safe-area-inset-bottom));
+  /* 不要给这里加 z-index / isolation：那样会建立独立层叠上下文，
+     内部 position:relative 的元素会绕开滚动裁剪、盖到头部上。
+     保持 static，靠 .dp-head 的 z-index 压住滚动内容。 */
+}
 [data-theme="dark"] .dp-head { background: #182235; }
 [data-theme="dark"] .detail-page { background: #0b1120; }
 
@@ -1191,3 +1202,480 @@ body.native-shell .dp-head { padding-top: calc(10px + max(env(safe-area-inset-to
 .lz-cfg-card { border-top: 1px dashed var(--line); margin-top: 12px; padding-top: 12px; }
 .lz-cfg-sub { font-size: 12px; font-weight: 700; color: var(--text); margin: 12px 0 2px; }
 .lz-cfg-sub:first-of-type { margin-top: 8px; }
+
+/* ---------- 选股页（v1.11.0） ---------- */
+.pick-filter { padding: 12px; }
+.pick-f-row { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+.pick-f-label { flex: none; width: 66px; font-size: 12px; color: var(--muted); }
+.pick-f-inline { display: flex; align-items: center; gap: 6px; flex: 1 1 auto; min-width: 0; }
+.pick-input { width: 72px; font-size: 13px; padding: 7px 9px; border: 1px solid var(--line); border-radius: 9px; background: var(--card); color: var(--text); text-align: center; }
+.pick-input.wide { width: 92px; }
+.pick-input:focus { outline: none; border-color: var(--primary); }
+.pick-f-dash { color: var(--muted); font-size: 12px; }
+.pick-f-unit { font-size: 10px; color: var(--muted); }
+.pick-seg { display: flex; gap: 6px; }
+.pick-f-checks { display: flex; flex-wrap: wrap; gap: 8px 14px; margin: 12px 0 10px; }
+.pick-check { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text); }
+.pick-check input { width: 15px; height: 15px; accent-color: var(--primary); }
+.pick-f-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.pick-f-hint { margin-top: 9px; font-size: 10px; color: var(--muted); line-height: 1.6; }
+
+.pick-progress { padding: 12px; margin-top: 10px; }
+.pick-pg-head { display: flex; justify-content: space-between; align-items: baseline; font-size: 12px; color: var(--text); }
+.pick-pg-head em { font-style: normal; font-size: 11px; color: var(--muted); }
+.pick-pg-track { height: 6px; border-radius: 4px; background: var(--line); overflow: hidden; margin: 8px 0 6px; }
+.pick-pg-fill { height: 100%; background: var(--primary); border-radius: 4px; transition: width .25s; }
+.pick-pg-sub { font-size: 10px; color: var(--muted); }
+.pick-err { font-size: 12px; color: var(--primary); line-height: 1.6; }
+
+.pick-head { padding: 12px; margin-top: 10px; }
+.pick-h-line { display: flex; justify-content: space-between; align-items: baseline; font-size: 13px; }
+.pick-h-src { font-size: 10px; color: var(--muted); }
+.pick-h-sub { font-size: 10px; color: var(--muted); margin-top: 5px; }
+.pick-h-ops { margin-top: 9px; display: flex; gap: 8px; }
+
+.pick-list { margin-top: 10px; display: flex; flex-direction: column; gap: 9px; }
+.pick-row { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 11px 12px; box-shadow: var(--shadow); }
+.pick-row.picked-veto { opacity: .78; }
+
+/* 第一行：序号 + 名称/代码 + 现价涨跌幅。序号用固定窄宽紧贴名字，不再把名字推远 */
+.pick-r-top { display: flex; align-items: center; gap: 6px; }
+.pick-r-no { flex: none; width: 15px; font-size: 11px; font-weight: 600; color: var(--muted); text-align: left; }
+.pick-r-id { flex: 1 1 auto; display: flex; align-items: baseline; gap: 5px; min-width: 0; }
+.pick-r-name { font-size: 15px; font-weight: 700; color: var(--text); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pick-r-code { flex: none; font-size: 10px; color: var(--muted); }
+/* 现价区：价格在上、涨跌幅在下，右对齐成一条竖线，扫读更快。
+   「现价」小标签是为了把它和下面「低位分」区分开，避免两个数字被混读。 */
+.pick-r-px { flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: 1px; margin-left: auto; }
+.pick-r-pxrow { display: flex; align-items: baseline; gap: 3px; }
+.pick-r-pxlabel { font-size: 9px; color: var(--muted); }
+.pick-r-price { font-size: 17px; font-weight: 700; line-height: 1.15; letter-spacing: -.2px; }
+.pick-r-pct { font-size: 10px; font-weight: 600; line-height: 1.2; }
+.pick-r-tags { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; }
+.pick-tag { font-size: 10px; padding: 2px 8px; border-radius: 20px; line-height: 1.7; font-weight: 600; }
+.pick-tag.confirm { background: #fff1f0; color: var(--primary); border: 1px solid #ffc9c9; font-weight: 700; }
+.pick-tag.candidate { background: #fff8ed; color: var(--warn-text); border: 1px solid var(--warn-line); }
+.pick-tag.watch { background: var(--soft); color: var(--muted); border: 1px solid var(--line); }
+.pick-tag.none { background: var(--soft); color: var(--muted); border: 1px solid var(--line); }
+.pick-tag.nodata { background: var(--soft); color: var(--muted); border: 1px dashed var(--line); }
+.pick-tag.veto { background: #eef7f2; color: var(--down); border: 1px solid #bfe3d1; }
+.pick-tag.prov { background: #eef2ff; color: #4c6ef5; border: 1px solid #c7d2fe; }
+/* 标签后面紧跟一句口语解释，让「三项全满足」这类结论不用猜 */
+.pick-tag-hint { font-size: 10px; color: var(--muted); }
+
+/* 三项判定：满足的实心主色点 + 深色字，不满足的灰点，一眼看出差在哪 */
+.pick-r-checks { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.pick-chk { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; color: var(--muted);
+  background: var(--soft); border: 1px solid var(--line); border-radius: 7px; padding: 3px 7px; }
+.pick-chk i { width: 6px; height: 6px; border-radius: 50%; background: var(--line); flex: none; }
+.pick-chk em { font-style: normal; font-size: 10px; opacity: .85; }
+.pick-chk.ok { color: var(--primary); background: #fff5f4; border-color: #ffd6d3; font-weight: 600; }
+.pick-chk.ok i { background: var(--primary); }
+.pick-chk.ok em { opacity: 1; }
+
+.pick-r-na { font-size: 11px; color: var(--muted); }
+.pick-row-na { opacity: .72; }
+.pick-h-note { margin-top: 7px; font-size: 10px; color: var(--muted); line-height: 1.7; }
+.pick-h-note b { color: var(--text); font-weight: 600; }
+.pick-r-sub { margin-top: 7px; font-size: 10px; color: var(--muted); line-height: 1.6; }
+.pick-r-ops { display: flex; gap: 8px; margin-top: 9px; padding-top: 9px; border-top: 1px dashed var(--line); }
+
+/* 暗色 */
+[data-theme="dark"] .pick-input { background: #111c2e; border-color: var(--line); color: var(--text); }
+[data-theme="dark"] .pick-row { background: #111c2e; border-color: var(--line); }
+[data-theme="dark"] .pick-tag.confirm { background: #3a1b1b; border-color: #6b2a2a; color: #ff9c9c; }
+[data-theme="dark"] .pick-tag.candidate { background: #33260f; border-color: #6b4a1a; color: #f0c078; }
+[data-theme="dark"] .pick-chk { background: #16202e; border-color: var(--line); }
+[data-theme="dark"] .pick-chk.ok { background: #3a1b1b; border-color: #6b2a2a; color: #ff9c9c; }
+[data-theme="dark"] .pick-chk.ok i { background: #ff9c9c; }
+[data-theme="dark"] .pick-tag.watch,
+[data-theme="dark"] .pick-tag.none { background: #16202e; border-color: var(--line); color: var(--muted); }
+[data-theme="dark"] .pick-tag.veto { background: #16301f; border-color: #2c5c40; color: #6ee7b7; }
+[data-theme="dark"] .pick-tag.prov { background: #1b2547; border-color: #33417a; color: #9db2ff; }
+[data-theme="dark"] .pick-pg-track { background: #1d2b40; }
+.pick-h-warn { margin-top: 7px; font-size: 10px; color: var(--warn-text); background: var(--warn-bg); border: 1px solid var(--warn-line); border-radius: 8px; padding: 6px 8px; line-height: 1.6; }
+[data-theme="dark"] .pick-h-warn { background: #33260f; border-color: #6b4a1a; color: #f0c078; }
+
+/* ==================================================================
+   液态玻璃皮肤（data-theme="glass"）—— 对应预览方案 A「清透玻璃」
+   ------------------------------------------------------------------
+   设计要点：
+   1) 玻璃感 = 背后彩色光晕 + backdrop-filter 磨砂折射 + 亮描边 + 顶部内高光。
+      光晕由 index.html 的 .glass-aura 提供，只在玻璃皮肤下显示。
+   2) 卡片反光：::before 画一道 135° 斜面高光（静态质感），
+      ::after 画一条窄光带（鼠标/手指经过时扫过），两层都不接收点击。
+   3) 性能：backdrop-filter 开销大，故只在卡片/头部/底栏这些「必须有玻璃感」的
+      元素上开，列表内小控件一律用半透明纯色，避免整页大面积模糊。
+   ================================================================== */
+
+[data-theme="glass"] {
+  --bg: #eef3fb;
+  --card: rgba(255, 255, 255, .34);
+  --text: #101827;
+  --muted: #5b6878;
+  --line: rgba(255, 255, 255, .72);
+  --primary: #e03131;
+  --primary-deep: #c92a2a;
+  --primary-soft: rgba(224, 49, 49, .10);
+  --up: #e03131;
+  --down: #0f9960;
+  --flat: #6b7686;
+  --warn-bg: rgba(255, 248, 237, .72);
+  --warn-line: rgba(247, 217, 166, .9);
+  --warn-text: #9a3412;
+  --risk-bg: rgba(255, 244, 229, .72);
+  --risk-line: rgba(242, 207, 149, .9);
+  --soft: rgba(255, 255, 255, .5);
+  --shadow: 0 6px 22px rgba(31, 45, 80, .10);
+}
+
+/* ---------- 背景光晕层 ----------
+   液态玻璃的观感完全来自「背景有多少可折射的颜色」。
+   只放几团淡光斑不行——背景接近纯白时，blur 之后还是白，卡片就只剩白卡。
+   所以这里两层叠加：
+     ① body 上的斜向渐变（打底，保证任何区域都有色差）
+     ② 三团彩色光晕（提供局部色彩峰值，卡片边缘才会出现玻璃的色散感） */
+.glass-aura { display: none; }
+[data-theme="glass"] .glass-aura {
+  display: block; position: fixed; inset: 0; z-index: 0;
+  overflow: hidden; pointer-events: none;
+}
+[data-theme="glass"] .glass-aura i {
+  position: absolute; border-radius: 50%; filter: blur(46px);
+  will-change: transform;
+}
+[data-theme="glass"] .glass-aura i:nth-child(1) {
+  width: 76vw; height: 76vw; max-width: 350px; max-height: 350px;
+  left: -18vw; top: -10vh; background: #ffb2b2; opacity: .48;
+}
+[data-theme="glass"] .glass-aura i:nth-child(2) {
+  width: 72vw; height: 72vw; max-width: 330px; max-height: 330px;
+  right: -20vw; top: 24vh; background: #a3c2ff; opacity: .44;
+}
+[data-theme="glass"] .glass-aura i:nth-child(3) {
+  width: 74vw; height: 74vw; max-width: 340px; max-height: 340px;
+  left: -12vw; bottom: -12vh; background: #bfaeff; opacity: .38;
+}
+
+/* 玻璃皮肤下 body/app-shell 必须透明，才能透出光晕层 */
+[data-theme="glass"] body {
+  background:
+    radial-gradient(120vw 80vh at 12% -6%, #ffeef0 0%, rgba(255, 238, 240, 0) 62%),
+    radial-gradient(110vw 76vh at 96% 22%, #e8f0ff 0%, rgba(232, 240, 255, 0) 60%),
+    radial-gradient(120vw 80vh at 18% 104%, #eee8ff 0%, rgba(238, 232, 255, 0) 62%),
+    linear-gradient(168deg, #f2f6fc 0%, #eaf0fa 42%, #edeafa 74%, #f1f4fb 100%);
+  background-attachment: fixed;
+}
+[data-theme="glass"] .app-shell { background: transparent; position: relative; z-index: 1; }
+
+/* ---------- 头部 ----------
+   通透与可读的平衡，关键在模糊半径而不是白底厚度。
+   实测（headless Chromium 131）：blur 12~28px 能把背后文字糊成均匀灰雾，
+   而 blur 48~56px 反而让残影重新可辨（大半径下采样把小字的高频细节留下了），
+   所以早期"加大模糊"的方向是错的。
+   终值 blur(26px) + 白底 .62：足够通透，且滚动时不会把下方表单文字透上来。 */
+[data-theme="glass"] .app-header {
+  /* 双层背景：上层是一条从上往下衰减的白色渐变。
+     backdrop-filter 在元素上边缘会因采样溢出而把紧邻的内容"漏"上来，
+     单靠调不透明度/模糊半径治不干净。加这条渐变后上沿永远有足够白度，
+     下沿仍保持通透，玻璃感不受影响。 */
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, .92) 0%, rgba(255, 255, 255, .46) 62%, rgba(255, 255, 255, .40) 100%),
+    rgba(255, 255, 255, .34);
+  backdrop-filter: blur(26px) saturate(200%);
+  -webkit-backdrop-filter: blur(26px) saturate(200%);
+  border-bottom: 1px solid rgba(255, 255, 255, .82);
+  box-shadow: 0 2px 14px rgba(31, 45, 80, .06);
+}
+/* 头部文字：基础主题给的是白字（配红头），玻璃头部是浅色，
+   不覆盖就会「白字白底」看不见。这里改成深色文字。 */
+[data-theme="glass"] .brand-text h1 { color: #0d1420; }
+[data-theme="glass"] .brand-text p { color: #5b6878; }
+[data-theme="glass"] .app-header { color: #0d1420; }
+[data-theme="glass"] .brand-mark {
+  background: #fff; box-shadow: 0 2px 10px rgba(31, 45, 80, .14);
+}
+/* 头部内控件：容器透明度降低后，控件底色同步收薄，
+   否则控件会比容器更实，看起来像贴上去的白块。 */
+[data-theme="glass"] .icon-btn {
+  background: rgba(255, 255, 255, .42); border-color: rgba(255, 255, 255, .72);
+  color: #d61f1f; box-shadow: 0 2px 8px rgba(20, 30, 60, .06);
+}
+[data-theme="glass"] .icon-btn:active { background: rgba(255, 255, 255, .7); }
+[data-theme="glass"] .status-chip { background: rgba(255, 255, 255, .40); border: 1px solid rgba(255, 255, 255, .68); color: #4b5563; }
+[data-theme="glass"] .status-chip.live { background: rgba(224, 49, 49, .13); color: #c92a2a; border-color: rgba(224, 49, 49, .25); }
+[data-theme="glass"] .status-chip.closed { background: rgba(255, 255, 255, .36); color: #5b6878; }
+[data-theme="glass"] .status-soft.live-src { background: rgba(224, 49, 49, .13); color: #c92a2a; border-color: rgba(224, 49, 49, .25); }
+[data-theme="glass"] .status-soft.offline { background: rgba(255, 248, 237, .8); color: #9a3412; border-color: rgba(247, 217, 166, .9); }
+[data-theme="glass"] .status-plain { color: #5b6878; }
+[data-theme="glass"] .risk-banner { background: rgba(255, 244, 229, .78); border-top-color: rgba(242, 207, 149, .8); color: #8a4b08; }
+
+/* ---------- 通用容器：玻璃化 + 反光 ---------- */
+[data-theme="glass"] .stock-card,
+[data-theme="glass"] .alert-card,
+[data-theme="glass"] .panel,
+[data-theme="glass"] .report-card,
+[data-theme="glass"] .stat-card,
+[data-theme="glass"] .pick-row,
+[data-theme="glass"] .news-card,
+[data-theme="glass"] .heat-item,
+[data-theme="glass"] .notice-card,
+[data-theme="glass"] .compliance-strip,
+/* 详情页主体容器：原来漏掉了，导致详情页只有顶部统计卡是玻璃、
+   K 线卡与 AI 研判面板仍是死白平涂，一个页面里两种质感。 */
+[data-theme="glass"] .chart-card,
+[data-theme="glass"] .signal-panel,
+[data-theme="glass"] .strategy-card {
+  position: relative; overflow: hidden;
+  /* 底色不能太白：反光层是靠「比底色更亮」才看得见的，
+     底色一旦到 .62，高光层只比它亮 10%，肉眼就分辨不出玻璃感，只剩平涂白卡。
+     .46 兼顾透光与文字可读；blur 与头部/底栏统一用 14px，
+     三处磨砂半径一致才不会出现「有的地方糊、有的地方清」的割裂感。 */
+  background: rgba(255, 255, 255, .46);
+  backdrop-filter: blur(26px) saturate(175%);
+  -webkit-backdrop-filter: blur(26px) saturate(175%);
+  border: 1px solid rgba(255, 255, 255, .9);
+  box-shadow: 0 6px 22px rgba(31, 45, 80, .10),
+              0 1px 3px rgba(31, 45, 80, .05),
+              inset 0 1px 0 rgba(255, 255, 255, .98),
+              inset 0 -1px 0 rgba(255, 255, 255, .35);
+}
+
+/* 反光层 1：静态高光——三层叠出「玻璃厚度」
+   ① 左上 135° 斜面主高光（玻璃受光面）
+   ② 顶部横向亮带（玻璃顶缘反射）
+   ③ 右下极弱反光（对侧回光，没有它卡片会像贴纸） */
+[data-theme="glass"] .stock-card::before,
+[data-theme="glass"] .alert-card::before,
+[data-theme="glass"] .panel::before,
+[data-theme="glass"] .report-card::before,
+[data-theme="glass"] .stat-card::before,
+[data-theme="glass"] .pick-row::before,
+[data-theme="glass"] .news-card::before,
+[data-theme="glass"] .heat-item::before,
+[data-theme="glass"] .chart-card::before,
+[data-theme="glass"] .signal-panel::before {
+  content: ''; position: absolute; inset: 0; pointer-events: none; z-index: 0;
+  background:
+    linear-gradient(135deg, rgba(255, 255, 255, .82) 0%, rgba(255, 255, 255, .26) 26%, rgba(255, 255, 255, 0) 50%),
+    linear-gradient(180deg, rgba(255, 255, 255, .60) 0%, rgba(255, 255, 255, .12) 12%, rgba(255, 255, 255, 0) 26%),
+    linear-gradient(315deg, rgba(255, 255, 255, .22) 0%, rgba(255, 255, 255, 0) 30%);
+}
+/* 反光层 2：窄光带扫过——触摸/悬停时从左划过，模拟玻璃转动时的反射 */
+[data-theme="glass"] .stock-card::after,
+[data-theme="glass"] .alert-card::after,
+[data-theme="glass"] .panel::after,
+[data-theme="glass"] .report-card::after,
+[data-theme="glass"] .stat-card::after,
+[data-theme="glass"] .pick-row::after,
+[data-theme="glass"] .news-card::after,
+[data-theme="glass"] .heat-item::after,
+[data-theme="glass"] .chart-card::after,
+[data-theme="glass"] .signal-panel::after {
+  content: ''; position: absolute; top: -60%; left: -70%;
+  width: 46%; height: 220%; pointer-events: none; z-index: 1;
+  background: linear-gradient(100deg,
+    rgba(255, 255, 255, 0) 0%,
+    rgba(255, 255, 255, .55) 45%,
+    rgba(255, 255, 255, .75) 50%,
+    rgba(255, 255, 255, .55) 55%,
+    rgba(255, 255, 255, 0) 100%);
+  transform: rotate(18deg) translateX(-40%);
+  opacity: 0; transition: opacity .18s ease;
+  will-change: transform, opacity;
+}
+/* 按下时触发扫光（移动端主要交互） */
+[data-theme="glass"] .stock-card:active::after,
+[data-theme="glass"] .alert-card:active::after,
+[data-theme="glass"] .pick-row:active::after,
+[data-theme="glass"] .news-card:active::after,
+[data-theme="glass"] .heat-item:active::after {
+  opacity: 1; animation: glassSweep .62s ease-out;
+}
+/* 有鼠标的设备：悬停即扫 */
+@media (hover: hover) and (pointer: fine) {
+  [data-theme="glass"] .stock-card:hover::after,
+  [data-theme="glass"] .alert-card:hover::after,
+  [data-theme="glass"] .pick-row:hover::after,
+  [data-theme="glass"] .news-card:hover::after,
+  [data-theme="glass"] .heat-item:hover::after {
+    opacity: 1; animation: glassSweep .62s ease-out;
+  }
+}
+@keyframes glassSweep {
+  from { transform: rotate(18deg) translateX(-40%); }
+  to   { transform: rotate(18deg) translateX(340%); }
+}
+/* 卡片内容要压在反光层之上 */
+[data-theme="glass"] .stock-card > *,
+[data-theme="glass"] .alert-card > *,
+[data-theme="glass"] .panel > *,
+[data-theme="glass"] .report-card > *,
+[data-theme="glass"] .stat-card > *,
+[data-theme="glass"] .pick-row > *,
+[data-theme="glass"] .news-card > *,
+[data-theme="glass"] .heat-item > *,
+[data-theme="glass"] .chart-card > *,
+[data-theme="glass"] .signal-panel > *,
+[data-theme="glass"] .strategy-card > * { position: relative; z-index: 2; }
+
+/* 尊重「减少动态效果」系统设置：只保留静态高光，不扫光 */
+@media (prefers-reduced-motion: reduce) {
+  [data-theme="glass"] .stock-card:active::after,
+  [data-theme="glass"] .alert-card:active::after,
+  [data-theme="glass"] .pick-row:active::after,
+  [data-theme="glass"] .news-card:active::after,
+  [data-theme="glass"] .heat-item:active::after { animation: none; opacity: .35; }
+}
+
+/* ---------- 首页自选卡片细节 ---------- */
+[data-theme="glass"] .stock-card.pinned { border-color: rgba(191, 212, 255, .95); }
+[data-theme="glass"] .stock-code { color: #5b6878; }
+[data-theme="glass"] .stock-price .price { color: var(--up); }
+[data-theme="glass"] .pin-mark { background: rgba(224, 49, 49, .12); color: #c92a2a; border: 1px solid rgba(224, 49, 49, .22); }
+[data-theme="glass"] .metric-label { color: #5b6878; }
+
+/* ---------- 选股卡片细节 ---------- */
+[data-theme="glass"] .pick-r-no { color: #6b7686; }
+[data-theme="glass"] .pick-r-name { color: #101827; }
+[data-theme="glass"] .pick-r-code { color: #5b6878; }
+[data-theme="glass"] .pick-tag-hint { color: #5b6878; }
+[data-theme="glass"] .pick-r-sub { color: #6b7686; }
+[data-theme="glass"] .pick-chk {
+  background: rgba(255, 255, 255, .55);
+  border: 1px solid rgba(255, 255, 255, .85);
+  color: #5b6878;
+}
+[data-theme="glass"] .pick-chk i { background: rgba(120, 130, 145, .35); }
+[data-theme="glass"] .pick-chk.ok {
+  background: rgba(224, 49, 49, .10); border-color: rgba(224, 49, 49, .22);
+  color: #c92a2a; font-weight: 600;
+}
+[data-theme="glass"] .pick-chk.ok i { background: #e03131; }
+[data-theme="glass"] .pick-r-ops { border-top-color: rgba(255, 255, 255, .6); }
+[data-theme="glass"] .pick-tag.confirm { background: rgba(224, 49, 49, .10); color: #c92a2a; border-color: rgba(224, 49, 49, .22); }
+[data-theme="glass"] .pick-tag.candidate { background: rgba(255, 248, 237, .8); color: #9a3412; border-color: rgba(247, 217, 166, .9); }
+[data-theme="glass"] .pick-tag.watch,
+[data-theme="glass"] .pick-tag.none { background: rgba(255, 255, 255, .5); color: #5b6878; border-color: rgba(255, 255, 255, .8); }
+[data-theme="glass"] .pick-tag.nodata { background: rgba(255, 255, 255, .4); color: #5b6878; border-color: rgba(255, 255, 255, .7); border-style: dashed; }
+[data-theme="glass"] .pick-tag.veto { background: rgba(15, 153, 96, .10); color: #0f7a4d; border-color: rgba(15, 153, 96, .22); }
+[data-theme="glass"] .pick-tag.prov { background: rgba(76, 110, 245, .10); color: #3b5bdb; border-color: rgba(76, 110, 245, .22); }
+[data-theme="glass"] .pick-input {
+  background: rgba(255, 255, 255, .6); border-color: rgba(255, 255, 255, .85); color: #101827;
+}
+[data-theme="glass"] .pick-pg-track { background: rgba(255, 255, 255, .55); }
+[data-theme="glass"] .pick-h-note { color: #5b6878; }
+[data-theme="glass"] .pick-h-note b { color: #101827; }
+[data-theme="glass"] .pick-h-warn { background: rgba(255, 248, 237, .8); border-color: rgba(247, 217, 166, .9); color: #9a3412; }
+
+/* ---------- 按钮 / 输入 / 标签 ---------- */
+[data-theme="glass"] .ghost-btn,
+[data-theme="glass"] .mini-btn {
+  background: rgba(255, 255, 255, .55);
+  border-color: rgba(255, 255, 255, .85);
+  color: #4b5563;
+}
+[data-theme="glass"] .mini-btn.active { background: rgba(224, 49, 49, .10); border-color: rgba(224, 49, 49, .25); color: #c92a2a; }
+[data-theme="glass"] .mini-btn.primary { background: var(--primary); border-color: var(--primary); color: #fff; }
+[data-theme="glass"] .danger-btn { background: rgba(255, 245, 245, .7); border-color: rgba(243, 198, 198, .9); color: #c92a2a; }
+[data-theme="glass"] .primary-btn { box-shadow: 0 3px 10px rgba(224, 49, 49, .28); }
+[data-theme="glass"] input, [data-theme="glass"] select, [data-theme="glass"] textarea {
+  background: rgba(255, 255, 255, .6); border-color: rgba(255, 255, 255, .85); color: #101827;
+}
+[data-theme="glass"] .sub-title { color: #334155; }
+[data-theme="glass"] .page-head h2 { color: #0d1420; }
+[data-theme="glass"] .page-head p { color: #5b6878; }
+[data-theme="glass"] .page-disclaimer { color: #77839a; }
+[data-theme="glass"] .notice-card { background: rgba(246, 249, 255, .55); border-color: rgba(219, 231, 255, .85); color: #475569; }
+[data-theme="glass"] .compliance-strip { background: rgba(255, 244, 229, .72); border-color: rgba(242, 207, 149, .9); color: #8a4b08; }
+[data-theme="glass"] .skin-chip { background: rgba(255, 255, 255, .55); border: 1px solid rgba(255, 255, 255, .85); color: #4b5563; }
+[data-theme="glass"] .skin-chip.active { background: rgba(224, 49, 49, .12); border-color: rgba(224, 49, 49, .28); color: #c92a2a; font-weight: 700; }
+[data-theme="glass"] .empty { color: #6b7686; }
+
+/* ---------- 底部导航：悬浮玻璃条 ---------- */
+/* 底栏：与头部同参数（.62 + blur 26px）。
+   底栏背后是卡片金额大字，比头部要求更严，实测这一档「44亿元」已不会透到「盯盘」上。 */
+[data-theme="glass"] .bottom-nav {
+  /* 渐变也必须是「上沿最白」——底栏与滚动内容相接的是上沿（不是下沿），
+     所以方向要与头部一致用 180deg，否则漏上来的正是最需要压住的那一条。 */
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, .92) 0%, rgba(255, 255, 255, .46) 58%, rgba(255, 255, 255, .40) 100%),
+    rgba(255, 255, 255, .34);
+  backdrop-filter: blur(26px) saturate(200%);
+  -webkit-backdrop-filter: blur(26px) saturate(200%);
+  border-top: 1px solid rgba(255, 255, 255, .85);
+  box-shadow: 0 -6px 24px rgba(31, 45, 80, .07), inset 0 1px 0 rgba(255, 255, 255, .92);
+}
+[data-theme="glass"] .nav-item { color: #8792a3; }
+[data-theme="glass"] .nav-item.active { color: #d61f1f; }
+[data-theme="glass"] .nav-badge { border-color: rgba(255, 255, 255, .8); }
+
+/* ---------- 详情页头部 / 标签栏 ----------
+   详情页是独立的全屏层，基础样式给 .dp-head 是红底白字。
+   玻璃皮肤下要跟着变浅，否则从首页点进详情会突然撞一块红顶，割裂感很强。
+   参数与 app-header 保持一致（.58 + blur 14px）。 */
+/* 渐变兜底必须与 app-header 一致（上沿最白）：
+   backdrop-filter 在元素边沿会因采样溢出把紧邻内容漏上来，
+   只调不透明度治不干净，这里同样盖上一条自上而下衰减的白渐变。 */
+[data-theme="glass"] .dp-head {
+  /* 详情页头部要比 app-header 更实（.90）：
+     backdrop-filter 的模糊能把细碎文字糊成雾，但糊不掉一整块纯色——
+     滚到 K 线工具条时，红色「成交量」选中态（实色块）会整片透上来，
+     所以不能沿用 app-header 的 .62。.90 + blur 仍有玻璃感，且能压住色块。 */
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, .94) 0%, rgba(255, 255, 255, .88) 60%, rgba(255, 255, 255, .90) 100%),
+    rgba(255, 255, 255, .34);
+  backdrop-filter: blur(26px) saturate(200%);
+  -webkit-backdrop-filter: blur(26px) saturate(200%);
+  color: #0d1420;
+  border-bottom: 1px solid rgba(255, 255, 255, .82);
+  /* 投影稍重一点：滚动内容会从头底下滑过，需要明确"头部在上面"的层次。 */
+  box-shadow: 0 3px 18px rgba(31, 45, 80, .12);
+}
+[data-theme="glass"] .dp-title { color: #0d1420; }
+[data-theme="glass"] .dp-back,
+[data-theme="glass"] .dp-tool {
+  background: rgba(255, 255, 255, .42); border-color: rgba(255, 255, 255, .75);
+  color: #d61f1f; box-shadow: 0 2px 8px rgba(20, 30, 60, .06);
+}
+[data-theme="glass"] .dp-back:active,
+[data-theme="glass"] .dp-tool:active { background: rgba(255, 255, 255, .7); }
+[data-theme="glass"] .dp-tabs { background: transparent; }
+/* 详情页是 position:fixed 全屏层，会盖住 .glass-aura 光晕层。
+   所以不能只设 transparent（那样只剩裸露的纯色底、看着发灰），
+   要把同一套渐变背景直接画在它身上，玻璃卡片才有东西可折射。 */
+[data-theme="glass"] .detail-page {
+  background:
+    radial-gradient(120vw 80vh at 12% -6%, #ffeef0 0%, rgba(255, 238, 240, 0) 62%),
+    radial-gradient(110vw 76vh at 96% 22%, #e8f0ff 0%, rgba(232, 240, 255, 0) 60%),
+    radial-gradient(120vw 80vh at 18% 104%, #eee8ff 0%, rgba(238, 232, 255, 0) 62%),
+    linear-gradient(168deg, #f2f6fc 0%, #eaf0fa 42%, #edeafa 74%, #f1f4fb 100%);
+}
+
+/* ---------- 弹窗 / 详情 / 其他覆盖层 ---------- */
+[data-theme="glass"] .modal-backdrop { background: rgba(15, 23, 42, .34); backdrop-filter: blur(3px); -webkit-backdrop-filter: blur(3px); }
+[data-theme="glass"] .modal,
+[data-theme="glass"] .sheet,
+[data-theme="glass"] .detail-panel {
+  background: rgba(255, 255, 255, .72);
+  backdrop-filter: blur(26px) saturate(180%);
+  -webkit-backdrop-filter: blur(26px) saturate(180%);
+  border: 1px solid rgba(255, 255, 255, .9);
+  box-shadow: 0 12px 40px rgba(31, 45, 80, .18), inset 0 1px 0 rgba(255, 255, 255, .95);
+}
+[data-theme="glass"] .toast { background: rgba(15, 23, 42, .82); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); }
+
+/* ---------- 降级：不支持 backdrop-filter 时退为半透明纯色 ---------- */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  [data-theme="glass"] .stock-card,
+  [data-theme="glass"] .alert-card,
+  [data-theme="glass"] .panel,
+  [data-theme="glass"] .report-card,
+  [data-theme="glass"] .stat-card,
+  [data-theme="glass"] .pick-row,
+  [data-theme="glass"] .news-card,
+  [data-theme="glass"] .heat-item,
+  [data-theme="glass"] .app-header,
+  [data-theme="glass"] .bottom-nav { background: rgba(255, 255, 255, .82); }
+  [data-theme="glass"] .glass-aura i { opacity: .4; }
+}

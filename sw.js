@@ -13,12 +13,18 @@
         max 概率按类别置信门槛（替代旧 margin）、二分类「涨vs不涨」通道 + 同日横截面分位排序、
         回归收益分位分档；未达门槛显示「信号不明确」而非反向信号。
    v49：顶部导航图标白边收至最细（1px）；AI 综合预测接口切回原来的火山方舟 DeepSeek。
+   v50：交易日历延伸到 2027-12-31（按国务院/中金所官方休市安排生成 243 个交易日）；
+        日历过期或加载失败时改用保守口径——拒绝跨日沿用而非用「非周末」误判节假日。
+   v51：AI 推演页下线，改为「选股」——全市场按价格区间（默认 0~20 元）/排除ST/成交额门槛粗筛，
+        再逐股用「相对低位与入场信号」同一引擎精筛；全市场列表新增四级备源（新浪优先 + 东财三源兜底）。
+   v52：选股卡片重排——序号紧贴名称、现价加标签并放大、三项判定改色块；
+        状态文案改为自解释（三项全满足 / 低位成立·待入场 / 接近低位），结果头补判定口径说明。
    模型约 25MB，逐个缓存并容忍单项失败，不阻塞外壳安装。 */
-var CACHE = 'sdtool-shell-v49';
+var CACHE = 'sdtool-shell-v55';
 var SHELL = [
   './', './index.html', './css/style.css',
   './js/chart.umd.min.js', './js/api.js', './js/store.js', './js/stats.js',
-  './js/infer.js', './js/features.js', './js/ai-engine.js', './js/low-zone.js', './js/llm-judge.js', './js/app.js',
+  './js/infer.js', './js/features.js', './js/ai-engine.js', './js/low-zone.js', './js/stockpick.js', './js/llm-judge.js', './js/app.js',
   './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png'
 ];
 var AI_ASSETS = [

@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var APP_VERSION = '1.10.1';
+  var APP_VERSION = '1.12.2';
   /* 更新清单（火山引擎 TOS softprogram/mysoft/version.json）：{version, versionCode, date, url, notes, force}
      更新包 url 指向 TOS 上直接存放的 APK 文件内容（对象名不带 .apk 后缀，如 mysoft/stockpan-update.bin），
      原生层下载后直接保存为 .apk 并调起系统安装 */
@@ -71,6 +71,21 @@
     aiToken: 0,
     aiRank: null,        /* 自选股相对强弱排序状态：{busy, res, err} */
     aiRankToken: 0,
+    /* v1.11.0 选股：筛选条件持久化在 Store.pickCfg，这里只放运行时状态 */
+    pickCfg: null,
+    pickPhase: 'idle',   /* idle | listing | scanning | done | error */
+    pickSource: '',
+    pickDelayed: false,
+    pickTruncated: false,
+    pickTotal: 0,
+    pickError: '',
+    pickCoarse: null,    /* 粗筛结果 { picked, total, capped, dropped } */
+    pickItems: null,     /* 精筛后的原始结果（未过滤状态） */
+    pickSummary: null,
+    pickProgress: null,  /* { scanned, total, found, name } */
+    pickToken: 0,
+    pickAbort: false,
+    pickTs: 0,
     detailAiToken: 0,
     detailLlmToken: 0,
     llmState: null,      /* 详情页 AI 综合预测卡片状态：{secid, tab, phase, key, ...} */
@@ -151,10 +166,16 @@
     return 'red';
   }
   function applyTheme(theme) {
-    var pref = ['red', 'dark', 'system'].indexOf(theme) >= 0 ? theme : 'red';
+    var pref = ['red', 'dark', 'glass', 'system'].indexOf(theme) >= 0 ? theme : 'red';
     var t = pref === 'system' ? systemTheme() : pref;
     document.documentElement.setAttribute('data-theme', t);
     document.documentElement.setAttribute('data-theme-pref', pref);
+    /* 玻璃皮肤需要一层背景光晕做「折射源」；其他皮肤下该层 display:none。
+       同时同步浏览器地址栏/状态栏颜色，避免玻璃皮肤配红顶栏。 */
+    try {
+      var meta = document.querySelector('meta[name="theme-color"]');
+      if (meta) meta.setAttribute('content', t === 'glass' ? '#e6ecf7' : (t === 'dark' ? '#0f172a' : '#c62828'));
+    } catch (e) {}
     /* 跟随系统：系统浅/深色切换时同步刷新生效主题 */
     try {
       if (window.matchMedia) {
@@ -722,7 +743,7 @@
     if (page === 'strategy') renderStrategy();
     if (page === 'news') renderNews();
     if (page === 'heat') renderHeat();
-    if (page === 'ai') renderAI();
+    if (page === 'pick') renderPick();
     if (page === 'me') renderMe();
   }
   function ensureSelected() {
@@ -1709,7 +1730,7 @@
       '<div class="switch-row ann-push-row"><div><div class="switch-label">重要公告推送</div><div class="switch-desc">后台定时检查自选股新公告，仅在业绩、分红、减持、股东大会、风险提示类公告出现时通知（需开启系统通知；首次检查只记录基准不打扰）</div></div>' +
       '<button class="switch' + (s.annPush !== false ? ' on' : '') + '" data-action="toggle-annpush" aria-label="重要公告推送"></button></div>' +
       '<div class="field"><label>界面皮肤</label><div class="skin-row">' +
-      [['red', '经典红'], ['dark', '暗色'], ['system', '跟随系统']].map(function (x) {
+      [['red', '经典红'], ['dark', '暗色'], ['system', '跟随系统'], ['glass', '液态玻璃']].map(function (x) {
         return '<button class="skin-chip' + (s.theme === x[0] ? ' active' : '') + '" data-action="set-theme" data-theme="' + x[0] + '">' + x[1] + '</button>';
       }).join('') + '</div></div>' +
       '<div class="form-row"><div class="field"><label>自动刷新间隔</label><select id="setInterval">' +
@@ -3429,6 +3450,388 @@
       aiRankCard();
   }
 
+  /* ================= 选股（v1.11.0，替换原 AI 推演页） =================
+     两级漏斗：全市场列表按价格/成交额粗筛 → 逐股跑「相对低位与入场信号」精筛。
+     与详情页面板共用 LowZone.evaluate + Store.getLowZoneCfg，口径完全一致。 */
+
+  function pickCfgNow() {
+    if (!S.pickCfg) S.pickCfg = (window.StockPick ? StockPick.cfg(Store.getPickCfg()) : {});
+    return S.pickCfg;
+  }
+
+  /* 金额输入：允许「5000万」这种写法，统一解析成元 */
+  function parseAmountInput(v) {
+    var s = String(v == null ? '' : v).trim();
+    if (!s) return 0;
+    var m = /^([\d.]+)\s*(亿|万|w|W)?$/.exec(s);
+    if (!m) return Number(s.replace(/[^\d.]/g, '')) || 0;
+    var n = Number(m[1]) || 0;
+    if (m[2] === '亿') n *= 1e8;
+    else if (m[2] === '万' || m[2] === 'w' || m[2] === 'W') n *= 1e4;
+    return Math.round(n);
+  }
+  function amountToInput(v) {
+    v = Number(v) || 0;
+    if (v >= 1e8 && v % 1e8 === 0) return (v / 1e8) + '亿';
+    if (v >= 1e4 && v % 1e4 === 0) return (v / 1e4) + '万';
+    return String(v);
+  }
+
+  function pickFilterHtml() {
+    var c = pickCfgNow();
+    return '<div class="panel pick-filter">' +
+      '<div class="pick-f-row">' +
+        '<label class="pick-f-label">价格区间</label>' +
+        '<div class="pick-f-inline">' +
+          '<input class="pick-input" id="pickPriceMin" type="number" inputmode="decimal" step="0.01" min="0" value="' + esc(c.priceMin) + '" placeholder="0">' +
+          '<span class="pick-f-dash">~</span>' +
+          '<input class="pick-input" id="pickPriceMax" type="number" inputmode="decimal" step="0.01" min="0" value="' + esc(c.priceMax) + '" placeholder="不限">' +
+          '<span class="pick-f-unit">元</span>' +
+        '</div>' +
+      '</div>' +
+      '<div class="pick-f-row">' +
+        '<label class="pick-f-label">最低成交额</label>' +
+        '<div class="pick-f-inline">' +
+          '<input class="pick-input wide" id="pickMinAmount" type="text" value="' + esc(amountToInput(c.minAmount)) + '" placeholder="5000万">' +
+          '<span class="pick-f-unit">保证流动性</span>' +
+        '</div>' +
+      '</div>' +
+      '<div class="pick-f-row">' +
+        '<label class="pick-f-label">股票池</label>' +
+        '<div class="pick-f-inline">' +
+          '<div class="pick-seg">' +
+            '<button class="selector-chip' + (c.pool === 'all' ? ' active' : '') + '" data-action="pick-pool" data-pool="all">全 A</button>' +
+            '<button class="selector-chip' + (c.pool === 'watch' ? ' active' : '') + '" data-action="pick-pool" data-pool="watch">仅自选</button>' +
+          '</div>' +
+        '</div>' +
+      '</div>' +
+      '<div class="pick-f-row">' +
+        '<label class="pick-f-label">精筛上限</label>' +
+        '<div class="pick-f-inline">' +
+          '<input class="pick-input" id="pickMaxScan" type="number" inputmode="numeric" min="1" max="2000" step="50" value="' + esc(c.maxScan) + '">' +
+          '<span class="pick-f-unit">只（按成交额倒序）</span>' +
+        '</div>' +
+      '</div>' +
+      '<div class="pick-f-checks">' +
+        '<label class="pick-check"><input type="checkbox" id="pickExcludeSt"' + (c.excludeSt ? ' checked' : '') + '><span>排除 ST / 退市</span></label>' +
+        '<label class="pick-check"><input type="checkbox" id="pickShowWatch"' + (c.showWatch ? ' checked' : '') + '><span>同时列出「观察」</span></label>' +
+      '</div>' +
+      '<div class="pick-f-actions">' +
+        '<button class="mini-btn primary" data-action="pick-run"' + (S.pickPhase === 'listing' || S.pickPhase === 'scanning' ? ' disabled' : '') + '>' +
+          (S.pickPhase === 'listing' ? '获取全市场…' : (S.pickPhase === 'scanning' ? '筛选中…' : '开始选股')) + '</button>' +
+        ((S.pickPhase === 'listing' || S.pickPhase === 'scanning') ? '<button class="mini-btn" data-action="pick-abort">取消</button>' : '') +
+        '<button class="mini-btn" data-action="pick-reset">恢复默认</button>' +
+      '</div>' +
+      '<div class="pick-f-hint">低位阈值与「相对低位与入场信号」面板共用同一套配置，改设置后选股同步生效。</div>' +
+      '</div>';
+  }
+
+  function pickProgressHtml() {
+    var p = S.pickProgress;
+    if (S.pickPhase === 'error') {
+      return '<div class="panel pick-progress"><div class="pick-err">' + esc(S.pickError || '选股失败') + '</div>' +
+        '<div class="pick-f-hint">可稍后重试；若持续失败，多半是数据源在当前网络下不可用。</div></div>';
+    }
+    if (S.pickPhase === 'listing') {
+      return '<div class="panel pick-progress"><div class="loading">正在获取全市场行情列表…</div></div>';
+    }
+    if (S.pickPhase === 'scanning' && p) {
+      var pct = p.total ? Math.min(100, p.scanned / p.total * 100) : 0;
+      return '<div class="panel pick-progress">' +
+        '<div class="pick-pg-head"><span>逐股判定「相对低位与入场信号」</span><em>' + p.scanned + ' / ' + p.total + '</em></div>' +
+        '<div class="pick-pg-track"><div class="pick-pg-fill" style="width:' + pct.toFixed(1) + '%"></div></div>' +
+        '<div class="pick-pg-sub">命中 ' + p.found + ' 只 · 当前 ' + esc(p.name || '') + '</div>' +
+        '</div>';
+    }
+    return '';
+  }
+
+  function pickStateCls(state, vetoed) {
+    if (vetoed) return 'veto';
+    if (state === 'confirm') return 'confirm';
+    if (state === 'candidate') return 'candidate';
+    if (state === 'watch') return 'watch';
+    if (state === 'nodata') return 'nodata';
+    return 'none';
+  }
+  /* 状态文案：每个状态都要能从字面看懂，不要求用户去猜「条件成立」到底指什么。
+     口径与详情页「相对低位与入场信号」面板一致：低位 + 止跌 + 入场 三项同时满足才算成立。 */
+  function pickStateText(it) {
+    if (it.vetoed) return '风控否决';
+    if (it.state === 'confirm') return '三项全满足';
+    if (it.state === 'candidate') return '低位成立·待入场';
+    if (it.state === 'watch') return '接近低位';
+    if (it.state === 'nodata') return '数据不足';
+    return '不在低位';
+  }
+  /* 状态的一句话解释，紧跟在标签后面，让结论自解释 */
+  function pickStateHint(it) {
+    if (it.unsupported) return '';
+    if (it.vetoed) return '触发风控条件，不参与筛选';
+    if (it.state === 'confirm') return '低位/止跌/入场 同时成立';
+    if (it.state === 'candidate') return '还需等入场信号确认';
+    if (it.state === 'watch') return '低位分未达门槛，继续观察';
+    if (it.state === 'none') return '当前不在相对低位区间';
+    return '';
+  }
+  /* 三项判定做成小方块：满足的染主色并带实心点，不满足的留灰。
+     数值只写自身（低位分/止跌次数/入场次数），不写「x/门槛」——
+     门槛是内部配置项，写成 84.4/60 会被误读成「84.4 分里拿了 60 分」。 */
+  function pickChecksHtml(it) {
+    if (it.unsupported) return '';
+    var items = [
+      { k: '低位分', ok: !!it.isLow, val: String(it.score) },
+      { k: '止跌', ok: it.stopHits >= it.stopNeed, val: it.stopHits + '/' + it.stopNeed },
+      { k: '入场', ok: it.entryHits >= it.entryNeed, val: it.entryHits >= it.entryNeed ? '已确认' : it.entryHits + '/' + it.entryNeed }
+    ];
+    return '<div class="pick-r-checks">' + items.map(function (x) {
+      return '<span class="pick-chk' + (x.ok ? ' ok' : '') + '">' +
+        '<i></i>' + esc(x.k) + '<em>' + esc(x.val) + '</em></span>';
+    }).join('') + '</div>';
+  }
+
+  function pickRowHtml(it, idx) {
+    var cls = pickStateCls(it.state, it.vetoed);
+    var tags = '<span class="pick-tag ' + cls + '">' + esc(pickStateText(it)) + '</span>';
+    if (it.provisional) tags += '<span class="pick-tag prov">盘中暂定</span>';
+    var hint = pickStateHint(it);
+    return '<div class="pick-row' + (it.vetoed ? ' picked-veto' : '') + (it.unsupported ? ' pick-row-na' : '') +
+      '" data-action="detail" data-secid="' + esc(it.secid) +
+      '" data-tab="kline" data-name="' + esc(it.name || '') + '">' +
+      '<div class="pick-r-top">' +
+        '<span class="pick-r-no">' + (idx + 1) + '</span>' +
+        '<div class="pick-r-id">' +
+          '<span class="pick-r-name">' + esc(it.name || it.code) + '</span>' +
+          '<span class="pick-r-code">' + esc(it.code) + '</span>' +
+        '</div>' +
+        '<div class="pick-r-px">' +
+          '<span class="pick-r-pxrow">' +
+            '<span class="pick-r-pxlabel">现价</span>' +
+            '<span class="pick-r-price ' + dirClass(it.pct) + '">' + (Number(it.price) || 0).toFixed(2) + '</span>' +
+          '</span>' +
+          '<span class="pick-r-pct ' + dirClass(it.pct) + '">' + signNum(it.pct) + '%</span>' +
+        '</div>' +
+      '</div>' +
+      '<div class="pick-r-tags">' + tags +
+        (hint ? '<span class="pick-tag-hint">' + esc(hint) + '</span>' : '') + '</div>' +
+      pickChecksHtml(it) +
+      '<div class="pick-r-sub">' +
+        (it.unsupported ? esc(it.reason || '数据不足')
+          : esc(it.reason || '') + ' · 成交额 ' + fmtAmount(it.amount) + ' · 截至 ' + esc(it.date || '--')) +
+      '</div>' +
+      '<div class="pick-r-ops">' +
+        '<button class="mini-btn" data-action="pick-add" data-secid="' + esc(it.secid) + '" data-code="' + esc(it.code) + '" data-name="' + esc(it.name || '') + '">加自选</button>' +
+        '<button class="mini-btn" data-action="pick-alert" data-secid="' + esc(it.secid) + '" data-code="' + esc(it.code) + '" data-name="' + esc(it.name || '') + '">设低位提醒</button>' +
+      '</div>' +
+      '</div>';
+  }
+
+  function pickResultHtml() {
+    if (!S.pickItems) {
+      if (S.pickPhase === 'done') {
+        return '<div class="panel"><div class="empty">没有符合条件的结果。可放宽价格区间或降低成交额门槛后重试。</div></div>';
+      }
+      return '';
+    }
+    var shown = StockPick.sortItems(StockPick.filterStates(S.pickItems, pickCfgNow()));
+    var sm = S.pickSummary || StockPick.summarize(S.pickItems);
+    var head = '<div class="panel pick-head">' +
+      '<div class="pick-h-line"><b>筛选结果 ' + shown.length + ' 只</b>' +
+        '<span class="pick-h-src">' + esc(S.pickSource || '') + (S.pickDelayed ? '（延时行情）' : '') + '</span></div>' +
+      '<div class="pick-h-sub">三项全满足 ' + (sm.confirm || 0) + ' · 低位待入场 ' + (sm.candidate || 0) +
+        ' · 接近低位 ' + (sm.watch || 0) + ' · 不在低位 ' + (sm.none || 0) +
+        ' · 否决 ' + (sm.veto || 0) + ' · 扫描 ' + (S.pickCoarse ? S.pickCoarse.picked.length : 0) + ' 只</div>' +
+      '<div class="pick-h-note">判定口径：<b>低位</b>（低位分达门槛）+ <b>止跌</b>（出现止跌信号）+ <b>入场</b>（入场信号确认）三项同时成立，才标为「三项全满足」。</div>' +
+      (sm.nodata ? '<div class="pick-h-note">「数据不足」指日 K 少于 60 根或行情拉取失败，无法判定相对低位，已排除在筛选结果之外。</div>' : '') +
+      (S.pickTruncated ? '<div class="pick-h-warn">全市场按成交额降序取前 ' + (S.pickCoarse ? (S.pickCoarse.total > S.pickCoarse.picked.length ? S.pickCoarse.picked.length : S.pickCoarse.total) : '') +
+        ' 只以内做精筛，成交额更低的股票未纳入；如需扩大范围可调高「精筛上限」。</div>' : '') +
+      (shown.length ? '<div class="pick-h-ops"><button class="mini-btn" data-action="pick-add-all">三项全满足的加自选</button></div>' : '') +
+      '</div>';
+    if (!shown.length) {
+      return head + '<div class="panel"><div class="empty">当前条件下没有「低位待入场」或「三项全满足」的标的。' +
+        '可勾选「同时列出观察」，或放宽价格区间再看。</div></div>';
+    }
+    return head + '<div class="pick-list">' + shown.map(pickRowHtml).join('') + '</div>';
+  }
+
+  function renderPick() {
+    var f = $('#pickFilter'), p = $('#pickProgress'), r = $('#pickResult');
+    if (!f) return;
+    f.innerHTML = pickFilterHtml();
+    if (p) p.innerHTML = pickProgressHtml();
+    if (r) r.innerHTML = pickResultHtml();
+  }
+
+  /* 只在进度变化时刷新进度条，避免整体重绘导致输入框失焦 */
+  function updatePickProgress() {
+    var p = $('#pickProgress');
+    if (p) p.innerHTML = pickProgressHtml();
+  }
+
+  /* 读取表单 → 写回 Store.pickCfg（输入框失焦/点开始时统一采集） */
+  function collectPickCfg() {
+    var c = pickCfgNow();
+    var el;
+    if ((el = $('#pickPriceMin'))) c.priceMin = Number(el.value) || 0;
+    if ((el = $('#pickPriceMax'))) c.priceMax = Number(el.value) || 0;
+    if ((el = $('#pickMinAmount'))) c.minAmount = parseAmountInput(el.value);
+    if ((el = $('#pickMaxScan'))) c.maxScan = Number(el.value) || 300;
+    if ((el = $('#pickExcludeSt'))) c.excludeSt = !!el.checked;
+    if ((el = $('#pickShowWatch'))) c.showWatch = !!el.checked;
+    S.pickCfg = StockPick.cfg(c);
+    Store.setPickCfg({
+      priceMin: S.pickCfg.priceMin, priceMax: S.pickCfg.priceMax, minAmount: S.pickCfg.minAmount,
+      maxScan: S.pickCfg.maxScan, excludeSt: S.pickCfg.excludeSt, showWatch: S.pickCfg.showWatch,
+      pool: S.pickCfg.pool
+    });
+    return S.pickCfg;
+  }
+
+  /* 执行选股：粗筛 → 精筛。token 防串场，abort 支持取消。 */
+  function runPick() {
+    if (!window.StockPick || !window.LowZone) { toast('选股组件未就绪'); return; }
+    if (S.pickPhase === 'listing' || S.pickPhase === 'scanning') return;
+    var c = collectPickCfg();
+    var token = ++S.pickToken;
+    S.pickAbort = false;
+    S.pickItems = null; S.pickSummary = null; S.pickCoarse = null;
+    S.pickError = ''; S.pickProgress = null;
+    S.pickPhase = 'listing';
+    renderPick();
+
+    var poolPromise;
+    if (c.pool === 'watch') {
+      var watch = Store.sortWatch(Store.getWatch());
+      if (!watch.length) {
+        S.pickPhase = 'error'; S.pickError = '还没有自选股，无法按「仅自选」选股。'; renderPick(); return;
+      }
+      /* 自选池：先刷新一次行情拿到现价，再走同一条精筛路径 */
+      poolPromise = API.getQuotes(watch.map(function (s) { return s.secid; })).then(function (quotes) {
+        quotes.forEach(function (q) { S.quotes[q.secid] = q; });
+        return { rows: StockPick.watchPool(watch, quotes), source: '自选股', delayed: false, truncated: false };
+      }).catch(function () {
+        /* 行情失败时退回已有本地快照，仍可对自选股做低位判定 */
+        return { rows: StockPick.watchPool(watch, Object.keys(S.quotes).map(function (k) { return S.quotes[k]; })), source: '自选股(本地快照)', delayed: false, truncated: false };
+      });
+    } else {
+      if (!API.getAllAStocks) {
+        S.pickPhase = 'error'; S.pickError = '当前版本缺少全市场列表接口，请升级后再试。'; renderPick(); return;
+      }
+      poolPromise = API.getAllAStocks({ maxPages: c.maxPages, pz: 6000 });
+    }
+
+    poolPromise.then(function (res) {
+      if (token !== S.pickToken) return;
+      var rows = (res && res.rows) || [];
+      if (!rows.length) throw new Error('未取到全市场行情，数据源可能被拦截');
+      S.pickSource = res.source || '';
+      S.pickDelayed = !!res.delayed;
+      S.pickTruncated = !!res.truncated;
+      S.pickTotal = Number(res.total) || 0;
+      var coarse = StockPick.coarse(rows, c);
+      S.pickCoarse = coarse;
+      if (!coarse.picked.length) {
+        S.pickPhase = 'done';
+        S.pickItems = [];
+        S.pickSummary = StockPick.summarize([]);
+        renderPick();
+        return;
+      }
+      S.pickPhase = 'scanning';
+      S.pickProgress = { scanned: 0, total: coarse.picked.length, found: 0, name: '' };
+      renderPick();
+      var today = Store.dateStr();
+      var live = marketState().cls === 'live';
+      return StockPick.refine(coarse.picked, {
+        ensureKline: function (sid) { return ensureKline(sid); },
+        lzCfg: Store.getLowZoneCfg(),
+        isLive: live,
+        today: today,
+        concurrency: 4,
+        shouldAbort: function () { return token !== S.pickToken || S.pickAbort; },
+        onProgress: function (p) {
+          if (token !== S.pickToken) return;
+          S.pickProgress = p;
+          updatePickProgress();
+        }
+      }).then(function (out) {
+        if (token !== S.pickToken) return;
+        S.pickItems = out.items;
+        S.pickSummary = StockPick.summarize(out.items);
+        S.pickPhase = 'done';
+        S.pickProgress = null;
+        S.pickTs = Date.now();
+        renderPick();
+        if (out.aborted) toast('已取消筛选', '已完成 ' + out.scanned + ' 只');
+        else if (out.failed) toast('筛选完成（部分失败）', '成功 ' + out.scanned + ' 只，其中 ' + out.failed + ' 只取数失败', true);
+      });
+    }).catch(function (err) {
+      if (token !== S.pickToken) return;
+      S.pickPhase = 'error';
+      S.pickError = (err && err.message) || '选股失败';
+      renderPick();
+    });
+  }
+
+  function abortPick() {
+    if (S.pickPhase !== 'listing' && S.pickPhase !== 'scanning') return;
+    S.pickAbort = true;
+    S.pickToken++;   // 让在途回调失效
+    S.pickPhase = 'idle';
+    S.pickProgress = null;
+    renderPick();
+    toast('已取消筛选');
+  }
+
+  /* 结果行的「加自选」/「设低位提醒」/ 批量加自选 */
+  function pickAddOne(secid, code, name) {
+    if (!secid) return;
+    if (Store.addWatch({ secid: secid, code: code || (String(secid).split('.')[1] || ''), name: name || code || secid })) {
+      toast('已加入自选', (name || code) + ' ' + (code || ''));
+      refreshAll(false);
+    } else {
+      toast('已在自选列表中', code || '', true);
+    }
+  }
+  function pickAddAll() {
+    var items = S.pickItems || [];
+    var shown = StockPick.sortItems(StockPick.filterStates(items, pickCfgNow()))
+      .filter(function (it) { return !it.vetoed && it.state === 'confirm'; });
+    if (!shown.length) { toast('没有「三项全满足」的标的', '', true); return; }
+    var added = 0;
+    shown.forEach(function (it) {
+      if (Store.addWatch({ secid: it.secid, code: it.code, name: it.name })) added++;
+    });
+    toast(added ? '已加入自选' : '均已在自选中', added ? ('新增 ' + added + ' 只') : '没有新增', !added);
+    if (added) refreshAll(false);
+  }
+  function pickSetAlert(secid, code, name) {
+    if (!secid) return;
+    var alerts = Store.getAlerts();
+    var hit = alerts.filter(function (a) { return a.secid === secid; })[0];
+    if (hit) {
+      if (!hit.lzLevel) {
+        Store.setAlerts(alerts.map(function (a) {
+          return a.secid === secid ? Object.assign({}, a, { lzLevel: 'candidate', enabled: true }) : a;
+        }));
+        toast('已开启低位提醒', (name || code) + ' · 候选及以上');
+      } else {
+        toast('已在低位提醒中', (name || code) + ' · ' + hit.lzLevel, true);
+      }
+    } else {
+      /* 未加自选时先加自选，再挂低位提醒（提醒依附于自选股） */
+      Store.addWatch({ secid: secid, code: code, name: name });
+      Store.setAlerts(Store.getAlerts().concat([{
+        id: 'a' + Date.now() + Math.floor(Math.random() * 1000), secid: secid, code: code, name: name,
+        enabled: true, lzLevel: 'candidate', amp: false, quick: false
+      }]));
+      toast('已设低位提醒', (name || code) + ' · 候选及以上');
+      refreshAll(false);
+    }
+    if (typeof syncNativeAlerts === 'function') syncNativeAlerts();
+  }
+
+
   /* 相对强弱排序：批量本地推理自选股，按当日横截面分位分档（方案4/5） */
   function runAiRank() {
     if (!window.AIEngine || !window.AIEngine.rankBatch) { toast('推理组件未就绪'); return; }
@@ -3531,37 +3934,6 @@
       '</div></div>';
   }
 
-  /* 详情页：二分类「涨 vs 不涨」通道（相对强弱参考，不给买卖建议） */
-  function aiBinaryDetail(res) {
-    var b = res && res.binary;
-    if (!b || !b.byHorizon) return '';
-    var hs = Object.keys(b.byHorizon).map(Number).sort(function (x, y) { return x - y; });
-    if (!hs.length) return '';
-    var thr = Number(b.upThreshold || 0.015);
-    var rows = hs.map(function (h) {
-      var it = b.byHorizon[String(h)];
-      var o = (b.oos || {})[String(h)] || {};
-      var stat = [];
-      if (o.auc != null) stat.push('AUC ' + Number(o.auc).toFixed(3));
-      if (o.topHit != null && o.baseHit != null) {
-        stat.push('每日前10%上涨占比 ' + (Number(o.topHit) * 100).toFixed(1) + '% / 基准 ' + (Number(o.baseHit) * 100).toFixed(1) + '%');
-      }
-      var lift = aiBinLift(o);
-      if (lift != null) stat.push('提升 ' + (lift >= 0 ? '+' : '') + (lift * 100).toFixed(1) + 'pp');
-      return '<div class="ai-bin-row' + (aiBinWeak(o) ? ' weak' : '') + '"><span class="ai-bin-h">' + h + ' 日' +
-        (aiBinWeak(o) ? '<i class="ai-bin-weak">弱</i>' : '') + '</span>' +
-        '<span class="ai-bin-track"><span class="ai-bin-fill" style="width:' + Math.max(0, Math.min(100, Number(it.pUp) * 100)).toFixed(2) + '%"></span></span>' +
-        '<span class="ai-bin-val">' + fmtPct(it.pUp) + '</span>' +
-        (stat.length ? '<span class="ai-bin-stat">' + esc(stat.join(' · ')) + '</span>' : '') + '</div>';
-    }).join('');
-    return '<div class="sp-block"><div class="sp-block-title">上涨概率（涨 vs 不涨）· 相对强弱参考</div>' +
-      rows +
-      '<div class="ai-status-note">独立二分类通道：概率指「未来 h 日收益超过 ' + (thr * 100).toFixed(1) +
-      '%」的可能性，用于同一交易日候选池内的相对强弱排序。样本外检验显示其排序能力强于绝对方向判断能力，' +
-      '但提升幅度随周期迅速衰减：1 日最明显，3 日及以后已接近噪声（标注「弱」的周期不建议据此排序）；' +
-      '概率高不代表一定上涨，不构成投资建议、不承诺收益。</div></div>';
-  }
-
   function detailAiHtml(res, all) {
     var hs = (res.horizons || []).slice().sort(function (a, b) { return a.horizon - b.horizon; });
     if (!hs.length) return '';
@@ -3658,7 +4030,6 @@
       aiNextDayDetail(res) +
       '<div class="sp-block"><div class="sp-block-title">双模型融合概率 · 未来 1～5 个交易日（涨 / 震荡 / 跌）</div>' +
       '<div class="ai-fuse-list">' + fuseRows + '</div></div>' +
-      aiBinaryDetail(res) +
       aiRegressionDetail(res) +
       '<p class="hint">AI 方向取 ' + esc(info.allNames || '1～5日') + '融合并校准后概率最高的一类；最高概率未达该方向门槛时标注「信号不明确」' +
       '。传统组合看涨/看跌为有方向信号，观望视为无方向，与 AI 涨/跌/震荡逐项对照。模型仅基于历史量价统计，不构成投资建议。</p>' +
@@ -4817,7 +5188,9 @@
         var theme = btn.getAttribute('data-theme');
         Store.setSettings({ theme: theme });
         applyTheme(theme); renderSettings();
-        toast('皮肤已切换', theme === 'dark' ? '暗色主题' : (theme === 'system' ? '跟随系统（' + (systemTheme() === 'dark' ? '深色' : '浅色') + '）' : '经典红主题'));
+        toast('皮肤已切换', theme === 'dark' ? '暗色主题'
+          : (theme === 'system' ? '跟随系统（' + (systemTheme() === 'dark' ? '深色' : '浅色') + '）'
+          : (theme === 'glass' ? '液态玻璃主题' : '经典红主题')));
       }
       else if (action === 'heat-tab') { S.heatTab = btn.getAttribute('data-tab'); S.heatSector = null; renderHeat(); }
       else if (action === 'heat-kind') { S.heatKind = btn.getAttribute('data-kind'); renderHeat(); }
@@ -4838,6 +5211,25 @@
       }
       else if (action === 'ai-run') { runAI(); }
       else if (action === 'ai-rank') { runAiRank(); }
+      /* 选股（v1.11.0） */
+      else if (action === 'pick-run') { runPick(); }
+      else if (action === 'pick-abort') { abortPick(); }
+      else if (action === 'pick-reset') {
+        Store.resetPickCfg(); S.pickCfg = null;
+        S.pickItems = null; S.pickSummary = null; S.pickCoarse = null;
+        S.pickPhase = 'idle'; S.pickProgress = null; S.pickError = '';
+        renderPick(); toast('已恢复默认筛选条件');
+      }
+      else if (action === 'pick-pool') {
+        var pool = btn.getAttribute('data-pool') === 'watch' ? 'watch' : 'all';
+        collectPickCfg();
+        S.pickCfg.pool = pool;
+        Store.setPickCfg({ pool: pool });
+        renderPick();
+      }
+      else if (action === 'pick-add') { pickAddOne(secid, btn.getAttribute('data-code') || '', btn.getAttribute('data-name') || ''); }
+      else if (action === 'pick-alert') { pickSetAlert(secid, btn.getAttribute('data-code') || '', btn.getAttribute('data-name') || ''); }
+      else if (action === 'pick-add-all') { pickAddAll(); }
       else if (action === 'llm-run') { llmRun(secid || (S.llmState && S.llmState.secid), false); }
       else if (action === 'llm-regen') { llmRun(secid || (S.llmState && S.llmState.secid), true); }
       else if (action === 'save-llm') { saveLlmSettings(); }
@@ -4941,8 +5333,9 @@
     updateStatus();
     renderWatch();
     var hash = (location.hash || '').replace('#', '');
-    var pageHash = hash === 'history' ? 'ai' : hash;
-    if (['watch', 'alerts', 'strategy', 'news', 'heat', 'ai', 'me'].indexOf(pageHash) >= 0) switchPage(pageHash, 'reset');
+    /* v1.11.0：AI 推演页已下线，旧链接 #ai / #history 统一落到选股页，避免点旧链接白屏 */
+    var pageHash = (hash === 'ai' || hash === 'history') ? 'pick' : hash;
+    if (['watch', 'alerts', 'strategy', 'news', 'heat', 'pick', 'me'].indexOf(pageHash) >= 0) switchPage(pageHash, 'reset');
     window.__handleBack = handleBack;
     window.__getPageStack = function () { return S.pageStack.slice(); };
     window.__openDetail = function (secid, tab) { try { openDetail(secid, tab); return true; } catch (e) { return false; } };

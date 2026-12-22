@@ -286,7 +286,13 @@
   }
   /* 交易日差：从生成日到今天的交易日个数（不含生成日当天）。
      周五→周一 = 1（周末不计），周一→周二 = 1，周一→周三 = 2。
-     nowTs 仅测试注入用，正常运行传空取当前时间。 */
+     nowTs 仅测试注入用，正常运行传空取当前时间。
+
+     返回值 null 表示「无法可靠判定」：日历未就绪，或查询区间超出日历覆盖范围。
+     此时调用方（carryCache）必须拒绝沿用——因为「非周末」回退会把春节/国庆等
+     工作日休市误判为交易日，可能把早已过期的旧结果错误地当成上一交易日沿用。
+     日历已覆盖到已公布的最后一年（见 scripts/export_trade_calendar.py），
+     正常情况下不会超范围；此处是日历过期/加载失败时的保守兜底。 */
   function tradingDaysBetween(ts, nowTs) {
     var from = new Date(ts || 0);
     if (isNaN(from.getTime())) return null;
@@ -296,21 +302,15 @@
     var end = new Date(now.getFullYear(), now.getMonth(), now.getDate());
     if (end < start) return -1;
     var cal = tradeCal;
+    if (!cal || !cal.set) return null;
+    var dsStart = dateStrOf(start), dsEnd = dateStrOf(end);
+    if (dsStart < cal.from || dsEnd > cal.to) return null;
     var n = 0;
     var cur = new Date(start.getTime());
     while (true) {
       cur.setDate(cur.getDate() + 1);
       if (cur > end) break;
-      var ds = dateStrOf(cur);
-      var isTrading;
-      if (cal && cal.set) {
-        /* 日历覆盖范围内以日历为准；超出范围（如未来新增年份）回退到工作日判断 */
-        if (ds >= cal.from && ds <= cal.to) isTrading = !!cal.set[ds];
-        else isTrading = cur.getDay() !== 0 && cur.getDay() !== 6;
-      } else {
-        isTrading = cur.getDay() !== 0 && cur.getDay() !== 6;
-      }
-      if (isTrading) n++;
+      if (cal.set[dateStrOf(cur)]) n++;
     }
     return n;
   }
