@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var APP_VERSION = '1.12.3';
+  var APP_VERSION = '1.12.5';
   /* 更新清单（火山引擎 TOS softprogram/mysoft/version.json）：{version, versionCode, date, url, notes, force}
      更新包 url 指向 TOS 上直接存放的 APK 文件内容（对象名不带 .apk 后缀，如 mysoft/stockpan-update.bin），
      原生层下载后直接保存为 .apk 并调起系统安装 */
@@ -924,11 +924,78 @@
       refreshAll(false);
       renderAlertForm();
       syncNativeAlerts();
+      /* 热度/选股页可能正显示这只股票的「加自选」按钮，一并翻成「删自选」 */
+      syncWatchButtons(stock.secid);
       /* 新增自选股后立即静默扫描这一只，完成后自动补上首页信号标签 */
       scanNewStock(stock.secid);
     } else {
       toast('已在自选列表中', stock.code, true);
     }
+  }
+
+  /* ---------- 自选开关：板块热度 / 龙虎榜 / 选股结果共用 ----------
+     按钮文案必须跟着自选状态走：不在自选里显示「加自选」，已在自选里显示「删自选」。
+     两处按钮统一用 data-action="watch-toggle" + data-watch="in|out"，
+     data-watch 既供 CSS 上色，也让点击后就地改文案时不必再查一次存储。 */
+  function inWatchlist(secid) {
+    if (!secid) return false;
+    return Store.getWatch().some(function (s) { return s.secid === secid; });
+  }
+  function watchToggleBtn(secid, code, name) {
+    var isIn = inWatchlist(secid);
+    return '<button class="mini-btn' + (isIn ? ' watch-del' : '') + '" data-action="watch-toggle"' +
+      ' data-watch="' + (isIn ? 'in' : 'out') + '" data-secid="' + esc(secid) + '"' +
+      ' data-code="' + esc(code || '') + '" data-name="' + esc(name || '') + '">' +
+      (isIn ? '删自选' : '加自选') + '</button>';
+  }
+  /* 只改按钮自身，不重绘整页：热度列表有 30 行、选股结果上百行，
+     整体重绘会闪一下、丢掉滚动位置，选股页还会把筛选表单的输入焦点冲掉。 */
+  function syncWatchButtons(secid) {
+    if (!secid) return;
+    var isIn = inWatchlist(secid);
+    $$('[data-action="watch-toggle"]').forEach(function (b) {
+      if (b.getAttribute('data-secid') !== secid) return;
+      b.setAttribute('data-watch', isIn ? 'in' : 'out');
+      b.classList.toggle('watch-del', isIn);
+      b.textContent = isIn ? '删自选' : '加自选';
+    });
+  }
+  /* 自选变动后需要连带更新的视图（提醒依附于自选股，删自选会一并删提醒）。
+     只更新当前真正在看的页面，避免无谓重绘。 */
+  function refreshWatchDependents() {
+    renderWatch();
+    renderAlertForm();
+    if (S.page === 'alerts') { renderSignalSubs(); renderAlerts(); }
+    syncNativeAlerts();
+  }
+  function watchToggle(secid, code, name) {
+    if (!secid) return;
+    var st = null;
+    Store.getWatch().forEach(function (s) { if (s.secid === secid) st = s; });
+    if (!st) {
+      Store.addWatch({
+        secid: secid,
+        code: code || (String(secid).split('.')[1] || ''),
+        name: name || code || secid
+      });
+      syncWatchButtons(secid);
+      toast('已加入自选', (name || code) + ' ' + (code || ''));
+      refreshWatchDependents();
+      /* 与首页「添加股票」保持一致：新加入的这只立即静默扫描，补上信号标签 */
+      scanNewStock(secid);
+      return;
+    }
+    /* 删自选会连带删掉该股的价格/信号提醒（Store.removeWatch 的既有行为），
+       属不可恢复操作，沿用首页删除的二次确认，避免误触丢配置。 */
+    openModal(
+      '<div class="modal-head"><h3>删除自选股</h3><button class="close-btn" data-action="close-modal">×</button></div>' +
+      '<div class="update-box"><div class="update-ok">确定删除「' + esc(st.name || code || secid) + '」？</div>' +
+      '<div class="update-cur">相关价格提醒也会一并删除，此操作不可恢复。</div></div>' +
+      '<div class="modal-foot">' +
+        '<button class="ghost-btn" data-action="close-modal">取消</button>' +
+        '<button class="primary-btn" data-action="confirm-del-watch" data-secid="' + esc(secid) + '">确认删除</button>' +
+      '</div>'
+    , null, { centered: true });
   }
 
   /* ---------- 个股详情：分时 / 日K 双视图 ---------- */
@@ -2939,7 +3006,7 @@
       (row.billboardReason ? '<div class="heat-reason">上榜原因：' + esc(row.billboardReason) + '</div>' : '') +
       '<div class="heat-actions">' +
       '<button class="mini-btn" data-action="detail" data-secid="' + sid + '" data-name="' + esc(row.name) + '">查看详情</button>' +
-      (showAdd ? '<button class="mini-btn" data-action="add-hot" data-secid="' + sid + '" data-code="' + esc(row.code) + '" data-name="' + esc(row.name) + '">加自选</button>' : '') +
+      (showAdd ? watchToggleBtn(row.secid || '', row.code, row.name) : '') +
       '</div></div>';
   }
   function renderHeat() {
@@ -3624,7 +3691,7 @@
           : esc(it.reason || '') + ' · 成交额 ' + fmtAmount(it.amount) + ' · 截至 ' + esc(it.date || '--')) +
       '</div>' +
       '<div class="pick-r-ops">' +
-        '<button class="mini-btn" data-action="pick-add" data-secid="' + esc(it.secid) + '" data-code="' + esc(it.code) + '" data-name="' + esc(it.name || '') + '">加自选</button>' +
+        watchToggleBtn(it.secid, it.code, it.name || '') +
         '<button class="mini-btn" data-action="pick-alert" data-secid="' + esc(it.secid) + '" data-code="' + esc(it.code) + '" data-name="' + esc(it.name || '') + '">设低位提醒</button>' +
       '</div>' +
       '</div>';
@@ -3787,16 +3854,7 @@
     toast('已取消筛选');
   }
 
-  /* 结果行的「加自选」/「设低位提醒」/ 批量加自选 */
-  function pickAddOne(secid, code, name) {
-    if (!secid) return;
-    if (Store.addWatch({ secid: secid, code: code || (String(secid).split('.')[1] || ''), name: name || code || secid })) {
-      toast('已加入自选', (name || code) + ' ' + (code || ''));
-      refreshAll(false);
-    } else {
-      toast('已在自选列表中', code || '', true);
-    }
-  }
+  /* 结果行的「加自选 / 删自选」已统一走 watchToggle；这里只留批量加自选与设低位提醒 */
   function pickAddAll() {
     var items = S.pickItems || [];
     var shown = StockPick.sortItems(StockPick.filterStates(items, pickCfgNow()))
@@ -3804,7 +3862,10 @@
     if (!shown.length) { toast('没有「三项全满足」的标的', '', true); return; }
     var added = 0;
     shown.forEach(function (it) {
-      if (Store.addWatch({ secid: it.secid, code: it.code, name: it.name })) added++;
+      if (Store.addWatch({ secid: it.secid, code: it.code, name: it.name })) {
+        added++;
+        syncWatchButtons(it.secid);
+      }
     });
     toast(added ? '已加入自选' : '均已在自选中', added ? ('新增 ' + added + ' 只') : '没有新增', !added);
     if (added) refreshAll(false);
@@ -3825,6 +3886,7 @@
     } else {
       /* 未加自选时先加自选，再挂低位提醒（提醒依附于自选股） */
       Store.addWatch({ secid: secid, code: code, name: name });
+      syncWatchButtons(secid);
       Store.setAlerts(Store.getAlerts().concat([{
         id: 'a' + Date.now() + Math.floor(Math.random() * 1000), secid: secid, code: code, name: name,
         enabled: true, lzLevel: 'candidate', amp: false, quick: false
@@ -5012,7 +5074,11 @@
       }
       else if (action === 'confirm-del-watch') {
         if (!secid) return;
-        Store.removeWatch(secid); delete S.quotes[secid]; renderWatch(); renderAlertForm(); renderAlerts(); syncNativeAlerts();
+        Store.removeWatch(secid); delete S.quotes[secid];
+        /* 热度/龙虎榜/选股页删自选走的是同一个确认弹窗，
+           删完要把这些页面上对应按钮从「删自选」翻回「加自选」。 */
+        syncWatchButtons(secid);
+        renderWatch(); renderAlertForm(); renderAlerts(); syncNativeAlerts();
         closeModal();
       }
       else if (action === 'set-alert') {
@@ -5200,9 +5266,8 @@
       else if (action === 'heat-kind') { S.heatKind = btn.getAttribute('data-kind'); renderHeat(); }
       else if (action === 'open-sector') { S.heatSector = { code: btn.getAttribute('data-code'), name: btn.getAttribute('data-name') }; renderHeat(); }
       else if (action === 'back-heat') { S.heatSector = null; renderHeat(); }
-      else if (action === 'add-hot') {
-        addStock({ secid: secid, code: btn.getAttribute('data-code'), name: btn.getAttribute('data-name') });
-        syncNativeAlerts();
+      else if (action === 'watch-toggle') {
+        watchToggle(secid, btn.getAttribute('data-code') || '', btn.getAttribute('data-name') || '');
       }
       else if (action === 'ai-stock') { S.aiSecid = secid; S.aiResult = null; S.aiError = ''; S.aiBusy = false; S.aiToken++; renderAI(); }
       else if (action === 'ai-horizon') {
@@ -5231,7 +5296,6 @@
         Store.setPickCfg({ pool: pool });
         renderPick();
       }
-      else if (action === 'pick-add') { pickAddOne(secid, btn.getAttribute('data-code') || '', btn.getAttribute('data-name') || ''); }
       else if (action === 'pick-alert') { pickSetAlert(secid, btn.getAttribute('data-code') || '', btn.getAttribute('data-name') || ''); }
       else if (action === 'pick-add-all') { pickAddAll(); }
       else if (action === 'llm-run') { llmRun(secid || (S.llmState && S.llmState.secid), false); }

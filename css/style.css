@@ -116,6 +116,9 @@ body.native-shell .app-header { padding-top: calc(10px + max(env(safe-area-inset
   border-radius: 8px; padding: 5px 9px; font-size: 11px;
 }
 .mini-btn.active { border-color: #f7c9c9; color: #c92a2a; background: #fff5f5; }
+/* 已在自选中的「删自选」：与「加自选」区分开，一眼能看出这行已加过。
+   用弱化的危险色而不是实心红，避免看起来像主操作按钮诱导点击。 */
+.mini-btn.watch-del { border-color: #f3c6c6; color: #c92a2a; background: #fff5f5; font-weight: 600; }
 /* 统一主操作按钮为红色主题，与全站主色一致 */
 .mini-btn.primary { border-color: var(--primary); background: var(--primary); color: #fff; font-weight: 600; }
 .mini-btn.primary:active { background: var(--primary-deep); }
@@ -478,6 +481,12 @@ body.native-shell .app-header { padding-top: calc(10px + max(env(safe-area-inset
 }
 [data-theme="dark"] .mini-btn.primary { background: var(--primary); border-color: var(--primary); color: #fff; font-weight: 600; }
 [data-theme="dark"] .mini-btn.primary:active { background: var(--primary-deep); }
+/* 「删自选」态：必须写在上面那条 [data-theme="dark"] .mini-btn 之后。
+   两者特异性同为 0-2-0，靠源码顺序决胜；写在前面会被暗色底色整个盖掉，
+   于是暗色皮肤下「加自选」和「删自选」长得一样（与 skin-chip 选中态同一个坑）。 */
+[data-theme="dark"] .mini-btn.watch-del {
+  background: #3a2027; border-color: #6b3340; color: #ff8f8f; font-weight: 600;
+}
 [data-theme="dark"] .selector-chip.active { background: var(--primary); color: #fff; border-color: var(--primary); }
 /* 皮肤按钮选中态：必须写在 [data-theme="dark"] .skin-chip 之后。
    两者特异性都是 0-2-0，靠源码顺序决胜；原来 .skin-chip.active 在第 445 行、
@@ -1351,26 +1360,35 @@ body.native-shell .dp-head { padding-top: calc(10px + max(env(safe-area-inset-to
   position: absolute; border-radius: 50%; filter: blur(46px);
   will-change: transform;
 }
+/* 三团光晕必须沿「整个视口高度」均匀铺开，不能都挤在上半屏。
+   原来第 3 团用 bottom:-12vh，实际只覆盖到视口约 950px；
+   而热度面板高 2041px，往下滚时下半段背景已褪成近白，
+   玻璃卡再透也只是透白 —— 实测面板内逐行取样：
+     顶部 (222,236,255) 蓝味足 → 底部 (249,252,255) 近纯白。
+   改成 top:12vh / 46vh / 82vh 三档均分，长列表滚到任何位置都有色可折射。 */
 [data-theme="glass"] .glass-aura i:nth-child(1) {
-  width: 76vw; height: 76vw; max-width: 350px; max-height: 350px;
-  left: -18vw; top: -10vh; background: #ffb2b2; opacity: .48;
+  width: 80vw; height: 80vw; max-width: 360px; max-height: 360px;
+  left: -20vw; top: -6vh; background: #ffb2b2; opacity: .46;
 }
 [data-theme="glass"] .glass-aura i:nth-child(2) {
-  width: 72vw; height: 72vw; max-width: 330px; max-height: 330px;
-  right: -20vw; top: 24vh; background: #a3c2ff; opacity: .44;
+  width: 78vw; height: 78vw; max-width: 350px; max-height: 350px;
+  right: -22vw; top: 34vh; background: #a3c2ff; opacity: .46;
 }
 [data-theme="glass"] .glass-aura i:nth-child(3) {
-  width: 74vw; height: 74vw; max-width: 340px; max-height: 340px;
-  left: -12vw; bottom: -12vh; background: #bfaeff; opacity: .38;
+  width: 82vw; height: 82vw; max-width: 370px; max-height: 370px;
+  left: -16vw; top: 70vh; background: #bfaeff; opacity: .42;
 }
 
 /* 玻璃皮肤下 body/app-shell 必须透明，才能透出光晕层 */
+/* 打底渐变同样要覆盖满视口：原来最后一档 #f1f4fb 太接近白，
+   长列表滚到下半屏时玻璃卡透出来就是白。这里把整体色度压低一档（更蓝紫），
+   并让四个色标在 0~100% 全程都有色差，避免任何位置退化成纯白。 */
 [data-theme="glass"] body {
   background:
-    radial-gradient(120vw 80vh at 12% -6%, #ffeef0 0%, rgba(255, 238, 240, 0) 62%),
-    radial-gradient(110vw 76vh at 96% 22%, #e8f0ff 0%, rgba(232, 240, 255, 0) 60%),
-    radial-gradient(120vw 80vh at 18% 104%, #eee8ff 0%, rgba(238, 232, 255, 0) 62%),
-    linear-gradient(168deg, #f2f6fc 0%, #eaf0fa 42%, #edeafa 74%, #f1f4fb 100%);
+    radial-gradient(120vw 70vh at 12% -4%, #ffe9ee 0%, rgba(255, 233, 238, 0) 64%),
+    radial-gradient(110vw 70vh at 96% 34%, #e0ebff 0%, rgba(224, 235, 255, 0) 62%),
+    radial-gradient(120vw 72vh at 16% 82%, #e7e0ff 0%, rgba(231, 224, 255, 0) 64%),
+    linear-gradient(168deg, #eef2fb 0%, #e4ecf9 34%, #e8e4f8 68%, #e6ecf8 100%);
   background-attachment: fixed;
 }
 [data-theme="glass"] .app-shell { background: transparent; position: relative; z-index: 1; }
@@ -1425,7 +1443,10 @@ body.native-shell .dp-head { padding-top: calc(10px + max(env(safe-area-inset-to
 [data-theme="glass"] .stat-card,
 [data-theme="glass"] .pick-row,
 [data-theme="glass"] .news-card,
-[data-theme="glass"] .heat-item,
+/* .heat-item 从这里移除：它 100% 出现在 .panel 内部（板块列表 / 成分股 / 龙虎榜三处
+   都是 <div class="panel">…heat-item…</div>）。父子两层都开 backdrop-filter 会嵌套模糊：
+   父层把彩色光晕糊成白雾，子层再糊一次白雾，叠出来整片纯白——这正是热度页看不到玻璃的原因。
+   改为「透明行 + 半透明分隔线」，让父容器那块玻璃透上来（见下方单独规则）。 */
 [data-theme="glass"] .notice-card,
 [data-theme="glass"] .compliance-strip,
 /* 详情页主体容器：原来漏掉了，导致详情页只有顶部统计卡是玻璃、
@@ -1457,7 +1478,18 @@ body.native-shell .dp-head { padding-top: calc(10px + max(env(safe-area-inset-to
 /* 反光层 1：静态高光——三层叠出「玻璃厚度」
    ① 左上 135° 斜面主高光（玻璃受光面）
    ② 顶部横向亮带（玻璃顶缘反射）
-   ③ 右下极弱反光（对侧回光，没有它卡片会像贴纸） */
+   ③ 右下极弱反光（对侧回光，没有它卡片会像贴纸）
+
+   ★ 关键：衰减距离必须用「固定像素」，不能用百分比。
+   百分比是相对元素自身尺寸的：首页卡片高约 130px，26% ≈ 34px 就衰减完，
+   卡片主体留得住背景色；但热度面板高 2041px，26% ≈ 530px，
+   整个可视区都泡在高光里，.46 白底再叠 .26~.82 白高光 → 实测被抬到
+   (251,252,254) 近纯白，背景那点紫蓝色被彻底抹平，看上去就是"没有玻璃效果"。
+   实测对照（热度面板同一像素）：
+     百分比高光 251,252,254  ← 白
+     关掉 ::before 232,241,255  ← 蓝味回来了
+     仅把白底 .46→.24  249,251,254  ← 几乎没用，证明主因是高光不是底色
+   改成固定 px 后，长容器只在顶部 180px 内有玻璃厚度感，下方正常透出背景色。 */
 [data-theme="glass"] .stock-card::before,
 [data-theme="glass"] .alert-card::before,
 [data-theme="glass"] .panel::before,
@@ -1465,15 +1497,15 @@ body.native-shell .dp-head { padding-top: calc(10px + max(env(safe-area-inset-to
 [data-theme="glass"] .stat-card::before,
 [data-theme="glass"] .pick-row::before,
 [data-theme="glass"] .news-card::before,
-[data-theme="glass"] .heat-item::before,
 [data-theme="glass"] .chart-card::before,
 [data-theme="glass"] .signal-panel::before,
+[data-theme="glass"] .strategy-card::before,
 [data-theme="glass"] .menu-group::before {
   content: ''; position: absolute; inset: 0; pointer-events: none; z-index: 0;
   background:
-    linear-gradient(135deg, rgba(255, 255, 255, .82) 0%, rgba(255, 255, 255, .26) 26%, rgba(255, 255, 255, 0) 50%),
-    linear-gradient(180deg, rgba(255, 255, 255, .60) 0%, rgba(255, 255, 255, .12) 12%, rgba(255, 255, 255, 0) 26%),
-    linear-gradient(315deg, rgba(255, 255, 255, .22) 0%, rgba(255, 255, 255, 0) 30%);
+    linear-gradient(135deg, rgba(255, 255, 255, .82) 0, rgba(255, 255, 255, .26) 68px, rgba(255, 255, 255, 0) 132px),
+    linear-gradient(180deg, rgba(255, 255, 255, .60) 0, rgba(255, 255, 255, .12) 22px, rgba(255, 255, 255, 0) 48px),
+    linear-gradient(315deg, rgba(255, 255, 255, .18) 0, rgba(255, 255, 255, 0) 56px);
 }
 /* 反光层 2：窄光带扫过——触摸/悬停时从左划过，模拟玻璃转动时的反射 */
 [data-theme="glass"] .stock-card::after,
@@ -1483,9 +1515,9 @@ body.native-shell .dp-head { padding-top: calc(10px + max(env(safe-area-inset-to
 [data-theme="glass"] .stat-card::after,
 [data-theme="glass"] .pick-row::after,
 [data-theme="glass"] .news-card::after,
-[data-theme="glass"] .heat-item::after,
 [data-theme="glass"] .chart-card::after,
 [data-theme="glass"] .signal-panel::after,
+[data-theme="glass"] .strategy-card::after,
 [data-theme="glass"] .menu-group::after {
   content: ''; position: absolute; top: -60%; left: -70%;
   width: 46%; height: 220%; pointer-events: none; z-index: 1;
@@ -1504,7 +1536,7 @@ body.native-shell .dp-head { padding-top: calc(10px + max(env(safe-area-inset-to
 [data-theme="glass"] .alert-card:active::after,
 [data-theme="glass"] .pick-row:active::after,
 [data-theme="glass"] .news-card:active::after,
-[data-theme="glass"] .heat-item:active::after {
+[data-theme="glass"] .strategy-card:active::after {
   opacity: 1; animation: glassSweep .62s ease-out;
 }
 /* 有鼠标的设备：悬停即扫 */
@@ -1513,7 +1545,7 @@ body.native-shell .dp-head { padding-top: calc(10px + max(env(safe-area-inset-to
   [data-theme="glass"] .alert-card:hover::after,
   [data-theme="glass"] .pick-row:hover::after,
   [data-theme="glass"] .news-card:hover::after,
-  [data-theme="glass"] .heat-item:hover::after {
+  [data-theme="glass"] .strategy-card:hover::after {
     opacity: 1; animation: glassSweep .62s ease-out;
   }
 }
@@ -1544,7 +1576,7 @@ body.native-shell .dp-head { padding-top: calc(10px + max(env(safe-area-inset-to
   [data-theme="glass"] .alert-card:active::after,
   [data-theme="glass"] .pick-row:active::after,
   [data-theme="glass"] .news-card:active::after,
-  [data-theme="glass"] .heat-item:active::after { animation: none; opacity: .35; }
+  [data-theme="glass"] .strategy-card:active::after { animation: none; opacity: .35; }
 }
 
 /* ---------- 首页自选卡片细节 ---------- */
@@ -1595,6 +1627,12 @@ body.native-shell .dp-head { padding-top: calc(10px + max(env(safe-area-inset-to
   color: #4b5563;
 }
 [data-theme="glass"] .mini-btn.active { background: rgba(224, 49, 49, .10); border-color: rgba(224, 49, 49, .25); color: #c92a2a; }
+/* 同样要写在 [data-theme="glass"] .mini-btn 之后（特异性同为 0-2-0）。
+   玻璃下用半透明色底，不开 backdrop-filter：按钮在已磨砂的卡片内，再糊一层会叠白。 */
+[data-theme="glass"] .mini-btn.watch-del {
+  background: rgba(224, 49, 49, .12); border-color: rgba(224, 49, 49, .3);
+  color: #c92a2a; font-weight: 600;
+}
 [data-theme="glass"] .mini-btn.primary { background: var(--primary); border-color: var(--primary); color: #fff; }
 [data-theme="glass"] .danger-btn { background: rgba(255, 245, 245, .7); border-color: rgba(243, 198, 198, .9); color: #c92a2a; }
 [data-theme="glass"] .primary-btn { box-shadow: 0 3px 10px rgba(224, 49, 49, .28); }
@@ -1614,6 +1652,110 @@ body.native-shell .dp-head { padding-top: calc(10px + max(env(safe-area-inset-to
 [data-theme="glass"] .skin-chip { background: rgba(255, 255, 255, .55); border: 1px solid rgba(255, 255, 255, .85); color: #4b5563; }
 [data-theme="glass"] .skin-chip.active { background: rgba(224, 49, 49, .12); border-color: rgba(224, 49, 49, .28); color: #c92a2a; font-weight: 700; }
 [data-theme="glass"] .empty { color: #6b7686; }
+
+/* ==================================================================
+   内层行：透明化，透出父容器那块玻璃
+   ------------------------------------------------------------------
+   铁律：backdrop-filter 不能父子嵌套。父层已把背景光晕糊成一层雾，
+   子层再糊一次只会把「雾」糊得更均匀 = 更白，玻璃感反而消失。
+   下面这些行 100% 出现在已玻璃化的父容器里：
+     .heat-item   → .panel（板块热度 / 成分股 / 龙虎榜 三处）
+     .scan-row    → .chart-card > .scan-list（批量信号扫描）
+     .signal-log  → .panel > .signal-log-list（最近信号提醒记录）
+   所以它们一律 background:transparent，只留半透明分隔线做行间隔。
+   ================================================================== */
+[data-theme="glass"] .heat-item {
+  background: transparent;
+  border-bottom-color: rgba(255, 255, 255, .5);
+  color: #101827;
+}
+[data-theme="glass"] .heat-item:active { background: rgba(255, 255, 255, .5); }
+[data-theme="glass"] .heat-name { color: #101827; }
+[data-theme="glass"] .heat-rank,
+[data-theme="glass"] .heat-info,
+[data-theme="glass"] .heat-reason { color: #5b6878; }
+/* 涨跌进度条槽：原来是实色 #edf1f7，在玻璃上是一条突兀的灰杠 */
+[data-theme="glass"] .heat-track { background: rgba(255, 255, 255, .55); }
+
+[data-theme="glass"] .scan-list { border-color: rgba(255, 255, 255, .6); }
+[data-theme="glass"] .scan-row {
+  background: transparent;
+  border-bottom-color: rgba(255, 255, 255, .5);
+  color: #101827;
+}
+[data-theme="glass"] .scan-row:active { background: rgba(255, 255, 255, .5); }
+[data-theme="glass"] .scan-name { color: #101827; }
+[data-theme="glass"] .scan-sub, [data-theme="glass"] .scan-time { color: #5b6878; }
+
+[data-theme="glass"] .signal-log {
+  background: rgba(255, 255, 255, .42);
+  border-color: rgba(255, 255, 255, .72);
+  color: #101827;
+}
+[data-theme="glass"] .sl-top em, [data-theme="glass"] .sl-body { color: #5b6878; }
+/* 状态 / 强度标签：原来是实色块，压在玻璃卡上像贴上去的塑料片。
+   改成半透明色底 + 同色描边，与选股页的判定标签统一。 */
+[data-theme="glass"] .sp-state.bull { background: rgba(224, 49, 49, .88); }
+[data-theme="glass"] .sp-state.bear { background: rgba(15, 153, 96, .88); }
+[data-theme="glass"] .sp-state.flat { background: rgba(120, 130, 145, .55); }
+[data-theme="glass"] .st-badge.st-strong { background: rgba(224, 49, 49, .12); color: #c92a2a; }
+[data-theme="glass"] .st-badge.st-mid { background: rgba(255, 244, 229, .85); color: #9a3412; }
+[data-theme="glass"] .st-badge.st-weak { background: rgba(255, 255, 255, .55); color: #5b6878; }
+
+/* ---------- 策略页内层小控件 ----------
+   这些是「表单/指标格」，不是卡片，不能开 backdrop-filter（会把父层玻璃糊白）。
+   统一用半透明纯色，与输入框同档（.6），保证嵌在玻璃卡里仍然通透。 */
+[data-theme="glass"] .weight-cell,
+[data-theme="glass"] .bt-cell,
+[data-theme="glass"] .custom-item,
+[data-theme="glass"] .check-pill,
+[data-theme="glass"] .sp-mode {
+  background: rgba(255, 255, 255, .5);
+  border-color: rgba(255, 255, 255, .8);
+  color: #101827;
+}
+[data-theme="glass"] .weight-cell input[type="number"] {
+  background: rgba(255, 255, 255, .62); border-color: rgba(255, 255, 255, .85); color: #101827;
+}
+[data-theme="glass"] .weight-cell label,
+[data-theme="glass"] .bt-cell span,
+[data-theme="glass"] .custom-desc,
+[data-theme="glass"] .stc-compose,
+[data-theme="glass"] .stc-enable-txt,
+[data-theme="glass"] .sp-mode-score { color: #5b6878; }
+[data-theme="glass"] .weight-cell.custom label { color: #101827; }
+[data-theme="glass"] .bt-cell em { color: #8b95a6; }
+[data-theme="glass"] .stc-cycle { border-color: rgba(255, 255, 255, .8); color: #5b6878; }
+[data-theme="glass"] .stc-actions,
+[data-theme="glass"] .stc-rules,
+[data-theme="glass"] .st-detail-row,
+[data-theme="glass"] .rule-line,
+[data-theme="glass"] .bt-sig-row { border-color: rgba(255, 255, 255, .5); }
+[data-theme="glass"] .st-detail-row,
+[data-theme="glass"] .rule-line,
+[data-theme="glass"] .bt-sig-row { color: #475569; }
+[data-theme="glass"] .rule-line b { color: #101827; }
+[data-theme="glass"] .bt-head { color: #334155; }
+[data-theme="glass"] .stc-div,
+[data-theme="glass"] .wt-div { background: rgba(255, 248, 237, .8); border-color: rgba(247, 217, 166, .9); color: #9a3412; }
+/* 综合加权卡原来是粉白渐变，玻璃下会与旁边的磨砂卡撞质感 */
+[data-theme="glass"] .strategy-card.weighted {
+  background: rgba(255, 255, 255, .46);
+  border-color: rgba(255, 214, 214, .95);
+}
+/* 八大组合一览的小标签 */
+[data-theme="glass"] .sp-mode-tag.bull { background: rgba(224, 49, 49, .12); color: #c92a2a; }
+[data-theme="glass"] .sp-mode-tag.bear { background: rgba(15, 153, 96, .12); color: #0f7a4d; }
+[data-theme="glass"] .sp-mode-tag.flat { background: rgba(255, 255, 255, .55); color: #5b6878; }
+/* 筛选小圆钮（扫描结果过滤 / 资讯分类） */
+[data-theme="glass"] .chip-btn {
+  background: rgba(255, 255, 255, .55); border-color: rgba(255, 255, 255, .85); color: #4b5563;
+}
+[data-theme="glass"] .chip-btn.active { background: var(--primary); border-color: var(--primary); color: #fff; font-weight: 700; }
+[data-theme="glass"] .selector-chip {
+  background: rgba(255, 255, 255, .55); border-color: rgba(255, 255, 255, .85); color: #4b5563;
+}
+[data-theme="glass"] .selector-chip.active { background: var(--primary); border-color: var(--primary); color: #fff; font-weight: 700; }
 
 /* ---------- 「我的」页：头像卡 + 其他菜单 ----------
    .me-hero / .menu-group 已在上面的玻璃化列表里（磨砂 + 高光 + 扫光）。
@@ -1721,8 +1863,16 @@ body.native-shell .dp-head { padding-top: calc(10px + max(env(safe-area-inset-to
   [data-theme="glass"] .stat-card,
   [data-theme="glass"] .pick-row,
   [data-theme="glass"] .news-card,
-  [data-theme="glass"] .heat-item,
+  [data-theme="glass"] .chart-card,
+  [data-theme="glass"] .signal-panel,
+  [data-theme="glass"] .strategy-card,
+  [data-theme="glass"] .me-hero,
+  [data-theme="glass"] .menu-group,
   [data-theme="glass"] .app-header,
   [data-theme="glass"] .bottom-nav { background: rgba(255, 255, 255, .82); }
+  /* 内层行在降级时也要跟着父容器一起变实，否则透明行叠在 .82 白底上会偏白 */
+  [data-theme="glass"] .heat-item,
+  [data-theme="glass"] .scan-row,
+  [data-theme="glass"] .signal-log { background: transparent; }
   [data-theme="glass"] .glass-aura i { opacity: .4; }
 }
