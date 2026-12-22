@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var APP_VERSION = '1.12.2';
+  var APP_VERSION = '1.12.3';
   /* 更新清单（火山引擎 TOS softprogram/mysoft/version.json）：{version, versionCode, date, url, notes, force}
      更新包 url 指向 TOS 上直接存放的 APK 文件内容（对象名不带 .apk 后缀，如 mysoft/stockpan-update.bin），
      原生层下载后直接保存为 .apk 并调起系统安装 */
@@ -1731,7 +1731,11 @@
       '<button class="switch' + (s.annPush !== false ? ' on' : '') + '" data-action="toggle-annpush" aria-label="重要公告推送"></button></div>' +
       '<div class="field"><label>界面皮肤</label><div class="skin-row">' +
       [['red', '经典红'], ['dark', '暗色'], ['system', '跟随系统'], ['glass', '液态玻璃']].map(function (x) {
-        return '<button class="skin-chip' + (s.theme === x[0] ? ' active' : '') + '" data-action="set-theme" data-theme="' + x[0] + '">' + x[1] + '</button>';
+        /* 载具属性必须是 data-skin 而不是 data-theme：
+           主题变量块是 [data-theme="glass"] { --text: … }，若按钮自己带 data-theme="glass"，
+           它就会把玻璃主题的变量套在自己身上——暗色页里这个按钮取 var(--text) 得到深藏青，
+           变成"深底深字"看不见。换成 data-skin 彻底断开这个串味。 */
+        return '<button class="skin-chip' + (s.theme === x[0] ? ' active' : '') + '" data-action="set-theme" data-skin="' + x[0] + '">' + x[1] + '</button>';
       }).join('') + '</div></div>' +
       '<div class="form-row"><div class="field"><label>自动刷新间隔</label><select id="setInterval">' +
       [5, 10, 30, 60].map(function (v) { return '<option value="' + v + '"' + (s.intervalSec === v ? ' selected' : '') + '>' + v + ' 秒</option>'; }).join('') +
@@ -5185,7 +5189,7 @@
       }
       else if (action === 'save-subs') { saveSignalSubs(); }
       else if (action === 'set-theme') {
-        var theme = btn.getAttribute('data-theme');
+        var theme = btn.getAttribute('data-skin');
         Store.setSettings({ theme: theme });
         applyTheme(theme); renderSettings();
         toast('皮肤已切换', theme === 'dark' ? '暗色主题'

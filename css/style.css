@@ -479,6 +479,13 @@ body.native-shell .app-header { padding-top: calc(10px + max(env(safe-area-inset
 [data-theme="dark"] .mini-btn.primary { background: var(--primary); border-color: var(--primary); color: #fff; font-weight: 600; }
 [data-theme="dark"] .mini-btn.primary:active { background: var(--primary-deep); }
 [data-theme="dark"] .selector-chip.active { background: var(--primary); color: #fff; border-color: var(--primary); }
+/* 皮肤按钮选中态：必须写在 [data-theme="dark"] .skin-chip 之后。
+   两者特异性都是 0-2-0，靠源码顺序决胜；原来 .skin-chip.active 在第 445 行、
+   [data-theme="dark"] .skin-chip 在第 476 行，后者把选中态的红框红底整个盖掉，
+   于是暗色皮肤下四个按钮长得一模一样，看不出当前选的是哪个。 */
+[data-theme="dark"] .skin-chip.active {
+  background: var(--primary); border-color: var(--primary); color: #fff; font-weight: 700;
+}
 [data-theme="dark"] .risk-banner { background: #3a2a16; border-color: #6b4a1f; color: #f6c97a; }
 [data-theme="dark"] .risk-tag { background: #b45309; color: #fff; }
 [data-theme="dark"] .notice-card { background: #16243d; border-color: #2b3a52; color: #cbd5e1; }
@@ -1425,7 +1432,13 @@ body.native-shell .dp-head { padding-top: calc(10px + max(env(safe-area-inset-to
    K 线卡与 AI 研判面板仍是死白平涂，一个页面里两种质感。 */
 [data-theme="glass"] .chart-card,
 [data-theme="glass"] .signal-panel,
-[data-theme="glass"] .strategy-card {
+[data-theme="glass"] .strategy-card,
+/* 「我的」页：头像卡与「其他」菜单组。原来这两个容器完全没进玻璃列表，
+   于是整页只有设置面板是磨砂、上面头像卡和下面"检查更新/关于"是死白平涂。
+   注意只玻璃化外层容器，.menu-item 内层保持透明（见下方单独规则），
+   否则父子两层都开 backdrop-filter 会嵌套模糊，叠出脏灰，还白吃一份性能。 */
+[data-theme="glass"] .me-hero,
+[data-theme="glass"] .menu-group {
   position: relative; overflow: hidden;
   /* 底色不能太白：反光层是靠「比底色更亮」才看得见的，
      底色一旦到 .62，高光层只比它亮 10%，肉眼就分辨不出玻璃感，只剩平涂白卡。
@@ -1454,7 +1467,8 @@ body.native-shell .dp-head { padding-top: calc(10px + max(env(safe-area-inset-to
 [data-theme="glass"] .news-card::before,
 [data-theme="glass"] .heat-item::before,
 [data-theme="glass"] .chart-card::before,
-[data-theme="glass"] .signal-panel::before {
+[data-theme="glass"] .signal-panel::before,
+[data-theme="glass"] .menu-group::before {
   content: ''; position: absolute; inset: 0; pointer-events: none; z-index: 0;
   background:
     linear-gradient(135deg, rgba(255, 255, 255, .82) 0%, rgba(255, 255, 255, .26) 26%, rgba(255, 255, 255, 0) 50%),
@@ -1471,7 +1485,8 @@ body.native-shell .dp-head { padding-top: calc(10px + max(env(safe-area-inset-to
 [data-theme="glass"] .news-card::after,
 [data-theme="glass"] .heat-item::after,
 [data-theme="glass"] .chart-card::after,
-[data-theme="glass"] .signal-panel::after {
+[data-theme="glass"] .signal-panel::after,
+[data-theme="glass"] .menu-group::after {
   content: ''; position: absolute; top: -60%; left: -70%;
   width: 46%; height: 220%; pointer-events: none; z-index: 1;
   background: linear-gradient(100deg,
@@ -1517,7 +1532,11 @@ body.native-shell .dp-head { padding-top: calc(10px + max(env(safe-area-inset-to
 [data-theme="glass"] .heat-item > *,
 [data-theme="glass"] .chart-card > *,
 [data-theme="glass"] .signal-panel > *,
-[data-theme="glass"] .strategy-card > * { position: relative; z-index: 2; }
+[data-theme="glass"] .strategy-card > *,
+/* 内容压层：.menu-group 的 ::before/::after 反光层是 absolute 定位，
+   必须把 .menu-item 抬到 z-index:2，否则反光会盖在"检查更新"文字上。 */
+[data-theme="glass"] .menu-group > *,
+[data-theme="glass"] .me-hero > * { position: relative; z-index: 2; }
 
 /* 尊重「减少动态效果」系统设置：只保留静态高光，不扫光 */
 @media (prefers-reduced-motion: reduce) {
@@ -1586,11 +1605,39 @@ body.native-shell .dp-head { padding-top: calc(10px + max(env(safe-area-inset-to
 [data-theme="glass"] .page-head h2 { color: #0d1420; }
 [data-theme="glass"] .page-head p { color: #5b6878; }
 [data-theme="glass"] .page-disclaimer { color: #77839a; }
+/* 说明文字原来沿用基础主题的 #94a0b0（10px 小字），配浅玻璃底对比只有 2.4，
+   实测手机上几乎要凑近看。玻璃底比白底"灰"一档，所以字必须比白底时更深。 */
+[data-theme="glass"] .hint { color: #6b7686; }
+[data-theme="glass"] .chart-foot { color: #6b7686; }
 [data-theme="glass"] .notice-card { background: rgba(246, 249, 255, .55); border-color: rgba(219, 231, 255, .85); color: #475569; }
 [data-theme="glass"] .compliance-strip { background: rgba(255, 244, 229, .72); border-color: rgba(242, 207, 149, .9); color: #8a4b08; }
 [data-theme="glass"] .skin-chip { background: rgba(255, 255, 255, .55); border: 1px solid rgba(255, 255, 255, .85); color: #4b5563; }
 [data-theme="glass"] .skin-chip.active { background: rgba(224, 49, 49, .12); border-color: rgba(224, 49, 49, .28); color: #c92a2a; font-weight: 700; }
 [data-theme="glass"] .empty { color: #6b7686; }
+
+/* ---------- 「我的」页：头像卡 + 其他菜单 ----------
+   .me-hero / .menu-group 已在上面的玻璃化列表里（磨砂 + 高光 + 扫光）。
+   这里只补内层：.menu-item 必须透明，否则它自带的白底会把父容器的磨砂整片糊掉，
+   看起来还是白卡；分隔线也要换成半透明白，硬灰线在玻璃上会像划痕。 */
+[data-theme="glass"] .menu-item,
+[data-theme="glass"] .menu-item:last-child {
+  background: transparent;
+  border-bottom-color: rgba(255, 255, 255, .55);
+  color: #101827;
+}
+[data-theme="glass"] .menu-item:active { background: rgba(255, 255, 255, .5); }
+[data-theme="glass"] .menu-label { color: #101827; }
+[data-theme="glass"] .menu-extra { color: #8b95a6; }
+[data-theme="glass"] .menu-arrow { color: #b6bfcc; }
+[data-theme="glass"] .menu-ico { background: rgba(224, 49, 49, .10); color: #e03131; }
+/* 头像卡：logo 原来是白底 + 灰边，放在磨砂上是一个突兀的白方块 */
+[data-theme="glass"] .me-logo {
+  background: rgba(255, 255, 255, .62); border-color: rgba(255, 255, 255, .85);
+  box-shadow: 0 2px 8px rgba(31, 45, 80, .10);
+}
+[data-theme="glass"] .me-name { color: #0d1420; }
+[data-theme="glass"] .me-sub { color: #5b6878; }
+[data-theme="glass"] .me-id { color: #8b95a6; }
 
 /* ---------- 底部导航：悬浮玻璃条 ---------- */
 /* 底栏：与头部同参数（.62 + blur 26px）。
@@ -1606,7 +1653,7 @@ body.native-shell .dp-head { padding-top: calc(10px + max(env(safe-area-inset-to
   border-top: 1px solid rgba(255, 255, 255, .85);
   box-shadow: 0 -6px 24px rgba(31, 45, 80, .07), inset 0 1px 0 rgba(255, 255, 255, .92);
 }
-[data-theme="glass"] .nav-item { color: #8792a3; }
+[data-theme="glass"] .nav-item { color: #6b7686; }
 [data-theme="glass"] .nav-item.active { color: #d61f1f; }
 [data-theme="glass"] .nav-badge { border-color: rgba(255, 255, 255, .8); }
 
