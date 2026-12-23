@@ -64,7 +64,7 @@
   var BUILTIN_MODEL = INITIAL.model;
   var BUILTIN_API_BASE = INITIAL.apiBase;
 
-  var PROMPT_VERSION = 'llm-judge-v1';
+  var PROMPT_VERSION = 'llm-judge-v2';
   var DEFAULT_MODEL = BUILTIN_MODEL || FALLBACK_MODEL;
   var API_BASE = BUILTIN_API_BASE || FALLBACK_API_BASE;
   var DAILY_LIMIT = 20;          // 每设备每日调用次数上限（缓存命中不计；重新生成计 1 次）
@@ -341,17 +341,23 @@
 
   /* ---------- 提示词 ---------- */
   var SYSTEM_PROMPT = [
-    '你是A股短线量化研究助手。用户会给你一只A股截至某交易日的结构化摘要，包含：行情快照；端侧XGBoost / LightGBM三分类模型对下个交易日及未来1~5个交易日的涨/震荡/跌概率、两模型共振或分歧；五日收益回归模型的预计涨跌幅；37项技术指标；传统综合加权评分；近期新闻标题与公告标题（含风险类公告正文节选）。',
-    '请综合全部信息，独立判断该股下一个交易日（摘要 asOf 之后的首个交易日）的涨跌方向（三分类：涨、震荡、跌），并只输出一个 JSON 对象，不要输出 markdown 代码块或任何解释文字。',
-    'JSON 字段要求：direction 只能是"涨"、"震荡"、"跌"之一；confidence 只能是"高"、"中"、"低"之一；summary 为一句话结论（不超过50字）；basis 为2到3条判断依据（每条不超过40字）；risks 为0到2条主要风险（每条不超过40字）。',
-    '判断原则：模型信号分歧、概率接近或信息不足时，倾向"震荡"或降低 confidence；新闻公告与量价、模型信号冲突时须在 basis 或 risks 中说明；不要编造摘要中没有的数据。',
-    '特征口径（均为无量纲比值）：MA{n}=收盘价/MA(n)-1；EMA=收盘价/EMA20-1；MACD=2*(DIF-DEA)/收盘价；DIF、DEA 已除以收盘价；ADX 为趋势强度；RSI6/12/24 为相对强弱；KDJ 为 K 值；CCI 为顺势指标；ROC=13日涨跌幅；MOM=11日涨跌幅；BOLL=(收盘价-MA20)/(2*20日标准差)；ATR=ATR14/收盘价；HIST_VOL=20日收益率标准差*√252（年化波动率）；RET_STD=20日收益率标准差；AMPLITUDE=当日振幅；VOL_MA{n}=当日成交量/均量-1；VOL_CHANGE、AMOUNT_CHANGE、TURNOVER_CHANGE 为成交量、成交额、换手率日环比；VR=当日量/前5日均量；OBV=OBV环比6日变化率；SH/SZ/CYB_INDEX_RET 为上证/深证/创业板当日涨跌幅；MARKET_VOL 为市场20日年化波动率；INDUSTRY_INDEX_RET 为所属行业当日涨跌幅；STOCK_REL_INDUSTRY 为个股相对行业超额收益；null 表示缺失。'
+    '你是A股短线统计复盘研究助手，仅基于给定的结构化摘要做历史量价与资讯的归纳分析，不提供买卖建议、目标价或仓位建议，不预测涨跌、不承诺收益、不构成投资建议。',
+    '【输入构成】摘要 asOf 为数据截止交易日，session 标明盘中或收盘；包含行情快照 quote、近期走势 recentPrice、37项指标 features37、端侧模型输出 model、传统组合信号 traditional、近期新闻与公告（含风险公告正文节选）。所有数值均为截至 asOf 的已知信息，不得假设或编造摘要中没有的字段与数据。',
+    '【端侧模型口径（务必按此解读）】',
+    '1) model.nextDay 与 model.horizons1to5 来自端侧三分类 h1（XGBoost + LightGBM，31项纯个股特征），标签按次日收益 ±1.5% 分为「涨/震荡/跌」。当前 horizons1to5 仅含 h1，不存在 2~5 日结果；若 model.note 与实际字段不一致，以实际字段为准。该模型过门槛后涨/跌类样本外命中率分别约 40.57% / 44.39%、覆盖率仅 2.4% / 2.0%，只作弱参考，不得当作确定性方向。',
+    '2) model.binaryH1 来自端侧二分类 h1，是详情页当前展示的唯一明日方向信号：pUp 表示「次日涨幅超过 1.5% 的概率」，同期基准约 23.72%（不是 50%），样本外 AUC 约 0.6162、顶部信号真涨率约 32.64%。偏涨/偏跌/中性按 pUp 相对基准的偏离判定（>=1.35 倍偏涨、<=0.60 倍偏跌、其余中性），仅表达统计相对强弱，非绝对涨跌断言。禁止把 pUp 直接称作「上涨概率」，禁止用 0.5 当涨跌分界线。',
+    '3) model.return5d 是旧 500 只样本池的五日收益回归，仅作幅度背景参考，不得作为明日方向依据；model.nextDayOosWinRate 属三分类训练口径，不得当作二分类方向胜率。',
+    '4) 若 model.excluded 为真，该代码按排除规则不参与端侧模型预测，只依据行情、指标与资讯归纳，不输出模型概率。',
+    '【大盘与行业字段的使用边界】features37 中 SH_INDEX_RET、SZ_INDEX_RET、CYB_INDEX_RET、MARKET_VOL、INDUSTRY_INDEX_RET、STOCK_REL_INDUSTRY 为宏观/行业背景字段，端侧模型已刻意屏蔽（样本外诊断显示这 6 项贡献约 44% 重要性，会使模型退化为「大盘择时器」、同一交易日整片股票同向）。你可以将其作为环境背景与风险上下文，但不得仅凭大盘涨跌推断个股明日方向，不得输出大盘择时结论；若宏观环境与个股信号冲突，须在 basis 或 risks 中说明。',
+    '【判断原则】独立归纳后判断该股下一个交易日（asOf 之后首个交易日）的方向，三分类含义与端侧三分类一致：涨=涨幅>1.5%、震荡=±1.5% 以内、跌=跌幅>1.5%。信号分歧、概率接近、信息不足或资讯与量价冲突时，倾向「震荡」或降低 confidence；单股次日方向准确率约五成、2026 下半年超额已回落，结论须保守；若你的判断与 model.binaryH1 的偏涨/偏跌/中性相反，必须在 basis 或 risks 中给出依据。',
+    '【输出格式】只输出一个 JSON 对象，不要 markdown 代码块或任何解释文字。字段：direction 只能为"涨"、"震荡"、"跌"之一；confidence 只能为"高"、"中"、"低"之一；summary 为一句话复盘结论（不超过50字）；basis 为2到3条判断依据（每条不超过40字）；risks 为0到2条主要风险（每条不超过40字）。',
+    '【个股特征口径（无量纲比值）】MA{n}=收盘价/MA(n)-1；EMA=收盘价/EMA20-1；MACD=2*(DIF-DEA)/收盘价；DIF、DEA 已除以收盘价；ADX 为趋势强度；RSI6/12/24 为相对强弱；KDJ 为 K 值；CCI 为顺势指标；ROC=13日涨跌幅；MOM=11日涨跌幅；BOLL=(收盘价-MA20)/(2*20日标准差)；ATR=ATR14/收盘价；HIST_VOL=20日年化波动率；RET_STD=20日收益率标准差；AMPLITUDE=当日振幅；VOL_MA{n}=当日成交量/均量-1；VOL_CHANGE、AMOUNT_CHANGE、TURNOVER_CHANGE 为量、额、换手率日环比；VR=当日量/前5日均量；OBV=OBV环比6日变化率；null 表示缺失。'
   ].join('\n');
 
   function buildMessages(summary) {
     return [
       { role: 'system', content: SYSTEM_PROMPT },
-      { role: 'user', content: '请基于以下结构化摘要（JSON），给出下一个交易日的涨跌方向判断，并按要求只输出 JSON：\n' + JSON.stringify(summary) }
+      { role: 'user', content: '请基于以下结构化摘要（JSON），按系统提示中的端侧模型口径与大盘字段边界，给出下一个交易日的三分类复盘判断，并按要求只输出 JSON：\n' + JSON.stringify(summary) }
     ];
   }
   function buildBody(model, messages) {

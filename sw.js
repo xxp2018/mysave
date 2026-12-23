@@ -20,11 +20,11 @@
    v52：选股卡片重排——序号紧贴名称、现价加标签并放大、三项判定改色块；
         状态文案改为自解释（三项全满足 / 低位成立·待入场 / 接近低位），结果头补判定口径说明。
    模型约 25MB，逐个缓存并容忍单项失败，不阻塞外壳安装。 */
-var CACHE = 'sdtool-shell-v62';
+var CACHE = 'sdtool-shell-v67';
 var SHELL = [
   './', './index.html', './css/style.css',
   './js/chart.umd.min.js', './js/api.js', './js/store.js', './js/stats.js',
-  './js/infer.js', './js/features.js', './js/ai-engine.js', './js/low-zone.js', './js/stockpick.js', './js/llm-judge.js', './js/app.js',
+  './js/infer.js', './js/features.js', './js/ai-engine.js', './js/low-zone.js', './js/stockpick.js', './js/review.js', './js/llm-judge.js', './js/app.js',
   './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png'
 ];
 var AI_ASSETS = [

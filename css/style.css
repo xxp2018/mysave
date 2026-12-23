@@ -98,7 +98,7 @@ body.native-shell .app-header { padding-top: calc(10px + max(env(safe-area-inset
 .page-head h2 { font-size: 19px; margin: 0; font-weight: 700; }
 .page-head p { margin: 2px 0 0; font-size: 11px; color: var(--muted); }
 .page-disclaimer { text-align: center; color: #9aa1ad; font-size: 11px; margin: 18px 0 4px; }
-.sub-title { font-size: 13px; font-weight: 700; margin: 18px 2px 8px; color: #334155; }
+.sub-title { font-size: 13px; font-weight: 700; margin: 18px 2px 8px; color: var(--text); }
 
 .primary-btn {
   border: 0; border-radius: 10px; padding: 9px 14px;
@@ -642,6 +642,11 @@ body.native-shell .app-header { padding-top: calc(10px + max(env(safe-area-inset
 .wt-score { font-style: normal; font-size: 10px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .wt-score.up { color: var(--up); } .wt-score.down { color: var(--down); } .wt-score.flat { color: var(--muted); }
 .wt-div { font-style: normal; font-size: 9px; color: #b45309; background: var(--warn-bg); border-radius: 5px; padding: 1px 5px; }
+/* 首页信号标签：AI 辅助来源标注 */
+.wt-fuse, .wt-ai { font-style: normal; font-size: 9px; border-radius: 5px; padding: 1px 5px; font-variant-numeric: tabular-nums; }
+.wt-fuse { font-weight: 700; color: #1d4ed8; background: rgba(29, 78, 216, .10); }
+.wt-fuse.conflict { color: #b45309; background: var(--warn-bg); }
+.wt-ai { color: var(--muted); background: var(--line); }
 
 /* ---- 暗色皮肤适配 ---- */
 /* .chart-card 基础样式把背景写死成 #fff，且长期没进暗色覆盖列表，
@@ -1904,3 +1909,28 @@ body.native-shell .dp-head { padding-top: calc(10px + max(env(safe-area-inset-to
   [data-theme="glass"] .signal-log { background: transparent; }
   [data-theme="glass"] .glass-aura i { opacity: .4; }
 }
+
+/* ---------- 复盘页（v1.12.12）---------- */
+/* 涨跌色复用全局 .up / .down / .flat（各皮肤已适配），这里只补布局。
+   每只股票占两行：首行股票名 + 次日涨跌幅，次行两套预测的结果，避免小屏一行内过挤。 */
+.review-row { padding: 9px 2px; border-bottom: 1px solid var(--line); font-size: 13px; }
+.review-row:last-child { border-bottom: 0; }
+.review-row-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.review-row-top .review-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.review-row-top .review-name small { color: var(--muted); font-size: 11px; font-weight: 400; margin-left: 4px; }
+.review-row-top .review-pct { flex: none; min-width: 58px; text-align: right; font-variant-numeric: tabular-nums; font-weight: 700; }
+.review-row-preds { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 5px; font-size: 12px; color: var(--muted); }
+.review-row-preds .review-pred { font-weight: 700; margin-left: 2px; }
+.review-tag { display: inline-block; flex: none; font-size: 10px; padding: 1px 7px; margin-left: 5px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); vertical-align: middle; }
+.review-tag.hit { color: var(--up); border-color: currentColor; font-weight: 700; }
+.review-tag.miss { color: var(--down); border-color: currentColor; font-weight: 700; }
+.review-day { cursor: default; }
+.review-day-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px; }
+.review-day-head b { font-variant-numeric: tabular-nums; }
+.review-day-body { margin-top: 4px; padding-top: 2px; border-top: 1px dashed var(--line); }
+.review-ref { font-size: 11px; color: var(--muted); margin: -4px 2px 10px; }
+/* 复盘页工具栏：生成复盘按钮 + 口径说明 */
+.review-toolbar { display: flex; flex-direction: column; gap: 6px; margin-bottom: 12px; }
+.review-gen-btn { width: 100%; }
+.review-gen-btn:disabled { opacity: .55; cursor: not-allowed; }
+.review-toolbar-note { font-size: 11px; color: var(--muted); line-height: 1.5; }

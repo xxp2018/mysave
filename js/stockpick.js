@@ -32,6 +32,7 @@ window.StockPick = (function () {
     maxScan: 300,           // 精筛上限（按成交额倒序取），控制耗时与接口压力
     maxPages: 12,           // 新浪备源翻页数（每页 100）
     showWatch: false,       // 是否把「观察」态一并列出
+    skipAmount: false,      // 集合竞价降级口径：当日尚无成交额时跳过成交额门槛与排序
     states: ['candidate', 'confirm']   // 默认输出的状态
   };
 
@@ -87,11 +88,17 @@ window.StockPick = (function () {
       /* 价格区间：priceMax <= 0 视为不设上限 */
       if (price < c.priceMin) { dropped.price++; continue; }
       if (c.priceMax > 0 && price > c.priceMax) { dropped.price++; continue; }
-      if (num(r.amount) < c.minAmount) { dropped.amount++; continue; }
+      /* 集合竞价降级口径：当日成交额为 0 时跳过流动性门槛，否则全市场会被一刀切光 */
+      if (!c.skipAmount && num(r.amount) < c.minAmount) { dropped.amount++; continue; }
       picked.push(r);
     }
-    /* 按成交额倒序：优先覆盖流动性好的标的，同时保证「取前 maxScan 只」是有意义的截断 */
-    picked.sort(function (a, b) { return num(b.amount) - num(a.amount); });
+    /* 正常时段按成交额倒序：优先覆盖流动性好的标的，保证「取前 maxScan 只」有意义；
+       竞价时段成交额全为 0，排序无意义，改为按代码升序保证稳定截断。 */
+    if (c.skipAmount) {
+      picked.sort(function (a, b) { return String(a.code || '').localeCompare(String(b.code || '')); });
+    } else {
+      picked.sort(function (a, b) { return num(b.amount) - num(a.amount); });
+    }
     var total = picked.length;
     var capped = picked.slice(0, c.maxScan);
     return {

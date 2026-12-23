@@ -169,23 +169,52 @@
         <p class="page-disclaimer">选股结果仅用于学习复盘 · 非投资建议 · 入市有风险</p>
       </section>
 
+      <section class="page" id="page-review">
+        <div class="page-head">
+          <div>
+            <h2>复盘</h2>
+            <p>自选股每日预测 · 对照下一交易日实际涨跌</p>
+          </div>
+        </div>
+        <div class="notice-card">
+          <span class="notice-dot"></span>
+          <span>复盘对象为收盘后保存的自选股预测。涨：次日涨幅超过 1.5% 算命中；跌：次日下跌即命中。仅为历史统计，不构成投资建议。</span>
+        </div>
+        <div id="reviewToolbar"></div>
+        <div id="reviewSummary"></div>
+        <div id="reviewList"></div>
+        <p class="page-disclaimer">复盘数据仅用于学习统计 · 非投资建议 · 入市有风险</p>
+      </section>
+
       <section class="page" id="page-me">
         <div class="me-hero">
           <div class="me-logo"><img src="icons/icon-192.png" alt="股票盯盘"></div>
           <div class="me-info">
             <div class="me-name">股票盯盘</div>
             <div class="me-sub">个人金融数据学习 · 复盘统计工具</div>
-            <div class="me-id" id="meVersion">当前版本 v1.12.9</div>
+            <div class="me-id" id="meVersion">当前版本 v1.12.14</div>
           </div>
         </div>
         <div class="sub-title">设置</div>
         <div id="settingsPanel" class="panel"></div>
         <div class="sub-title">其他</div>
         <div class="menu-group">
+          <button class="menu-item" data-page="alerts">
+            <span class="menu-ico"><svg viewBox="0 0 24 24" fill="none"><path d="M18 9a6 6 0 1 0-12 0c0 5-2 6-2 6h16s-2-1-2-6Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M10 19a2 2 0 0 0 4 0" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></span>
+            <span class="menu-label">提醒设置</span>
+            <span class="menu-extra"></span>
+            <span class="menu-arrow">›</span>
+          </button>
+          <button class="menu-item" data-page="strategy">
+            <span class="menu-ico"><svg viewBox="0 0 24 24" fill="none"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h8M16 18h4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="16" cy="6" r="2" stroke="currentColor" stroke-width="1.8"/><circle cx="10" cy="12" r="2" stroke="currentColor" stroke-width="1.8"/><circle cx="14" cy="18" r="2" stroke="currentColor" stroke-width="1.8"/></svg></span>
+            <span class="menu-label">策略设置</span>
+            <span class="menu-extra"></span>
+            <span class="menu-arrow">›</span>
+          </button>
           <button class="menu-item" data-action="check-update">
             <span class="menu-ico"><svg viewBox="0 0 24 24" fill="none"><path d="M20 12a8 8 0 1 1-2.3-5.66M20 4v5h-5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
             <span class="menu-label">检查更新</span>
-            <span class="menu-extra" id="meVersionRow">v1.12.9</span>
+            <span class="menu-extra" id="meVersionRow">v1.12.14</span>
             <span class="menu-arrow">›</span>
           </button>
           <button class="menu-item" data-action="show-about">
@@ -204,13 +233,9 @@
         <svg viewBox="0 0 24 24" fill="none"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z" stroke="currentColor" stroke-width="1.8"/><circle cx="12" cy="12" r="2.6" stroke="currentColor" stroke-width="1.8"/></svg>
         <span>盯盘</span>
       </button>
-      <button class="nav-item" data-page="alerts">
-        <svg viewBox="0 0 24 24" fill="none"><path d="M18 9a6 6 0 1 0-12 0c0 5-2 6-2 6h16s-2-1-2-6Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M10 19a2 2 0 0 0 4 0" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
-        <span>提醒</span>
-      </button>
-      <button class="nav-item" data-page="strategy">
-        <svg viewBox="0 0 24 24" fill="none"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h8M16 18h4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="16" cy="6" r="2" stroke="currentColor" stroke-width="1.8"/><circle cx="10" cy="12" r="2" stroke="currentColor" stroke-width="1.8"/><circle cx="14" cy="18" r="2" stroke="currentColor" stroke-width="1.8"/></svg>
-        <span>策略</span>
+      <button class="nav-item" data-page="pick">
+        <svg viewBox="0 0 24 24" fill="none"><path d="M4 5.5h16l-6.2 7.3v5.6l-3.6 1.8v-7.4L4 5.5Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M9.5 9.2h5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+        <span>选股</span>
       </button>
       <button class="nav-item" data-page="news">
         <svg viewBox="0 0 24 24" fill="none"><path d="M5 4.5h11.5a2 2 0 0 1 2 2V19a1.5 1.5 0 0 1-1.5 1.5H6.5A2.5 2.5 0 0 1 4 18V5.5a1 1 0 0 1 1-1Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M18.5 8.5H20a1 1 0 0 1 1 1V19a1.5 1.5 0 0 1-1.5 1.5" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M7.5 9h6M7.5 12.5h6M7.5 16h4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
@@ -221,9 +246,9 @@
         <svg viewBox="0 0 24 24" fill="none"><path d="M12.5 3c.6 2.4-.5 3.6-1.4 4.8-.9 1.2-1.6 2.4-1.6 4.1 0 1 .6 1.8 1.5 1.8 1.2 0 1.8-1 1.8-2.2 1.6 1.3 2.7 3.1 2.7 5.1a6 6 0 1 1-10.6-3.8c.7-1.2 1.8-2.2 2.6-3.2.3 1.3 1 2.1 1.7 2.6.3-2.4.2-5.2 1.5-8.2Z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>
         <span>热度</span>
       </button>
-      <button class="nav-item" data-page="pick">
-        <svg viewBox="0 0 24 24" fill="none"><path d="M4 5.5h16l-6.2 7.3v5.6l-3.6 1.8v-7.4L4 5.5Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M9.5 9.2h5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
-        <span>选股</span>
+      <button class="nav-item" data-page="review">
+        <svg viewBox="0 0 24 24" fill="none"><path d="M4 20h16" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M6 20V9.5M12 20V4.5M18 20v-8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+        <span>复盘</span>
       </button>
       <button class="nav-item" data-page="me">
         <svg viewBox="0 0 24 24" fill="none"><circle cx="12" cy="8" r="3.6" stroke="currentColor" stroke-width="1.8"/><path d="M4.5 20c.8-3.5 3.9-5.4 7.5-5.4s6.7 1.9 7.5 5.4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
@@ -280,6 +305,7 @@
   <script src="js/ai-engine.js"></script>
   <script src="js/low-zone.js"></script>
   <script src="js/stockpick.js"></script>
+  <script src="js/review.js"></script>
   <script src="js/llm-builtin.js"></script>
   <script src="js/llm-judge.js"></script>
   <script src="js/app.js"></script>

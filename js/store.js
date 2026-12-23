@@ -10,7 +10,7 @@ window.Store = (function () {
     { secid: '0.000001', code: '000001', name: '平安银行', pinned: false, addedAt: Date.now() },
     { secid: '0.300750', code: '300750', name: '宁德时代', pinned: false, addedAt: Date.now() }
   ];
-  var DEFAULT_SETTINGS = { intervalSec: 10, ampThreshold: 3, quickThreshold: 1.2, notify: true, ack: false, theme: 'red', annPush: true };
+  var DEFAULT_SETTINGS = { intervalSec: 10, ampThreshold: 3, quickThreshold: 1.2, notify: true, ack: false, theme: 'red', annPush: true, reviewNotify: true };
 
   function read(key, fallback) {
     try {
@@ -270,6 +270,33 @@ window.Store = (function () {
     write('reports', all);
   }
 
+  /* ---------- 复盘：每日预测快照（v1.12.12） ----------
+     结构 { 交易日: { done: 是否已保存当日快照, savedAt, items: { secid: 预测记录 } } }
+     预测记录只保留复盘需要的字段；实际涨跌到复盘时再按日K回查，不在这里冗余。 */
+  function getReviews() {
+    var all = read('reviews', {});
+    return (all && typeof all === 'object') ? all : {};
+  }
+  function saveReviews(all) {
+    var keys = Object.keys(all).sort();
+    while (keys.length > KEEP_DAYS) { delete all[keys.shift()]; }
+    return write('reviews', all);
+  }
+  function getReviewDay(date) {
+    var day = getReviews()[date];
+    return (day && typeof day === 'object') ? day : null;
+  }
+  /* 写入/覆盖某交易日的某只股票预测记录 */
+  function setReviewItem(date, secid, item) {
+    var all = getReviews();
+    var day = all[date] || { items: {}, savedAt: 0 };
+    if (!day.items || typeof day.items !== 'object') day.items = {};
+    day.items[secid] = Object.assign({}, day.items[secid] || {}, item, { secid: secid });
+    all[date] = day;
+    saveReviews(all);
+    return day;
+  }
+
   function exportAll() {
     return {
       exportAt: new Date().toISOString(),
@@ -300,6 +327,7 @@ window.Store = (function () {
     toggleNewsFav: toggleNewsFav, isNewsFav: isNewsFav, getNewsFavs: getNewsFavs,
     getBtSchemes: getBtSchemes, addBtScheme: addBtScheme, removeBtScheme: removeBtScheme, clearBtSchemes: clearBtSchemes,
     getReports: getReports, saveReport: saveReport,
+    getReviews: getReviews, saveReviews: saveReviews, getReviewDay: getReviewDay, setReviewItem: setReviewItem,
     exportAll: exportAll, clearHistory: clearHistory
   };
 })();
