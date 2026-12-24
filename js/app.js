@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var APP_VERSION = '1.12.29';
+  var APP_VERSION = '1.12.30';
   /* 更新清单（火山引擎 TOS softprogram/mysoft/version.json）：
      {version, versionCode, date, url, notes, force, sha256, integrity:{alg:'RS256',payload,signature}}
      integrity 为发布端对清单正文的 RS256 签名（私钥仅存发布机，不入库不入包）。
@@ -898,14 +898,15 @@
       (r.divergence ? '<em class="wt-div">' + esc(r.divergence) + '</em>' : '') + '</div>';
   }
   /* v1.12.23：首页自选股排序。
-     一个类型一个按钮：默认 / 涨幅 / 价格 / 换手率；首次点该类型按降序，再点同一类型切换升序，
+     一个类型一个按钮：默认 / 涨幅 / 价格 / 换手率 / 成交量；首次点该类型按降序，再点同一类型切换升序，
      按钮文字与箭头同步显示当前方向。排序键持久化在 Store.settings.watchSort，兼容旧版 desc/asc 键。
      置顶股始终优先，组内按所选字段升序/降序；无行情的股票排在组内最后，避免把 -- 当成 0 排到榜首。 */
   var WATCH_SORTS = [
     { key: 'default', label: '默认' },
     { key: 'pct', label: '涨幅' },
     { key: 'price', label: '价格' },
-    { key: 'turnover', label: '换手率' }
+    { key: 'turnover', label: '换手率' },
+    { key: 'volume', label: '成交量' }
   ];
   function watchQuoteOf(s, day) {
     var q = S.quotes[s.secid];
@@ -918,7 +919,7 @@
   function sortWatchRows(watch, day, sortKey) {
     var list = Store.sortWatch(watch);
     if (!sortKey || sortKey === 'default') return list;
-    var field = sortKey.indexOf('pct_') === 0 ? 'pct' : (sortKey.indexOf('price_') === 0 ? 'price' : 'turnover');
+    var field = sortKey.indexOf('pct_') === 0 ? 'pct' : (sortKey.indexOf('price_') === 0 ? 'price' : (sortKey.indexOf('volume_') === 0 ? 'volume' : 'turnover'));
     var desc = sortKey.slice(-4) === 'desc';
     var vals = {};
     list.forEach(function (s) {

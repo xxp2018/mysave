@@ -28,8 +28,9 @@
    v76（v1.12.23）：首页自选股新增排序（默认/涨幅↓↑/价格↓↑/换手率↓↑，置顶优先、排序持久化）；
         移除「添加股票」下方的提醒文字。
    v77（v1.12.24）：首页排序栏简化为一个类型一个按钮（默认/涨幅/价格/换手率），再次点击同一类型切换升降序。
-   v82（v1.12.29）：更新链路可信校验——清单 RS256 验签（js/update-trust.js）+ APK SHA-256 指纹核对，验签/指纹不符拒绝安装。 */
-var CACHE = 'sdtool-shell-v82';
+   v82（v1.12.29）：更新链路可信校验——清单 RS256 验签（js/update-trust.js）+ APK SHA-256 指纹核对，验签/指纹不符拒绝安装。
+   v83（v1.12.30）：首页自选股排序新增「成交量」（降序/升序切换，置顶优先、排序持久化）。 */
+var CACHE = 'sdtool-shell-v83';
 var SHELL = [
   './', './index.html', './css/style.css',
   './js/chart.umd.min.js', './js/api.js', './js/trade-cal.js', './js/store.js', './js/stats.js',
