@@ -354,9 +354,9 @@
         txt = '下面三块都用同一个 XGBoost 模型。滚动回测里「大小」命中 <b>' +
           (main.acc * 100).toFixed(1) + '%</b>，全猜多数侧基线 <b>' + (base * 100).toFixed(1) + '%</b>（' +
           (diff >= 0 ? '+' : '') + diff.toFixed(1) + 'pp）——' +
-          (diff >= 0 ? '略高于直接猜' : '低于直接猜') + '，概率只表示模型倾向。';
+          (diff >= 0 ? '略高于直接猜' : '低于直接猜') + '，概率只表示模型倾向，不代表中奖把握。仅供回顾统计参考，不构成任何投注建议。';
       } else {
-        txt = '下面三块都用同一个 XGBoost 模型，概率只表示模型倾向，不代表中奖把握。';
+        txt = '下面三块都用同一个 XGBoost 模型，概率只表示模型倾向，不代表中奖把握。仅供回顾统计参考，不构成任何投注建议。';
       }
     } else {
       var c = laneData && laneData.combo;
@@ -366,9 +366,9 @@
         txt = '下面三块都由同一组六算法加权得出。这套算法在 <b>' + c.n + ' 期</b>样本外回放里命中 <b>' +
           (c.rate * 100).toFixed(1) + '%</b>，随机基线 <b>50.0%</b>（' + (d >= 0 ? '+' : '') + d.toFixed(1) + 'pp）——' +
           (sig ? '已达到统计显著。' : '差值在随机波动范围内，<b>不算跑赢瞎猜</b>。') +
-          '概率只表示算法倾向，不代表中奖把握。';
+          '概率只表示算法倾向，不代表中奖把握。仅供回顾统计参考，不构成任何投注建议。';
       } else {
-        txt = '下面三块都由同一组六算法加权得出。样本还在累积，命中水平暂无法核对；概率只表示算法倾向。';
+        txt = '下面三块都由同一组六算法加权得出。样本还在累积，命中水平暂无法核对；概率只表示算法倾向，不构成任何投注建议。';
       }
     }
     box.innerHTML = txt;
@@ -735,8 +735,8 @@
     }).join('') || '<tr><td colspan="7" style="text-align:center;color:var(--text-2);padding:20px">暂无记录</td></tr>';
 
     var st = Stats.computeStats(state.records);
-    var abn = state.records.filter(function (r) { return r.abnormal; }).length;
-    $('historySummary').innerHTML = '共 <b>' + state.records.length + '</b> 期 · 红大 <b>' + st.counts.redBig +
+    var abn = st.skipped;
+    $('historySummary').innerHTML = '共 <b>' + st.rawTotal + '</b> 期 · 有效 <b>' + st.total + '</b> 期 · 红大 <b>' + st.counts.redBig +
       '</b> · 蓝大 <b>' + st.counts.blueBig + '</b> · 和局 <b>' + st.counts.tie +
       '</b> · 终极6 <b>' + st.counts.ultimate6 + '</b> · 异常 <b>' + abn + '</b>';
     $('btnLoadMore').style.display = recs.length > historyLimit ? '' : 'none';
@@ -1102,12 +1102,32 @@
   /* ---------------- 采集引擎诊断 ---------------- */
   function renderCapture(d) {
     if (!d) d = currentDiag();
+    if (!d) return;
     var badge = $('engineBadge');
     badge.className = 'engine-badge' + (d.running ? ' running' : (d.hasRegion ? ' ready' : ''));
     badge.textContent = d.running ? '采集中' : (d.hasRegion ? '已就绪' : '未就绪');
 
     $('capBaseline').textContent = d.baselineReady ? d.baselineHash : '未建立';
     $('capInterval').textContent = ((d.intervalMs || 10000) / 1000) + ' 秒/帧';
+    if ($('capIssue')) {
+      var issueOn = d.issueEnabled || d.lastIssue || d.issueSaves || d.issueDuplicates || d.fallbackSaves;
+      $('capIssue').textContent = !issueOn
+        ? '未启用（仅画面变化）'
+        : (d.lastIssue || '等待读出')
+          + (d.issueDuplicates ? ' · 跳过重复 ' + d.issueDuplicates : '')
+          + (d.fallbackSaves ? ' · 期号回退 ' + d.fallbackSaves : '');
+    }
+    if ($('capIssueCounters')) {
+      var box = $('capIssueCounters');
+      var show = !!(d.issueEnabled || d.lastIssue || d.issueSaves || d.issueDuplicates || d.fallbackSaves || d.missedIssues);
+      box.hidden = !show;
+      if (show) {
+        $('cntIssueSaves').textContent = d.issueSaves || 0;
+        $('cntIssueDup').textContent = d.issueDuplicates || 0;
+        $('cntIssueFallback').textContent = d.fallbackSaves || 0;
+        $('cntIssueMissed').textContent = d.missedIssues || 0;
+      }
+    }
 
     $('cntFrames').textContent = d.frames;
     $('cntSkipped').textContent = d.skipped;
@@ -1141,40 +1161,57 @@
   var nativeDiag = {
     running: false, hasRegion: false, region: null, regions: null, baselineReady: false,
     baselineHash: '未建立', regionImage: null,
-    frames: 0, skipped: 0, recognized: 0, failed: 0, timeline: []
+    frames: 0, skipped: 0, recognized: 0, failed: 0, timeline: [],
+    // 期号优先判定相关统计（界面展示 + 核对）
+    issueEnabled: false, lastIssue: null, lastIssueFrame: null,
+    issueSaves: 0, issueDuplicates: 0, issueReview: 0, fallbackSaves: 0, missedIssues: 0
   };
   var isNativeMode = !!(Native && Native.isNative);
   /** 悬浮倒计时权限的缓存（未知时按已开启处理，避免误报） */
   var overlayGranted = true;
 
-  /* ---- 选区记忆：把蓝/红两个归一化矩形存进 settings.regions，重启后仍沿用 ---- */
+  /* ---- 选区记忆：把蓝/红（以及可选的期号）归一化矩形存进 settings.regions，重启后仍沿用 ---- */
   function savedRegions() {
     var r = Store.state.settings.regions;
     if (!r || !r.blue || !r.red) return null;
     function ok(v) {
       return v && isFinite(v.x) && isFinite(v.y) && isFinite(v.w) && isFinite(v.h) && v.w > 0 && v.h > 0;
     }
-    return ok(r.blue) && ok(r.red) ? { blue: r.blue, red: r.red } : null;
+    if (!ok(r.blue) || !ok(r.red)) return null;
+    var out = { blue: r.blue, red: r.red };
+    if (r.issue && ok(r.issue)) out.issue = r.issue;
+    return out;
   }
   function rememberRegions(pair) {
-    Store.state.settings.regions = pair
-      ? { blue: { x: pair.blue.x, y: pair.blue.y, w: pair.blue.w, h: pair.blue.h },
-          red:  { x: pair.red.x,  y: pair.red.y,  w: pair.red.w,  h: pair.red.h } }
-      : null;
+    if (!pair) { Store.state.settings.regions = null; }
+    else {
+      var rec = {
+        blue: { x: pair.blue.x, y: pair.blue.y, w: pair.blue.w, h: pair.blue.h },
+        red:  { x: pair.red.x,  y: pair.red.y,  w: pair.red.w,  h: pair.red.h }
+      };
+      if (pair.issue && pair.issue.w > 0 && pair.issue.h > 0) {
+        rec.issue = { x: pair.issue.x, y: pair.issue.y, w: pair.issue.w, h: pair.issue.h };
+      }
+      Store.state.settings.regions = rec;
+    }
     Store.save();
     renderRegionSetting();
   }
   function regionPairText(pair) {
     function fmt(r) { return 'x' + r.x.toFixed(2) + ' y' + r.y.toFixed(2) + ' ' + r.w.toFixed(2) + '×' + r.h.toFixed(2); }
-    return pair ? ('蓝 ' + fmt(pair.blue) + ' · 红 ' + fmt(pair.red)) : '';
+    if (!pair) return '';
+    var s = '蓝 ' + fmt(pair.blue) + ' · 红 ' + fmt(pair.red);
+    if (pair.issue) s += ' · 期号 ' + fmt(pair.issue);
+    return s;
   }
-  /** 把一对选区装进诊断镜像，让「开始」和状态栏立刻可用 */
+  /** 把选区装进诊断镜像，让「开始」和状态栏立刻可用 */
   function applyRegions(pair) {
     if (!pair) return;
     Capture.setRegion(pair.blue);       // 复用现有 region 存储，保证 Engine/UI 一致
     nativeDiag.hasRegion = true;
     nativeDiag.region = pair.blue;
     nativeDiag.regions = pair;
+    nativeDiag.issueEnabled = !!(pair.issue && pair.issue.w > 0 && pair.issue.h > 0);
     nativeDiag.baselineReady = false;
     nativeDiag.baselineHash = '未建立';
     nativeDiag.regionImage = null;
@@ -1223,8 +1260,8 @@
     if (nativeDiag.timeline.length > 2) nativeDiag.timeline.length = 2;
   }
 
-  /* 抓帧实拍：蓝、红两个选区每帧各一张，左右并排显示 */
-  function renderFramePreview(blueUrl, redUrl, blueCaption, redCaption) {
+  /* 抓帧实拍：蓝、红两个选区每帧各一张，左右并排显示；启用期号选区时下方多一张期号实拍 */
+  function renderFramePreview(blueUrl, redUrl, blueCaption, redCaption, issueUrl, issueCaption) {
     var pairs = [
       ['frameBlueImg', 'frameBlueEmpty', 'frameBlueNote', blueUrl, blueCaption],
       ['frameRedImg', 'frameRedEmpty', 'frameRedNote', redUrl, redCaption]
@@ -1235,40 +1272,89 @@
       if (empty) empty.hidden = !!(img && p[3]);
       if (note) note.textContent = p[4] || '';
     });
+    var issueCell = $('frameIssueCell');
+    if (issueCell) {
+      var enabled = !!(nativeDiag.issueEnabled || issueUrl || issueCaption);
+      issueCell.hidden = !enabled;
+      if (enabled) {
+        var iimg = $('frameIssueImg'), iempty = $('frameIssueEmpty'), inote = $('frameIssueNote');
+        if (iimg && issueUrl) { iimg.src = issueUrl; iimg.hidden = false; }
+        if (iempty) iempty.hidden = !!(iimg && issueUrl);
+        if (inote) inote.textContent = issueCaption || (issueUrl ? '已抓到期号选区' : '等待抓帧…');
+      }
+    }
     nativeDiag.regionImage = blueUrl || redUrl || null;
   }
   function resetFramePreview() {
-    ['frameBlueImg', 'frameRedImg'].forEach(function (id) {
+    ['frameBlueImg', 'frameRedImg', 'frameIssueImg'].forEach(function (id) {
       var img = $(id);
       if (img) { img.hidden = true; img.removeAttribute('src'); }
     });
-    ['frameBlueEmpty', 'frameRedEmpty'].forEach(function (id) {
+    ['frameBlueEmpty', 'frameRedEmpty', 'frameIssueEmpty'].forEach(function (id) {
       var el = $(id); if (el) el.hidden = false;
     });
-    ['frameBlueNote', 'frameRedNote'].forEach(function (id) {
+    ['frameBlueNote', 'frameRedNote', 'frameIssueNote'].forEach(function (id) {
       var el = $(id); if (el) el.textContent = '等待抓帧…';
     });
+    var cell = $('frameIssueCell');
+    if (cell) cell.hidden = !nativeDiag.issueEnabled;
   }
   if (Native) {
     Native.init({
       onEvent: function (type, text, detail) {
         nativeDiag.running = Native.isCapturing();
         if (type === 'frame') nativeDiag.frames++;
-        else if (type === 'skip') { nativeDiag.frames++; nativeDiag.skipped++; } // 无变化只计数，不写逐帧判定记录
-        else if (type === 'fail') { nativeDiag.frames++; nativeDiag.failed++; } // 需复核/本帧未写入只计数，不写逐帧判定记录
-        else if (type === 'ok') { nativeDiag.frames++; nativeDiag.recognized++; nativeDiag.baselineReady = true; nativeDiag.baselineHash = '基准已建立'; nativePushTimeline('ok', text, detail); }
+        else if (type === 'skip') {
+          nativeDiag.frames++; nativeDiag.skipped++;
+          if (detail && detail.indexOf('期号未变') >= 0) nativeDiag.issueDuplicates++;
+        }
+        else if (type === 'fail') {
+          nativeDiag.frames++; nativeDiag.failed++;
+          if (detail && /期号|需复核/.test(detail)) nativeDiag.issueReview++;
+        }
+        else if (type === 'ok') {
+          nativeDiag.frames++; nativeDiag.recognized++; nativeDiag.baselineReady = true; nativeDiag.baselineHash = '基准已建立';
+          nativePushTimeline('ok', text, detail);
+        }
         nativeDiag.intervalMs = (parseInt(Store.state.settings.captureInterval, 10) || 10) * 1000;
         renderCapture(nativeDiag);
         renderLog();
       },
-      onData: function (red, blue, time) {
+      onData: function (red, blue, time, issue) {
+        // 原生侧已做期号优先判定，这里只做二次兜底（防止旧版原生回传重复帧）
+        var issueText = issue ? String(issue) : '';
+        var last = nativeDiag.lastIssue;
+        var num = issueText && global.IssueTrack && global.IssueTrack.normalizeIssue
+          ? global.IssueTrack.normalizeIssue(issueText) : null;
+        var lastNum = last && global.IssueTrack && global.IssueTrack.normalizeIssue
+          ? global.IssueTrack.normalizeIssue(last) : null;
+        // 用归一化后的期号数字比较，避免「第 1200 期 / 期 1200」格式差异漏判
+        if (num !== null && lastNum !== null && num === lastNum) {
+          nativeDiag.issueDuplicates++;
+          nativePushTimeline('skip', '期号未变 · 跳过重复保存', '期号 ' + num);
+          renderCapture(nativeDiag);
+          return;
+        }
+        if (issueText) {
+          nativeDiag.issueEnabled = true;
+          if (num !== null && lastNum !== null && num > lastNum + 1) {
+            nativeDiag.missedIssues += (num - lastNum - 1);
+          }
+          nativeDiag.lastIssue = '期 ' + (num !== null ? num : issueText.replace(/[^0-9]/g, ''));
+          nativeDiag.issueSaves++;
+        } else {
+          nativeDiag.fallbackSaves++;
+        }
+        nativeDiag.lastIssueFrame = { time: time || Date.now(), issue: issueText || null, blue: blue, red: red };
         Engine.pushRecord({
           red: red, blue: blue, time: time || Date.now(),
-          source: 'screen', note: '系统选区 · 离线识别'
+          issue: issueText || null,
+          source: 'screen',
+          note: issueText ? ('系统选区 · 离线识别 · ' + issueText) : '系统选区 · 离线识别（期号未读出）'
         });
       },
-      onPreviewPair: function (blueUrl, redUrl, blueCaption, redCaption) {
-        renderFramePreview(blueUrl, redUrl, blueCaption, redCaption);
+      onPreviewPair: function (blueUrl, redUrl, blueCaption, redCaption, issueUrl, issueCaption) {
+        renderFramePreview(blueUrl, redUrl, blueCaption, redCaption, issueUrl, issueCaption);
       }
     });
   }
@@ -1318,8 +1404,118 @@
   Engine.onNewData(handleNewData);
   Engine.onLog(function () { renderLog(); });
 
+  /* ---------------- 返回键 / 全面屏侧滑：统一返回栈 ----------------
+   *
+   * 面层（弹窗、关于页子页）打开后，系统返回键与全面屏侧滑只该关掉最上面这一层，
+   * 而不是把整个 App 退掉。原生侧原本没有任何返回键接管（BridgeActivity 未覆写
+   * onBackPressed），所以点开「检查更新」后按返回会直接退出。
+   *
+   * 两个通道各管一段：
+   *   1) Web 自己压一条占位 history 记录 —— 浏览器 / PWA 与 WebView 内置后退
+   *      都靠它触发 popstate，全面屏侧滑手势天然生效；
+   *   2) 原生 MainActivity 覆写返回键：`WebView.canGoBack()` 是同步 API，正好能
+   *      反映「Web 是否压着占位记录」——有记录就 goBack() 让 Web 关掉一层并拦住
+   *      不退 App，没有就放行退出。不必用 bridge.eval 反查（它是 Handler.post +
+   *      evaluateJavascript，没有同步返回值）。
+   *
+   * 只压一条占位记录（不是每层一条）：关闭后立刻重新压一条，任一层关闭都只需一次
+   * 手势；层全部关掉时把占位记录弹回，避免停在一条空记录上「按一次没反应」。
+   */
+  var BackNav = (function () {
+    var stack = [];      // [{ id, close }]，栈顶是最后打开的那层
+    var armed = false;   // 是否已压入占位 history 记录
+    var ignore = 0;      // 自己调 history.back() 时，忽略随之而来的 popstate
+
+    function arm() {
+      if (armed) return;
+      armed = true;
+      try { history.pushState({ dmBack: 1 }, ''); }
+      catch (e) { armed = false; }
+    }
+
+    function disarm() {
+      if (!armed) return;
+      armed = false;
+      ignore++;
+      try { history.back(); }
+      catch (e) { ignore = Math.max(0, ignore - 1); }
+    }
+
+    function settle() {
+      if (stack.length) arm(); else disarm();
+    }
+
+    function indexOf(id) {
+      for (var i = stack.length - 1; i >= 0; i--) if (stack[i].id === id) return i;
+      return -1;
+    }
+
+    function push(id, closeFn) {
+      var i = indexOf(id);
+      if (i >= 0) { stack[i].close = closeFn; settle(); return; }
+      stack.push({ id: id, close: closeFn });
+      settle();
+    }
+
+    /** 只摘掉、不动 history：close() 内部自己收尾时用，避免 back/push 交错 */
+    function drop(id) {
+      var i = indexOf(id);
+      if (i >= 0) stack.splice(i, 1);
+      return i >= 0;
+    }
+
+    function remove(id) {
+      drop(id);
+      settle();
+    }
+
+    function removePrefix(prefix) {
+      for (var i = stack.length - 1; i >= 0; i--) {
+        if (stack[i].id.indexOf(prefix) === 0) stack.splice(i, 1);
+      }
+      settle();
+    }
+
+    /**
+     * 关掉栈顶一层。
+     * 返回 true = 这次返回已被消费（关掉了，或这层拒绝关闭如「正在下载」），
+     * 返回 false = 栈已空、真的到底了（原生据此才退出 App）。
+     */
+    function closeTop() {
+      if (!stack.length) { settle(); return false; }
+      var top = stack[stack.length - 1];
+      var ok = true;
+      try { ok = top.close() !== false; } catch (e) { ok = true; }
+      if (ok !== false) drop(top.id);                  // close 内部一般已摘，幂等
+      settle();
+      return true;                                     // 已消费这次返回，不退 App
+    }
+
+    function onPopState() {
+      if (ignore > 0) { ignore--; return; }
+      armed = false;            // 这条占位记录已被浏览器弹掉
+      if (!stack.length) return;
+      closeTop();
+    }
+
+    global.addEventListener('popstate', onPopState);
+
+    return {
+      push: push, drop: drop, remove: remove, removePrefix: removePrefix,
+      closeTop: closeTop, settle: settle,
+      count: function () { return stack.length; }
+    };
+  })();
+
+  /** 原生返回键入口：true=已消费（别退 App）；false=到底了（可退出） */
+  global.__dmBackHandle = function () {
+    return BackNav.closeTop();
+  };
+  global.__dmBackCount = function () { return BackNav.count(); };
+
   /* ---------------- 事件绑定 ---------------- */
-  function switchView(name) {
+  /** 纯渲染：只切视图、跑该页需要的渲染，不碰返回栈 */
+  function paintView(name) {
     document.querySelectorAll('.view').forEach(function (v) { v.classList.remove('active'); });
     $('view-' + name).classList.add('active');
     // 关于页是「我的」的子页：底部导航仍高亮「我的」
@@ -1337,6 +1533,31 @@
     try { window.scrollTo(0, 0); } catch (e) {}
   }
 
+  var ABOUT_PARENT = { 'about': 'settings', 'about-features': 'about', 'about-changelog': 'about' };
+
+  /**
+   * 切视图 + 维护返回栈。
+   * 关于页的三个页算「下一层」：我的 → 关于 → 功能介绍 / 版本记录，逐层退。
+   * 底部导航的四个主视图是「根」，切过去就把关于页的层全清掉。
+   * fromBack=true 表示这次是返回键/侧滑触发的（BackNav 已处理过栈），只导航、不再压栈。
+   */
+  function switchView(name, fromBack) {
+    paintView(name);
+    if (fromBack) return;
+    if (name === 'about-features' || name === 'about-changelog') {
+      // 祖先层：push 对同 id 是「更新关闭函数」，不会重复入栈
+      BackNav.push('about:about', function () { switchView('settings', true); });
+      BackNav.push('about:' + name, function () { switchView('about', true); });
+    } else if (name === 'about') {
+      BackNav.push('about:about', function () { switchView('settings', true); });
+      // 从子页上的返回按钮回到「关于」时，把更深那层摘掉，避免多按一次
+      BackNav.remove('about:about-features');
+      BackNav.remove('about:about-changelog');
+    } else {
+      BackNav.removePrefix('about:');
+    }
+  }
+
   /* ---------------- 选区交互 ---------------- */
   var sel = {
     active: false, drawing: false,
@@ -1348,6 +1569,8 @@
   function openSelector() {
     var overlay = $('selectOverlay');
     overlay.hidden = false;
+    // 进返回栈：返回键 / 全面屏侧滑只关选区面板
+    BackNav.push('select', closeSelector);
     var canvas = $('selectCanvas');
     // 按 canvas 实际像素绘制预览帧
     Capture.paintPreview(canvas);
@@ -1370,6 +1593,7 @@
 
   function closeSelector() {
     $('selectOverlay').hidden = true;
+    BackNav.remove('select');
   }
 
   function pointFromEvent(e) {
@@ -1471,21 +1695,23 @@
           overlayGranted = !!(r && r.granted);
         }).catch(function () {});
       }
-      // 把上次坐标交给原生：框选界面里两个框直接出现在旧位置，不必从零画起
+      // 把上次坐标交给原生：框选界面里各框直接出现在旧位置，不必从零画起
       var initialRect = last
-        ? [last.blue.x, last.blue.y, last.blue.w, last.blue.h].join(',') + ';' +
-          [last.red.x, last.red.y, last.red.w, last.red.h].join(',')
+        ? (Native.formatRegionPair ? Native.formatRegionPair(last)
+          : ([last.blue.x, last.blue.y, last.blue.w, last.blue.h].join(',') + ';' +
+             [last.red.x, last.red.y, last.red.w, last.red.h].join(',')))
         : '';
       return Native.selectRegion({ delayMs: delayMs, initialRect: initialRect });
     }).then(function (pair) {
       if (!pair || !pair.blue || !pair.red) return;
       rememberRegions(pair);
       applyRegions(pair);
-      nativeDiag.frames = 0; nativeDiag.skipped = 0;
-      nativeDiag.recognized = 0; nativeDiag.failed = 0; nativeDiag.timeline = [];
+      resetNativeCounters();
       renderCapture(nativeDiag);
-      toast('蓝、红两个选区已框好并记住；点「开始」可直接采集', 3200);
-      Store.log('系统双选区完成 · ' + regionPairText(pair));
+      toast(pair.issue
+        ? '蓝、红、期号三个选区已框好并记住；点「开始」可直接采集'
+        : '蓝、红两个选区已框好并记住（未框期号框，仍按画面变化判断）；点「开始」可直接采集', 3200);
+      Store.log('系统选区完成 · ' + regionPairText(pair));
       renderLog();
     }).catch(function (err) {
       var msg = (err && err.message) ? err.message : String(err);
@@ -1509,22 +1735,33 @@
     });
   }
 
+  function resetNativeCounters() {
+    nativeDiag.frames = 0; nativeDiag.skipped = 0;
+    nativeDiag.recognized = 0; nativeDiag.failed = 0; nativeDiag.timeline = [];
+    nativeDiag.lastIssue = null; nativeDiag.lastIssueFrame = null;
+    nativeDiag.issueSaves = 0; nativeDiag.issueDuplicates = 0;
+    nativeDiag.issueReview = 0; nativeDiag.fallbackSaves = 0; nativeDiag.missedIssues = 0;
+  }
+
   function startCaptureNow(s) {
     nativeDiag.running = true;
     nativeDiag.intervalMs = (parseInt(s.captureInterval, 10) || 10) * 1000;
-    nativeDiag.frames = 0; nativeDiag.skipped = 0;
-    nativeDiag.recognized = 0; nativeDiag.failed = 0; nativeDiag.timeline = [];
+    resetNativeCounters();
     resetFramePreview();
     Native.setCapturing(true);
     renderStatus(); renderCapture(nativeDiag);
-    Store.log('开始系统级双选区采集（每 ' + (nativeDiag.intervalMs / 1000) + ' 秒一帧，蓝/红分别识别）');
+    var hasIssue = !!(nativeDiag.regions && nativeDiag.regions.issue);
+    Store.log('开始系统级采集（每 ' + (nativeDiag.intervalMs / 1000) + ' 秒一帧，蓝/红分别识别'
+      + (hasIssue ? '，以期号为主判断换期' : '，按画面变化判断换期') + '）');
     renderLog();
-    Native.startCapture({
+    var opts = {
       blueRegion: nativeDiag.regions.blue,
       redRegion: nativeDiag.regions.red,
       intervalMs: nativeDiag.intervalMs,
       algo: s.hashAlgo || 'dhash'
-    }).catch(function (err) {
+    };
+    if (hasIssue) opts.issueRegion = nativeDiag.regions.issue;
+    Native.startCapture(opts).catch(function (err) {
       nativeDiag.running = false; Native.setCapturing(false);
       renderStatus(); renderCapture(nativeDiag);
       toast('启动采集失败：' + ((err && err.message) || err), 3200);
@@ -1713,13 +1950,20 @@
     // 屏幕采集后面的问号：打开使用方法弹窗
     var helpOverlay = $('helpOverlay');
     if ($('btnHelp') && helpOverlay) {
-      $('btnHelp').addEventListener('click', function () { helpOverlay.hidden = false; });
+      function closeHelp() {
+        helpOverlay.hidden = true;
+        BackNav.remove('help');
+      }
+      $('btnHelp').addEventListener('click', function () {
+        helpOverlay.hidden = false;
+        BackNav.push('help', closeHelp);   // 返回键 / 侧滑只关说明弹窗
+      });
       ['btnHelpClose', 'btnHelpOk'].forEach(function (id) {
         var el = $(id);
-        if (el) el.addEventListener('click', function () { helpOverlay.hidden = true; });
+        if (el) el.addEventListener('click', closeHelp);
       });
       helpOverlay.addEventListener('click', function (e) {
-        if (e.target === helpOverlay) helpOverlay.hidden = true;
+        if (e.target === helpOverlay) closeHelp();
       });
     }
 
@@ -1737,6 +1981,34 @@
     });
     $('btnExport').addEventListener('click', exportBackup);
     $('btnExportToday').addEventListener('click', exportToday);
+    $('btnExportDates').addEventListener('click', exportDatesOpen);
+    $('btnExportDatesClose').addEventListener('click', closeExportDates);
+    $('btnExportDatesCancel').addEventListener('click', closeExportDates);
+    $('btnExportDatesGo').addEventListener('click', doExportDates);
+    $('btnAddExportDate').addEventListener('click', addExportDate);
+    $('exportDatesOverlay').addEventListener('click', function (e) {
+      if (e.target === this) closeExportDates();
+    });
+    ['exportDatesMode', 'exportFormat'].forEach(function (boxId) {
+      var box = $(boxId);
+      if (!box) return;
+      var key = boxId === 'exportDatesMode' ? 'mode' : 'format';
+      box.addEventListener('click', function (e) {
+        var b = e.target && e.target.closest ? e.target.closest('button') : null;
+        if (!b) return;
+        exportDatesState[key] = b.getAttribute('data-' + key);
+        renderExportDates();
+      });
+    });
+    $('exportDateChips').addEventListener('click', function (e) {
+      var d = e.target && e.target.classList && e.target.classList.contains('del') ? e.target : null;
+      if (!d) return;
+      exportDatesState.dates.splice(parseInt(d.getAttribute('data-idx'), 10), 1);
+      renderExportDates();
+    });
+    ['exportDateInput', 'exportDateFrom', 'exportDateTo'].forEach(function (id) {
+      if ($(id)) $(id).addEventListener('change', renderExportDates);
+    });
     $('btnImport').addEventListener('click', importBackup);
 
     // 规则
@@ -1900,11 +2172,141 @@
     });
   }
 
+  /* ---------------- 按日期导出（多个离散日期 / 日期区间） ---------------- */
+  /** 本地日期键 YYYY-MM-DD。不能用 toISOString：那是 UTC，会把当天记录算到前一天/后一天 */
+  function dateKeyOf(t) {
+    var d = new Date(t);
+    return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' +
+      String(d.getDate()).padStart(2, '0');
+  }
+
+  function csvCell(v) {
+    var s = (v === null || v === undefined) ? '' : String(v);
+    return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+  }
+
+  var exportDatesState = { mode: 'multi', format: 'json', dates: [] };
+
+  function exportDatesOpen() {
+    exportDatesState = { mode: 'multi', format: 'json', dates: [] };
+    var today = dateKeyOf(Date.now());
+    if ($('exportDateInput')) $('exportDateInput').value = today;
+    if ($('exportDateFrom')) $('exportDateFrom').value = today;
+    if ($('exportDateTo')) $('exportDateTo').value = today;
+    renderExportDates();
+    var ov = $('exportDatesOverlay');
+    if (ov) ov.hidden = false;
+    BackNav.push('export-dates', closeExportDates);
+  }
+
+  function closeExportDates() {
+    var ov = $('exportDatesOverlay');
+    if (ov) ov.hidden = true;
+    BackNav.remove('export-dates');
+  }
+
+  function renderExportDates() {
+    ['exportDatesMode', 'exportFormat'].forEach(function (boxId) {
+      var box = $(boxId);
+      if (!box) return;
+      var key = boxId === 'exportDatesMode' ? 'mode' : 'format';
+      Array.prototype.forEach.call(box.querySelectorAll('button'), function (b) {
+        b.classList.toggle('active', b.getAttribute('data-' + key) === exportDatesState[key]);
+      });
+    });
+    if ($('exportDatesMulti')) $('exportDatesMulti').hidden = exportDatesState.mode !== 'multi';
+    if ($('exportDatesRange')) $('exportDatesRange').hidden = exportDatesState.mode !== 'range';
+    if ($('exportDateChips')) {
+      $('exportDateChips').innerHTML = exportDatesState.dates.length
+        ? exportDatesState.dates.map(function (d, i) {
+            return '<span class="chip">' + escapeHtml(d) +
+              '<span class="del" data-idx="' + i + '" title="移除">&times;</span></span>';
+          }).join('')
+        : '<span style="color:var(--text-2);font-size:12px">还没有添加日期</span>';
+    }
+    if ($('exportDatesHint')) {
+      $('exportDatesHint').textContent = '当前筛选：' + filterExportDates().length + ' 条记录';
+    }
+  }
+
+  function filterExportDates() {
+    var recs = (Store.state.records || []).filter(function (r) {
+      return r && typeof r.time === 'number' && isFinite(r.time);
+    });
+    if (exportDatesState.mode === 'multi') {
+      var set = {};
+      exportDatesState.dates.forEach(function (d) { set[d] = 1; });
+      return recs.filter(function (r) { return !!set[dateKeyOf(r.time)]; });
+    }
+    var from = $('exportDateFrom') && $('exportDateFrom').value;
+    var to = $('exportDateTo') && $('exportDateTo').value;
+    var a = from ? new Date(from + 'T00:00:00').getTime() : -Infinity;
+    var b = to ? new Date(to + 'T23:59:59.999').getTime() : Infinity;
+    return recs.filter(function (r) { return r.time >= a && r.time <= b; });
+  }
+
+  function addExportDate() {
+    var inp = $('exportDateInput');
+    var d = inp && inp.value;
+    if (!d) { toast('请先选择日期'); return; }
+    if (exportDatesState.dates.indexOf(d) >= 0) { toast('这个日期已经添加过了'); return; }
+    exportDatesState.dates.push(d);
+    exportDatesState.dates.sort();
+    renderExportDates();
+  }
+
+  function doExportDates() {
+    var recs = filterExportDates();
+    if (!recs.length) { toast('所选日期没有记录'); return; }
+    var stamp = dateKeyOf(Date.now());
+    var isCsv = exportDatesState.format === 'csv';
+    var text, name, mime;
+    if (isCsv) {
+      var lines = ['期号,时间戳,时间,蓝,红,结果,来源,异常,备注'];
+      recs.forEach(function (r) {
+        lines.push([r.issue || '', r.time, Engine.fmtTime(r.time), r.blue, r.red,
+          r.result || '', r.source || '', r.abnormal ? '是' : '否', r.note || '']
+          .map(csvCell).join(','));
+      });
+      text = '\uFEFF' + lines.join('\r\n');
+      name = '预测系统_指定日期_' + stamp + '.csv';
+      mime = 'text/csv';
+    } else {
+      var backup = {
+        app: '预测系统',
+        version: 1,
+        scope: exportDatesState.mode === 'multi' ? 'dates' : 'range',
+        dates: exportDatesState.mode === 'multi' ? exportDatesState.dates.slice() : undefined,
+        from: exportDatesState.mode === 'range' ? $('exportDateFrom').value : undefined,
+        to: exportDatesState.mode === 'range' ? $('exportDateTo').value : undefined,
+        exportedAt: new Date().toISOString(),
+        records: recs
+      };
+      text = JSON.stringify(backup, null, 2);
+      name = '预测系统_指定日期_' + stamp + '.json';
+      mime = 'application/json';
+    }
+    toast('正在打开保存界面…', 2000);
+    Native.exportFile(text, name, mime).then(function () {
+      Store.log('按日期导出 ' + recs.length + ' 条记录（' + exportDatesState.format + '）');
+      closeExportDates();
+      toast('已导出 ' + recs.length + ' 条记录', 2500);
+    }).catch(function (err) {
+      var msg = (err && err.message) || String(err);
+      if (msg.indexOf('取消') < 0) toast('导出失败：' + msg);
+    });
+  }
+
   /* ---------------- 关于预测系统 ---------------- */
-  var APP_VERSION = '1.44';
+  var APP_VERSION = '1.49';
   /** 版本更新记录（最新的在最前）。date 用于展示，desc 为该版改动摘要。 */
   var CHANGELOG = [
-    { ver: '1.44', date: '2026-12-21', tag: '当前版本', desc: '修「首次打开点都点不了」。原因是首屏把整套计算都压在同一个任务里同步跑完才交给浏览器绘制：六算法要跑三遍（主预测 / 单双蓝侧 / 单双红侧），每遍都带一次 LSTM 训练，再加上序列模式的样本外逐期回放——那是一段 O(n²) 的嵌套扫描，1200 期冷算在手机上要 600ms 以上，期间界面白屏、点击完全无响应。四处改动：① 首屏拆拍——先画出统计与图表（毫秒级），预测段分成结算 / 主分析 / 单双 / 终极6 / 渲染五拍，每拍之间让出主线程，单次阻塞从 961ms 降到 190ms 左右；② 预测结果复用——数据没变、关注模式没变时直接返回上次结果，不再每次打开都重算（顺带修好「关注模式命中后加权两期」实际只生效一期的问题：以前每次重绘都递减一次）；③ 序列模式验证断点预置进安装包，首装不再跑那次 O(n²) 全量回放，日常只补新增期；④ LSTM 结果按序列尾部指纹缓存并持久化，红蓝两侧、三个模块各自留一格，不会互相踢掉。规律页也改为进入时才渲染（它首屏本来就不可见）。' },
+    { ver: '1.49', date: '2026-12-24', tag: '当前版本', desc: '首页移除「录制样本核对」模块并清理对应代码，同时把「采集中」按钮图标换成一只会轻轻点头的小猫脸（眯眼笑、粉腮红、奶黄脸），三种主题下都清晰可辨，尊重系统「减少动态效果」设置。期号优先采集判定与可选期号选区保持不变。' },
+    { ver: '1.48', date: '2026-12-21', desc: '采集判定改为「可见期号为主、画面变化为辅」。① 期号优先判定：期号可读时以「第 N 期」的期号数字判断换期——同号且红蓝数字一致跳过重复保存；新期号即使红蓝数字与上一期完全相同也会写入（修掉旧「仅看画面变化」漏掉同数字新期的老问题）；期号回退、同号但数字不一致、期号区画面未变而期号变了、期号跳变过大，一律判为需复核不写入。期号读不出时自动回退旧的画面变化判定，并单独统计回退次数。② 新增可选「期号选区」：系统框选界面多了一个黄框按钮，框住屏幕上可见的期号文字（如「第 1201 期」）即可启用；不框则完全沿用旧的蓝红两框协议，旧版本选区与旧原生回调保持兼容。③ 原生识别链路升级：新增多预处理变体（原图 / 灰度拉伸 / 二值化放大 / 放大）的文本读取与多数票一致性判断，ML Kit 无结果时用 Tesseract 单行数字兜底；期号与上一期相同且红蓝画面无变化时直接短路跳过，不再白跑红蓝 OCR。④ 界面新增期号判定状态、期号计数（期号保存 / 跳过重复 / 期号回退 / 推断漏采期数）与期号抓帧实拍。' },
+    { ver: '1.47', date: '2026-12-21', desc: '系统性问题修复 + 新功能。① 异常期不再算进概率统计：识别失败/画面模糊的期次既不进分母也不算和局，与预测结算口径统一，历史汇总改为同时显示「共 N 期 / 有效 M 期」。② 更新包加 SHA-256 完整性校验：清单带 sha256，原生下载完先校验再安装，清单缺校验信息时拒绝下载；arm64 设备自动选 arm64 包，其余用 universal。③ 签名密钥收进项目固定，换机器不会变签名导致老用户装不上。④ 期号与记录同步：带期号的记录（采集/API/导入）自动把下一期推进到最大期号+1，清空后从 1 重新开始。⑤ 版本清单 force 字段生效：强制更新时隐藏「暂不更新」和关闭按钮，返回键也关不掉。⑥ 修复 PWA 检查更新失效（Service Worker 曾把 latest.json 缓存住），本地存储写失败改为可见提示。⑦ 收紧隐私：关闭备份与明文 HTTP；备份 JSON 严格校验，损坏/构造的文件不会再污染数据。⑧ 新增「历史 → 按日期导出」：可添加多个离散日期，或按日期区间筛选，支持 JSON / CSV 两种格式。' },
+    { ver: '1.46', date: '2026-12-21', desc: '新增「液态玻璃」外观主题（香槟暖玻璃版）：米杏底色上有琥珀与暖粉的光斑缓慢流动，顶栏、控制条、底部导航和所有面板换成磨砂玻璃——半透明底 + 高光描边 + 内高光，顶层面板还有一条极淡的流光缓慢扫过。四色主色调照旧可用，红蓝绿金都按暖玻璃调过，不会刺眼。同时尊重系统的「减少动态效果」设置，动画会自动关掉。' },
+    { ver: '1.45', date: '2026-12-21', desc: '修「按返回直接退出 App」。之前整个应用没有任何返回键接管：点开「检查更新」看到新版本说明，按一下返回（或全面屏侧滑）不是关弹窗，而是把整个应用退掉。现在加了一个统一的返回栈——更新弹窗、选区面板、使用方法说明、文件选择、以及「我的 → 关于 → 功能介绍 / 版本记录」这几个子页都按层进栈，返回只关最上面那一层，全部退完才退出应用。更新包下载过程中不允许被返回关掉（会提示「正在下载，请稍候」），避免下到一半被打断。Web 层与原生层各管一段：Web 用一条占位 history 记录接住浏览器与全面屏侧滑手势；原生在 MainActivity 里接管返回键，把「还有没有层可退」交给 Web 判断后决定关层还是退出。' },
+    { ver: '1.44', date: '2026-12-21', desc: '修「首次打开点都点不了」。原因是首屏把整套计算都压在同一个任务里同步跑完才交给浏览器绘制：六算法要跑三遍（主预测 / 单双蓝侧 / 单双红侧），每遍都带一次 LSTM 训练，再加上序列模式的样本外逐期回放——那是一段 O(n²) 的嵌套扫描，1200 期冷算在手机上要 600ms 以上，期间界面白屏、点击完全无响应。四处改动：① 首屏拆拍——先画出统计与图表（毫秒级），预测段分成结算 / 主分析 / 单双 / 终极6 / 渲染五拍，每拍之间让出主线程，单次阻塞从 961ms 降到 190ms 左右；② 预测结果复用——数据没变、关注模式没变时直接返回上次结果，不再每次打开都重算（顺带修好「关注模式命中后加权两期」实际只生效一期的问题：以前每次重绘都递减一次）；③ 序列模式验证断点预置进安装包，首装不再跑那次 O(n²) 全量回放，日常只补新增期；④ LSTM 结果按序列尾部指纹缓存并持久化，红蓝两侧、三个模块各自留一格，不会互相踢掉。规律页也改为进入时才渲染（它首屏本来就不可见）。' },
     { ver: '1.43', date: '2026-12-21', desc: '两处修复：① 抓帧实拍「蓝 6 被识别成 1」——旧的兜底规则只要「字形窄且实」（宽高比 ≤ 0.42、fill ≥ 0.35）就判 1，完全不看形状。6 的环被左侧裁掉一截后（选区偏右、或与上一个数字粘连被切走一块），环不再闭合、宽高比从 0.64 掉到 0.32~0.40，正好落进这条规则；用真实字体实测，Arial Bold 左裁 40~55% 时稳定判成 1。试过加形状守卫，但被裁的 0/8/3/2 与真 1 在各项统计量上严重重叠，任何阈值都会误伤，故直接删掉这条没有可靠判据的硬猜——真 1 由 OCR 与模板匹配正常识别，与原 6/9 裁决同一个原则：证据不足时宁可这一帧不写，也不写错。② 「实测命中率」不随记录更新——增量回放有一段 120 期的截断（注释写着「超出改为分段」但分段从没实现），新增超过 120 期后每一期都被静默丢弃，命中率就此冻结（实测库内 1501 期时明细仍停在 1102 期）。改为把已回放部分持久化成快照、下次只补新增期，代价与新增期数成正比、与历史总长无关，既覆盖到最新一期，又不会每次打开都全量重算。' },
     { ver: '1.42', date: '2026-12-21', desc: '修好三处：① 首页「实时趋势」长期使用后整块空白——画布宽度会随记录数线性增长，上千期后单张画布宽到两万像素以上，超出 WebView 的贴图上限时干脆什么都不画，也没有任何提示；现在只画最近 96 列并把像素比封顶，画布尺寸与记录总量无关，截断时在下方注明「仅显示最近 96 列」，更早的仍可在历史明细查看。② 抓帧实拍「蓝 9 被识别成 6」——旧的 6/9 判别只看闭合环的质心高度、单阈值一刀切，环被抗锯齿削细或环底粘连时质心就漂移，真 9 因此被判成 6；改为多证据加权投票（孔洞外接框中心 + 环外上下笔画量 + 顶底横带跨度），任一强证据成立即可定案、证据矛盾时宁可弃权交回 OCR，另加「切到的可能不是这个数字」时自动降权，避免用错对象去翻正确的 OCR。③ 窄屏终极6 卡片的标题行——徽标不再被挤到第二行，320dp 小屏改为标题独占一行、百分数落到下一行，不再出现「…」截断。' },
     { ver: '1.41', date: '2026-12-21', desc: '实时悬浮窗新增最新一期比分：白色小字那一行在原概率右侧显示「6:9」，左边数字是蓝、右边数字是红，各自上色。同时专门加固了悬浮窗的存活能力——只开悬浮窗不采集时也挂一个最低优先级常驻通知，让进程获得前台优先级，不再被系统当成普通后台页随手回收（表现为悬浮窗突然消失或闪退）；采集途中被回收后服务会自动重建并恢复上次的选区参数；后台运行时不回传预览大图（每帧两张 base64 JPEG 是内存压力的主要来源），从源头上降低被 OOM 杀掉的概率。桌面小组件同步显示比分。' },
@@ -2023,20 +2425,52 @@
     if ($('updateProgressBar')) $('updateProgressBar').style.width = '0%';
     var now = $('btnUpdateNow'), later = $('btnUpdateLater'), close = $('btnUpdateClose');
     if (now) { now.disabled = false; now.textContent = '立即更新'; }
-    if (later) { later.disabled = false; later.textContent = '暂不更新'; }
-    if (close) close.disabled = false;
-    setUpdateLabel('发现新版本 v' + m.version);
+    // force=true 的强制更新：隐藏「暂不更新」和关闭按钮，返回键也不许关
+    var force = !!m.force;
+    if (later) { later.hidden = force; later.disabled = false; later.textContent = '暂不更新'; }
+    if (close) { close.hidden = force; close.disabled = false; }
+    setUpdateLabel('发现新版本 v' + m.version + (force ? '（必须更新）' : ''));
     var ov = $('updateOverlay');
     if (ov) ov.hidden = false;
+    // 进返回栈：返回键 / 全面屏侧滑只关弹窗，不退 App
+    BackNav.push('update', closeUpdateDialog);
   }
 
   function closeUpdateDialog() {
-    if (updateCtx.downloading) return;
+    if (updateCtx.downloading) {
+      toast('正在下载更新包，请稍候', 2000);
+      return false;   // 不许关：这层留在返回栈里，返回键被消费但不退 App
+    }
+    if (updateCtx.manifest && updateCtx.manifest.force) {
+      toast('此版本必须更新后才能继续使用', 2500);
+      return false;   // 强制更新：遮罩点击 / 返回键都不许关
+    }
     var ov = $('updateOverlay');
     if (ov) ov.hidden = true;
+    BackNav.remove('update');
   }
 
-  /** 弹窗内「立即更新」：下载更新包并调起系统安装，失败可重试 */
+  /**
+   * 选择更新包：arm64 设备优先用 urlArm64，其余用 universal。
+   * 同时取出对应包的 sha256，交给原生侧下载后校验，防止清单被篡改。
+   */
+  function pickUpdatePackage(m) {
+    return NativeCapture.getAbi().then(function (r) {
+      var abi = (r && r.abi) || '';
+      var arm64 = /arm64/i.test(abi);
+      return {
+        url: (arm64 && m.urlArm64) ? m.urlArm64 : m.url,
+        sha256: ((arm64 && m.sha256Arm64) ? m.sha256Arm64 : m.sha256) || '',
+        arm64: arm64,
+        abi: abi,
+        native: !!(r && r.native)
+      };
+    }).catch(function () {
+      return { url: m.url, sha256: m.sha256 || '', arm64: false, abi: '', native: false };
+    });
+  }
+
+  /** 弹窗内「立即更新」：下载更新包、校验完整性并调起系统安装，失败可重试 */
   function startUpdateDownload() {
     var m = updateCtx.manifest;
     if (updateCtx.downloading || !m) return;
@@ -2050,23 +2484,8 @@
     if (prog) prog.hidden = false;
     if (bar) bar.style.width = '0%';
     setUpdateLabel('准备下载…');
-    var fileName = '预测系统-v' + m.version + '.apk';
-    NativeCapture.downloadAndInstall(m.url, fileName, function (pct) {
-      var p = Math.max(0, Math.min(100, pct || 0));
-      if (bar) bar.style.width = p + '%';
-      if (now) now.textContent = '下载中 ' + p + '%';
-      setUpdateLabel('下载中 ' + p + '%');
-    }).then(function (r) {
-      updateCtx.downloading = false;
-      if (r && r.fallback) {
-        setUpdateLabel('已打开下载链接');
-        closeUpdateDialog();
-        return;
-      }
-      setUpdateLabel('下载完成，请在系统界面确认安装');
-      toast('下载完成，请在系统安装界面确认', 3200);
-      closeUpdateDialog();
-    }).catch(function (err) {
+
+    function fail(err) {
       updateCtx.downloading = false;
       var em = (err && (err.message || err.errorMessage)) || String(err);
       if (now) { now.disabled = false; now.textContent = '重试下载'; }
@@ -2075,7 +2494,31 @@
       if (prog) prog.hidden = true;
       setUpdateLabel('更新失败，点击重试');
       toast('更新失败：' + em, 4200);
-    });
+    }
+
+    pickUpdatePackage(m).then(function (pkg) {
+      // 原生环境必须带校验信息，否则拒绝下载（旧清单没有 sha256 时宁可不更新）
+      if (pkg.native && !pkg.sha256) {
+        throw new Error('更新清单缺少完整性校验信息，已停止下载');
+      }
+      var fileName = '预测系统-v' + m.version + (pkg.arm64 ? '-arm64' : '') + '.apk';
+      return NativeCapture.downloadAndInstall(pkg.url, fileName, function (pct) {
+        var p = Math.max(0, Math.min(100, pct || 0));
+        if (bar) bar.style.width = p + '%';
+        if (now) now.textContent = '下载中 ' + p + '%';
+        setUpdateLabel('下载中 ' + p + '%');
+      }, pkg.sha256).then(function (r) {
+        updateCtx.downloading = false;
+        if (r && r.fallback) {
+          setUpdateLabel('已打开下载链接');
+          closeUpdateDialog();
+          return;
+        }
+        setUpdateLabel('下载完成，正在校验并安装');
+        toast('下载完成，请在系统安装界面确认', 3200);
+        closeUpdateDialog();
+      });
+    }).catch(fail);
   }
 
   /** 检查更新（关于页手动入口）：配置清单后拉取比对版本，有新版则弹窗提示 */
@@ -2160,6 +2603,7 @@
     var o = $('filePickOverlay');
     if (o) o.hidden = true;
     _fpOpts = null;
+    BackNav.remove('filePick');
   }
 
   function filePickRefresh() {
@@ -2198,6 +2642,7 @@
     var o = $('filePickOverlay');
     if (!o) return;
     o.hidden = false;
+    BackNav.push('filePick', function () { filePickClose(); });
     filePickRefresh();
   }
 
@@ -2322,11 +2767,10 @@
         var data;
         try { data = JSON.parse(trimmed); }
         catch (e) { toast('备份文件解析失败，格式不是有效 JSON'); return; }
-        if (!data || !Array.isArray(data.records)) { toast('备份文件里没有记录数据'); return; }
+        var check = Store.validateBackup(data);
+        if (!check.ok) { toast('备份文件无效：' + check.error, 4000); return; }
         if (!confirm('将用备份中的 ' + data.records.length + ' 条记录替换当前数据，确定继续？')) return;
-        var nextIssue = data.nextIssue;
         added = Store.replaceState(data);
-        if (nextIssue !== undefined) Store.state.settings.nextIssue = nextIssue;
         mode = 'JSON 备份';
       } else if (trimmed.indexOf(',') >= 0) {
         // CSV 兼容：表头 期号,时间戳,时间,蓝,红,结果,来源,异常,备注（也兼容旧版 红,蓝 顺序）
@@ -2579,6 +3023,10 @@
   }
 
   function init() {
+    // 本地存储写失败（空间满 / 隐私模式禁用）时给用户可见提示，不再静默丢数据
+    window.__onStoreSaveError = function (err) {
+      if (err) toast('本地存储写入失败，数据可能无法保存，请检查浏览器/App 存储设置', 6000);
+    };
     Store.applyTheme();
     Chart.init();
     bindEvents();

@@ -49,8 +49,8 @@
     var red = payload.red, blue = payload.blue;
     var abnormal = payload.abnormal || false;
     var result = abnormal ? 'tie' : Stats.judge(red, blue);
-    var issue = payload.issue || ('期 ' + Store.state.settings.nextIssue);
-    if (!payload.issue) Store.nextIssueNo();
+    // 先让 nextIssueNo() 内部同步到已有记录的最大期号，再用其返回值，避免期号与记录脱钩
+    var issue = payload.issue || ('期 ' + Store.nextIssueNo());
 
     var rec = {
       id: 'r' + now() + Math.random().toString(36).slice(2, 6),

@@ -9,8 +9,12 @@ android/app/build/
 android/local.properties
 www/
 
+# 签名私钥（不入库；换机器保持一致签名需手动拷贝此文件）
+android/app/keystore/
+
 # 安装包与截图产物
 *.apk
+/预测系统.zip
 final-preview.png
 当前界面-监测页.png
 preview-*.png

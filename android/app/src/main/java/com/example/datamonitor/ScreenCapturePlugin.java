@@ -98,13 +98,19 @@ public class ScreenCapturePlugin extends Plugin {
         try { call.resolve(r); } catch (Throwable ignored) {}
     }
 
-    /** 供前台服务回传识别数据 */
-    public static void emitData(int red, int blue, long timeMs) {
+    /** 供前台服务回传识别数据；issue 为可见期号（"期 1203"），未读出时为 null */
+    public static void emitData(int red, int blue, long timeMs, String issue) {
         JSObject d = new JSObject();
         d.put("red", red);
         d.put("blue", blue);
         d.put("time", timeMs);
+        d.put("issue", issue == null ? "" : issue);
         safeNotify("captureData", d);
+    }
+
+    /** 兼容旧调用（两选区、无期号） */
+    public static void emitData(int red, int blue, long timeMs) {
+        emitData(red, blue, timeMs, null);
     }
 
     /** 供前台服务回传每帧识别区域实拍（界面实时预览） */
@@ -116,16 +122,24 @@ public class ScreenCapturePlugin extends Plugin {
         safeNotify("capturePreview", o);
     }
 
-    /** 双选区每帧实拍：蓝、红两张图一次回传，界面左右并排显示 */
+    /** 每帧实拍：蓝、红两张图一次回传，界面左右并排显示；可选期号区第三张 */
     public static void emitPreviewPair(String blueUrl, String redUrl,
                                        String blueCaption, String redCaption) {
-        // 后台不发：两张 base64 JPEG 每帧几 MB，是后台被 OOM 杀掉的主因
+        emitPreviewPair(blueUrl, redUrl, blueCaption, redCaption, null, null);
+    }
+
+    public static void emitPreviewPair(String blueUrl, String redUrl,
+                                       String blueCaption, String redCaption,
+                                       String issueUrl, String issueCaption) {
+        // 后台不发：几张 base64 JPEG 每帧几 MB，是后台被 OOM 杀掉的主因
         if (!appVisible) return;
         JSObject o = new JSObject();
         o.put("blue", blueUrl == null ? "" : blueUrl);
         o.put("red", redUrl == null ? "" : redUrl);
         o.put("blueCaption", blueCaption == null ? "" : blueCaption);
         o.put("redCaption", redCaption == null ? "" : redCaption);
+        o.put("issue", issueUrl == null ? "" : issueUrl);
+        o.put("issueCaption", issueCaption == null ? "" : issueCaption);
         safeNotify("capturePreviewPair", o);
     }
 
@@ -389,14 +403,21 @@ public class ScreenCapturePlugin extends Plugin {
             call.reject("选区参数格式错误");
             return;
         }
+        String issueRegion = call.getString("issueRegion", "");
+        if (issueRegion != null && !issueRegion.trim().isEmpty() && parseRegion(issueRegion) == null) {
+            call.reject("期号选区参数格式错误");
+            return;
+        }
         String rs = blue + ";" + red;
+        if (issueRegion != null && !issueRegion.trim().isEmpty()) rs = rs + ";" + issueRegion;
 
         String algo = call.getString("algo", "dhash");
         String endpoint = call.getString("ocrEndpoint", "");
         long interval = call.getLong("intervalMs", 10000L);
         if (interval < 1000) interval = 1000;
 
-        mgr.resetBaseline();
+        // 新一次采集：清空基准、上一期写入指纹与期号判定状态
+        mgr.resetDedupe();
 
         Context ctx = getBridge().getContext();
         Intent svc = new Intent(ctx, CaptureService.class);

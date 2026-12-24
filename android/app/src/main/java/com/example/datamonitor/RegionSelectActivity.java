@@ -22,14 +22,12 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 
 /**
- * 系统级双选区界面。
+ * 系统级选区界面。
  *
- * 显示由 MediaProjection 抓取的「当前整屏真实画面」Bitmap，用户在其上拖出两个矩形：
- *   左框 = 蓝色数字，右框 = 红色数字。
- * 点「确认两个选区」后返回归一化坐标："x,y,w,h;x,y,w,h"（分号前蓝、分号后红）。
- *
- * 截图是在授予 MediaProjection 权限后由原生服务抓取的真实屏幕帧，
- * 因此画面内容就是用户此刻看到的另一 App 界面，而不是本软件内部画面。
+ * 显示由 MediaProjection 抓取的「当前整屏真实画面」Bitmap，用户在其上拖出矩形：
+ *   蓝框 = 蓝色数字，红框 = 红色数字，期号框（可选）= 屏幕上可见的期号文字。
+ * 点确认后返回归一化坐标："x,y,w,h;x,y,w,h"（蓝;红）；启用期号框时追加 ";x,y,w,h"。
+ * 旧的两段协议保持兼容：未框期号时不输出第三段。
  */
 public class RegionSelectActivity extends Activity {
 
@@ -39,6 +37,7 @@ public class RegionSelectActivity extends Activity {
 
     private static final int BLUE = 0;
     private static final int RED = 1;
+    private static final int ISSUE = 2;
 
     private Bitmap frameBitmap;
     private SelectionView selectionView;
@@ -93,18 +92,21 @@ public class RegionSelectActivity extends Activity {
         bar.setPadding(12, 20, 12, 20);
 
         Button cancel = button("取消", Color.parseColor("#374151"));
-        Button pickBlue = button("重选蓝框", Color.parseColor("#1D4ED8"));
-        Button pickRed = button("重选红框", Color.parseColor("#B91C1C"));
-        Button confirm = button("确认两个选区", Color.parseColor("#2F7EF7"));
+        Button pickBlue = button("蓝框", Color.parseColor("#1D4ED8"));
+        Button pickRed = button("红框", Color.parseColor("#B91C1C"));
+        Button pickIssue = button("期号框", Color.parseColor("#B45309"));
+        Button confirm = button("确认选区", Color.parseColor("#2F7EF7"));
 
         bar.addView(cancel, new LinearLayout.LayoutParams(0,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 0.75f));
+                ViewGroup.LayoutParams.WRAP_CONTENT, 0.7f));
         bar.addView(pickBlue, new LinearLayout.LayoutParams(0,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                ViewGroup.LayoutParams.WRAP_CONTENT, 0.9f));
         bar.addView(pickRed, new LinearLayout.LayoutParams(0,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                ViewGroup.LayoutParams.WRAP_CONTENT, 0.9f));
+        bar.addView(pickIssue, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1.05f));
         bar.addView(confirm, new LinearLayout.LayoutParams(0,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 1.25f));
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1.2f));
 
         cancel.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { setResult(RESULT_CANCELED); finish(); }
@@ -114,6 +116,9 @@ public class RegionSelectActivity extends Activity {
         });
         pickRed.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { selectionView.setActive(RED); }
+        });
+        pickIssue.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { selectionView.setActive(ISSUE); }
         });
         confirm.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { confirm(); }
@@ -138,12 +143,14 @@ public class RegionSelectActivity extends Activity {
 
     private void updateHint() {
         if (hint == null || selectionView == null) return;
-        String active = selectionView.active == BLUE ? "蓝（左）" : "红（右）";
+        String active = selectionView.active == BLUE ? "蓝（左）"
+                : (selectionView.active == RED ? "红（右）" : "期号（可选）");
         String first = loadedFromMemory
                 ? "已载入上次选区，直接确认即可；位置偏了拖动框微调\n"
                 : "";
         hint.setText(first + "正在编辑：" + active + " · 在空白处拖拽可重画该框，点框内可移动、拖四角可缩放\n"
-                + "左框识别为蓝，右框识别为红；确认后每帧分别检测、分别识别");
+                + "蓝框/红框识别两个数字；期号框框住屏幕上显示的期号文字（如「第 1203 期」），"
+                + "框住后可更准地判断换期；不框则仍按画面变化判断");
     }
 
     private Bitmap decodeFrame(String path) {
@@ -157,15 +164,16 @@ public class RegionSelectActivity extends Activity {
         }
     }
 
-    /** 覆盖层：双选区暗化 + 可拖拽方框 + 四角控制点 */
+    /** 覆盖层：多选区暗化 + 可拖拽方框 + 四角控制点（蓝 / 红 / 可选期号） */
     private class SelectionView extends View {
         private final Paint dim = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint bluePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint redPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint issuePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint corner = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint label = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final RectF imgRect = new RectF();
-        private final RectF[] sel = new RectF[]{new RectF(), new RectF()};
+        private final RectF[] sel = new RectF[]{new RectF(), new RectF(), new RectF()};
         private RectF downSel;
         private int active = BLUE;
         private int mode = 0; // 0 none 1 move 2 lt 3 rt 4 lb 5 rb
@@ -180,14 +188,35 @@ public class RegionSelectActivity extends Activity {
             bluePaint.setColor(Color.parseColor("#5AA0FF"));
             redPaint.setStyle(Paint.Style.STROKE);
             redPaint.setColor(Color.parseColor("#FF6B6B"));
+            issuePaint.setStyle(Paint.Style.STROKE);
+            issuePaint.setColor(Color.parseColor("#FBBF24"));
             corner.setStyle(Paint.Style.FILL);
             corner.setColor(Color.WHITE);
             label.setColor(Color.WHITE);
             label.setTextSize(30f);
         }
 
+        boolean hasIssueBox() { return !sel[ISSUE].isEmpty(); }
+
         void setActive(int v) {
+            // 再点一次「期号框」且框已存在 → 取消期号选区（恢复两选区模式）
+            if (v == ISSUE && active == ISSUE && !sel[ISSUE].isEmpty()) {
+                sel[ISSUE].setEmpty();
+                active = BLUE;
+                updateHint();
+                invalidate();
+                return;
+            }
             active = v;
+            if (v == ISSUE && sel[ISSUE].isEmpty()) {
+                // 默认摆一个顶部居中的小框，用户拖动/缩放对准期号文字即可
+                float w = imgRect.width() * 0.34f;
+                float h = Math.max(48f, imgRect.height() * 0.045f);
+                float cx = imgRect.centerX();
+                float top = imgRect.top + imgRect.height() * 0.08f;
+                sel[ISSUE].set(cx - w / 2f, top, cx + w / 2f, top + h);
+                clamp(sel[ISSUE]);
+            }
             updateHint();
             invalidate();
         }
@@ -200,7 +229,7 @@ public class RegionSelectActivity extends Activity {
             float scale = Math.min(vw / (float) frameBitmap.getWidth(), vh / (float) frameBitmap.getHeight());
             float w = frameBitmap.getWidth() * scale, h = frameBitmap.getHeight() * scale;
             imgRect.set((vw - w) / 2f, (vh - h) / 2f, (vw + w) / 2f, (vh + h) / 2f);
-            // 优先把两个框摆在上次确认过的坐标上，直接按「确认两个选区」就能沿用
+            // 优先把框摆在上次确认过的坐标上，直接按「确认」就能沿用
             if (sel[BLUE].isEmpty() && loadInitialRect(initialRect)) {
                 loadedFromMemory = true;
                 updateHint();
@@ -223,21 +252,25 @@ public class RegionSelectActivity extends Activity {
         @Override
         protected void onDraw(Canvas c) {
             super.onDraw(c);
-            // 用 EVEN_ODD 路径一次挖出两个洞，避免多框时四块遮罩互相覆盖
+            // 用 EVEN_ODD 路径一次挖出所有选区，避免多框时遮罩互相覆盖
             Path p = new Path();
             p.addRect(imgRect, Path.Direction.CW);
             p.addRect(sel[BLUE], Path.Direction.CW);
             p.addRect(sel[RED], Path.Direction.CW);
+            if (hasIssueBox()) p.addRect(sel[ISSUE], Path.Direction.CW);
             p.setFillType(Path.FillType.EVEN_ODD);
             c.drawPath(p, dim);
 
             drawBox(c, sel[BLUE], bluePaint, "蓝");
             drawBox(c, sel[RED], redPaint, "红");
+            if (hasIssueBox()) drawBox(c, sel[ISSUE], issuePaint, "期号");
         }
 
         private void drawBox(Canvas c, RectF r, Paint paint, String name) {
-            paint.setStrokeWidth(active == BLUE && paint == bluePaint
-                    || active == RED && paint == redPaint ? 8f : 4f);
+            boolean isActive = (active == BLUE && paint == bluePaint)
+                    || (active == RED && paint == redPaint)
+                    || (active == ISSUE && paint == issuePaint);
+            paint.setStrokeWidth(isActive ? 8f : 4f);
             c.drawRect(r, paint);
             float hw = HANDLE / 2f;
             c.drawRect(r.left - hw, r.top - hw, r.left + hw, r.top + hw, corner);
@@ -249,10 +282,13 @@ public class RegionSelectActivity extends Activity {
         }
 
         private int hit(float x, float y) {
-            // 先判当前编辑框，两个框重叠时才不会被另一个抢走
-            int[] order = active == BLUE ? new int[]{BLUE, RED} : new int[]{RED, BLUE};
+            // 先判当前编辑框，多框重叠时才不会被别的抢走
+            int[] order = active == BLUE ? new int[]{BLUE, RED, ISSUE}
+                    : (active == RED ? new int[]{RED, BLUE, ISSUE}
+                    : new int[]{ISSUE, BLUE, RED});
             for (int i : order) {
                 RectF r = sel[i];
+                if (r.isEmpty()) continue;
                 if (Math.abs(x - r.left) <= HANDLE && Math.abs(y - r.top) <= HANDLE) return i * 10 + 2;
                 if (Math.abs(x - r.right) <= HANDLE && Math.abs(y - r.top) <= HANDLE) return i * 10 + 3;
                 if (Math.abs(x - r.left) <= HANDLE && Math.abs(y - r.bottom) <= HANDLE) return i * 10 + 4;
@@ -301,16 +337,20 @@ public class RegionSelectActivity extends Activity {
             return true;
         }
 
-        /** 把 "x,y,w,h;x,y,w,h" 的归一化坐标还原成屏幕上的两个框 */
+        /** 把 "x,y,w,h;x,y,w,h[;x,y,w,h]" 的归一化坐标还原成屏幕上的框（第三段期号可选） */
         private boolean loadInitialRect(String s) {
             if (s == null || s.isEmpty()) return false;
             try {
                 String[] parts = s.split(";");
                 if (parts.length < 2) return false;
-                RectF[] boxes = new RectF[2];
-                for (int i = 0; i < 2; i++) {
+                int n = Math.min(parts.length, 3);
+                RectF[] boxes = new RectF[n];
+                for (int i = 0; i < n; i++) {
                     String[] a = parts[i].split(",");
-                    if (a.length < 4) return false;
+                    if (a.length < 4) {
+                        if (i == 2) continue;   // 第三段坏了就当没有期号框，不影响蓝红
+                        return false;
+                    }
                     float x = Float.parseFloat(a[0]);
                     float y = Float.parseFloat(a[1]);
                     float w = Float.parseFloat(a[2]);
@@ -318,7 +358,10 @@ public class RegionSelectActivity extends Activity {
                     if (Float.isNaN(x) || Float.isNaN(y) || Float.isNaN(w) || Float.isNaN(h)
                             || Float.isInfinite(x) || Float.isInfinite(y)
                             || Float.isInfinite(w) || Float.isInfinite(h)
-                            || w <= 0 || h <= 0) return false;
+                            || w <= 0 || h <= 0) {
+                        if (i == 2) { boxes[i] = null; continue; }
+                        return false;
+                    }
                     boxes[i] = new RectF(
                             imgRect.left + x * imgRect.width(),
                             imgRect.top + y * imgRect.height(),
@@ -328,6 +371,8 @@ public class RegionSelectActivity extends Activity {
                 }
                 sel[BLUE].set(boxes[0]);
                 sel[RED].set(boxes[1]);
+                if (boxes.length > 2 && boxes[2] != null) sel[ISSUE].set(boxes[2]);
+                else sel[ISSUE].setEmpty();
                 return true;
             } catch (Throwable t) {
                 return false;
@@ -342,7 +387,11 @@ public class RegionSelectActivity extends Activity {
         }
 
         String normalized() {
-            return norm(sel[BLUE]) + ";" + norm(sel[RED]);
+            String base = norm(sel[BLUE]) + ";" + norm(sel[RED]);
+            if (hasIssueBox() && sel[ISSUE].width() > 4 && sel[ISSUE].height() > 4) {
+                base = base + ";" + norm(sel[ISSUE]);
+            }
+            return base;
         }
 
         private String norm(RectF r) {

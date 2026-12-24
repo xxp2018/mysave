@@ -25,6 +25,8 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.Locale;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
@@ -34,7 +36,9 @@ import java.util.zip.ZipInputStream;
  * 然后在已获得「安装未知来源应用」权限的前提下调起系统安装界面。
  *
  * JS 接口：
- *   downloadAndInstall({url, fileName}) -> {ok}
+ *   downloadAndInstall({url, fileName, sha256}) -> {ok}
+ *       sha256 为下载包（ZIP/APK）的 SHA-256，提供时先校验再安装，防止清单被篡改。
+ *   getAbi() -> {abi}  返回设备主 ABI，供前端选择 universal / arm64 包。
  * 事件：
  *   updateProgress {percent, received, total}
  */
@@ -48,6 +52,21 @@ public class AppUpdaterPlugin extends Plugin {
     private PluginCall pendingInstallCall;
     private File pendingApkFile;
 
+    /** 返回设备主 ABI，前端据此选择 universal / arm64 更新包 */
+    @PluginMethod
+    public void getAbi(final PluginCall call) {
+        JSObject r = new JSObject();
+        String abi = "";
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+            String[] abis = Build.SUPPORTED_ABIS;
+            if (abis != null && abis.length > 0) abi = abis[0];
+        } else {
+            abi = Build.CPU_ABI;
+        }
+        r.put("abi", abi == null ? "" : abi);
+        call.resolve(r);
+    }
+
     @PluginMethod
     public void downloadAndInstall(final PluginCall call) {
         final String url = call.getString("url");
@@ -56,6 +75,7 @@ public class AppUpdaterPlugin extends Plugin {
             return;
         }
         final String fileName = call.getString("fileName", "predict-update.apk");
+        final String expectedSha = call.getString("sha256");
         new Thread(new Runnable() {
             @Override
             public void run() {
@@ -67,6 +87,13 @@ public class AppUpdaterPlugin extends Plugin {
                     }
                     downloaded = new File(dir, "download.part");
                     long total = download(url.trim(), downloaded);
+                    // 完整性校验：哈希不符立即丢弃，绝不调起安装
+                    if (expectedSha != null && !expectedSha.trim().isEmpty()) {
+                        String actual = sha256File(downloaded);
+                        if (!expectedSha.trim().equalsIgnoreCase(actual)) {
+                            throw new IOException("更新包完整性校验失败，已丢弃下载内容");
+                        }
+                    }
                     File apk = new File(dir, sanitizeName(fileName));
                     if (apk.exists()) apk.delete();
                     boolean ok = extractApk(downloaded, apk);
@@ -141,6 +168,28 @@ public class AppUpdaterPlugin extends Plugin {
         } finally {
             if (conn != null) conn.disconnect();
         }
+    }
+
+    /** 计算文件 SHA-256，返回小写十六进制字符串 */
+    private static String sha256File(File file) throws IOException {
+        MessageDigest md;
+        try {
+            md = MessageDigest.getInstance("SHA-256");
+        } catch (NoSuchAlgorithmException e) {
+            throw new IOException("设备不支持 SHA-256");
+        }
+        InputStream is = new BufferedInputStream(new FileInputStream(file));
+        try {
+            byte[] buf = new byte[16384];
+            int n;
+            while ((n = is.read(buf)) > 0) md.update(buf, 0, n);
+        } finally {
+            try { is.close(); } catch (Throwable ignored) {}
+        }
+        byte[] digest = md.digest();
+        StringBuilder sb = new StringBuilder(digest.length * 2);
+        for (byte b : digest) sb.append(String.format("%02x", b & 0xff));
+        return sb.toString();
     }
 
     private void emitProgress(final int percent, final long received, final long total) {

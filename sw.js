@@ -1,5 +1,5 @@
 /* ============ sw.js — Service Worker（离线缓存） ============ */
-var CACHE = 'datamonitor-v1.44';
+var CACHE = 'datamonitor-v1.49';
 var ASSETS = [
   './',
   './index.html',
@@ -16,6 +16,7 @@ var ASSETS = [
   './js/lanes.js',
   './js/lane-baseline.js',
   './js/chart.js',
+  './js/issue-tracker.js',
   './js/capture.js',
   './js/native.js',
   './js/engine.js',
@@ -39,6 +40,16 @@ self.addEventListener('activate', function (e) {
 self.addEventListener('fetch', function (e) {
   if (e.request.method !== 'GET') return;
   if (e.request.url.indexOf('chrome-extension') !== -1) return;
+  // 版本清单必须实时获取：cache-first 会让 PWA 用户一直读到旧清单，永远看不到新版本。
+  // 这里走 network-first，网络失败时才退回缓存。
+  if (/latest\.json($|\?)/i.test(e.request.url)) {
+    e.respondWith(
+      fetch(e.request, { cache: 'no-store' }).catch(function () {
+        return caches.match(e.request);
+      })
+    );
+    return;
+  }
   e.respondWith(
     caches.match(e.request).then(function (cached) {
       return cached || fetch(e.request).then(function (resp) {

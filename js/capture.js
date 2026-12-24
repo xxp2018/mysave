@@ -29,17 +29,26 @@
   var baselineHash = null;        // dHash 字符串
   var baselinePixels = null;      // 灰度数组（像素差值用）
   var lastRegionImage = null;     // 最近一次选区缩略图 dataURL
+  var lastSavedIssue = null;      // 上一次真正写入的期号（期号优先判定用）
 
   var diagnostics = {
-    frames: 0, skipped: 0, recognized: 0, failed: 0, timeline: []
+    frames: 0, skipped: 0, recognized: 0, failed: 0, timeline: [],
+    issueEnabled: false, lastIssue: null, issueSaves: 0, issueDuplicates: 0,
+    issueReview: 0, fallbackSaves: 0, missedIssues: 0
   };
+  /** 期号优先判定器（与原生端 IssueGate 规则同源；无 IssueTrack 时退回纯视觉） */
+  var issueGuard = (global.IssueTrack && global.IssueTrack.createGuard)
+    ? global.IssueTrack.createGuard({ confirmReads: 1 }) : null;
 
   var onEvent = null;             // 回调：诊断面板刷新
   // 演示用：mock 帧源状态与调试开关
   var mock = {
     tick: 0,
     blue: 6, red: 3,
-    changeEvery: 3,               // 每 3 帧变一次号（模拟新一期），制造「跳过/触发」交替
+    issue: 1200,                  // 模拟屏幕上可见的期号
+    prevIssue: 1200,              // 上一次抓帧时的期号（用于判断「换期」）
+    changeEvery: 3,               // 每 3 次抓帧变一期（模拟换期）
+    newEvery: 2,                  // 模拟换期的「抓帧次数」间隔（抓帧计数，不受无变化跳过影响）
     failNext: false,              // 调试：下一次 OCR 强制失败
     failRate: 0.08                // 模拟识别失败概率
   };
@@ -71,8 +80,13 @@
   }
   function resetBaseline() {
     baselineHash = null; baselinePixels = null; lastRegionImage = null;
+    lastSavedIssue = null;
     diagnostics.frames = 0; diagnostics.skipped = 0;
     diagnostics.recognized = 0; diagnostics.failed = 0; diagnostics.timeline = [];
+    diagnostics.issueEnabled = false;
+    diagnostics.lastIssue = null; diagnostics.issueSaves = 0; diagnostics.issueDuplicates = 0;
+    diagnostics.issueReview = 0; diagnostics.fallbackSaves = 0; diagnostics.missedIssues = 0;
+    if (issueGuard) issueGuard.reset();
     emitEvent();
   }
 
@@ -95,6 +109,9 @@
     // 标题
     ctx.fillStyle = '#c7d2e6'; ctx.font = '600 ' + (30 * s) + 'px sans-serif';
     ctx.fillText('本 期 开 奖', w / 2, 220 * s);
+    // 可见期号（模拟目标软件顶部显示的「第 N 期」）
+    ctx.fillStyle = '#fbbf24'; ctx.font = '600 ' + (24 * s) + 'px sans-serif';
+    ctx.fillText('第 ' + mock.issue + ' 期', w / 2, 150 * s);
     // 蓝区（数字中心在 y≈0.40h）
     roundRect(ctx, 56 * s, 300 * s, w - 112 * s, 250 * s, 22 * s); ctx.fillStyle = '#16233c'; ctx.fill();
     ctx.strokeStyle = '#2f7ef7'; ctx.lineWidth = 4 * s; ctx.stroke();
@@ -126,17 +143,25 @@
     }
     return frameCanvas;
   }
-  /** 抓一帧（演示帧源）：每帧推进 mock 节奏，返回 canvas */
+  /** 抓一帧（演示帧源）：按「抓帧次数」推进换期节奏，返回 canvas */
   function grabFrame() {
     var c = ensureFrameCanvas();
     mock.tick++;
-    // 模拟目标软件刷新：每隔 changeEvery 帧换一组数字
-    if (mock.tick % mock.changeEvery === 0) {
-      mock.blue = Math.floor(Math.random() * 10);
-      mock.red = Math.floor(Math.random() * 10);
+    // 模拟目标软件刷新：每隔 newEvery 次抓帧换一期（期号递增）
+    if (mock.tick % mock.newEvery === 0) {
+      mock.issue++;
+      // 1/3 概率红蓝数字不变，专门验证「新期同数字也要写入」
+      if (Math.random() >= 0.34) {
+        mock.blue = Math.floor(Math.random() * 10);
+        mock.red = Math.floor(Math.random() * 10);
+      }
     }
     paintMockScreen(c, mock.blue, mock.red);
     return c;
+  }
+  /** 模拟帧源当前可见期号（对应真实场景里期号框读出的文字） */
+  function currentMockIssue() {
+    return '第 ' + mock.issue + ' 期';
   }
   /** 手动制造一次帧变化（验证/演示用） */
   function simulateFrameChange() {
@@ -234,26 +259,35 @@
     return c.toDataURL('image/png');
   }
   /**
-   * 识别数字，返回 Promise<{blue, red} | null>
+   * 识别数字，返回 Promise<{blue, red, issue} | null>
    * 模式：
    *   'mock'    —— 演示识别（从模拟帧源读取数字，可模拟失败）
    *   'service' —— POST 到本地 OpenCV + PP-OCRv8 服务
    */
-  function recognize(imageData, regionImage) {
+  function recognize(imageData, regionImage, issueText) {
     var s = Store.state.settings;
     if (s.ocrMode === 'service' && s.ocrEndpoint) {
       return recognizeByService(imageData);
     }
-    return recognizeMock();
+    return recognizeMock(issueText);
   }
-  function recognizeMock() {
+  function recognizeMock(issueText) {
     return new Promise(function (resolve) {
       setTimeout(function () {
         var fail = mock.failNext || Math.random() < mock.failRate;
         if (fail) { mock.failNext = false; resolve(null); return; }
-        resolve({ blue: mock.blue, red: mock.red });
+        resolve({ blue: mock.blue, red: mock.red, issue: issueText || null });
       }, 260);
     });
+  }
+  /**
+   * 模拟「期号选区」OCR：先于红蓝识别执行，读出屏幕上可见的期号。
+   * 真实原生链路里这一步是 recognizeIssue()（ML Kit + Tesseract），
+   * 浏览器原型直接读取模拟帧源当前绘制的期号，并保留偶发识读失败。
+   */
+  function readIssue() {
+    if (Math.random() < 0.05) return null;
+    return currentMockIssue();
   }
   function recognizeByService(imageData) {
     var s = Store.state.settings;
@@ -271,7 +305,8 @@
         if (isNaN(blue) || isNaN(red) || blue < 0 || blue > 9 || red < 0 || red > 9) {
           throw new Error('识别结果不合法');
         }
-        return { blue: blue, red: red };
+        var issue = d.issue ? String(d.issue) : null;
+        return { blue: blue, red: red, issue: issue };
       }).catch(function () { return null; });
     } catch (e) { return Promise.resolve(null); }
   }
@@ -297,7 +332,14 @@
       skipped: diagnostics.skipped,
       recognized: diagnostics.recognized,
       failed: diagnostics.failed,
-      timeline: diagnostics.timeline.slice()
+      timeline: diagnostics.timeline.slice(),
+      issueEnabled: diagnostics.issueEnabled,
+      lastIssue: diagnostics.lastIssue,
+      issueSaves: diagnostics.issueSaves,
+      issueDuplicates: diagnostics.issueDuplicates,
+      issueReview: diagnostics.issueReview,
+      fallbackSaves: diagnostics.fallbackSaves,
+      missedIssues: diagnostics.missedIssues
     };
   }
 
@@ -310,8 +352,30 @@
     lastRegionImage = toDataURL(img);
     diagnostics.frames++;
 
+    // 期号优先：先读可见期号，再决定要不要跑红蓝 OCR
+    var issueText = readIssue();
+    var issueNum = null;
+    if (issueText && global.IssueTrack && global.IssueTrack.normalizeIssue) {
+      issueNum = global.IssueTrack.normalizeIssue(issueText);
+    }
+    if (issueNum) diagnostics.issueEnabled = true;
+
     var det = detectChange(img);
-    if (!det.changed) {
+    // 与「上一次真正写入」的期号比较；识别失败不推进，保证下一帧还会重试这一期
+    var sameIssue = !!(issueNum && lastSavedIssue && issueNum === lastSavedIssue);
+
+    // 期号与上次相同且画面无变化 → 直接跳过，不调 OCR（原生链路同款短路）
+    if (sameIssue && !det.changed) {
+      diagnostics.skipped++;
+      diagnostics.issueDuplicates++;
+      pushTimeline('skip', '期号未变 · 跳过重复保存', '期号 ' + issueNum + '：仍是上一期');
+      emitEvent();
+      log('期号未变（期 ' + issueNum + '）且画面无变化，跳过识别');
+      return;
+    }
+    // 期号可读 → 无论画面是否变化都进入识别（换期即换数据）；
+    // 期号不可读 → 回退旧逻辑，只有画面变化才识别
+    if (!issueNum && !det.changed) {
       // 画面无变化：跳过，不调 OCR、不更新基准、不存数据、不写逐帧判定记录
       diagnostics.skipped++;
       emitEvent();
@@ -319,8 +383,8 @@
       return;
     }
 
-    // 画面变化：触发 OCR
-    recognize(img, lastRegionImage).then(function (res) {
+    // 触发 OCR
+    recognize(img, lastRegionImage, issueText).then(function (res) {
       if (!running) return;
       if (!res) {
         // 识别失败：保留原基准图，流程不阻塞，等待下次变化重试；只计数，不写逐帧判定记录
@@ -329,21 +393,71 @@
         log('OCR 识别失败，保留原基准图，等待下一次画面变化重试');
         return;
       }
-      // 识别成功：更新基准图 + 带时间戳保存
+      // 识别成功：更新基准图；是否写入交由期号优先判定（无期号时回退视觉判定）
       updateBaseline(img);
+      var issueLabelText = res.issue ? String(res.issue) : '';
+      var issueLabel = '';
+      var decision;
+      if (issueGuard) {
+        decision = issueGuard.push({
+          issue: issueLabelText,
+          blue: res.blue, red: res.red,
+          visualChanged: det.changed,
+          sameAsLastSaved: false,
+          issueHash: issueLabelText || null,
+          blueHash: res.blue + ':' + res.red,
+          redHash: res.blue + ':' + res.red,
+          t: now()
+        });
+      } else {
+        decision = { action: 'save', code: 'save', issue: issueLabelText || null, reason: '写入' };
+      }
+      // 对外统一使用「期 N」标签，与原生 IssueGate.label() / 历史记录格式保持一致
+      if (decision.issue && global.IssueTrack && global.IssueTrack.normalizeIssue) {
+        var decNum = global.IssueTrack.normalizeIssue(decision.issue);
+        if (decNum) decision.issue = '期 ' + decNum;
+      }
+      if (decision.action === 'review') {
+        diagnostics.failed++; diagnostics.issueReview++;
+        pushTimeline('fail', '需复核 · 本帧未写入', decision.reason);
+        emitEvent();
+        log('需复核：' + decision.reason);
+        return;
+      }
+      if (decision.action === 'skip') {
+        diagnostics.skipped++;
+        if (decision.code === 'duplicate-issue') diagnostics.issueDuplicates++;
+        pushTimeline('skip', '期号未变 · 跳过重复保存', decision.reason);
+        emitEvent();
+        log('跳过：' + decision.reason);
+        return;
+      }
+      issueLabel = decision.issue || '';
+      if (issueLabel) {
+        diagnostics.issueSaves++;
+        diagnostics.lastIssue = issueLabel;
+        lastSavedIssue = decision.number || null;
+        if (decision.missed > 0) diagnostics.missedIssues += decision.missed;
+      } else {
+        diagnostics.fallbackSaves++;
+      }
       diagnostics.recognized++;
-      pushTimeline('ok', '识别成功 · 已保存', '蓝 ' + res.blue + ' / 红 ' + res.red);
+      pushTimeline('ok', '识别成功 · 已保存',
+        '蓝 ' + res.blue + ' / 红 ' + res.red + (issueLabel ? ' · ' + issueLabel : ' · 期号未读出'));
       emitEvent();
       var Engine = global.Engine;
       if (Engine && Engine.pushRecord) {
         Engine.pushRecord({
           red: res.red, blue: res.blue,
-          issue: null, time: now(),
+          issue: issueLabel || null,
+          time: now(),
           source: 'screen',
           note: '选区OCR · ' + (Store.state.settings.ocrMode === 'service' ? 'PP-OCRv8' : '演示识别')
+            + (issueLabel ? ' · ' + issueLabel : ' · 期号未读出')
         });
       }
-      log('识别到数字：蓝 ' + res.blue + ' / 红 ' + res.red + '，已带时间戳保存');
+      log('识别到数字：蓝 ' + res.blue + ' / 红 ' + res.red
+        + (issueLabel ? '（' + issueLabel + '）' : '（期号未读出）') + '，已带时间戳保存');
     });
   }
 
@@ -358,7 +472,14 @@
     if (running) return;
     if (!hasRegion()) return;
     running = true;
-    baselineHash = null; baselinePixels = null;
+    // 与原生 resetDedupe() 对齐：重新开始时清空基准、期号判定状态与统计
+    baselineHash = null; baselinePixels = null; lastSavedIssue = null;
+    if (issueGuard) issueGuard.reset();
+    diagnostics.frames = 0; diagnostics.skipped = 0;
+    diagnostics.recognized = 0; diagnostics.failed = 0; diagnostics.timeline = [];
+    diagnostics.issueEnabled = false; diagnostics.lastIssue = null;
+    diagnostics.issueSaves = 0; diagnostics.issueDuplicates = 0;
+    diagnostics.issueReview = 0; diagnostics.fallbackSaves = 0; diagnostics.missedIssues = 0;
     emitLogSafe('开始选区采集（每 ' + (intervalMs / 1000) + ' 秒一帧 · 变化检测 + OCR）');
     // 立即抓首帧建立基准，之后按间隔轮询
     setTimeout(function () { if (running) tick(); }, 400);
@@ -375,7 +496,7 @@
 
   function setIntervalMs(ms) { intervalMs = ms; }
   function forceNextFail() { mock.failNext = true; }
-  function setChangeEvery(n) { mock.changeEvery = n; }
+  function setChangeEvery(n) { mock.changeEvery = n; mock.newEvery = n; }
 
   global.Capture = {
     init: function (opts) {

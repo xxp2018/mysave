@@ -124,7 +124,7 @@ svg { width: 20px; height: 20px; fill: currentColor; }
 .btn-select.configured { background: var(--accent-soft); }
 .btn-start { background: var(--accent); color: #fff; }
 .btn-start:active:not(:disabled) { transform: scale(.96); }
-/* 采集中：开始按钮高亮呼吸 + 运行中图标（条形脉冲），disabled 不再压暗 */
+/* 采集中：开始按钮高亮呼吸 + 可爱小猫图标轻轻点头，disabled 不再压暗 */
 .btn-start .ico-running, .btn-start .lbl-running { display: none; }
 .btn-start.is-running {
   background: linear-gradient(135deg, #ff8a3d, #e5484d);
@@ -136,20 +136,22 @@ svg { width: 20px; height: 20px; fill: currentColor; }
 }
 .btn-start.is-running .ico-start, .btn-start.is-running .lbl-start { display: none; }
 .btn-start.is-running .ico-running, .btn-start.is-running .lbl-running { display: inline-block; }
-.btn-start.is-running .ico-running path { animation: ico-pulse 1s ease-in-out infinite; }
-.btn-start.is-running .ico-running path:nth-child(2) { animation-delay: .15s; }
-.btn-start.is-running .ico-running path:nth-child(3) { animation-delay: .3s; }
+.btn-start.is-running .ico-running {
+  width: 18px; height: 18px;
+  transform-origin: 50% 70%;
+  animation: ico-cat-bob 1.3s ease-in-out infinite;
+}
 @keyframes btn-run-glow {
   0%, 100% { box-shadow: 0 0 0 2px rgba(255, 138, 61, .30), 0 0 12px 1px rgba(229, 72, 77, .45); }
   50%     { box-shadow: 0 0 0 3px rgba(255, 138, 61, .55), 0 0 20px 4px rgba(229, 72, 77, .75); }
 }
-@keyframes ico-pulse {
-  0%, 100% { opacity: .45; transform: scaleY(.55); }
-  50%     { opacity: 1; transform: scaleY(1); }
+@keyframes ico-cat-bob {
+  0%, 100% { transform: translateY(0) rotate(-5deg); }
+  50%     { transform: translateY(-1.5px) rotate(5deg); }
 }
 @media (prefers-reduced-motion: reduce) {
   .btn-start.is-running { animation: none; }
-  .btn-start.is-running .ico-running path { animation: none; opacity: 1; transform: none; }
+  .btn-start.is-running .ico-running { animation: none; transform: none; }
 }
 .btn-stop { background: var(--panel-2); color: var(--text); border: 1px solid var(--line); }
 .btn-stop:active:not(:disabled) { transform: scale(.96); }
@@ -902,6 +904,20 @@ html[data-theme="dark"] .acc-group { box-shadow: 0 2px 12px rgba(0,0,0,.28); }
 .select-sheet-actions { display: flex; gap: 8px; margin-top: 12px; }
 .select-sheet-actions .btn { flex: 1; }
 
+/* ============ 按日期导出弹层 ============ */
+.export-dates-sheet { max-width: 430px; }
+.export-dates-body { margin-top: 10px; }
+.date-add-row, .date-range-row { display: flex; gap: 8px; align-items: center; margin-top: 10px; }
+.date-add-row input, .date-range-row input {
+  flex: 1; min-width: 0; padding: 8px 9px; font-size: 13px;
+  background: var(--panel-2); border: 1px solid var(--line); border-radius: 8px; color: var(--text);
+}
+.date-range-row span { color: var(--text-2); font-size: 12px; flex: 0 0 auto; }
+.export-format-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 12px; font-size: 12px; color: var(--text-2); }
+.export-format-row .segmented { flex: 0 0 auto; }
+.export-dates-sheet .chip-list { margin-top: 10px; min-height: 26px; }
+.export-dates-sheet .chip { font-size: 12px; }
+
 /* ============ 本机文件选择弹层 ============ */
 .file-pick-sheet { max-width: 430px; }
 .file-pick-list { display: grid; gap: 6px; max-height: 46vh; overflow-y: auto; }
@@ -1162,3 +1178,219 @@ html[data-theme="cyber"] .duel-side.win.red  { box-shadow: 0 0 0 1px rgba(255,61
 @media (max-width: 380px) {
   .segmented button { padding: 5px 5px; font-size: 10px; white-space: nowrap; }
 }
+
+/* ================================================================
+   液态玻璃主题（香槟暖玻璃，选 C 方案）
+   只替换背景 / 卡片 / 按钮 / 文字颜色与玻璃质感，
+   不改任何布局属性：尺寸、间距、定位、flex/grid、显示方式均保持原样。
+   ================================================================ */
+html[data-theme="glass"] {
+  --bg: #f3ece2;
+  --panel: rgba(255, 252, 247, .50);
+  --panel-2: rgba(255, 252, 247, .42);
+  --text: #2a2118;
+  --text-2: #7d6b57;
+  --line: rgba(255, 255, 255, .72);
+  --shadow: 0 10px 30px rgba(150, 110, 60, .16), inset 0 1px 0 rgba(255, 255, 255, .95);
+  --grid-line: rgba(122, 92, 56, .10);
+  --chart-bg: rgba(255, 252, 247, .34);
+  --red: #d9484f;
+  --blue: #2f7ef7;
+  --green: #2f9e63;
+  --gold: #b8860b;
+  /* --accent / --accent-soft 由 Store.applyTheme 按「主色调」写入，四色仍可用 */
+}
+
+/* —— 背景：米杏底 + 琥珀暖光斑，缓慢流动，纯 background 层，不新增元素 —— */
+html[data-theme="glass"] body {
+  background-color: var(--bg);
+  background-image:
+    radial-gradient(circle at 22% 12%, rgba(251,191,36,.50), transparent 46%),
+    radial-gradient(circle at 86% 34%, rgba(251,113,133,.32), transparent 46%),
+    radial-gradient(circle at 14% 72%, rgba(252,211,77,.42), transparent 46%),
+    radial-gradient(circle at 82% 92%, rgba(253,186,116,.40), transparent 46%);
+  background-size: 165% 165%, 145% 145%, 175% 175%, 155% 155%;
+  background-attachment: fixed;
+  animation: glass-flow 20s ease-in-out infinite alternate;
+}
+@keyframes glass-flow {
+  0%   { background-position: 0% 0%, 100% 0%, 0% 100%, 100% 100%; }
+  50%  { background-position: 18% 14%, 78% 22%, 14% 78%, 82% 84%; }
+  100% { background-position: 30% 8%, 66% 30%, 24% 66%, 70% 76%; }
+}
+
+/* —— 顶栏 / 控制条 / 底部导航：磨砂玻璃 + 顶部高光 —— */
+html[data-theme="glass"] .topbar,
+html[data-theme="glass"] .control-bar,
+html[data-theme="glass"] .bottom-nav {
+  background: rgba(255, 252, 247, .64);
+  -webkit-backdrop-filter: blur(18px) saturate(185%);
+  backdrop-filter: blur(18px) saturate(185%);
+  border-color: rgba(255, 255, 255, .76);
+  box-shadow: 0 6px 22px rgba(150, 110, 60, .13), inset 0 1px 0 rgba(255, 255, 255, .92);
+}
+html[data-theme="glass"] .bottom-nav { box-shadow: 0 -2px 20px rgba(150, 110, 60, .14), inset 0 1px 0 rgba(255, 255, 255, .92); }
+html[data-theme="glass"] .brand-icon { box-shadow: 0 4px 12px rgba(150, 110, 60, .26), inset 0 1px 0 rgba(255,255,255,.6); }
+html[data-theme="glass"] .logo-dot { box-shadow: 0 0 0 4px var(--accent-soft), 0 3px 10px var(--accent-soft); }
+html[data-theme="glass"] .nav-item.active { color: var(--accent); font-weight: 700; }
+
+/* —— 卡片 / 面板：香槟磨砂玻璃 + 半透明白描边 + 内高光 —— */
+html[data-theme="glass"] .panel,
+html[data-theme="glass"] .duel-card,
+html[data-theme="glass"] .acc-card,
+html[data-theme="glass"] .acc-group,
+html[data-theme="glass"] .parity-box,
+html[data-theme="glass"] .u6-box,
+html[data-theme="glass"] .forecast-box,
+html[data-theme="glass"] .chart-panel,
+html[data-theme="glass"] .capture-panel,
+html[data-theme="glass"] .select-sheet,
+html[data-theme="glass"] .file-pick-sheet,
+html[data-theme="glass"] .help-sheet,
+html[data-theme="glass"] .update-sheet,
+html[data-theme="glass"] .about-panel {
+  background-color: rgba(255, 252, 247, .36);
+  -webkit-backdrop-filter: blur(22px) saturate(185%);
+  backdrop-filter: blur(22px) saturate(185%);
+  border-color: rgba(255, 255, 255, .82);
+  box-shadow: 0 10px 30px rgba(150, 110, 60, .16), inset 0 1px 0 rgba(255, 255, 255, .95), inset 0 -1px 0 rgba(255, 255, 255, .30);
+}
+/* 顶层面板加一条极淡的流光扫过（仅 background 层，不占用伪元素、不改布局） */
+html[data-theme="glass"] .panel {
+  background-image: linear-gradient(112deg, transparent 34%, rgba(255,255,255,.52) 47%, transparent 60%);
+  background-size: 260% 100%;
+  background-repeat: no-repeat;
+  animation: glass-sheen 10s linear infinite;
+}
+@keyframes glass-sheen {
+  0%   { background-position: 210% 0; }
+  100% { background-position: -110% 0; }
+}
+
+/* —— 内层小卡：更淡的玻璃 + 内高光 —— */
+html[data-theme="glass"] .duel-side,
+html[data-theme="glass"] .value-card,
+html[data-theme="glass"] .parity-side,
+html[data-theme="glass"] .ai-model-row,
+html[data-theme="glass"] .chip,
+html[data-theme="glass"] .pat-item,
+html[data-theme="glass"] .cnt,
+html[data-theme="glass"] .frame-cell,
+html[data-theme="glass"] .issue-row,
+html[data-theme="glass"] .select-box,
+html[data-theme="glass"] .cell-row,
+html[data-theme="glass"] .history-table {
+  background-color: rgba(255, 252, 247, .42);
+  border-color: rgba(255, 255, 255, .74);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .85);
+}
+
+/* —— 标题与文字：深棕主字、暖灰次字；关键数字轻微暖色辉光 —— */
+html[data-theme="glass"] .panel-head h2,
+html[data-theme="glass"] .setting-label,
+html[data-theme="glass"] .collect-label,
+html[data-theme="glass"] .prob-head h2 { color: var(--text); }
+html[data-theme="glass"] .panel-head h2::before,
+html[data-theme="glass"] .prob-head h2::before,
+html[data-theme="glass"] .pat-group h4::before { background: var(--accent); box-shadow: 0 0 8px var(--accent-soft); }
+html[data-theme="glass"] .duel-pct b,
+html[data-theme="glass"] .acc-val,
+html[data-theme="glass"] .u6-val,
+html[data-theme="glass"] .prob-val,
+html[data-theme="glass"] .about-ver,
+html[data-theme="glass"] .select-sheet-title { text-shadow: 0 1px 0 rgba(255,255,255,.9), 0 3px 12px rgba(150,110,60,.16); }
+html[data-theme="glass"] .hint,
+html[data-theme="glass"] .setting-desc,
+html[data-theme="glass"] .log-box,
+html[data-theme="glass"] .history-summary,
+html[data-theme="glass"] .about-panel { color: var(--text-2); }
+
+/* —— 按钮：主按钮用当前主色调，次按钮磨砂玻璃 —— */
+html[data-theme="glass"] .btn-select {
+  background: var(--accent-soft); color: var(--accent);
+  border-color: var(--accent);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.75), 0 4px 12px var(--accent-soft);
+}
+html[data-theme="glass"] .btn-stop,
+html[data-theme="glass"] .btn-ghost {
+  background: rgba(255, 252, 247, .55); color: var(--text);
+  border-color: rgba(255, 255, 255, .8);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.9);
+}
+html[data-theme="glass"] .btn-start,
+html[data-theme="glass"] .btn-primary,
+html[data-theme="glass"] .forecast-tabs .ftab.active,
+html[data-theme="glass"] .issue-badge,
+html[data-theme="glass"] .select-box .sel-size,
+html[data-theme="glass"] .segmented button.active {
+  box-shadow: 0 6px 16px var(--accent-soft), inset 0 1px 0 rgba(255,255,255,.45);
+}
+html[data-theme="glass"] .segmented { background: rgba(255, 252, 247, .42); border-color: rgba(255, 255, 255, .78); }
+html[data-theme="glass"] .color-opt.active { border-color: var(--c); color: var(--c); box-shadow: 0 3px 10px var(--accent-soft); }
+
+/* —— 进度条 / 开关 / 输入框 / toast —— */
+html[data-theme="glass"] .acc-track,
+html[data-theme="glass"] .ps-bar { background: rgba(122, 92, 56, .10); }
+html[data-theme="glass"] .acc-fill { background: linear-gradient(90deg, var(--accent), #e8a33d); box-shadow: 0 2px 10px var(--accent-soft); }
+html[data-theme="glass"] .switch::after { background: #fff; }
+html[data-theme="glass"] .rule-input-row input,
+html[data-theme="glass"] .setting-row input,
+html[data-theme="glass"] .manual-entry input,
+html[data-theme="glass"] select {
+  background: rgba(255, 252, 247, .55);
+  border-color: rgba(255, 255, 255, .8);
+  color: var(--text);
+}
+html[data-theme="glass"] .rule-input-row input:focus,
+html[data-theme="glass"] .setting-row input:focus,
+html[data-theme="glass"] .manual-entry input:focus { border-color: var(--accent); box-shadow: 0 0 10px var(--accent-soft); }
+html[data-theme="glass"] .toast { box-shadow: 0 8px 24px rgba(150, 110, 60, .3); }
+
+/* —— 采集中按钮：暖金渐变呼吸 —— */
+html[data-theme="glass"] .btn-start.is-running {
+  background: linear-gradient(135deg, #c2740f, #e8a33d);
+  color: #fff;
+  box-shadow: 0 0 0 2px rgba(232,163,61,.30), 0 8px 22px rgba(194,116,15,.45), inset 0 1px 0 rgba(255,255,255,.5);
+  animation: glass-run-glow 1.8s ease-in-out infinite;
+}
+@keyframes glass-run-glow {
+  0%, 100% { box-shadow: 0 0 0 2px rgba(232,163,61,.26), 0 6px 16px rgba(194,116,15,.35), inset 0 1px 0 rgba(255,255,255,.5); }
+  50%      { box-shadow: 0 0 0 3px rgba(232,163,61,.48), 0 8px 26px rgba(194,116,15,.60), inset 0 1px 0 rgba(255,255,255,.6); }
+}
+
+/* —— 语义色：暖化但不牺牲可读性 —— */
+html[data-theme="glass"] .value-red,
+html[data-theme="glass"] .result-tag.redBig,
+html[data-theme="glass"] .tag.redBig,
+html[data-theme="glass"] .tag.abnormal { color: #c23840; }
+html[data-theme="glass"] .value-blue  { background: linear-gradient(160deg, rgba(47,126,247,.12), transparent); }
+html[data-theme="glass"] .value-red   { background: linear-gradient(160deg, rgba(217,72,79,.12), transparent); }
+html[data-theme="glass"] .result-tag.blueBig,
+html[data-theme="glass"] .tag.blueBig { background: rgba(47,126,247,.12); color: #2f7ef7; }
+html[data-theme="glass"] .forecast-pick.red  { color: #c23840; border-color: rgba(217,72,79,.38); background: rgba(217,72,79,.10); }
+html[data-theme="glass"] .forecast-pick.blue { color: #2f7ef7; border-color: rgba(47,126,247,.38); background: rgba(47,126,247,.10); }
+html[data-theme="glass"] .ai-notice { background: rgba(194,116,15,.08); border-color: rgba(194,116,15,.28); color: var(--text); }
+html[data-theme="glass"] .ai-model-row.warn { border-color: rgba(217,72,79,.38); background: rgba(217,72,79,.08); }
+html[data-theme="glass"] .am-warn { color: #c23840; background: rgba(217,72,79,.14); }
+html[data-theme="glass"] .dot.blue { background: #2f7ef7; box-shadow: 0 0 8px rgba(47,126,247,.5); }
+html[data-theme="glass"] .dot.red  { background: #d9484f; box-shadow: 0 0 8px rgba(217,72,79,.5); }
+html[data-theme="glass"] .duel-side.win.blue { box-shadow: inset 0 1px 0 rgba(255,255,255,.85), 0 0 0 1px rgba(47,126,247,.42), 0 6px 18px rgba(47,126,247,.18); }
+html[data-theme="glass"] .duel-side.win.red  { box-shadow: inset 0 1px 0 rgba(255,255,255,.85), 0 0 0 1px rgba(217,72,79,.42), 0 6px 18px rgba(217,72,79,.18); }
+html[data-theme="glass"] .forecast-caveat { background: rgba(194,116,15,.07); border-color: rgba(194,116,15,.22); }
+
+/* 五个模式按钮在窄屏下不折行 */
+@media (max-width: 420px) {
+  html[data-theme="glass"] .segmented button { padding: 5px 6px; font-size: 10.5px; white-space: nowrap; }
+}
+@media (prefers-reduced-motion: reduce) {
+  html[data-theme="glass"] body,
+  html[data-theme="glass"] .panel,
+  html[data-theme="glass"] .btn-start.is-running { animation: none; }
+}
+
+/* ============ 期号判定与抓帧（v1.48） ============ */
+.frame-issue-row { padding: 0 8px 8px; }
+.frame-issue-row .frame-cell { background: rgba(0,0,0,.28); }
+.frame-cell-head.issue b { color: #fbbf24; }
+.capture-counters.issue-counters { grid-template-columns: repeat(4, 1fr); margin-top: -4px; }
+.capture-counters.issue-counters .cnt-label { font-size: 9px; line-height: 1.25; }

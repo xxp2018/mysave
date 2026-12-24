@@ -352,6 +352,44 @@ final class MlKitDigitRecognizer {
     }
 
     /**
+     * 读取框选区域内的整段文字（用于期号选区：多位数字 + 可能带「第/期」）。
+     * 只收中心落在框附近的元素，按行拼接；没有可读文字返回 null。
+     */
+    static String readText(Variant v) {
+        if (v == null || v.bmp == null || v.exact == null) return null;
+        try {
+            InputImage image = InputImage.fromBitmap(v.bmp, 0);
+            Text text = Tasks.await(get().process(image), 6, TimeUnit.SECONDS);
+            if (text == null) return null;
+            Rect allowed = expand(v.exact, 0.25f);
+            StringBuilder out = new StringBuilder();
+            for (Text.TextBlock block : text.getTextBlocks()) {
+                for (Text.Line line : block.getLines()) {
+                    StringBuilder lb = new StringBuilder();
+                    for (Text.Element el : line.getElements()) {
+                        String s = el.getText();
+                        if (s == null || s.isEmpty()) continue;
+                        Rect r = el.getBoundingBox();
+                        if (r == null) continue;
+                        int cx = Math.round((r.left + r.right) / 2f);
+                        int cy = Math.round((r.top + r.bottom) / 2f);
+                        if (!allowed.contains(cx, cy)) continue;
+                        lb.append(s);
+                    }
+                    if (lb.length() > 0) {
+                        if (out.length() > 0) out.append(' ');
+                        out.append(lb);
+                    }
+                }
+            }
+            String res = out.toString().trim();
+            return res.isEmpty() ? null : res;
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    /**
      * 兜底：整段文本里只有一个数字（有些字体会把数字和中文合成一个 block，
      * 例如「0点」整体成一个元素，「0」还被读成字母 O 或 Ø）
      */

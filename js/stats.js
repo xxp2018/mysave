@@ -30,22 +30,31 @@
     return records.slice(-n);
   }
 
-  /** 统计四项概率与高频数值 */
+  /**
+   * 统计四项概率与高频数值。
+   * 口径统一：异常期（识别失败 / 画面模糊）不计入任何统计 —— 既不算命中也不算和局，
+   * 不进入概率分母，也不进入高频数值。与预测结算 settle() 的排除规则保持一致。
+   * rawTotal 保留原始记录数，供历史汇总展示"共 N 期 · 异常 M 期"。
+   */
   function computeStats(records) {
     var counts = { redBig: 0, blueBig: 0, tie: 0, ultimate6: 0 };
     var redFreq = {}, blueFreq = {};
-    records.forEach(function (r) {
+    var skipped = 0;
+    (records || []).forEach(function (r) {
+      if (!r || r.abnormal) { skipped++; return; }
       if (counts[r.result] !== undefined) counts[r.result]++;
       if (typeof r.red === 'number') redFreq[r.red] = (redFreq[r.red] || 0) + 1;
       if (typeof r.blue === 'number') blueFreq[r.blue] = (blueFreq[r.blue] || 0) + 1;
     });
-    var total = records.length;
+    var total = counts.redBig + counts.blueBig + counts.tie + counts.ultimate6;
     var prob = {};
     Object.keys(counts).forEach(function (k) {
       prob[k] = total ? counts[k] / total : 0;
     });
     return {
       total: total,
+      rawTotal: (records || []).length,
+      skipped: skipped,
       counts: counts,
       prob: prob,
       topRed: topN(redFreq, 1),

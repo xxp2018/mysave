@@ -68,13 +68,15 @@ public final class ScreenCaptureManager {
         return (t == null ? "UnknownError" : t.getClass().getSimpleName()) + (m != null ? ": " + m : "");
     }
 
-    // 内存基准（不落盘）：两个选区各自一套。索引 0=蓝（左框），1=红（右框）
-    private final String[] baselineHash = new String[2];
-    private final byte[][] baselinePixels = new byte[2][];
+    // 内存基准（不落盘）：每个选区各自一套。索引 0=蓝（左框），1=红（右框），2=期号（可选第三框）
+    private final String[] baselineHash = new String[3];
+    private final byte[][] baselinePixels = new byte[3][];
     /** 上一次识别失败的画面指纹：同一张图不再重复识别，避免「一直失败」的循环 */
-    private final String[] lastFailHash = new String[2];
+    private final String[] lastFailHash = new String[3];
     /** 最近一次识别过程说明，用于界面展示与排障 */
-    private final String[] detectNote = new String[]{"", ""};
+    private final String[] detectNote = new String[]{"", "", ""};
+    /** 期号优先判定器：跨采集会话保留（resetBaseline 不清空，重新框选时才重置） */
+    private final IssueGate issueGate = new IssueGate();
     /** 两个选区最后一次成功识别出的数字；只有两边都有值才写入一条记录 */
     private final int[] lastValue = new int[]{-1, -1};
     /** 上一期真正写入时两个选区的画面指纹（0=蓝,1=红），用于防重复保存的最终兜底。
@@ -89,11 +91,13 @@ public final class ScreenCaptureManager {
 
     public interface Callback {
         void onEvent(String type, String text, String detail); // frame/skip/fail/ok
-        void onData(int red, int blue, long timeMs);
+        /** issue 为可见期号（如 "期 1203"），未启用期号选区或未读出时为 null */
+        void onData(int red, int blue, long timeMs, String issue);
         /** 每帧裁剪出的识别区域实拍（data:image/jpeg;base64,...），用于界面实时预览 */
         void onPreview(String dataUrl, String caption);
-        /** 双选区每帧实拍：蓝框、红框各一张，界面左右并排显示 */
-        void onPreviewPair(String blueUrl, String redUrl, String blueCaption, String redCaption);
+        /** 每帧实拍：蓝框、红框各一张，可选期号框第三张；界面并排显示 */
+        void onPreviewPair(String blueUrl, String redUrl, String blueCaption, String redCaption,
+                           String issueUrl, String issueCaption);
     }
 
     /** Android 14 起授权 Intent（token）一次性有效，暂存后由前台服务在 startForeground 之后消费。 */
@@ -485,13 +489,21 @@ public final class ScreenCaptureManager {
     }
 
     public void resetBaseline() {
-        for (int i = 0; i < 2; i++) {
+        for (int i = 0; i < 3; i++) {
             baselineHash[i] = null;
             baselinePixels[i] = null;
             lastFailHash[i] = null;
             detectNote[i] = "";
-            lastValue[i] = -1;
+            if (i < 2) lastValue[i] = -1;
         }
+    }
+
+    /** 重新框选后清空「上一期已写入」指纹与期号判定，避免新目标第一帧被当成重复 */
+    public void resetDedupe() {
+        lastSavedHash[0] = null;
+        lastSavedHash[1] = null;
+        issueGate.reset();
+        resetBaseline();
     }
 
     /** 与指定选区（0=蓝, 1=红）的基准比较；只读，绝不修改基准。首帧无基准视为变化。 */
@@ -564,6 +576,87 @@ public final class ScreenCaptureManager {
         ByteArrayOutputStream bos = new ByteArrayOutputStream();
         crop.compress(Bitmap.CompressFormat.PNG, 100, bos);
         return "data:image/png;base64," + Base64.encodeToString(bos.toByteArray(), Base64.NO_WRAP);
+    }
+
+    /**
+     * 期号区识别：读出可见期号数字（如「第 1203 期」→ 1203），读不出返回 -1。
+     * 走 ML Kit 文本识别（多组预处理），ML Kit 不可用时用 Tesseract 单行数字兜底。
+     * 只从期号选区上下文里取最长连续数字段，等长歧义视为失败（宁可不读，不写错期号）。
+     */
+    public int recognizeIssue(Bitmap wide, Rect exact, int idx) {
+        if (wide == null) { detectNote[idx] = "期号：裁剪失败"; return -1; }
+        final Rect ex = exact == null ? new Rect(0, 0, wide.getWidth(), wide.getHeight()) : exact;
+        int[] nums = new int[]{-1, -1, -1, -1};
+        int n = 0;
+        String via = "";
+        try {
+            if (MlKitDigitRecognizer.available()) {
+                // 0 原始 / 1 灰度拉伸 / 2 二值化放大 / 3 原始放大
+                MlKitDigitRecognizer.Variant[] vs = new MlKitDigitRecognizer.Variant[]{
+                        MlKitDigitRecognizer.original(wide, ex),
+                        MlKitDigitRecognizer.contrast(wide, ex),
+                        MlKitDigitRecognizer.binarized(wide, ex, 1.8f, 8),
+                        MlKitDigitRecognizer.upscaled(wide, ex, 1.6f)
+                };
+                for (int i = 0; i < vs.length && n < nums.length; i++) {
+                    try {
+                        String txt = MlKitDigitRecognizer.readText(vs[i]);
+                        if (txt == null) continue;
+                        int v = IssueGate.parseIssueNumber(txt);
+                        if (v > 0) { nums[n++] = v; via = txt.trim(); }
+                    } catch (Throwable ignored) {
+                    } finally {
+                        if (vs[i] != null && vs[i].bmp != null && vs[i].bmp != wide) {
+                            try { vs[i].bmp.recycle(); } catch (Throwable ignored) {}
+                        }
+                    }
+                }
+            }
+            if (n == 0 && appCtx != null) {
+                TessBaseAPI api = getTess(appCtx);
+                if (api != null) {
+                    try {
+                        api.setPageSegMode(TessBaseAPI.PageSegMode.PSM_SINGLE_LINE);
+                        api.setVariable("tessedit_char_whitelist", "0123456789");
+                        api.setImage(wide);
+                        String txt = api.getUTF8Text();
+                        int v = IssueGate.parseIssueNumber(txt);
+                        if (v > 0) { nums[n++] = v; via = txt == null ? "" : txt.trim(); }
+                    } catch (Throwable ignored) {
+                    } finally {
+                        try { api.clear(); } catch (Throwable ignored) {}
+                    }
+                }
+            }
+        } catch (Throwable t) {
+            detectNote[idx] = "期号：识别异常 " + describe(t);
+            return -1;
+        }
+        if (n == 0) {
+            detectNote[idx] = "期号：未读出 · 需复核";
+            return -1;
+        }
+        // 多数票：至少 2 次一致，或只有一次结果（单次也要能与后续帧一致才写入）
+        int best = -1, bestN = 0;
+        for (int i = 0; i < n; i++) {
+            int c = 0;
+            for (int j = 0; j < n; j++) if (nums[j] == nums[i]) c++;
+            if (c > bestN) { bestN = c; best = nums[i]; }
+        }
+        int distinct = 0, only = -1;
+        for (int i = 0; i < n; i++) {
+            boolean seen = false;
+            for (int j = 0; j < i; j++) if (nums[j] == nums[i]) seen = true;
+            if (!seen) { distinct++; only = nums[i]; }
+        }
+        if (distinct > 1 && bestN < 2) {
+            detectNote[idx] = "期号：多路结果矛盾 · 需复核";
+            return -1;
+        }
+        int picked = distinct == 1 ? only : best;
+        detectNote[idx] = "期号 " + picked + " · " + (distinct == 1 ? "多路一致" : "多数票")
+                + (via.isEmpty() ? "" : " [" + via + "]");
+        return picked;
     }
 
     /**
@@ -859,11 +952,17 @@ public final class ScreenCaptureManager {
 
     /**
      * 单个采集周期（在服务线程调用）。
-     * 双选区：0=蓝（左框）、1=红（右框）。
-     * 关键：先对两边各自做变化检测，只要「任一边有变化」，就从同一个当前帧
-     * 重新识别两边——不再因为某边显示「无变化」而跳过它。否则会出现
-     * 「一边识别出数字、另一边没识别」，凑不齐一对，整条数据无法写入。
-     * 只有「两边都没变化」才跳过整个周期。
+     *
+     * 选区约定：regions[0]=蓝（左框）、regions[1]=红（右框）、regions[2]=期号（可选第三框，可为 null）。
+     *
+     * 判定顺序（以可见期号为主、画面变化为辅）：
+     *   1) 抓一帧 → 各选区裁剪 + 变化检测（期号区若存在也参与「是否有变化」）；
+     *   2) 期号区可读时，先识别期号，用期号判定是否需要继续识别红蓝：
+     *        - 与已写入期号相同 → 跳过（重复帧）；
+     *        - 期号回退 / 期号区画面未变但期号变化 → 需复核，本帧不写入；
+     *        - 新期号 → 必须识别红蓝并写入（即使数字与上一期相同）；
+     *   3) 期号不可读 / 未启用期号区 → 回退到「任一边画面变化才识别」；
+     *   4) 识别出红蓝后交给 IssueGate 最终判定：save / skip / review。
      */
     public void tick(double[][] regions, String algo, String endpoint, Callback cb) {
         if (!isReady() || regions == null || regions.length < 2) return;
@@ -871,18 +970,21 @@ public final class ScreenCaptureManager {
         if (frame == null) return;
         if (cb != null) cb.onEvent("frame", "抓帧成功", frame.getWidth() + "×" + frame.getHeight());
 
+        boolean hasIssue = regions.length >= 3 && regions[2] != null && regions[2].length >= 4;
         detectNote[0] = "";
         detectNote[1] = "";
-        String[] urls = new String[]{null, null};
-        String[] captions = new String[]{"等待抓帧", "等待抓帧"};
+        if (hasIssue) detectNote[2] = "";
+        String[] urls = new String[]{null, null, null};
+        String[] captions = new String[]{"等待抓帧", "等待抓帧", "未启用期号选区"};
         int[] cycleValue = new int[]{-1, -1};   // 只认本帧结果，绝不沿用上一帧的旧值
-        boolean[] changed = new boolean[2];
-        Bitmap[] narrows = new Bitmap[2];
-        String[] frameHash = new String[]{null, null};   // 本帧两个选区的指纹，供保存去重使用
+        boolean[] changed = new boolean[3];
+        Bitmap[] narrows = new Bitmap[3];
+        String[] frameHash = new String[]{null, null, null};   // 本帧各选区指纹
 
-        // 第一步：两边都做「抓帧预览 + 变化检测」，先不识别
-        for (int i = 0; i < 2; i++) {
-            String name = i == 0 ? "蓝" : "红";
+        int areaCount = hasIssue ? 3 : 2;
+        // 第一步：各选区「抓帧预览 + 变化检测」，先不识别
+        for (int i = 0; i < areaCount; i++) {
+            String name = i == 0 ? "蓝" : (i == 1 ? "红" : "期号");
 
             // 抓帧预览：严格等于用户框选的大小，不加任何外扩
             Bitmap exact = cropExact(frame, regions[i]);
@@ -893,80 +995,127 @@ public final class ScreenCaptureManager {
             if (narrows[i] == null) { captions[i] = name + "：裁剪失败"; continue; }
             String[] det = detectChange(narrows[i], algo, i);
             changed[i] = Boolean.parseBoolean(det[0]);
+            frameHash[i] = dHash(narrows[i]);
         }
 
-        boolean anyChanged = changed[0] || changed[1];
-        if (!anyChanged) {
-            // 两边都没变化：整个周期跳过，不识别、不更新任何基准
+        boolean anyChanged = changed[0] || changed[1] || (hasIssue && changed[2]);
+
+        // 第二步：期号区可读 → 先识别期号
+        int issueNumber = -1;
+        if (hasIssue && narrows[2] != null) {
+            Bitmap wideI = cropForRecognize(frame, regions[2]);
+            Rect exactI = exactRectInWide(regions[2], frame.getWidth(), frame.getHeight());
+            issueNumber = recognizeIssue(wideI, exactI, 2);
+            if (wideI != null) try { wideI.recycle(); } catch (Throwable ignored) {}
+            if (issueNumber > 0) {
+                captions[2] = detectNote[2];
+            } else if (changed[2]) {
+                // 期号区画面变了但这一帧没读出期号：不放弃，继续走视觉兜底识别红蓝
+                captions[2] = "期号：未读出 · 回退画面判定";
+            } else {
+                captions[2] = "期号：未读出";
+            }
+        } else if (hasIssue) {
+            captions[2] = "期号：裁剪失败";
+        }
+
+        // 期号已知且与上一期相同、红蓝画面也没变 → 直接跳过，不做红蓝识别（省 OCR，也避免误读）
+        boolean sameIssue = hasIssue && issueNumber > 0 && !issueGate.isNewOrUnknown(issueNumber);
+        if (sameIssue && !changed[0] && !changed[1]) {
+            if (cb != null) cb.onEvent("skip", "期号未变 · 跳过重复保存",
+                    "期号 " + issueNumber + "：仍是上一期");
+            cleanup(narrows, frame);
+            if (cb != null) cb.onPreviewPair(urls[0], urls[1], captions[0], captions[1], urls[2], captions[2]);
+            return;
+        }
+        // 同号但画面变了：进入识别，由 IssueGate 判为「重复（数字相同）」或「需复核（数字不一致）」
+        boolean needRecognize = issueNumber > 0 || anyChanged;
+
+        if (!needRecognize) {
+            // 期号未读出（或未启用）且各选区均无变化：整个周期跳过
             if (narrows[0] != null) captions[0] = "蓝：无变化";
             if (narrows[1] != null) captions[1] = "红：无变化";
             if (cb != null) cb.onEvent("skip", "两个选区均无变化 · 跳过", "等下一个周期");
-        } else {
-            // 任一边有变化 → 两边都从「同一帧」重新识别（联动）：
-            // 这样红蓝来自同一时刻，且不会因为某边显示「无变化」就缺一个值。
-            // 即使某边画面未变，重读一次也是安全的——同一个数字识别结果一致。
-            for (int i = 0; i < 2; i++) {
-                String name = i == 0 ? "蓝" : "红";
-                if (narrows[i] == null) continue;
-
-                // 上次识别失败、且当前画面还是那一张 → 不再重复跑一遍注定失败的识别。
-                // 这样「画面没变却反复识别」从源头被掐掉；画面一旦变了就正常重试。
-                String curHash = dHash(narrows[i]);
-                frameHash[i] = curHash;
-                if (lastFailHash[i] != null && hamming(lastFailHash[i], curHash) <= 2) {
-                    captions[i] = name + "：画面未变，沿用上次失败结果 · 跳过重复识别";
-                    continue;
-                }
-
-                Bitmap wide = cropForRecognize(frame, regions[i]);
-                Rect exactInWide = exactRectInWide(regions[i], frame.getWidth(), frame.getHeight());
-                int digit = recognizeDigit(wide, exactInWide, i);
-                if (digit >= 0) {
-                    cycleValue[i] = digit;
-                    lastValue[i] = digit;
-                    lastFailHash[i] = null;
-                    updateBaseline(narrows[i], algo, i);
-                } else {
-                    lastFailHash[i] = curHash;
-                    // 关键：失败也把基准推进到当前画面。否则基准停在上一张成功的图，
-                    // 下一帧同样的失败画面又被判「有变化」，无限重复识别同一张图。
-                    updateBaseline(narrows[i], algo, i);
-                }
-                // 联动识别（自身没变化但被另一边带着重读）在状态里标注清楚
-                captions[i] = detectNote[i] + (changed[i] ? "" : " · 联动识别");
-                if (wide != null) try { wide.recycle(); } catch (Throwable ignored) {}
-            }
-
-            if (cycleValue[0] < 0 || cycleValue[1] < 0) {
-                // 三次 + 补采都拿不到数字：本帧不写入，等画面再变化时重试
-                if (cb != null) cb.onEvent("fail", "需复核 · 本帧未写入",
-                        detectNote[0] + " | " + detectNote[1]);
-            } else if (lastSavedHash[0] != null && lastSavedHash[1] != null
-                    && frameHash[0] != null && frameHash[1] != null
-                    && hamming(lastSavedHash[0], frameHash[0]) <= 2
-                    && hamming(lastSavedHash[1], frameHash[1]) <= 2) {
-                // 最终兜底去重：两边画面都还是上一期写入时的那一张（指纹差≤2）。
-                // 这说明本次识别是变化检测抖动/联动重读误触发的，数字没换期，不重复保存。
-                // 用画面指纹而非数字判断——连续两期真开出相同数字时画面经历过变化，仍会记录。
-                if (cb != null) cb.onEvent("skip", "画面未变 · 跳过重复保存",
-                        "蓝 " + cycleValue[0] + " / 红 " + cycleValue[1] + "：还是上一期那帧");
-            } else {
-                lastSavedHash[0] = frameHash[0];
-                lastSavedHash[1] = frameHash[1];
-                // left=蓝、right=红；回调沿用 red,blue 的顺序
-                if (cb != null) {
-                    cb.onEvent("ok", "识别成功 · 已保存",
-                            "蓝 " + cycleValue[0] + " / 红 " + cycleValue[1] + " · 多路校验");
-                    cb.onData(cycleValue[1], cycleValue[0], System.currentTimeMillis());
-                }
-            }
+            cleanup(narrows, frame);
+            if (cb != null) cb.onPreviewPair(urls[0], urls[1], captions[0], captions[1], urls[2], captions[2]);
+            return;
         }
 
+        // 第三步：识别红蓝（任一边变化或期号更新 → 两边都从同一帧重新识别，保证配对）
         for (int i = 0; i < 2; i++) {
+            String name = i == 0 ? "蓝" : "红";
+            if (narrows[i] == null) continue;
+
+            // 上次识别失败、且当前画面还是那一张 → 不再重复跑注定失败的识别。
+            String curHash = frameHash[i];
+            if (lastFailHash[i] != null && curHash != null && hamming(lastFailHash[i], curHash) <= 2
+                    && issueNumber <= 0) {
+                captions[i] = name + "：画面未变，沿用上次失败结果 · 跳过重复识别";
+                continue;
+            }
+
+            Bitmap wide = cropForRecognize(frame, regions[i]);
+            Rect exactInWide = exactRectInWide(regions[i], frame.getWidth(), frame.getHeight());
+            int digit = recognizeDigit(wide, exactInWide, i);
+            if (digit >= 0) {
+                cycleValue[i] = digit;
+                lastValue[i] = digit;
+                lastFailHash[i] = null;
+                updateBaseline(narrows[i], algo, i);
+            } else {
+                lastFailHash[i] = curHash;
+                updateBaseline(narrows[i], algo, i);
+            }
+            captions[i] = detectNote[i] + (changed[i] ? "" : " · 联动识别");
+            if (wide != null) try { wide.recycle(); } catch (Throwable ignored) {}
+        }
+
+        if (cycleValue[0] < 0 || cycleValue[1] < 0) {
+            if (cb != null) cb.onEvent("fail", "需复核 · 本帧未写入",
+                    detectNote[0] + " | " + detectNote[1]);
+            cleanup(narrows, frame);
+            if (cb != null) cb.onPreviewPair(urls[0], urls[1], captions[0], captions[1], urls[2], captions[2]);
+            return;
+        }
+
+        // 第四步：期号优先判定（期号可读看期号，不可读回退视觉指纹）
+        boolean sameAsLastSaved = lastSavedHash[0] != null && lastSavedHash[1] != null
+                && frameHash[0] != null && frameHash[1] != null
+                && hamming(lastSavedHash[0], frameHash[0]) <= 2
+                && hamming(lastSavedHash[1], frameHash[1]) <= 2;
+        IssueGate.Decision d = issueGate.push(issueNumber, frameHash[2],
+                cycleValue[0], cycleValue[1], frameHash[0], frameHash[1],
+                anyChanged, sameAsLastSaved);
+
+        if ("save".equals(d.action)) {
+            lastSavedHash[0] = frameHash[0];
+            lastSavedHash[1] = frameHash[1];
+            String issueLabel = IssueGate.label(issueNumber);
+            if (cb != null) {
+                cb.onEvent("ok", d.missed > 0 ? "识别成功 · 已保存（跳过 " + d.missed + " 期）" : "识别成功 · 已保存",
+                        "蓝 " + cycleValue[0] + " / 红 " + cycleValue[1]
+                                + (issueLabel != null ? " · " + issueLabel : " · 期号未读出")
+                                + " · " + d.reason);
+                // left=蓝、right=红；回调沿用 red,blue 的顺序
+                cb.onData(cycleValue[1], cycleValue[0], System.currentTimeMillis(), issueLabel);
+            }
+        } else if ("review".equals(d.action)) {
+            if (cb != null) cb.onEvent("fail", "需复核 · 本帧未写入", d.reason);
+        } else {
+            if (cb != null) cb.onEvent("skip",
+                    "duplicate-issue".equals(d.code) ? "期号未变 · 跳过重复保存" : "画面未变 · 跳过重复保存",
+                    d.reason + "（蓝 " + cycleValue[0] + " / 红 " + cycleValue[1] + "）");
+        }
+
+        cleanup(narrows, frame);
+        if (cb != null) cb.onPreviewPair(urls[0], urls[1], captions[0], captions[1], urls[2], captions[2]);
+    }
+
+    private void cleanup(Bitmap[] narrows, Bitmap frame) {
+        for (int i = 0; i < narrows.length; i++) {
             if (narrows[i] != null) try { narrows[i].recycle(); } catch (Throwable ignored) {}
         }
         try { frame.recycle(); } catch (Throwable ignored) {}
-        if (cb != null) cb.onPreviewPair(urls[0], urls[1], captions[0], captions[1]);
     }
 
     /** 把「与选区等大」的原图压成 JPEG dataURL 供界面实时预览，不做任何缩放/外扩 */

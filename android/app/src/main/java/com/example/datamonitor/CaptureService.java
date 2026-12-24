@@ -86,7 +86,7 @@ public class CaptureService extends Service {
                         .apply();
             } catch (Throwable ignored) {}
         }
-        // 双选区："x,y,w,h;x,y,w,h"（分号前蓝、分号后红）
+        // 选区："x,y,w,h;x,y,w,h"（蓝;红），可选第三段 "x,y,w,h" 为期号选区
         final String[] segs = regionStr != null ? regionStr.split(";") : new String[0];
         if (segs.length < 2) {
             // 无 region：授权后启动的「保活模式」，仅持有前台通知维持 MediaProjection，
@@ -106,11 +106,15 @@ public class CaptureService extends Service {
             try { pollThread.interrupt(); } catch (Throwable ignored) {}
             pollThread = null;
         }
-        final double[][] regions = new double[2][4];
-        for (int s2 = 0; s2 < 2; s2++) {
+        // 蓝、红必填；第三段期号选区可选（旧协议两段时 regions 长度为 2）
+        int areaCount = 2;
+        if (segs.length >= 3 && segs[2] != null && !segs[2].trim().isEmpty()) areaCount = 3;
+        final double[][] regions = new double[areaCount][4];
+        for (int s2 = 0; s2 < areaCount; s2++) {
             String[] parts = segs[s2].split(",");
             if (parts.length < 4) {
-                ScreenCapturePlugin.emitEvent("fail", "选区参数不完整", "需要蓝、红两个选区各 4 个数字");
+                ScreenCapturePlugin.emitEvent("fail", "选区参数不完整",
+                        s2 < 2 ? "需要蓝、红两个选区各 4 个数字" : "期号选区参数格式错误");
                 releaseScreenOn();
                 return START_NOT_STICKY;
             }
@@ -140,8 +144,8 @@ public class CaptureService extends Service {
                                         ScreenCapturePlugin.emitEvent(type, text, detail);
                                     }
                                     @Override
-                                    public void onData(int red, int blue, long timeMs) {
-                                        ScreenCapturePlugin.emitData(red, blue, timeMs);
+                                    public void onData(int red, int blue, long timeMs, String issue) {
+                                        ScreenCapturePlugin.emitData(red, blue, timeMs, issue);
                                     }
                                     @Override
                                     public void onPreview(String dataUrl, String caption) {
@@ -149,8 +153,10 @@ public class CaptureService extends Service {
                                     }
                                     @Override
                                     public void onPreviewPair(String blueUrl, String redUrl,
-                                                              String blueCaption, String redCaption) {
-                                        ScreenCapturePlugin.emitPreviewPair(blueUrl, redUrl, blueCaption, redCaption);
+                                                              String blueCaption, String redCaption,
+                                                              String issueUrl, String issueCaption) {
+                                        ScreenCapturePlugin.emitPreviewPair(blueUrl, redUrl, blueCaption, redCaption,
+                                                issueUrl, issueCaption);
                                     }
                                 });
                     } catch (Throwable ignored) {}

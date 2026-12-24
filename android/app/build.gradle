@@ -3,12 +3,25 @@ apply plugin: 'com.android.application'
 android {
     namespace "com.example.datamonitor"
     compileSdk rootProject.ext.compileSdkVersion
+
+    // 固定签名密钥：把 debug.keystore 收进项目，避免换机器/清 ~/.android 后签名变化，
+    // 导致老用户无法覆盖升级。注意这仍是公开的标准 debug 密钥，安全性有限；
+    // 若要换成正式密钥，老用户需卸载重装一次（签名不兼容），届时再统一迁移。
+    signingConfigs {
+        debug {
+            storeFile file('keystore/debug.keystore')
+            storePassword 'android'
+            keyAlias 'androiddebugkey'
+            keyPassword 'android'
+        }
+    }
+
     defaultConfig {
         applicationId "com.example.datamonitor"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 144
-        versionName "1.44"
+        versionCode 149
+        versionName "1.49"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -17,7 +30,11 @@ android {
         }
     }
     buildTypes {
+        debug {
+            signingConfig signingConfigs.debug
+        }
         release {
+            signingConfig signingConfigs.debug
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }

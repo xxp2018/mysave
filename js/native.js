@@ -13,7 +13,7 @@
  *   openOverlaySettings()        —— 跳系统设置页开启该权限
  * 事件：
  *   captureEvent {type,text,detail}
- *   captureData  {red,blue,time}
+ *   captureData  {red,blue,time,issue}   issue 为可见期号（"期 1203"），未读出时为空
  */
 (function (global) {
   'use strict';
@@ -26,7 +26,7 @@
   var listenersBound = false;
 
   var onEvent = null;         // function(type,text,detail)
-  var onData = null;          // function(red,blue,time)
+  var onData = null;          // function(red,blue,time,issue)
   var onPreview = null;       // function(dataUrl,caption)
   var onPreviewPair = null;   // function(blueUrl,redUrl,blueCaption,redCaption)
 
@@ -82,13 +82,14 @@
         if (onEvent) onEvent(e.type, e.text, e.detail);
       });
       p.addListener('captureData', function (d) {
-        if (onData) onData(d.red, d.blue, d.time);
+        if (onData) onData(d.red, d.blue, d.time, d.issue || '');
       });
       p.addListener('capturePreview', function (d) {
         if (onPreview) onPreview(d.image, d.caption);
       });
       p.addListener('capturePreviewPair', function (d) {
-        if (onPreviewPair) onPreviewPair(d.blue, d.red, d.blueCaption, d.redCaption);
+        if (onPreviewPair) onPreviewPair(d.blue, d.red, d.blueCaption, d.redCaption,
+          d.issue || '', d.issueCaption || '');
       });
     } catch (e) {}
   }
@@ -117,13 +118,30 @@
     return r;
   }
 
-  /** 解析 "x,y,w,h;x,y,w,h" 为 {blue, red}；坐标不合法返回 null */
+  /**
+   * 解析 "x,y,w,h;x,y,w,h[;x,y,w,h]" 为 {blue, red[, issue]}；
+   * 第三段期号选区可选（旧协议只有两段）；坐标不合法返回 null。
+   */
   function parseRegionPair(s) {
     var parts = String(s || '').split(';');
     if (parts.length < 2) return null;
     var blue = parseRect(parts[0]), red = parseRect(parts[1]);
     if (!blue || !red || blue.w <= 0 || blue.h <= 0 || red.w <= 0 || red.h <= 0) return null;
-    return { blue: blue, red: red };
+    var out = { blue: blue, red: red };
+    if (parts.length >= 3) {
+      var issue = parseRect(parts[2]);
+      if (issue && issue.w > 0 && issue.h > 0) out.issue = issue;
+    }
+    return out;
+  }
+
+  /** 把选区对象拼回 "x,y,w,h;x,y,w,h[;x,y,w,h]"（供 initialRect 回传） */
+  function formatRegionPair(pair) {
+    if (!pair || !pair.blue || !pair.red) return '';
+    function f(r) { return [r.x, r.y, r.w, r.h].join(','); }
+    var s = f(pair.blue) + ';' + f(pair.red);
+    if (pair.issue && pair.issue.w > 0 && pair.issue.h > 0) s += ';' + f(pair.issue);
+    return s;
   }
 
   /** 抓取真实屏幕并打开系统级双选区界面，返回 {blue, red} 两个归一化矩形。
@@ -152,12 +170,17 @@
       r = r || {};
       return [r.x || 0, r.y || 0, r.w || 0, r.h || 0].join(',');
     }
-    return p.startCapture({
+    var payload = {
       blueRegion: fmt(opts.blueRegion),
       redRegion: fmt(opts.redRegion),
       intervalMs: opts.intervalMs || 10000,
       algo: opts.algo || 'dhash'
-    }).then(function () {
+    };
+    // 期号选区可选：只有真正框了才传，旧版原生不认这个字段时也能照常工作
+    if (opts.issueRegion && opts.issueRegion.w > 0 && opts.issueRegion.h > 0) {
+      payload.issueRegion = fmt(opts.issueRegion);
+    }
+    return p.startCapture(payload).then(function () {
       capturing = true;
       return true;
     });
@@ -351,10 +374,11 @@
 
   /**
    * 下载并安装新版本。
-   * url：更新包地址；fileName：保存的 APK 文件名；onProgress(percent, received, total) 可选。
+   * url：更新包地址；fileName：保存的 APK 文件名；onProgress(percent, received, total) 可选；
+   * sha256：更新包（ZIP/APK）的 SHA-256，原生侧下载完成后先校验再安装。
    * 原生环境走 AppUpdater 插件；浏览器预览环境下退化为新窗口打开下载链接。
    */
-  function downloadAndInstall(url, fileName, onProgress) {
+  function downloadAndInstall(url, fileName, onProgress, sha256) {
     if (!isNative || !C || typeof C.nativePromise !== 'function') {
       try { if (typeof window.open === 'function') window.open(url, '_blank'); } catch (e) {}
       return Promise.resolve({ ok: false, fallback: true });
@@ -381,13 +405,26 @@
     }
     return C.nativePromise(UPDATER_PLUGIN, 'downloadAndInstall', {
       url: url,
-      fileName: fileName || 'predict-update.apk'
+      fileName: fileName || 'predict-update.apk',
+      sha256: sha256 || ''
     }).then(function (r) {
       cleanup();
       return r;
     }, function (err) {
       cleanup();
       throw err;
+    });
+  }
+
+  /** 获取设备主 ABI（如 arm64-v8a / armeabi-v7a）；非原生环境返回 native:false */
+  function getAbi() {
+    if (!isNative || !C || typeof C.nativePromise !== 'function') {
+      return Promise.resolve({ abi: '', native: false });
+    }
+    return C.nativePromise(UPDATER_PLUGIN, 'getAbi', {}).then(function (r) {
+      return { abi: (r && r.abi) || '', native: true };
+    }).catch(function () {
+      return { abi: '', native: true };
     });
   }
 
@@ -464,6 +501,7 @@
     readStorageFile: readStorageFile,
     acceptSharedFile: acceptSharedFile,
     downloadAndInstall: downloadAndInstall,
+    getAbi: getAbi,
     init: init,
     isReady: function () { return ready; },
     isCapturing: function () { return capturing; },
@@ -472,6 +510,7 @@
     getPermissionReason: function () { return lastPermissionReason; },
     selectRegion: selectRegion,
     parseRegionPair: parseRegionPair,
+    formatRegionPair: formatRegionPair,
     startCapture: startCapture,
     stopCapture: stopCapture,
     getStatus: getStatus,
