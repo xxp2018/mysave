@@ -795,6 +795,8 @@ body.native-shell .dp-head { padding-top: calc(10px + max(env(safe-area-inset-to
 .news-foot > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .news-open { color: var(--primary); font-weight: 600; flex: none; margin-left: 8px; }
 .news-loading-tip, .news-part-tip { font-size: 10px; color: var(--muted); text-align: center; padding: 6px 0; }
+.news-more-btn { display: block; width: 100%; margin: 10px 0 6px; padding: 10px; font-size: 12px; font-weight: 600; text-align: center; }
+.news-more-btn:active { background: var(--soft, #f7f9fc); }
 .news-empty-act { display: flex; justify-content: center; margin-top: 10px; }
 [data-theme="dark"] .news-card { background: #182235; border-color: var(--line); }
 [data-theme="dark"] .news-card:active { background: #1f2b40; }
@@ -1248,6 +1250,8 @@ body.native-shell .dp-head { padding-top: calc(10px + max(env(safe-area-inset-to
 .lz-cfg-field .unit { font-size: 9px; color: var(--muted); }
 .lz-cfg-actions { display: flex; gap: 8px; margin-top: 11px; }
 .lz-cfg-card { border-top: 1px dashed var(--line); margin-top: 12px; padding-top: 12px; }
+/* 入场信号页（v1.12.16）：参数卡片独立成页时，不需要「我的」设置面板内的虚线分隔与上边距 */
+.lz-cfg-card.lz-cfg-standalone { border-top: 0; margin-top: 0; padding-top: 0; }
 .lz-cfg-sub { font-size: 12px; font-weight: 700; color: var(--text); margin: 12px 0 2px; }
 .lz-cfg-sub:first-of-type { margin-top: 8px; }
 
@@ -1358,7 +1362,9 @@ body.native-shell .dp-head { padding-top: calc(10px + max(env(safe-area-inset-to
 
 [data-theme="glass"] {
   --bg: #eef3fb;
-  --card: rgba(255, 255, 255, .34);
+  /* v1.12.21：用户反馈玻璃太透、字压不住背景，白底整体加厚一档：
+     --card .34→.58、--soft .5→.66；卡片主底色见下方容器组（.46→.64）。 */
+  --card: rgba(255, 255, 255, .58);
   --text: #101827;
   --muted: #5b6878;
   --line: rgba(255, 255, 255, .72);
@@ -1373,7 +1379,7 @@ body.native-shell .dp-head { padding-top: calc(10px + max(env(safe-area-inset-to
   --warn-text: #9a3412;
   --risk-bg: rgba(255, 244, 229, .72);
   --risk-line: rgba(242, 207, 149, .9);
-  --soft: rgba(255, 255, 255, .5);
+  --soft: rgba(255, 255, 255, .66);
   --shadow: 0 6px 22px rgba(31, 45, 80, .10);
 }
 
@@ -1438,8 +1444,8 @@ body.native-shell .dp-head { padding-top: calc(10px + max(env(safe-area-inset-to
      单靠调不透明度/模糊半径治不干净。加这条渐变后上沿仍有足够白度，
      下沿保持通透，玻璃感比旧版 .92/.34 明显增强。 */
   background:
-    linear-gradient(180deg, rgba(255, 255, 255, .66) 0%, rgba(255, 255, 255, .28) 62%, rgba(255, 255, 255, .22) 100%),
-    rgba(255, 255, 255, .16);
+    linear-gradient(180deg, rgba(255, 255, 255, .78) 0%, rgba(255, 255, 255, .52) 62%, rgba(255, 255, 255, .46) 100%),
+    rgba(255, 255, 255, .30);
   backdrop-filter: blur(26px) saturate(200%);
   -webkit-backdrop-filter: blur(26px) saturate(200%);
   border-bottom: 1px solid rgba(255, 255, 255, .82);
@@ -1494,11 +1500,10 @@ body.native-shell .dp-head { padding-top: calc(10px + max(env(safe-area-inset-to
 [data-theme="glass"] .me-hero,
 [data-theme="glass"] .menu-group {
   position: relative; overflow: hidden;
-  /* 底色不能太白：反光层是靠「比底色更亮」才看得见的，
-     底色一旦到 .62，高光层只比它亮 10%，肉眼就分辨不出玻璃感，只剩平涂白卡。
-     .46 兼顾透光与文字可读；blur 与头部/底栏统一用 14px，
-     三处磨砂半径一致才不会出现「有的地方糊、有的地方清」的割裂感。 */
-  background: rgba(255, 255, 255, .46);
+  /* v1.12.21：用户反馈「磨砂太透、看字费劲」，白底统一加厚一档（.46→.64）。
+     反光层仍能靠顶部高光区分，只是整体从「清透玻璃」偏向「磨砂玻璃」；
+     透明度和 blur 保持统一（blur 26px），三处磨砂半径一致不割裂。 */
+  background: rgba(255, 255, 255, .64);
   backdrop-filter: blur(26px) saturate(175%);
   -webkit-backdrop-filter: blur(26px) saturate(175%);
   border: 1px solid rgba(255, 255, 255, .9);
@@ -1773,7 +1778,7 @@ body.native-shell .dp-head { padding-top: calc(10px + max(env(safe-area-inset-to
 [data-theme="glass"] .wt-div { background: rgba(255, 248, 237, .8); border-color: rgba(247, 217, 166, .9); color: #9a3412; }
 /* 综合加权卡原来是粉白渐变，玻璃下会与旁边的磨砂卡撞质感 */
 [data-theme="glass"] .strategy-card.weighted {
-  background: rgba(255, 255, 255, .46);
+  background: rgba(255, 255, 255, .64);
   border-color: rgba(255, 214, 214, .95);
 }
 /* 八大组合一览的小标签 */
@@ -1821,8 +1826,8 @@ body.native-shell .dp-head { padding-top: calc(10px + max(env(safe-area-inset-to
   /* 渐变也必须是「上沿最白」——底栏与滚动内容相接的是上沿（不是下沿），
      所以方向要与头部一致用 180deg，否则漏上来的正是最需要压住的那一条。 */
   background:
-    linear-gradient(180deg, rgba(255, 255, 255, .70) 0%, rgba(255, 255, 255, .32) 58%, rgba(255, 255, 255, .26) 100%),
-    rgba(255, 255, 255, .18);
+    linear-gradient(180deg, rgba(255, 255, 255, .80) 0%, rgba(255, 255, 255, .54) 58%, rgba(255, 255, 255, .48) 100%),
+    rgba(255, 255, 255, .30);
   backdrop-filter: blur(26px) saturate(200%);
   -webkit-backdrop-filter: blur(26px) saturate(200%);
   border-top: 1px solid rgba(255, 255, 255, .85);
@@ -1924,6 +1929,11 @@ body.native-shell .dp-head { padding-top: calc(10px + max(env(safe-area-inset-to
 .review-tag { display: inline-block; flex: none; font-size: 10px; padding: 1px 7px; margin-left: 5px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); vertical-align: middle; }
 .review-tag.hit { color: var(--up); border-color: currentColor; font-weight: 700; }
 .review-tag.miss { color: var(--down); border-color: currentColor; font-weight: 700; }
+/* v1.12.22：盘中暂定快照的标签（与收盘口径的命中/未中区分） */
+.review-tag.prov { color: #b45309; border-color: currentColor; background: rgba(245, 158, 11, .10); font-weight: 600; }
+[data-theme="dark"] .review-tag.prov { color: #fbbf24; background: rgba(251, 191, 36, .12); }
+.review-day-head .review-prov-note { color: var(--muted); font-size: 11px; font-weight: 400; }
+.review-row.prov-row { opacity: .82; }
 .review-day { cursor: default; }
 .review-day-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px; }
 .review-day-head b { font-variant-numeric: tabular-nums; }
@@ -1934,3 +1944,9 @@ body.native-shell .dp-head { padding-top: calc(10px + max(env(safe-area-inset-to
 .review-gen-btn { width: 100%; }
 .review-gen-btn:disabled { opacity: .55; cursor: not-allowed; }
 .review-toolbar-note { font-size: 11px; color: var(--muted); line-height: 1.5; }
+/* v1.12.18：有存档但尚无次日行情时的说明条 + 直达明细 */
+.review-pending { line-height: 1.6; }
+.review-pending b { color: var(--text); font-variant-numeric: tabular-nums; }
+.review-goto { display: inline-block; margin-left: 6px; padding: 1px 8px; border: 1px solid currentColor; border-radius: 999px; background: transparent; color: var(--primary); font-size: 11px; font-weight: 600; cursor: pointer; }
+.review-goto:active { opacity: .7; }
+[data-theme="dark"] .review-goto { color: #ff8a8a; }

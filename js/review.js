@@ -4,6 +4,8 @@
    - 大模型（AI 综合预测）：涨 = 次日涨幅 > 1.5%；跌 = 次日下跌即命中；震荡不参与涨跌命中统计。
    - 端侧模型：只输出「涨超 1.5% 的概率」，方向显示为 偏涨 / 中性 / 偏跌，
      偏涨与偏跌分开统计，不合并为一个命中率。
+   - 融合预测（v1.12.15）：与首页同一口径 —— 综合加权评分为主、AI 双模型为辅；
+     看涨 = 次日涨幅 > 1.5%；看跌 = 次日下跌即命中；观望不参与统计。
    - 参照线：二分类 h1 样本外基准命中率（次日涨超 1.5% 的自然概率）。 */
 window.Review = (function () {
   'use strict';
@@ -43,20 +45,31 @@ window.Review = (function () {
     return 'na';
   }
 
+  /* 融合预测判定：看涨 / 看跌分别统计，观望不参与 */
+  function judgeFuse(state, pct) {
+    if (pct == null) return 'na';
+    if (state === '看涨') return pct > UP_THR ? 'hit' : 'miss';
+    if (state === '看跌') return pct < 0 ? 'hit' : 'miss';
+    return 'na';
+  }
+
   function emptyBucket() { return { n: 0, hit: 0 }; }
   function rate(b) { return b.n ? b.hit / b.n : null; }
 
   /* 汇总一天（或多天合并）的预测。
-     items: { secid: { name, code, local:{dir,pUp}, llm:{direction,confidence} } }
+     items: { secid: { name, code, local:{dir,pUp}, llm:{direction,confidence}, fuse:{state,src} } }
      pctMap: { secid: T+1 涨跌幅(小数) } */
   function summarize(items, pctMap) {
     var r = {
       stocks: 0, judged: 0,
       llm: { up: emptyBucket(), down: emptyBucket(), flat: 0, na: 0 },
-      local: { up: emptyBucket(), down: emptyBucket(), flat: 0, na: 0 }
+      local: { up: emptyBucket(), down: emptyBucket(), flat: 0, na: 0 },
+      fuse: { up: emptyBucket(), down: emptyBucket(), flat: 0, na: 0 }
     };
     Object.keys(items || {}).forEach(function (sid) {
       var it = items[sid] || {};
+      /* v1.12.22：盘中暂定条目（provisional:true）是未收盘数据，不计入任何统计口径 */
+      if (it.provisional) return;
       var pct = pctMap ? num(pctMap[sid]) : null;
       var has = false;
       var l = it.llm;
@@ -83,6 +96,18 @@ window.Review = (function () {
           r.local.flat++;
         }
       }
+      var fu = it.fuse;
+      if (fu && fu.state) {
+        has = true;
+        if (fu.state === '看涨' || fu.state === '看跌') {
+          var fb = fu.state === '看涨' ? r.fuse.up : r.fuse.down;
+          var fj = judgeFuse(fu.state, pct);
+          if (fj === 'na') r.fuse.na++;
+          else { fb.n++; if (fj === 'hit') fb.hit++; }
+        } else {
+          r.fuse.flat++;
+        }
+      }
       if (has) r.stocks++;
       if (pct != null && has) r.judged++;
     });
@@ -93,7 +118,8 @@ window.Review = (function () {
   function rates(s) {
     return {
       llmUp: rate(s.llm.up), llmDown: rate(s.llm.down),
-      localUp: rate(s.local.up), localDown: rate(s.local.down)
+      localUp: rate(s.local.up), localDown: rate(s.local.down),
+      fuseUp: rate(s.fuse.up), fuseDown: rate(s.fuse.down)
     };
   }
 
@@ -125,6 +151,7 @@ window.Review = (function () {
     pctOf: pctOf,
     judgeLlm: judgeLlm,
     judgeLocal: judgeLocal,
+    judgeFuse: judgeFuse,
     summarize: summarize,
     summarizeAll: summarizeAll,
     rates: rates,

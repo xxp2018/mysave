@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var APP_VERSION = '1.12.14';
+  var APP_VERSION = '1.12.25';
   /* 更新清单（火山引擎 TOS softprogram/mysoft/version.json）：{version, versionCode, date, url, notes, force}
      更新包 url 指向 TOS 上直接存放的 APK 文件内容（对象名不带 .apk 后缀，如 mysoft/stockpan-update.bin），
      原生层下载后直接保存为 .apk 并调起系统安装 */
@@ -13,6 +13,7 @@
 
   var S = {
     page: 'watch',
+    watchSort: 'default',    /* v1.12.23：首页自选股排序键，持久化在 Store.settings.watchSort */
     /* 页面历史栈：栈底恒为首页 watch，记录 tab 页导航顺序，供系统返回键/全面屏手势逐页回退 */
     pageStack: ['watch'],
     quotes: {},
@@ -65,6 +66,7 @@
     newsCat: 'all',
     newsMark: 'all',
     newsQuery: '',
+    newsLimit: 10,
     newsMap: {},
     newsToken: 0,
     newsUpdated: 0,
@@ -146,9 +148,24 @@
     setTimeout(function () { div.remove(); }, 3500);
   }
 
+  /* v1.12.22：交易时段与「今天」一律按北京时间（东八区）判定，不再依赖设备本地时区 */
+  function bjNow() {
+    if (window.TradeCal && TradeCal.bjNow) return TradeCal.bjNow();
+    var n = new Date();
+    return new Date(n.getTime() + (n.getTimezoneOffset() + 480) * 60000);
+  }
+  function bjTodayStr() {
+    if (window.TradeCal && TradeCal.bjDateStr) return TradeCal.bjDateStr();
+    var d = bjNow(), m = d.getMonth() + 1, dd = d.getDate();
+    return d.getFullYear() + '-' + (m < 10 ? '0' + m : m) + '-' + (dd < 10 ? '0' + dd : dd);
+  }
   function marketState() {
-    var d = new Date(), day = d.getDay(), t = d.getHours() * 60 + d.getMinutes();
-    if (day === 0 || day === 6) return { text: '非交易日', cls: 'closed' };
+    var d = bjNow(), day = d.getDay(), t = d.getHours() * 60 + d.getMinutes();
+    /* v1.12.22：法定节假日休市按交易日历判定（ai/trade_calendar.json，覆盖期内有效）；
+       日历未就绪或超出覆盖期时回退到「周末休市、工作日开市」的兜底口径 */
+    var strict = (window.TradeCal && TradeCal.isTradingDayStrict) ? TradeCal.isTradingDayStrict(bjTodayStr()) : null;
+    var tradingDay = (strict == null) ? (day !== 0 && day !== 6) : strict;
+    if (!tradingDay) return { text: '非交易日', cls: 'closed' };
     if (t >= 570 && t <= 690) return { text: '交易时段', cls: 'live' };
     if (t >= 780 && t <= 900) return { text: '交易时段', cls: 'live' };
     /* 9:15~9:30 集合竞价（含 9:25 撮合后待开盘）：当日尚无连续成交，选股走昨收降级口径 */
@@ -779,6 +796,7 @@
     if (page === 'heat') renderHeat();
     if (page === 'pick') renderPick();
     if (page === 'review') renderReview();
+    if (page === 'entry') renderEntry();
     if (page === 'me') renderMe();
   }
   function ensureSelected() {
@@ -878,20 +896,79 @@
       srcTag + aiTag +
       (r.divergence ? '<em class="wt-div">' + esc(r.divergence) + '</em>' : '') + '</div>';
   }
+  /* v1.12.23：首页自选股排序。
+     一个类型一个按钮：默认 / 涨幅 / 价格 / 换手率；首次点该类型按降序，再点同一类型切换升序，
+     按钮文字与箭头同步显示当前方向。排序键持久化在 Store.settings.watchSort，兼容旧版 desc/asc 键。
+     置顶股始终优先，组内按所选字段升序/降序；无行情的股票排在组内最后，避免把 -- 当成 0 排到榜首。 */
+  var WATCH_SORTS = [
+    { key: 'default', label: '默认' },
+    { key: 'pct', label: '涨幅' },
+    { key: 'price', label: '价格' },
+    { key: 'turnover', label: '换手率' }
+  ];
+  function watchQuoteOf(s, day) {
+    var q = S.quotes[s.secid];
+    if (!q) {
+      var l = day.quotes && day.quotes[s.secid] && day.quotes[s.secid].last;
+      q = l ? Object.assign({ secid: s.secid }, l) : null;
+    }
+    return q;
+  }
+  function sortWatchRows(watch, day, sortKey) {
+    var list = Store.sortWatch(watch);
+    if (!sortKey || sortKey === 'default') return list;
+    var field = sortKey.indexOf('pct_') === 0 ? 'pct' : (sortKey.indexOf('price_') === 0 ? 'price' : 'turnover');
+    var desc = sortKey.slice(-4) === 'desc';
+    var vals = {};
+    list.forEach(function (s) {
+      var q = watchQuoteOf(s, day);
+      var v = q ? Number(q[field]) : NaN;
+      vals[s.secid] = (q && isFinite(v)) ? v : null;
+    });
+    return list.map(function (s, idx) { return { s: s, idx: idx, pin: s.pinned ? 1 : 0, v: vals[s.secid] }; })
+      .sort(function (a, b) {
+        if (a.pin !== b.pin) return b.pin - a.pin;
+        if (a.v == null && b.v == null) return a.idx - b.idx;
+        if (a.v == null) return 1;
+        if (b.v == null) return -1;
+        if (a.v !== b.v) return desc ? b.v - a.v : a.v - b.v;
+        return a.idx - b.idx;
+      }).map(function (x) { return x.s; });
+  }
+  function renderWatchSortBar() {
+    var bar = $('#watchSortBar');
+    if (!bar) return;
+    if (!bar.getAttribute('data-ready')) {
+      bar.innerHTML = WATCH_SORTS.map(function (x) {
+        return '<button class="selector-chip" data-action="watch-sort" data-sort="' + x.key + '"></button>';
+      }).join('');
+      bar.setAttribute('data-ready', '1');
+    }
+    var cur = S.watchSort || 'default';
+    var curType = cur.split('_')[0];
+    var curDesc = cur.slice(-4) !== '_asc';
+    /* 只更新按钮文字与 active 类，保留横向滚动位置 */
+    WATCH_SORTS.forEach(function (x) {
+      var b = bar.querySelector('[data-sort="' + x.key + '"]');
+      if (!b) return;
+      var active = x.key === curType;
+      b.classList.toggle('active', active);
+      b.textContent = x.label + (active && x.key !== 'default' ? (curDesc ? ' ↓' : ' ↑') : '');
+    });
+  }
   function renderWatch() {
     var box = $('#watchList');
-    var watch = Store.sortWatch(Store.getWatch());
+    if (!S.watchSort) S.watchSort = Store.getSettings().watchSort || 'default';
+    var watch = Store.getWatch();
+    var day = Store.getDay(Store.dateStr());
+    renderWatchSortBar();
     if (!watch.length) {
       box.innerHTML = '<div class="empty">自选列表为空。<br>点击右上角"添加股票"开始建立学习清单。</div>';
       return;
     }
-    var day = Store.getDay(Store.dateStr());
+    watch = sortWatchRows(watch, day, S.watchSort);
     box.innerHTML = watch.map(function (s) {
-      var q = S.quotes[s.secid];
-      if (!q) {
-        var l = day.quotes && day.quotes[s.secid] && day.quotes[s.secid].last;
-        q = l ? Object.assign({ secid: s.secid }, l) : null;
-      }
+      var q = watchQuoteOf(s, day);
       if (!q) {
         return '<div class="stock-card" data-action="detail" data-secid="' + esc(s.secid) + '" role="button"><div class="stock-top"><div class="stock-tap"><div class="stock-name">' + esc(s.name) +
           (s.pinned ? ' <span class="pin-mark">置顶</span>' : '') + '</div><div class="stock-code">' + esc(s.code) + ' · 点击查看详情</div></div>' +
@@ -1090,6 +1167,9 @@
     if (!window.Stats || !Stats.calcIndicators) return null;
     return Stats.calcIndicators(rows);
   }
+  /* K 线绘图区左右边距（v1.12.21）：价格刻度改到左侧并「浮」在绘图区上方、不再占用宽度，
+     所以右侧不再扣 46px；左右各 2px 只防止最外侧蜡烛被画布边缘裁掉。交互换算与绘制共用这两个常量。 */
+  var KLINE_PAD_L = 2, KLINE_PAD_R = 0;
   function drawKlineCanvas(canvas, rows, opts) {
     opts = opts || {};
     if (!canvas || !rows || !rows.length) return;
@@ -1127,7 +1207,9 @@
     var TXT = dark ? '#8291a8' : '#9aa1ad';
     var MA5 = '#e8a13a', MA10 = '#4c8bf5', MA20 = '#a855f7';
 
-    var padL = 6, padR = 46, padT = 8, padB = 18;
+    /* v1.12.21：价格刻度在左侧以底衬胶囊浮在绘图区上方、不占宽度。
+       绘图区因此铺满整宽（右侧不再扣 46px 价格轴），详情页与全屏横屏共用本函数、表现一致。 */
+    var padL = KLINE_PAD_L, padR = KLINE_PAD_R, padT = 8, padB = 18;
     var plotW = W - padL - padR;
     var totalH = H - padT - padB;
     var subRatio = sub === 'vol' ? 0.22 : 0.26;
@@ -1157,15 +1239,16 @@
     var step = plotW / n;
     var bw = Math.max(1, Math.min(step * 0.64, 16));
 
+    /* 网格线：铺满整个绘图区宽度（右侧原 46px 价格轴已去掉） */
     ctx.font = '10px -apple-system, BlinkMacSystemFont, sans-serif';
     ctx.textBaseline = 'middle';
     ctx.textAlign = 'left';
+    var axisLabels = [];
     for (var g = 0; g <= 4; g++) {
       var gy = padT + priceH * g / 4;
       ctx.strokeStyle = GRID; ctx.lineWidth = 1;
       ctx.beginPath(); ctx.moveTo(padL, gy + 0.5); ctx.lineTo(padL + plotW, gy + 0.5); ctx.stroke();
-      ctx.fillStyle = TXT;
-      ctx.fillText((hi - (hi - lo) * g / 4).toFixed(2), padL + plotW + 5, gy);
+      axisLabels.push({ y: gy, txt: (hi - (hi - lo) * g / 4).toFixed(2) });
     }
 
     /* 蜡烛 */
@@ -1353,6 +1436,26 @@
       ctx.setLineDash([]);
     }
 
+    /* 左侧价格刻度（v1.12.21）：不占宽度——刻度文字装在小底衬胶囊里，浮在 K 线左侧上方，
+       绘图区仍然是满宽。底衬用半透明底色，压在蜡烛/均线上也能看清。 */
+    ctx.save();
+    ctx.font = '10px -apple-system, BlinkMacSystemFont, sans-serif';
+    ctx.textBaseline = 'middle';
+    ctx.textAlign = 'left';
+    for (var ai = 0; ai < axisLabels.length; ai++) {
+      var ay = axisLabels[ai].y, at = axisLabels[ai].txt;
+      var tw = ctx.measureText(at).width;
+      var bx = padL + 2, bh = 13, by = Math.max(0, Math.min(H - bh, ay - bh / 2));
+      ctx.fillStyle = dark ? 'rgba(13,23,40,.82)' : 'rgba(255,255,255,.86)';
+      ctx.beginPath();
+      if (ctx.roundRect) ctx.roundRect(bx, by, tw + 8, bh, 3);
+      else ctx.rect(bx, by, tw + 8, bh);
+      ctx.fill();
+      ctx.fillStyle = TXT;
+      ctx.fillText(at, bx + 4, by + bh / 2 + 0.5);
+    }
+    ctx.restore();
+
     /* 日期刻度 */
     ctx.fillStyle = TXT; ctx.textBaseline = 'alphabetic';
     function shortDate(s) { s = String(s || ''); return s.length >= 10 ? s.slice(5, 10) : s; }
@@ -1373,7 +1476,7 @@
     }
     function crossFromX(clientX) {
       var r = canvas.getBoundingClientRect();
-      var padL = 6, padR = 46, plotW = r.width - padL - padR;
+      var padL = KLINE_PAD_L, padR = KLINE_PAD_R, plotW = r.width - padL - padR;
       var frac = (clientX - r.left - padL) / plotW;
       return Math.max(0, Math.min(view.count - 1, Math.floor(frac * view.count)));
     }
@@ -1391,7 +1494,7 @@
     add(window, 'mousemove', function (e) {
       if (dragX != null) {
         var r = canvas.getBoundingClientRect();
-        var stepPx = (r.width - 52) / view.count;
+        var stepPx = (r.width - KLINE_PAD_L - KLINE_PAD_R) / view.count;
         view.offset = Math.round(dragOffset + (dragX - e.clientX) / stepPx);
         clamp(); onChange();
       } else if (e.target === canvas || (canvas.contains && canvas.contains(e.target))) {
@@ -1418,7 +1521,7 @@
       } else if (e.touches.length === 1 && dragX != null) {
         e.preventDefault();
         var r = canvas.getBoundingClientRect();
-        var stepPx = (r.width - 52) / view.count;
+        var stepPx = (r.width - KLINE_PAD_L - KLINE_PAD_R) / view.count;
         view.offset = Math.round(dragOffset + (dragX - e.touches[0].clientX) / stepPx);
         clamp(); onChange();
         var idx = crossFromX(e.touches[0].clientX);
@@ -1855,11 +1958,15 @@
       '<span class="skin-chip active" style="cursor:default">' + esc((window.API && API.getSource) ? API.getSource() : '检测中') + '</span>' +
       '<button class="ghost-btn" data-action="reset-source">重新检测</button></div>' +
       '<p class="hint">自动在东方财富 / 腾讯 / 新浪公开行情接口间切换，主源不可用时启用备用源。全部数据仅用于历史统计与行情记录，非投资建议。</p></div></div>' +
-      llmSettingsHtml() +
-      lowZoneSettingsHtml();
+      llmSettingsHtml();
+  }
+  /* 入场信号页（v1.12.16）：相对低位与入场信号参数独立成页（原在「我的」设置面板内）。 */
+  function renderEntry() {
+    var box = $('#entryPanel');
+    if (box) box.innerHTML = lowZoneSettingsHtml(true);
   }
   /* 设置页：相对低位信号参数（v1.8.9）。全部阈值可配置，恢复默认只清本地覆盖项。 */
-  function lowZoneSettingsHtml() {
+  function lowZoneSettingsHtml(standalone) {
     if (!window.LowZone) return '';
     var c = LowZone.cfg();
     var w = c.weights || {};
@@ -1870,7 +1977,7 @@
         (hint ? '<span class="unit">' + esc(hint) + '</span>' : (unit ? '<span class="unit">' + esc(unit) + '</span>' : '')) +
         '</div>';
     };
-    return '<div class="lz-cfg-card">' +
+    return '<div class="lz-cfg-card' + (standalone ? ' lz-cfg-standalone' : '') + '">' +
       '<div class="switch-label" style="margin-bottom:4px">相对低位与入场信号参数</div>' +
       '<p class="hint" style="margin-top:0">以下阈值仅影响「相对低位识别」的判定口径，用于历史统计与复盘。' +
       '放宽条件会让更多股票进入观察；收紧条件只保留极端形态。修改后重新进入个股详情即生效。</p>' +
@@ -1950,7 +2057,7 @@
     if (merged.maBiasHit <= merged.maBiasFull) { toast('乖离命中线需大于满分线', '满分线固定为 ' + merged.maBiasFull + '%', true); return; }
     if (merged.bollHit <= merged.bollFull) { toast('布林位置命中线需大于满分线', '满分线固定为 ' + merged.bollFull, true); return; }
     Store.setLowZoneCfg(patch);
-    renderSettings();
+    renderEntry();
     /* 参数变了，已缓存的面板结论和图上标注都要作废 */
     S.lowZoneResult = {};
     S.lzMarkCache = null;
@@ -2736,6 +2843,7 @@
 
   /* ---------- 自选资讯（新闻 + 公告；分类 / 已读未读 / 收藏 / 搜索） ---------- */
   var NEWS_TTL = 5 * 60 * 1000;
+  var NEWS_PAGE_SIZE = 10;   /* v1.12.25：资讯列表每次最多展示 10 条，下方用「加载更多」逐批展开 */
   var NEWS_CATS = ['业绩', '分红', '减持', '股东大会', '风险提示'];
   function pad2(n) { return n < 10 ? '0' + n : '' + n; }
   function newsTimeVal(t) {
@@ -2824,6 +2932,7 @@
     loadNews(false);
   }
   function loadNews(force) {
+    S.newsLimit = NEWS_PAGE_SIZE;   /* 进入资讯页/刷新时重新从第 10 条开始 */
     var watch = Store.getWatch();
     var now = Date.now();
     var token = ++S.newsToken;
@@ -2891,6 +3000,12 @@
       });
     }
     all.sort(function (a, b) { return newsTimeVal(b.time) - newsTimeVal(a.time); });
+    /* v1.12.25：每次最多渲染 10 条，其余由下方「加载更多」逐批展开。
+       newsMap 仍收录全部筛选结果，保证收藏 / 已读 / 打开原文按 key 都能查到条目。 */
+    all.forEach(function (x) { x.key = x.key || newsItemKey(x); S.newsMap[x.key] = x; });
+    var totalN = all.length;
+    if (S.newsLimit < NEWS_PAGE_SIZE) S.newsLimit = NEWS_PAGE_SIZE;
+    var visible = all.slice(0, S.newsLimit);
     if (S.newsLoading && !all.length && S.newsMark !== 'fav') {
       listBox.innerHTML = '<div class="loading">正在汇总 ' + watch.length + ' 只自选股的新闻与公告…</div>';
       updateNewsBadge();
@@ -2909,9 +3024,7 @@
       return;
     }
     var html = '', lastKey = '';
-    all.forEach(function (x) {
-      x.key = x.key || newsItemKey(x);
-      S.newsMap[x.key] = x;
+    visible.forEach(function (x) {
       var key = newsDateKey(x.time) || '较早';
       if (key !== lastKey) {
         lastKey = key;
@@ -2937,6 +3050,9 @@
         '<span class="news-open">查看原文 ›</span></span></div>' +
         '</div>';
     });
+    if (visible.length < totalN) {
+      html += '<button class="ghost-btn news-more-btn" data-action="news-more">加载更多（还有 ' + (totalN - visible.length) + ' 条）</button>';
+    }
     if (S.newsLoading) html = '<div class="news-loading-tip">正在刷新…</div>' + html;
     if (failedN) html += '<div class="news-part-tip">有 ' + failedN + ' 只自选股的资讯暂时获取失败，可稍后刷新重试。</div>';
     listBox.innerHTML = html;
@@ -3040,7 +3156,8 @@
     renderNewsView();
     try { window.scrollTo(0, y); } catch (e) {}
   }
-  function refreshNewsViewKeepScroll() {
+  function refreshNewsViewKeepScroll(resetLimit) {
+    if (resetLimit) S.newsLimit = NEWS_PAGE_SIZE;
     var y = window.scrollY || 0;
     renderNewsView();
     try { window.scrollTo(0, y); } catch (e) {}
@@ -3090,7 +3207,9 @@
     if (!window.AIEngine || !window.FeatureEngine || !window.ModelInfer) return Promise.resolve(false);
     var st = marketState();
     if (st.cls === 'live' || st.auction || st.text === '待开盘' || st.text === '午间休市') return Promise.resolve(false);
-    return reviewRun(function (date, day) { return !(day && day.done); });
+    /* v1.12.22：只有「收盘口径已定稿」（day.done=true）才跳过；
+       盘中生成的暂定快照不写 done，收盘后仍会自动重算为收盘口径 */
+    return reviewRun(function (date, day) { return !(day && day.done); }, false, { auto: true });
   }
 
   /* 实际执行一次「对全部自选股生成预测快照」。
@@ -3098,11 +3217,34 @@
      手动生成传 null 表示总是重新生成。
      关键：预测归属的交易日 = 日K最后一根的日期，而不是手机当天日期。
      否则周末或盘前点击时，预测会被记到非交易日名下，永远对不上「下一交易日」。 */
-  function reviewRun(shouldRun, alreadyBusy) {
+  /* v1.12.18：复盘生成
+     - 任何早退路径都必须复位 S.reviewBusy（此前模型未加载/无自选股时直接 return，按钮会永久卡在「正在生成…」）
+     - AI 推理失败不再丢弃整条记录：综合加权评分（trad）可独立计算，融合方向按「AI 不可用」降级保留
+     - 所有记录合并为一次落盘（Store.saveReviewDay），写入失败返回 reason:'storage' 由界面明确提示，不再「提示成功但没数据」 */
+  /* v1.12.22：判断本次生成的归属交易日是否为「未收盘」口径。
+     - 归属日早于北京时间今天：历史交易日，日K已是收盘数据 → 收盘口径；
+     - 归属日等于今天且市场处于盘中（交易时段 / 集合竞价 / 待开盘 / 午间休市）→ 盘中暂定；
+     - 归属日等于今天且已收盘 → 收盘口径；
+     - 归属日晚于今天（异常数据）→ 保守按盘中暂定处理，不写 done。 */
+  function reviewDateProvisional(date) {
+    var today = bjTodayStr();
+    if (date < today) return false;
+    if (date > today) return true;
+    var st = marketState();
+    return !!(st.cls === 'live' || st.auction || st.text === '待开盘' || st.text === '午间休市');
+  }
+
+  function reviewRun(shouldRun, alreadyBusy, opts) {
+    opts = opts || {};
+    function bail(res) {
+      S.reviewBusy = false;
+      if (S.page === 'review') renderReviewToolbar();
+      return res;
+    }
     if (S.reviewBusy && !alreadyBusy) return Promise.resolve({ ok: false, reason: 'busy' });
-    if (!window.AIEngine || !window.FeatureEngine || !window.ModelInfer) return Promise.resolve({ ok: false, reason: 'error' });
+    if (!window.AIEngine || !window.FeatureEngine || !window.ModelInfer) return Promise.resolve(bail({ ok: false, reason: 'error' }));
     var watch = Store.sortWatch(Store.getWatch());
-    if (!watch.length) return Promise.resolve({ ok: false, reason: 'noWatch' });
+    if (!watch.length) return Promise.resolve(bail({ ok: false, reason: 'noWatch' }));
     S.reviewBusy = true;
     var limit = (window.AIEngine && AIEngine.KLINE_LIMIT) || 1500;
     /* 先逐只取日K，用出现最多的「最后一根日期」作为本次归属交易日 */
@@ -3119,29 +3261,68 @@
         counts[d] = (counts[d] || 0) + 1;
       });
       var date = Object.keys(counts).sort(function (a, b) { return counts[b] - counts[a] || (a < b ? 1 : -1); })[0];
-      if (!date) { S.reviewBusy = false; return { ok: false, reason: 'noData' }; }
+      if (!date) return bail({ ok: false, reason: 'noData' });
       var day = Store.getReviewDay(date);
-      if (shouldRun && !shouldRun(date, day)) { S.reviewBusy = false; return { ok: false, reason: 'skipped', date: date }; }
+      if (shouldRun && !shouldRun(date, day)) return bail({ ok: false, reason: 'skipped', date: date });
+      /* 自动保存只在收盘口径下执行；盘中暂定只在用户手动生成时写入，且不写 done */
+      var provisional = reviewDateProvisional(date);
+      if (opts.auto && provisional) return bail({ ok: false, reason: 'open', date: date });
+      /* 已收盘定稿的交易日不再被盘中暂定覆盖（防止设备时间异常时把定稿降级） */
+      if (provisional && day && day.done) return bail({ ok: false, reason: 'finalized', date: date });
       return Promise.all(watch.map(function (s) {
         var rows = klines[s.secid];
         /* 停牌或数据落后的股票（最后一根日期不等于归属日）不生成，避免用旧行情冒充当日预测 */
         if (!rows || rows[rows.length - 1].date !== date) return Promise.resolve(null);
+        /* 综合加权评分先算：不依赖 AI，AI 失败时这条记录仍可复盘 */
+        var trad = null;
+        try {
+          var all = (window.Stats && Stats.evaluateAll) ? Stats.evaluateAll(rows, evalOptionsFor(s.secid)) : null;
+          var w = all && all.byId && all.byId.weighted;
+          if (w) trad = { state: w.state, score: w.score };
+        } catch (e) {}
+        function build(aiNextDay, local) {
+          var it = { secid: s.secid, code: s.code, name: s.name, local: local };
+          if (trad) {
+            var f = fuseWatchSignal(trad, aiNextDay || null);
+            it.trad = trad;
+            it.fuse = { state: f.state, src: f.source, aiDir: f.aiDir };
+          }
+          return it;
+        }
         return AIEngine.run(s.secid, { rows: rows.slice(-limit), horizons: [1] }).then(function (res) {
-          return { secid: s.secid, code: s.code, name: s.name, local: reviewLocalItem(res) };
-        }).catch(function () { return null; });
+          var local = reviewLocalItem(res);
+          if (!local && !trad) return null;
+          return build(res && res.nextDay, local);
+        }).catch(function () {
+          /* AI 不可用：仍用综合评分（与首页降级一致），仅当两者都没有才跳过 */
+          return trad ? build(null, null) : null;
+        });
       })).then(function (list) {
-        S.reviewBusy = false;
         var items = list.filter(Boolean);
-        if (!items.length) return { ok: false, reason: 'noData', date: date };
-        /* 先写各股预测，再单独标记「当日已保存」；标记放在 items 之外，不会被当成一条预测 */
-        items.forEach(function (it) { Store.setReviewItem(date, it.secid, it); });
-        var all = Store.getReviews();
-        all[date] = Object.assign({}, all[date] || {}, { done: true, savedAt: Date.now() });
-        Store.saveReviews(all);
+        if (!items.length) return bail({ ok: false, reason: 'noData', date: date });
+        /* 合并为一次写入：失败（本机存储配额不足）必须明确返回，不能假装成功。
+           v1.12.22：盘中暂定只标 provisional、不写 done，收盘后自动保存仍会重算定稿；
+           收盘口径才写 done=true 并清除暂定标记。 */
+        if (provisional) items.forEach(function (it) { it.provisional = true; });
+        var saved = Store.saveReviewDay ? Store.saveReviewDay(date, items, !provisional, { provisional: provisional }) : (function () {
+          items.forEach(function (it) { Store.setReviewItem(date, it.secid, it); });
+          var a = Store.getReviews();
+          if (provisional) {
+            a[date] = Object.assign({}, a[date] || {}, { provisionalAt: Date.now() });
+          } else {
+            a[date] = Object.assign({}, a[date] || {}, { done: true, savedAt: Date.now() });
+          }
+          return Store.saveReviews(a);
+        })();
+        S.reviewBusy = false;
         if (S.page === 'review') renderReview();
-        return { ok: true, date: date, count: items.length, total: watch.length };
+        if (!saved) {
+          var usedMB = Store.storageUsed ? (Store.storageUsed() / 1048576).toFixed(1) : '';
+          return { ok: false, reason: 'storage', date: date, usedMB: usedMB };
+        }
+        return { ok: true, date: date, count: items.length, total: watch.length, provisional: provisional };
       });
-    }).catch(function () { S.reviewBusy = false; return { ok: false, reason: 'error' }; });
+    }).catch(function () { return bail({ ok: false, reason: 'error' }); });
   }
 
   /* 复盘页工具栏：「生成复盘」按钮 + 当前口径说明。
@@ -3152,14 +3333,17 @@
     var st = marketState();
     var watchN = Store.getWatch().length;
     var note;
+    /* v1.12.22：当前若处于盘中，仅当「最新日K日期 = 北京时间今天」时生成结果才是暂定；
+       若最新日K还是上一交易日（盘前尚未出今日数据），此时生成的是上一交易日的收盘口径快照。 */
+    var openNow = !!(st.cls === 'live' || st.auction || st.text === '待开盘' || st.text === '午间休市');
     if (!watchN) {
       note = '请先在「盯盘」页添加自选股。';
-    } else if (st.cls === 'live') {
-      note = '当前为交易时段：现在生成的是盘中暂定结果，收盘后自动保存的结果才是复盘口径。';
-    } else if (st.auction || st.text === '待开盘' || st.text === '午间休市') {
-      note = '当前尚未收盘：现在生成的是暂定结果，收盘后自动保存的结果才是复盘口径。';
+    } else if (openNow) {
+      note = st.cls === 'live'
+        ? '当前为交易时段：若最新日K已是今日，现在生成的是盘中暂定结果（标「暂定」、不计入统计），收盘后自动重算为收盘口径。'
+        : '当前尚未收盘：若最新日K已是今日，现在生成的是暂定结果（标「暂定」、不计入统计），收盘后自动重算为收盘口径。';
     } else {
-      note = '对当前 ' + watchN + ' 只自选股生成预测快照，下一交易日收盘后可对照涨跌。';
+      note = '对当前 ' + watchN + ' 只自选股生成收盘预测快照，下一交易日收盘后可对照涨跌。';
     }
     var busy = !!S.reviewBusy;
     bar.innerHTML =
@@ -3182,10 +3366,15 @@
     try { notified = localStorage.getItem(REVIEW_NOTIFY_KEY) || ''; } catch (e) {}
     if (notified === today) { S.reviewNotified = true; return; }
     var all = Store.getReviews();
-    var dates = Object.keys(all).filter(function (d) { return all[d] && all[d].items && Object.keys(all[d].items).length && d < today; }).sort();
+    /* v1.12.22：只复盘「收盘口径已定稿」的交易日，且只统计非暂定条目 */
+    var dates = Object.keys(all).filter(function (d) {
+      return all[d] && all[d].items && d < today && Store.isReviewDayDone(all[d]) &&
+        Object.keys(Store.settledReviewItems(all[d].items)).length;
+    }).sort();
     if (!dates.length) return;
     var last = dates[dates.length - 1];
-    var secids = Object.keys(all[last].items);
+    var settled = Store.settledReviewItems(all[last].items);
+    var secids = Object.keys(settled);
     Promise.all(secids.map(function (sid) {
       return reviewNextDayPct(sid, last).then(function (p) { return { sid: sid, p: p }; });
     })).then(function (arr) {
@@ -3194,7 +3383,7 @@
       arr.forEach(function (x) { if (x.p != null) { pctMap[x.sid] = x.p; ready++; } });
       /* 下一交易日尚未走完（没有任一只取到次日涨跌）就不提示 */
       if (!ready) return;
-      var s = Review.summarize(all[last].items, pctMap);
+      var s = Review.summarize(settled, pctMap);
       var llmN = s.llm.up.n + s.llm.down.n, llmHit = s.llm.up.hit + s.llm.down.hit;
       var loN = s.local.up.n + s.local.down.n, loHit = s.local.up.hit + s.local.down.hit;
       var body = last + ' 的 ' + s.stocks + ' 只自选股预测已可复盘' +
@@ -3207,16 +3396,45 @@
   }
 
   /* 取某只股票在「date 之后的下一个交易日」的实际涨跌幅（小数）。
-     统一按 下一交易日收盘 / 预测日收盘 - 1 计算，不依赖各数据源的 pct 字段。 */
+     v1.12.22：严格按交易日历校验——
+     1) 预测日 date 必须是交易日，且它在日K里存在；
+     2) 下一根日K的日期必须恰好等于日历上的下一交易日（nextTradingDay），
+        中间停牌 / 数据缺日（例如 12-21 后直接 12-24）都不能把后几天的收盘当作次日涨跌；
+     3) 下一交易日必须已收盘（早于北京时间今天，或等于今天且市场已收盘），盘中未走完的日K不判定。
+     统一按 下一交易日收盘 / 预测日收盘 - 1 计算，不依赖各数据源的 pct 字段。
+     不满足任一条件返回 null（界面显示「待复盘」）。 */
   function reviewNextDayPct(secid, date) {
-    return ensureKline(secid).then(function (rows) {
-      if (!rows || !rows.length) return null;
+    date = String(date || '').slice(0, 10);
+    function calc(rows, nextTd) {
+      if (!rows || !rows.length || !nextTd) return null;
       var i = -1;
-      for (var k = 0; k < rows.length; k++) { if (rows[k].date === date) { i = k; break; } }
-      if (i < 0 || i + 1 >= rows.length) return null;           /* 预测日不在日K里，或下一交易日还没走完 */
+      for (var k = 0; k < rows.length; k++) { if (String(rows[k].date).slice(0, 10) === date) { i = k; break; } }
+      if (i < 0 || i + 1 >= rows.length) return null;
+      var actual = String(rows[i + 1].date || '').slice(0, 10);
+      if (actual !== nextTd) return null;            /* 停牌/缺日：下一交易日没有该股收盘数据 */
+      /* 下一交易日必须已收盘：早于今天，或等于今天且当前已收盘（非交易时段/非交易日） */
+      var today = bjTodayStr();
+      if (nextTd > today) return null;
+      if (nextTd === today) {
+        var st = marketState();
+        if (st.cls === 'live' || st.auction || st.text === '待开盘' || st.text === '午间休市') return null;
+      }
       var base = Number(rows[i].close), next = Number(rows[i + 1].close);
       if (!(base > 0) || !(next > 0)) return null;
       return Review.pctOf({ close: next, prevClose: base });
+    }
+    return ensureKline(secid).then(function (rows) {
+      if (!rows || !rows.length) return null;
+      var calReady = (window.TradeCal && TradeCal.nextTradingDay) ? TradeCal.whenReady() : Promise.resolve(null);
+      return calReady.then(function () {
+        if (!window.TradeCal || !TradeCal.nextTradingDay) return null;
+        /* 预测日必须是交易日；日历覆盖期内以日历为准（超出覆盖期或未就绪时 whenReady resolve(null)） */
+        var dayOk = TradeCal.isTradingDayStrict ? TradeCal.isTradingDayStrict(date) : null;
+        if (dayOk === false) return null;
+        var nextTd = TradeCal.nextTradingDay(date);
+        if (!nextTd) return null;
+        return calc(rows, nextTd);
+      });
     }).catch(function () { return null; });
   }
 
@@ -3233,10 +3451,72 @@
   function reviewPredHtml(pred, kind) {
     if (!pred) return '<span class="review-pred flat">—</span>';
     if (kind === 'llm') return '<span class="review-pred ' + llmDirCls(pred.direction) + '">' + esc(pred.direction) + '</span>';
+    if (kind === 'fuse') return '<span class="review-pred ' + (pred.state === '看涨' ? 'up' : (pred.state === '看跌' ? 'down' : 'flat')) + '">' + esc(pred.state) + '</span>';
     return '<span class="review-pred ' + (pred.dir === '偏涨' ? 'up' : (pred.dir === '偏跌' ? 'down' : 'flat')) + '">' + esc(pred.dir) + '</span>';
   }
 
-  /* 复盘页：默认展示「已可复盘」的交易日汇总 + 按天明细；无数据时给出明确引导 */
+  /* 旧版快照（v1.12.14 及之前）没有融合字段：用「截至预测日」的日K补算，
+     严禁使用预测日之后的行情，否则会把未来信息混进历史预测。补算结果写回存储，只做一次。 */
+  function reviewBackfillFuse(date, items) {
+    var todo = Object.keys(items).filter(function (sid) {
+      var it = items[sid];
+      /* v1.12.22：暂定（盘中）条目不做补算：补算基于「截至预测日」的日K，对盘中数据没有意义 */
+      return it && !it.provisional && !it.fuse && !it.fuseTried;
+    });
+    if (!todo.length || !window.AIEngine || !window.Stats || !Stats.evaluateAll) return Promise.resolve(false);
+    var limit = (window.AIEngine && AIEngine.KLINE_LIMIT) || 1500;
+    return Promise.all(todo.map(function (sid) {
+      return ensureKline(sid).then(function (rows) {
+        if (!rows || !rows.length) return null;
+        var cut = -1;
+        for (var k = 0; k < rows.length; k++) { if (rows[k].date === date) { cut = k; break; } }
+        if (cut < 0) return null;                       /* 该日不在日K里，无法还原当时行情 */
+        var hist = rows.slice(0, cut + 1);
+        if (!hist.length) return null;
+        var all = Stats.evaluateAll(hist, evalOptionsFor(sid));
+        var w = all && all.byId && all.byId.weighted;
+        if (!w) return null;
+        return AIEngine.run(sid, { rows: hist.slice(-limit), horizons: [1] }).then(function (res) {
+          var f = fuseWatchSignal({ state: w.state, score: w.score }, (res && res.nextDay) || null);
+          return { sid: sid, trad: { state: w.state, score: w.score }, fuse: { state: f.state, src: f.source, aiDir: f.aiDir } };
+        }).catch(function () {
+          /* AI 不可用时仍可用综合评分单独构成融合结果（与首页降级行为一致） */
+          var f = fuseWatchSignal({ state: w.state, score: w.score }, null);
+          return { sid: sid, trad: { state: w.state, score: w.score }, fuse: { state: f.state, src: f.source, aiDir: f.aiDir } };
+        });
+      }).catch(function () { return null; });
+    })).then(function (list) {
+      var got = list.filter(Boolean);
+      /* 无论成功与否都标记已尝试，避免每次进页面重复请求 */
+      todo.forEach(function (sid) { items[sid].fuseTried = true; });
+      got.forEach(function (x) {
+        items[x.sid].trad = x.trad;
+        items[x.sid].fuse = x.fuse;
+      });
+      /* v1.12.22：写回时按条合并到已存档的当日 items，不整体替换——
+         避免把同一交易日里的暂定条目（或本轮未参与补算的条目）覆盖丢 */
+      var all = Store.getReviews();
+      if (all[date] && all[date].items) {
+        got.forEach(function (x) {
+          if (all[date].items[x.sid]) {
+            all[date].items[x.sid].trad = x.trad;
+            all[date].items[x.sid].fuse = x.fuse;
+          }
+        });
+        todo.forEach(function (sid) {
+          if (all[date].items[sid]) all[date].items[sid].fuseTried = true;
+        });
+        Store.saveReviews(all);
+      }
+      return got.length > 0;
+    });
+  }
+
+  /* 复盘页：默认展示「已可复盘」的交易日汇总 + 按天明细；无数据时给出明确引导
+     v1.12.22：
+     - 只有「收盘口径已定稿」(done=true) 的交易日参与汇总统计与命中率；盘中暂定的交易日只列明细分项、标注「暂定」、不进分母；
+     - 每只股票的命中标签与明细：暂定条目显示「暂定中」，待复盘显示「待复盘（次日数据未出/停牌）」；
+     - 统计卡上方增加暂定提示，避免用户把盘中暂定当作已复盘。 */
   function renderReview() {
     var box = $('#reviewSummary'), list = $('#reviewList');
     if (!box || !list) return;
@@ -3250,9 +3530,19 @@
       return;
     }
     box.innerHTML = '<div class="loading">正在汇总复盘数据…</div>';
-    /* 每个交易日需要各股「下一交易日」的涨跌：按日期分组并行取 */
+    /* 计算某交易日是否已定稿、暂定条目数（供汇总与明细共用） */
+    var dayMeta = {};
+    var settledDates = [];
+    dates.forEach(function (d) {
+      var day = all[d];
+      var settledItems = Store.settledReviewItems(day.items);
+      var provN = Object.keys(day.items).length - Object.keys(settledItems).length;
+      dayMeta[d] = { done: Store.isReviewDayDone(day), settledItems: settledItems, provN: provN };
+      if (dayMeta[d].done) settledDates.push(d);
+    });
+    /* 每个交易日需要各股「下一交易日」的涨跌：按日期分组并行取（暂定条目不取涨跌、不参与判定） */
     var jobs = dates.map(function (d) {
-      var secids = Object.keys(all[d].items);
+      var secids = dayMeta[d].done ? Object.keys(dayMeta[d].settledItems) : [];
       return Promise.all(secids.map(function (sid) {
         return reviewNextDayPct(sid, d).then(function (p) { return { sid: sid, p: p }; });
       })).then(function (arr) {
@@ -3264,35 +3554,81 @@
     Promise.all(jobs).then(function (maps) {
       var pctMaps = {};
       maps.forEach(function (m) { pctMaps[m.date] = m.pct; });
+      /* 旧快照补算融合方向（仅定稿交易日；暂定条目不补算、不引入未来信息） */
+      return Promise.all(settledDates.map(function (d) { return reviewBackfillFuse(d, dayMeta[d].settledItems).catch(function () { return false; }); }))
+        .then(function () { return { pctMaps: pctMaps, maps: maps }; });
+    }).then(function (ctx) {
+      var pctMaps = ctx.pctMaps, maps = ctx.maps;
       var baseHit = window.AIEngine && AIEngine.binary ? Review.baseHitOf({ binary: AIEngine.binary() }) : Review.DEFAULT_BASE;
-      var total = Review.summarizeAll(dates.map(function (d) { return { date: d, items: all[d].items }; }), pctMaps);
+      /* 只汇总已定稿的交易日 */
+      var total = Review.summarizeAll(settledDates.map(function (d) { return { date: d, items: dayMeta[d].settledItems }; }), pctMaps);
       var rt = Review.rates(total);
-      var judgedDays = maps.filter(function (m) { return Object.keys(m.pct).length; });
-      box.innerHTML =
+      /* 是否已有融合数据：看存档字段，而不是「已判定条数」 */
+      var fuseStored = 0;
+      settledDates.forEach(function (d) {
+        Object.keys(dayMeta[d].settledItems).forEach(function (sid) { if (dayMeta[d].settledItems[sid] && dayMeta[d].settledItems[sid].fuse) fuseStored++; });
+      });
+      var itemN = 0, provDayN = 0, provItemN = 0;
+      dates.forEach(function (d) {
+        itemN += Object.keys(dayMeta[d].settledItems).length;
+        provItemN += dayMeta[d].provN;
+        if (!dayMeta[d].done) provDayN++;
+      });
+      var pendingN = itemN - total.judged;
+      var pendingHtml = '';
+      if (provDayN) {
+        pendingHtml += '<div class="notice-card review-pending review-provisional"><span class="notice-dot"></span><span>有 <b>' + provDayN + '</b> 个交易日仅有盘中暂定快照（' + provItemN + ' 条），暂不纳入命中统计；收盘后会自动重算为收盘口径。</span></div>';
+      }
+      if (pendingN > 0 || (itemN === 0 && !provDayN)) {
+        pendingHtml += '<div class="notice-card review-pending"><span class="notice-dot"></span><span>已存档 <b>' + itemN + '</b> 条自选股预测' +
+          (pendingN > 0 && pendingN < itemN ? '，其中 <b>' + pendingN + '</b> 条' : '，') +
+          '待下一交易日收盘后自动对照涨跌（在此之前命中率显示「—」属正常）。' +
+          '<button class="review-goto" data-action="review-goto-list">查看预测明细 ↓</button></span></div>';
+      }
+      var settledDayN = settledDates.length;
+      box.innerHTML = pendingHtml +
         '<div class="metric-grid">' +
-        '<div class="panel stat-card"><div class="stat-label">已记录交易日</div><div class="stat-value">' + dates.length + '</div></div>' +
+        '<div class="panel stat-card"><div class="stat-label">已定稿交易日</div><div class="stat-value">' + settledDayN + '</div></div>' +
         '<div class="panel stat-card"><div class="stat-label">已复盘预测</div><div class="stat-value">' + total.judged + '</div></div>' +
+        '<div class="panel stat-card"><div class="stat-label">融合 · 看涨命中率</div><div class="stat-value up">' + reviewRateText(rt.fuseUp) + '</div><div class="stat-label">' + total.fuse.up.n + ' 条</div></div>' +
+        '<div class="panel stat-card"><div class="stat-label">融合 · 看跌命中率</div><div class="stat-value down">' + reviewRateText(rt.fuseDown) + '</div><div class="stat-label">' + total.fuse.down.n + ' 条</div></div>' +
         '<div class="panel stat-card"><div class="stat-label">大模型 · 涨命中率</div><div class="stat-value up">' + reviewRateText(rt.llmUp) + '</div><div class="stat-label">' + total.llm.up.n + ' 条</div></div>' +
         '<div class="panel stat-card"><div class="stat-label">大模型 · 跌命中率</div><div class="stat-value down">' + reviewRateText(rt.llmDown) + '</div><div class="stat-label">' + total.llm.down.n + ' 条</div></div>' +
         '<div class="panel stat-card"><div class="stat-label">端侧 · 偏涨命中率</div><div class="stat-value up">' + reviewRateText(rt.localUp) + '</div><div class="stat-label">' + total.local.up.n + ' 条</div></div>' +
         '<div class="panel stat-card"><div class="stat-label">端侧 · 偏跌命中率</div><div class="stat-value down">' + reviewRateText(rt.localDown) + '</div><div class="stat-label">' + total.local.down.n + ' 条</div></div>' +
         '</div>' +
-        '<div class="review-ref">参照线：任意股票次日涨幅超过 1.5% 的自然概率为 ' + (baseHit * 100).toFixed(2) + '%。「涨 / 偏涨命中率」需明显高于该值才说明预测有参考价值。</div>';
+        '<div class="review-ref">融合预测 = 综合加权评分为主 + AI 双模型为辅（与首页同一口径）；观望不参与统计。只统计收盘口径已定稿的交易日。' +
+        (fuseStored ? ('已存档 ' + fuseStored + ' 条融合预测。') : '本版本起开始积累融合预测，更早的交易日没有该数据。') + '</div>' +
+        '<div class="review-ref">参照线：任意股票次日涨幅超过 1.5% 的自然概率为 ' + (baseHit * 100).toFixed(2) + '%。「涨 / 偏涨 / 看涨命中率」需明显高于该值才说明预测有参考价值。</div>';
 
       list.innerHTML = '<div class="sub-title">按交易日</div>' + dates.map(function (d) {
-        var s = Review.summarize(all[d].items, pctMaps[d] || {});
+        var meta = dayMeta[d];
+        var itemsShown = all[d].items;
+        var s = meta.done ? Review.summarize(meta.settledItems, pctMaps[d] || {}) : { stocks: 0, judged: 0 };
         var pending = s.stocks - s.judged;
-        var head = '<div class="review-day-head"><span><b>' + esc(d) + '</b> · ' + s.stocks + ' 只</span>' +
-          '<span class="review-tag' + (pending ? '' : ' hit') + '">' + (pending ? (s.judged ? '部分待复盘' : '待下一交易日') : '已复盘') + '</span></div>';
-        var body = Object.keys(all[d].items).map(function (sid) {
-          var it = all[d].items[sid] || {};
-          var pct = pctMaps[d] && pctMaps[d][sid] != null ? Number(pctMaps[d][sid]) : null;
+        var dayCls, dayTxt;
+        if (!meta.done) { dayCls = ' prov'; dayTxt = '盘中暂定'; }
+        else if (pending) { dayCls = ''; dayTxt = s.judged ? '部分待复盘' : '待下一交易日'; }
+        else { dayCls = ' hit'; dayTxt = '已复盘'; }
+        var head = '<div class="review-day-head"><span><b>' + esc(d) + '</b> · ' + (meta.done ? s.stocks : Object.keys(itemsShown).length) + ' 只' +
+          (meta.done && meta.provN ? ' <small class="review-prov-note">含 ' + meta.provN + ' 条盘中小结</small>' : '') + '</span>' +
+          '<span class="review-tag' + dayCls + '">' + dayTxt + '</span></div>';
+        var body = Object.keys(itemsShown).map(function (sid) {
+          var it = itemsShown[sid] || {};
+          var isProv = !!it.provisional;
+          /* 暂定条目：不显示次日涨跌与命中标签；定稿日里的暂定条目同样按暂定展示 */
+          var pct = (!isProv && meta.done) ? (pctMaps[d] && pctMaps[d][sid] != null ? Number(pctMaps[d][sid]) : null) : null;
           var parts = [];
-          if (it.llm) parts.push('大模型 ' + reviewPredHtml(it.llm, 'llm') + ' ' + reviewTag(Review.judgeLlm(it.llm.direction, pct), pct));
-          if (it.local) parts.push('端侧 ' + reviewPredHtml(it.local, 'local') + ' ' + reviewTag(Review.judgeLocal(it.local.dir, pct), pct));
-          return '<div class="review-row">' +
-            '<div class="review-row-top"><span class="review-name">' + esc(it.name || sid) + '<small>' + esc(it.code || '') + '</small></span>' +
-            '<span class="review-pct ' + (pct == null ? 'flat' : (pct > 0 ? 'up' : (pct < 0 ? 'down' : 'flat'))) + '">' + (pct == null ? '次日 —' : '次日 ' + signNum(pct * 100) + '%') + '</span></div>' +
+          var tagOf = function (j) {
+            if (isProv || !meta.done) return '<span class="review-tag prov">暂定</span>';
+            return reviewTag(j, pct);
+          };
+          if (it.llm) parts.push('大模型 ' + reviewPredHtml(it.llm, 'llm') + ' ' + tagOf(Review.judgeLlm(it.llm.direction, pct)));
+          if (it.local) parts.push('端侧 ' + reviewPredHtml(it.local, 'local') + ' ' + tagOf(Review.judgeLocal(it.local.dir, pct)));
+          if (it.fuse) parts.push('融合 ' + reviewPredHtml(it.fuse, 'fuse') + ' ' + tagOf(Review.judgeFuse(it.fuse.state, pct)));
+          return '<div class="review-row' + (isProv ? ' prov-row' : '') + '">' +
+            '<div class="review-row-top"><span class="review-name">' + esc(it.name || sid) + '<small>' + esc(it.code || '') + '</small>' + (isProv ? '<span class="review-tag prov">盘中暂定</span>' : '') + '</span>' +
+            '<span class="review-pct ' + (pct == null ? 'flat' : (pct > 0 ? 'up' : (pct < 0 ? 'down' : 'flat'))) + '">' + (isProv || !meta.done ? '暂不判定' : (pct == null ? '次日 —' : '次日 ' + signNum(pct * 100) + '%')) + '</span></div>' +
             '<div class="review-row-preds">' + parts.map(function (x) { return '<span>' + x + '</span>'; }).join('') + '</div></div>';
         }).join('');
         return '<div class="panel review-day">' + head + (body ? '<div class="review-day-body">' + body + '</div>' : '') + '</div>';
@@ -5378,6 +5714,20 @@
       else if (action === 'close-modal') { closeModal(); }
       else if (action === 'ack-disclaimer') { Store.setSettings({ ack: true }); closeModal(); toast('已确认', '请始终以学习统计视角使用本工具'); setTimeout(autoCheckUpdateDaily, 400); }
       else if (action === 'open-add') { openAddModal(); }
+      else if (action === 'watch-sort') {
+        var stype = btn.getAttribute('data-sort');
+        var curKey = S.watchSort || 'default';
+        var curType = curKey.split('_')[0];
+        var curDesc = curKey.slice(-4) !== '_asc';
+        var nextKey;
+        if (stype === 'default') nextKey = 'default';
+        else nextKey = stype + ((curType === stype ? !curDesc : true) ? '_desc' : '_asc');
+        if (nextKey !== curKey) {
+          S.watchSort = nextKey;
+          Store.setSettings({ watchSort: nextKey });
+          renderWatch();
+        }
+      }
       else if (action === 'confirm-add') { addStock({ secid: secid, code: btn.getAttribute('data-code'), name: btn.getAttribute('data-name') }); }
       else if (action === 'add-by-code') {
         var code = ($('#stockSearch') || {}).value || '';
@@ -5420,15 +5770,19 @@
       else if (action === 'news-type') {
         S.newsFilter = btn.getAttribute('data-type') || 'all';
         if (S.newsFilter !== 'ann') S.newsCat = 'all';
-        refreshNewsViewKeepScroll();
+        refreshNewsViewKeepScroll(true);
       }
-      else if (action === 'news-stock') { S.newsStock = btn.getAttribute('data-secid') || 'all'; refreshNewsViewKeepScroll(); }
+      else if (action === 'news-stock') { S.newsStock = btn.getAttribute('data-secid') || 'all'; refreshNewsViewKeepScroll(true); }
       else if (action === 'news-cat') {
         S.newsCat = btn.getAttribute('data-cat') || 'all';
         if (S.newsCat !== 'all') S.newsFilter = 'ann';
+        refreshNewsViewKeepScroll(true);
+      }
+      else if (action === 'news-mark') { S.newsMark = btn.getAttribute('data-mark') || 'all'; refreshNewsViewKeepScroll(true); }
+      else if (action === 'news-more') {
+        S.newsLimit += NEWS_PAGE_SIZE;
         refreshNewsViewKeepScroll();
       }
-      else if (action === 'news-mark') { S.newsMark = btn.getAttribute('data-mark') || 'all'; refreshNewsViewKeepScroll(); }
       else if (action === 'open-news') {
         var okey = btn.getAttribute('data-key');
         if (okey) openNewsItem(okey); else openNewsUrl(btn.getAttribute('data-url'));
@@ -5500,19 +5854,36 @@
       }
       else if (action === 'remove-alert') { Store.removeAlert(id); renderAlerts(); syncNativeAlerts(); toast('提醒已删除'); }
       else if (action === 'toggle-notify') { toggleNotify(); }
+      else if (action === 'review-goto-list') {
+        var rl = document.getElementById('reviewList');
+        if (rl && rl.scrollIntoView) { try { rl.scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch (e) { rl.scrollIntoView(); } }
+      }
       else if (action === 'review-generate') {
         if (S.reviewBusy) return;
         S.reviewBusy = true;
         renderReviewToolbar();
         reviewRun(null, true).then(function (r) {
+          if (S.page === 'review') renderReviewToolbar();
           if (!r || !r.ok) {
-            if (r && r.reason === 'noData') toast('暂时无法生成', '没有取到自选股的日K数据，请检查网络后重试', true);
+            if (r && r.reason === 'storage') {
+              toast('复盘未保存', '本机存储空间不足' + (r.usedMB ? '（已用约 ' + r.usedMB + 'MB）' : '') + '，无法写入今日预测。请清理浏览器站点数据后重试', true);
+            } else if (r && r.reason === 'noData') toast('暂时无法生成', '没有取到自选股的日K数据，请检查网络后重试', true);
             else if (r && r.reason === 'noWatch') toast('暂时无法生成', '请先在「盯盘」页添加自选股', true);
+            else if (r && r.reason === 'finalized') toast('该交易日已收盘定稿', r.date + ' 的收盘预测已保存，不再用盘中结果覆盖', false);
             else if (r && r.reason !== 'busy') toast('生成复盘失败', '请稍后重试', true);
             return;
           }
           var skipped = (r.total - r.count) > 0 ? '，' + (r.total - r.count) + '只因停牌或数据滞后未生成' : '';
-          toast('复盘已生成', r.date + ' · 共 ' + r.count + ' 只自选股' + skipped + (r.date === Store.dateStr() ? '' : '（按最新交易日 ' + r.date + ' 归档）'));
+          if (r.provisional) {
+            toast('已生成盘中暂定结果', r.date + ' · ' + r.count + ' 只自选股标为「暂定」，不纳入命中统计；收盘后会自动重算为收盘口径' + skipped, false);
+          } else {
+            toast('复盘已生成', r.date + ' · 已存档 ' + r.count + ' 只自选股的收盘预测' + skipped + '。当日预测需等下一交易日收盘后才能对照涨跌，下滑可查看预测明细');
+          }
+          /* 生成后把明细列表滚进视野：统计卡首屏在无次日数据时全是 0 / —，容易让人误以为没生成 */
+          setTimeout(function () {
+            var el = document.getElementById('reviewList');
+            if (el && el.scrollIntoView) { try { el.scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch (e) { el.scrollIntoView(); } }
+          }, 350);
         });
       }
       else if (action === 'toggle-review-notify') {
@@ -5541,7 +5912,7 @@
         if (!window.LowZone) return;
         Store.resetLowZoneCfg();
         S.lowZoneResult = {}; S.lzMarkCache = null;
-        renderSettings();
+        renderEntry();
         toast('已恢复默认参数', '低位判定回到出厂口径');
       }
       else if (action === 'select-stock') { S.selected = secid; renderPage(S.page); }
@@ -5733,6 +6104,7 @@
       var t = e.target;
       if (t && t.id === 'newsSearch') {
         S.newsQuery = t.value || '';
+        S.newsLimit = NEWS_PAGE_SIZE;
         renderNewsView();
       }
     });
@@ -5812,7 +6184,17 @@
     /* 旧版「清爽蓝」皮肤已下线，历史设置归一到经典红，避免皮肤行无选中项 */
     if (Store.getSettings().theme === 'blue') Store.setSettings({ theme: 'red' });
     applyTheme(Store.getSettings().theme);
+    S.watchSort = Store.getSettings().watchSort || 'default';
     if (!Store.getSettings().ack) showDisclaimer();
+    /* v1.12.22：启动即预加载交易日历（法定节假日休市、复盘下一交易日判定依赖它） */
+    if (window.TradeCal && TradeCal.preload) {
+      try {
+        TradeCal.preload(function () {
+          try { updateStatus(); } catch (e) {}
+          if (S.page === 'review') { try { renderReview(); } catch (e) {} }
+        });
+      } catch (e) {}
+    }
     loadQuotesFromCache();
     updateStatus();
     renderWatch();
@@ -5856,6 +6238,18 @@
     window.__klineCount = function () { return S.klineView.count; };
     window.__openFromNotification = function (secid, tab) {
       try { return handleNativeRoute(secid, tab); } catch (e) { return false; }
+    };
+    /* v1.12.22 复盘口径 / 交易日历测试钩子 */
+    window.__marketState = function () { return marketState(); };
+    window.__reviewRun = function (auto) {
+      if (auto) return reviewSaveDaily();
+      return reviewRun(null, true, {});
+    };
+    window.__reviewNextDayPct = function (secid, date) { return reviewNextDayPct(secid, date); };
+    window.__reviewRender = function () { try { renderReview(); return true; } catch (e) { return false; } };
+    window.__reviewToolbarNote = function () {
+      var el = document.querySelector('#reviewToolbar .review-toolbar-note');
+      return el ? el.textContent : '';
     };
     scheduleTimer();
     refreshAll(false);

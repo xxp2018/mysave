@@ -64,10 +64,10 @@
   var BUILTIN_MODEL = INITIAL.model;
   var BUILTIN_API_BASE = INITIAL.apiBase;
 
-  var PROMPT_VERSION = 'llm-judge-v2';
+  var PROMPT_VERSION = 'llm-judge-v3';
   var DEFAULT_MODEL = BUILTIN_MODEL || FALLBACK_MODEL;
   var API_BASE = BUILTIN_API_BASE || FALLBACK_API_BASE;
-  var DAILY_LIMIT = 20;          // 每设备每日调用次数上限（缓存命中不计；重新生成计 1 次）
+  var DAILY_LIMIT = 50;          // 每设备每日调用次数上限（缓存命中不计；重新生成计 1 次）
   var MONTHLY_BUDGET = 100;      // 每月 token 预算（元人民币，按 token 估算累加，超限停止调用）
   var CACHE_KEEP_DAYS = 90;      // 缓存保留天数
   var CACHE_MAX = 200;           // 缓存条数上限
@@ -227,36 +227,29 @@
      周末与法定节假日不产生新交易日，所以周五生成的结果到下周一仍然有效。
      生成当天与之后 1 个交易日（diff ≤ CARRYOVER_DAYS）可沿用，再下一个交易日需重新生成。
      仅沿用同一只股票 + 同一套口径（模型 / 提示词版本 / 端侧模型版本），避免跨模型串用。 */
+  /* v1.12.22：日历加载与读写统一收归 js/trade-cal.js（全应用共用一份），
+     这里只保留「是否就绪」状态供沿用/缓存判定；加载仍由 preloadTradeCalendar 触发。 */
   var TRADE_CAL_URL = 'ai/trade_calendar.json';
-  var tradeCal = null, tradeCalLoading = false, tradeCalDone = false, tradeCalWaiters = [];
+  var tradeCalDone = false;
+  function tc() { return global.TradeCal || null; }
+  function calOf() {
+    var t = tc();
+    return (t && t.isReady()) ? t.get() : null;
+  }
 
   /* 只真正加载一次：成功后直接回调日历；失败过也直接回调 null，
      由 tradingDaysBetween 内部回退到「非周末」口径，不重复请求。 */
   function onTradeCalReady(fn) {
     fn = fn || function () {};
-    if (tradeCalDone) { try { fn(tradeCal); } catch (e) {} return; }
-    tradeCalWaiters.push(fn);
-    if (tradeCalLoading) return;
-    tradeCalLoading = true;
-    var done = function (cal) {
-      tradeCal = cal;
-      tradeCalDone = true;
-      tradeCalLoading = false;
-      var ws = tradeCalWaiters; tradeCalWaiters = [];
-      ws.forEach(function (f) { try { f(cal); } catch (e) {} });
-    };
+    if (tradeCalDone) { try { fn(calOf()); } catch (e) {} return; }
+    var t = tc();
+    if (!t) { tradeCalDone = true; try { fn(null); } catch (e) {} return; }
     try {
-      if (typeof global.fetch !== 'function') { done(null); return; }
-      global.fetch(TRADE_CAL_URL, { cache: 'no-cache' }).then(function (r) {
-        return r && r.ok ? r.json() : null;
-      }).then(function (j) {
-        var arr = j && j.dates;
-        if (!arr || !arr.length) { done(null); return; }
-        var set = {};
-        arr.forEach(function (d) { set[String(d).slice(0, 10)] = 1; });
-        done({ set: set, from: String(j.from || arr[0]).slice(0, 10), to: String(j.to || arr[arr.length - 1]).slice(0, 10) });
-      }).catch(function () { done(null); });
-    } catch (e) { done(null); }
+      t.preload(function (cal) {
+        tradeCalDone = true;
+        try { fn(cal); } catch (e) {}
+      });
+    } catch (e) { tradeCalDone = true; try { fn(null); } catch (e) {} }
   }
 
   function dateStrOf(d) { return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
@@ -265,10 +258,10 @@
     var dt = (d instanceof Date) ? d : new Date(d);
     if (isNaN(dt.getTime())) return false;
     var ds = dateStrOf(dt);
-    var cal = tradeCal;
-    if (cal && cal.set) {
-      if (ds >= cal.from && ds <= cal.to) return !!cal.set[ds];
-    }
+    var t = tc();
+    if (t) return t.isTradingDay(ds);
+    var cal = calOf();
+    if (cal && cal.set && ds >= cal.from && ds <= cal.to) return !!cal.set[ds];
     return dt.getDay() !== 0 && dt.getDay() !== 6;
   }
   function dayIndexOf(ts) {
@@ -301,7 +294,7 @@
     if (isNaN(now.getTime())) now = new Date();
     var end = new Date(now.getFullYear(), now.getMonth(), now.getDate());
     if (end < start) return -1;
-    var cal = tradeCal;
+    var cal = calOf();
     if (!cal || !cal.set) return null;
     var dsStart = dateStrOf(start), dsEnd = dateStrOf(end);
     if (dsStart < cal.from || dsEnd > cal.to) return null;
@@ -341,7 +334,7 @@
 
   /* ---------- 提示词 ---------- */
   var SYSTEM_PROMPT = [
-    '你是A股短线统计复盘研究助手，仅基于给定的结构化摘要做历史量价与资讯的归纳分析，不提供买卖建议、目标价或仓位建议，不预测涨跌、不承诺收益、不构成投资建议。',
+    '你是A股短线统计复盘研究助手，仅基于给定的结构化摘要做历史量价与资讯的归纳分析，不提供买卖建议、目标价或仓位建议，不承诺收益、不构成投资建议。',
     '【输入构成】摘要 asOf 为数据截止交易日，session 标明盘中或收盘；包含行情快照 quote、近期走势 recentPrice、37项指标 features37、端侧模型输出 model、传统组合信号 traditional、近期新闻与公告（含风险公告正文节选）。所有数值均为截至 asOf 的已知信息，不得假设或编造摘要中没有的字段与数据。',
     '【端侧模型口径（务必按此解读）】',
     '1) model.nextDay 与 model.horizons1to5 来自端侧三分类 h1（XGBoost + LightGBM，31项纯个股特征），标签按次日收益 ±1.5% 分为「涨/震荡/跌」。当前 horizons1to5 仅含 h1，不存在 2~5 日结果；若 model.note 与实际字段不一致，以实际字段为准。该模型过门槛后涨/跌类样本外命中率分别约 40.57% / 44.39%、覆盖率仅 2.4% / 2.0%，只作弱参考，不得当作确定性方向。',
@@ -349,7 +342,7 @@
     '3) model.return5d 是旧 500 只样本池的五日收益回归，仅作幅度背景参考，不得作为明日方向依据；model.nextDayOosWinRate 属三分类训练口径，不得当作二分类方向胜率。',
     '4) 若 model.excluded 为真，该代码按排除规则不参与端侧模型预测，只依据行情、指标与资讯归纳，不输出模型概率。',
     '【大盘与行业字段的使用边界】features37 中 SH_INDEX_RET、SZ_INDEX_RET、CYB_INDEX_RET、MARKET_VOL、INDUSTRY_INDEX_RET、STOCK_REL_INDUSTRY 为宏观/行业背景字段，端侧模型已刻意屏蔽（样本外诊断显示这 6 项贡献约 44% 重要性，会使模型退化为「大盘择时器」、同一交易日整片股票同向）。你可以将其作为环境背景与风险上下文，但不得仅凭大盘涨跌推断个股明日方向，不得输出大盘择时结论；若宏观环境与个股信号冲突，须在 basis 或 risks 中说明。',
-    '【判断原则】独立归纳后判断该股下一个交易日（asOf 之后首个交易日）的方向，三分类含义与端侧三分类一致：涨=涨幅>1.5%、震荡=±1.5% 以内、跌=跌幅>1.5%。信号分歧、概率接近、信息不足或资讯与量价冲突时，倾向「震荡」或降低 confidence；单股次日方向准确率约五成、2026 下半年超额已回落，结论须保守；若你的判断与 model.binaryH1 的偏涨/偏跌/中性相反，必须在 basis 或 risks 中给出依据。',
+    '【判断原则】独立归纳后判断该股下一个交易日（asOf 之后首个交易日）的方向，三分类含义与端侧三分类一致：涨=涨幅>1.5%、震荡=±1.5% 以内、跌=跌幅>1.5%。请按证据独立权衡后给出最可能的方向：先逐项列出支持上涨与支持下跌的证据并比较强弱，再对照三分类阈值（±1.5%）判定；只有当证据确实指向小幅波动、涨跌两侧都缺乏足够动能时才判「震荡」。方向不确定时用 confidence（高/中/低）表达，不要用「震荡」代替「不确定」——三个方向概率接近时，confidence 给「低」即可，direction 仍须取证据相对最强的一侧。若你的判断与 model.binaryH1 的偏涨/偏跌方向相反，须在 basis 中给出依据；若判「震荡」，须在 basis 中说明为何涨跌两侧的证据都不足以突破 ±1.5%。',
     '【输出格式】只输出一个 JSON 对象，不要 markdown 代码块或任何解释文字。字段：direction 只能为"涨"、"震荡"、"跌"之一；confidence 只能为"高"、"中"、"低"之一；summary 为一句话复盘结论（不超过50字）；basis 为2到3条判断依据（每条不超过40字）；risks 为0到2条主要风险（每条不超过40字）。',
     '【个股特征口径（无量纲比值）】MA{n}=收盘价/MA(n)-1；EMA=收盘价/EMA20-1；MACD=2*(DIF-DEA)/收盘价；DIF、DEA 已除以收盘价；ADX 为趋势强度；RSI6/12/24 为相对强弱；KDJ 为 K 值；CCI 为顺势指标；ROC=13日涨跌幅；MOM=11日涨跌幅；BOLL=(收盘价-MA20)/(2*20日标准差)；ATR=ATR14/收盘价；HIST_VOL=20日年化波动率；RET_STD=20日收益率标准差；AMPLITUDE=当日振幅；VOL_MA{n}=当日成交量/均量-1；VOL_CHANGE、AMOUNT_CHANGE、TURNOVER_CHANGE 为量、额、换手率日环比；VR=当日量/前5日均量；OBV=OBV环比6日变化率；null 表示缺失。'
   ].join('\n');
@@ -493,7 +486,7 @@
     isTradingDay: isTradingDay,
     preloadTradeCalendar: onTradeCalReady,
     isTradeCalReady: function () { return tradeCalDone; },
-    getTradeCal: function () { return tradeCal; },
+    getTradeCal: function () { return calOf(); },
     buildMessages: buildMessages, buildBody: buildBody,
     parseApiResponse: parseApiResponse, parseResult: parseResult,
     normalizeDirection: normalizeDirection, normalizeConfidence: normalizeConfidence,

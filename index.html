@@ -53,10 +53,7 @@
           </div>
           <button class="primary-btn small" data-action="open-add">添加股票</button>
         </div>
-        <div class="notice-card">
-          <span class="notice-dot"></span>
-          <span>价格到达提醒仅提示"价格已到"，不附带任何买卖建议。涨跌颜色遵循 A 股习惯：红涨绿跌。</span>
-        </div>
+        <div id="watchSortBar" class="selector-bar watch-sort-bar"></div>
         <div id="watchList" class="card-list"></div>
         <p class="page-disclaimer">仅学习统计 · 非投资建议 · 入市有风险</p>
       </section>
@@ -178,12 +175,27 @@
         </div>
         <div class="notice-card">
           <span class="notice-dot"></span>
-          <span>复盘对象为收盘后保存的自选股预测。涨：次日涨幅超过 1.5% 算命中；跌：次日下跌即命中。仅为历史统计，不构成投资建议。</span>
+          <span>复盘对象为收盘后保存的自选股预测。涨：次日涨幅超过 1.5% 算命中；跌：次日下跌即命中。融合预测 = 综合加权评分为主 + AI 双模型为辅。仅为历史统计，不构成投资建议。</span>
         </div>
         <div id="reviewToolbar"></div>
         <div id="reviewSummary"></div>
         <div id="reviewList"></div>
         <p class="page-disclaimer">复盘数据仅用于学习统计 · 非投资建议 · 入市有风险</p>
+      </section>
+
+      <section class="page" id="page-entry">
+        <div class="page-head">
+          <div>
+            <h2>入场信号</h2>
+            <p>相对低位与入场信号参数</p>
+          </div>
+        </div>
+        <div class="notice-card">
+          <span class="notice-dot"></span>
+          <span>以下阈值仅影响「相对低位识别」的判定口径，用于历史统计与复盘，不构成投资建议。</span>
+        </div>
+        <div id="entryPanel" class="panel"></div>
+        <p class="page-disclaimer">参数仅用于学习统计 · 非投资建议 · 入市有风险</p>
       </section>
 
       <section class="page" id="page-me">
@@ -192,16 +204,22 @@
           <div class="me-info">
             <div class="me-name">股票盯盘</div>
             <div class="me-sub">个人金融数据学习 · 复盘统计工具</div>
-            <div class="me-id" id="meVersion">当前版本 v1.12.14</div>
+            <div class="me-id" id="meVersion">当前版本 v1.12.25</div>
           </div>
         </div>
         <div class="sub-title">设置</div>
         <div id="settingsPanel" class="panel"></div>
         <div class="sub-title">其他</div>
         <div class="menu-group">
+          <button class="menu-item" data-page="entry">
+            <span class="menu-ico"><svg viewBox="0 0 24 24" fill="none"><path d="M3.5 16.5 9 11l3.5 3.5L19 7.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M15 7.5h4v4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+            <span class="menu-label">入场信号</span>
+            <span class="menu-extra"></span>
+            <span class="menu-arrow">›</span>
+          </button>
           <button class="menu-item" data-page="alerts">
             <span class="menu-ico"><svg viewBox="0 0 24 24" fill="none"><path d="M18 9a6 6 0 1 0-12 0c0 5-2 6-2 6h16s-2-1-2-6Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M10 19a2 2 0 0 0 4 0" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></span>
-            <span class="menu-label">提醒设置</span>
+            <span class="menu-label">预警中心</span>
             <span class="menu-extra"></span>
             <span class="menu-arrow">›</span>
           </button>
@@ -214,7 +232,7 @@
           <button class="menu-item" data-action="check-update">
             <span class="menu-ico"><svg viewBox="0 0 24 24" fill="none"><path d="M20 12a8 8 0 1 1-2.3-5.66M20 4v5h-5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
             <span class="menu-label">检查更新</span>
-            <span class="menu-extra" id="meVersionRow">v1.12.14</span>
+            <span class="menu-extra" id="meVersionRow">v1.12.25</span>
             <span class="menu-arrow">›</span>
           </button>
           <button class="menu-item" data-action="show-about">
@@ -237,14 +255,14 @@
         <svg viewBox="0 0 24 24" fill="none"><path d="M4 5.5h16l-6.2 7.3v5.6l-3.6 1.8v-7.4L4 5.5Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M9.5 9.2h5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
         <span>选股</span>
       </button>
+      <button class="nav-item" data-page="heat">
+        <svg viewBox="0 0 24 24" fill="none"><path d="M12.5 3c.6 2.4-.5 3.6-1.4 4.8-.9 1.2-1.6 2.4-1.6 4.1 0 1 .6 1.8 1.5 1.8 1.2 0 1.8-1 1.8-2.2 1.6 1.3 2.7 3.1 2.7 5.1a6 6 0 1 1-10.6-3.8c.7-1.2 1.8-2.2 2.6-3.2.3 1.3 1 2.1 1.7 2.6.3-2.4.2-5.2 1.5-8.2Z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>
+        <span>热度</span>
+      </button>
       <button class="nav-item" data-page="news">
         <svg viewBox="0 0 24 24" fill="none"><path d="M5 4.5h11.5a2 2 0 0 1 2 2V19a1.5 1.5 0 0 1-1.5 1.5H6.5A2.5 2.5 0 0 1 4 18V5.5a1 1 0 0 1 1-1Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M18.5 8.5H20a1 1 0 0 1 1 1V19a1.5 1.5 0 0 1-1.5 1.5" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M7.5 9h6M7.5 12.5h6M7.5 16h4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
         <span>资讯</span>
         <span class="nav-badge" id="newsNavBadge" style="display:none"></span>
-      </button>
-      <button class="nav-item" data-page="heat">
-        <svg viewBox="0 0 24 24" fill="none"><path d="M12.5 3c.6 2.4-.5 3.6-1.4 4.8-.9 1.2-1.6 2.4-1.6 4.1 0 1 .6 1.8 1.5 1.8 1.2 0 1.8-1 1.8-2.2 1.6 1.3 2.7 3.1 2.7 5.1a6 6 0 1 1-10.6-3.8c.7-1.2 1.8-2.2 2.6-3.2.3 1.3 1 2.1 1.7 2.6.3-2.4.2-5.2 1.5-8.2Z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>
-        <span>热度</span>
       </button>
       <button class="nav-item" data-page="review">
         <svg viewBox="0 0 24 24" fill="none"><path d="M4 20h16" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M6 20V9.5M12 20V4.5M18 20v-8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
@@ -298,6 +316,7 @@
 
   <script src="js/chart.umd.min.js"></script>
   <script src="js/api.js"></script>
+  <script src="js/trade-cal.js"></script>
   <script src="js/store.js"></script>
   <script src="js/stats.js"></script>
   <script src="js/infer.js"></script>

@@ -23,6 +23,9 @@ window.Store = (function () {
   }
   function pad(n) { return n < 10 ? '0' + n : '' + n; }
   function dateStr(d) {
+    /* v1.12.22：不传 d 时取北京时间（东八区）自然日，与 A 股交易日一致；
+       设备时区不在东八区时，避免把行情记到前一天/后一天名下 */
+    if (!d && window.TradeCal && TradeCal.bjDateStr) return TradeCal.bjDateStr();
     d = d || new Date();
     return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
   }
@@ -270,9 +273,13 @@ window.Store = (function () {
     write('reports', all);
   }
 
-  /* ---------- 复盘：每日预测快照（v1.12.12） ----------
-     结构 { 交易日: { done: 是否已保存当日快照, savedAt, items: { secid: 预测记录 } } }
-     预测记录只保留复盘需要的字段；实际涨跌到复盘时再按日K回查，不在这里冗余。 */
+  /* ---------- 复盘：每日预测快照（v1.12.12；v1.12.22 区分盘中暂定 / 收盘最终） ----------
+     结构 { 交易日: { done: 是否已有「收盘口径」的完整快照, savedAt, doneAt, items: { secid: 预测记录 } } }
+     - done=true 只代表「已按收盘口径定稿」；盘中生成的暂定快照写 provisional=true、不写 done，
+       这样收盘后 reviewSaveDaily 仍会自动重算并定稿，不会被盘中结果永久占位。
+     - items 记录里带 provisional:true 的条目属于暂定预测：复盘统计/提醒/前端命中判定一律不纳入，
+       收盘定稿后同一只股票的条目会被收盘口径覆盖（暂定标记随之清除）。
+     - 预测记录只保留复盘需要的字段；实际涨跌到复盘时再按日K回查，不在这里冗余。 */
   function getReviews() {
     var all = read('reviews', {});
     return (all && typeof all === 'object') ? all : {};
@@ -286,15 +293,102 @@ window.Store = (function () {
     var day = getReviews()[date];
     return (day && typeof day === 'object') ? day : null;
   }
+  /* 某条预测记录是否暂定（盘中口径） */
+  function isProvisionalItem(it) { return !!(it && it.provisional); }
+  /* 某交易日是否已按收盘口径定稿（兼容旧数据：无 done 字段的旧记录按「有 items 即已定稿」处理？
+     不——旧版本 done 恒写 true，只可能 true；缺失 done 说明从未保存过完整快照，不能当作已定稿） */
+  function isReviewDayDone(day) { return !!(day && day.done); }
+  /* 过滤掉暂定条目，返回可直接用于统计的 items 副本（不修改入参） */
+  function settledReviewItems(items) {
+    var out = {};
+    if (!items || typeof items !== 'object') return out;
+    Object.keys(items).forEach(function (sid) {
+      var it = items[sid];
+      if (!it || it.provisional) return;
+      out[sid] = it;
+    });
+    return out;
+  }
   /* 写入/覆盖某交易日的某只股票预测记录 */
   function setReviewItem(date, secid, item) {
     var all = getReviews();
     var day = all[date] || { items: {}, savedAt: 0 };
     if (!day.items || typeof day.items !== 'object') day.items = {};
-    day.items[secid] = Object.assign({}, day.items[secid] || {}, item, { secid: secid });
+    var merged = Object.assign({}, day.items[secid] || {}, item, { secid: secid });
+    /* provisional 三态：true=本次是暂定；false=显式定稿；未提供（如 llmFinish 只补写 llm 字段）→ 沿用既有标记，
+       避免把盘中暂定记录误标成收盘口径 */
+    if (item && item.provisional === true) merged.provisional = true;
+    else if (item && item.provisional === false) delete merged.provisional;
+    day.items[secid] = merged;
     all[date] = day;
     saveReviews(all);
     return day;
+  }
+  /* v1.12.18：一次写入某交易日的全部预测记录（合并为单次序列化落盘）。
+     逐股 setReviewItem 会让整份 reviews 被反复 JSON.stringify，条数多时既慢又放大配额风险；
+     这里返回写入是否成功，供上层在「存不下」时明确提示，而不是静默丢数据。
+     v1.12.22：options.provisional=true 表示本次是盘中暂定结果——条目带 provisional:true，
+     且不写 done（收盘后自动保存仍会重算定稿）；options.provisional 为假表示收盘口径，
+     写入 done=true、doneAt，并清除暂定标记。opts.done 兼容旧调用（true=收盘定稿）。 */
+  function saveReviewDay(date, items, done, opts) {
+    /* 兼容三种调用：saveReviewDay(date, items, true) / (date, items, true, {provisional:true})
+       / (date, items, false)。provisional 只写暂定标记，绝不写 done。 */
+    opts = opts || {};
+    var provisional = !!opts.provisional;
+    var finalDone = !provisional && done !== false;
+    var all = getReviews();
+    var day = all[date] || { items: {}, savedAt: 0 };
+    if (!day.items || typeof day.items !== 'object') day.items = {};
+    /* 收盘定稿时先处理上一次盘中暂定的条目：定稿是当日权威口径，
+       上一轮有、本轮没生成的股票（停牌等）不应以暂定数据混进收盘口径。
+       但若该条目上附有收盘后写入的大模型结果（llmFinish 只收录非盘中结果），保留 llm 部分不丢。 */
+    if (finalDone) {
+      Object.keys(day.items).forEach(function (sid) {
+        var old = day.items[sid];
+        if (!old || !old.provisional) return;
+        if (old.llm) {
+          day.items[sid] = { secid: old.secid || sid, code: old.code, name: old.name, llm: old.llm };
+        } else {
+          delete day.items[sid];
+        }
+      });
+    }
+    /* 已定稿的交易日不再被盘中暂定写入降级/污染 */
+    if (provisional && day.done) { return false; }
+    (items || []).forEach(function (it) {
+      if (!it || !it.secid) return;
+      var merged = Object.assign({}, day.items[it.secid] || {}, it, { secid: it.secid });
+      if (provisional) merged.provisional = true;
+      else delete merged.provisional;
+      day.items[it.secid] = merged;
+    });
+    if (finalDone) { day.done = true; day.savedAt = Date.now(); day.doneAt = Date.now(); }
+    else if (provisional) { day.provisionalAt = Date.now(); }
+    all[date] = day;
+    /* v1.12.18：先直接写；失败（本机配额被分时快照占满）时逐日丢弃最旧的分时快照再试。
+       复盘是用户主动要保存的核心数据，分时点是可再取的辅助数据，配额不足时优先保住复盘。 */
+    var keys = Object.keys(all).sort();
+    while (keys.length > KEEP_DAYS) { delete all[keys.shift()]; }
+    if (write('reviews', all)) return true;
+    var snaps = getSnapshots();
+    var sdates = Object.keys(snaps).sort();
+    while (sdates.length) {
+      delete snaps[sdates.shift()];
+      write('snapshots', snaps);
+      if (write('reviews', all)) return true;
+    }
+    return false;
+  }
+  /* 本机已用存储（字节，粗估：UTF-16 每字符 2 字节） */
+  function storageUsed() {
+    var used = 0;
+    try {
+      for (var i = 0; i < localStorage.length; i++) {
+        var k = localStorage.key(i);
+        if (k && k.indexOf(PREFIX) === 0) used += (k.length + (localStorage.getItem(k) || '').length) * 2;
+      }
+    } catch (e) {}
+    return used;
   }
 
   function exportAll() {
@@ -302,7 +396,8 @@ window.Store = (function () {
       exportAt: new Date().toISOString(),
       note: '个人金融数据学习用途，不构成任何投资建议。',
       watch: getWatch(), alerts: getAlerts(), settings: getSettings(),
-      snapshots: getSnapshots(), alertLogs: getAlertLogs(), reports: getReports()
+      snapshots: getSnapshots(), alertLogs: getAlertLogs(), reports: getReports(),
+      reviews: getReviews()
     };
   }
   function clearHistory() {
@@ -328,6 +423,8 @@ window.Store = (function () {
     getBtSchemes: getBtSchemes, addBtScheme: addBtScheme, removeBtScheme: removeBtScheme, clearBtSchemes: clearBtSchemes,
     getReports: getReports, saveReport: saveReport,
     getReviews: getReviews, saveReviews: saveReviews, getReviewDay: getReviewDay, setReviewItem: setReviewItem,
+    saveReviewDay: saveReviewDay, isReviewDayDone: isReviewDayDone, isProvisionalItem: isProvisionalItem,
+    settledReviewItems: settledReviewItems, storageUsed: storageUsed,
     exportAll: exportAll, clearHistory: clearHistory
   };
 })();
