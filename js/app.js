@@ -2,10 +2,11 @@
 (function () {
   'use strict';
 
-  var APP_VERSION = '1.12.27';
-  /* 更新清单（火山引擎 TOS softprogram/mysoft/version.json）：{version, versionCode, date, url, notes, force}
-     更新包 url 指向 TOS 上直接存放的 APK 文件内容（对象名不带 .apk 后缀，如 mysoft/stockpan-update.bin），
-     原生层下载后直接保存为 .apk 并调起系统安装 */
+  var APP_VERSION = '1.12.29';
+  /* 更新清单（火山引擎 TOS softprogram/mysoft/version.json）：
+     {version, versionCode, date, url, notes, force, sha256, integrity:{alg:'RS256',payload,signature}}
+     integrity 为发布端对清单正文的 RS256 签名（私钥仅存发布机，不入库不入包）。
+     App 与浏览器先验签并比对正文字段，下载完成后再核对 APK 的 SHA-256 指纹，任一不符拒绝安装（v1.12.29 可信更新） */
   var UPDATE_MANIFEST_URL = 'https://softprogram.tos-cn-beijing.volces.com/mysoft/version.json';
   var UPDATE_AUTO_KEY = 'sdtool.updateAutoCheckDate';
   /* 复盘提醒：记录「上一个交易日的预测已提醒过」，同一交易日只提醒一次 */
@@ -3390,7 +3391,7 @@
       var loN = s.local.up.n + s.local.down.n, loHit = s.local.up.hit + s.local.down.hit;
       var body = last + ' 的 ' + s.stocks + ' 只自选股预测已可复盘' +
         (llmN ? '，大模型命中 ' + llmHit + '/' + llmN : '') +
-        (loN ? (llmN ? '，' : '，') + '端侧命中 ' + loHit + '/' + loN : '') + '。请打开应用，在底部导航点击「复盘」查看';
+        (loN ? (llmN ? '，' : '，') + '本地模型命中 ' + loHit + '/' + loN : '') + '。请打开应用，在底部导航点击「复盘」查看';
       S.reviewNotified = true;
       try { localStorage.setItem(REVIEW_NOTIFY_KEY, today); } catch (e) {}
       notify('复盘提醒', body, { type: 'review', title: '复盘提醒', body: body });
@@ -3595,12 +3596,12 @@
         '<div class="panel stat-card"><div class="stat-label">融合 · 看跌命中率</div><div class="stat-value down">' + reviewRateText(rt.fuseDown) + '</div><div class="stat-label">' + total.fuse.down.n + ' 条</div></div>' +
         '<div class="panel stat-card"><div class="stat-label">大模型 · 涨命中率</div><div class="stat-value up">' + reviewRateText(rt.llmUp) + '</div><div class="stat-label">' + total.llm.up.n + ' 条</div></div>' +
         '<div class="panel stat-card"><div class="stat-label">大模型 · 跌命中率</div><div class="stat-value down">' + reviewRateText(rt.llmDown) + '</div><div class="stat-label">' + total.llm.down.n + ' 条</div></div>' +
-        '<div class="panel stat-card"><div class="stat-label">端侧 · 偏涨命中率</div><div class="stat-value up">' + reviewRateText(rt.localUp) + '</div><div class="stat-label">' + total.local.up.n + ' 条</div></div>' +
-        '<div class="panel stat-card"><div class="stat-label">端侧 · 偏跌命中率</div><div class="stat-value down">' + reviewRateText(rt.localDown) + '</div><div class="stat-label">' + total.local.down.n + ' 条</div></div>' +
+        '<div class="panel stat-card"><div class="stat-label">本地模型 · 偏涨命中率</div><div class="stat-value up">' + reviewRateText(rt.localUp) + '</div><div class="stat-label">' + total.local.up.n + ' 条</div></div>' +
+        '<div class="panel stat-card"><div class="stat-label">本地模型 · 偏跌命中率</div><div class="stat-value down">' + reviewRateText(rt.localDown) + '</div><div class="stat-label">' + total.local.down.n + ' 条</div></div>' +
         '</div>' +
-        '<div class="review-ref">融合预测 = 综合加权评分为主 + AI 双模型为辅（与首页同一口径）；观望不参与统计。只统计收盘口径已定稿的交易日。' +
+        '<div class="review-ref">融合预测 = 综合指标加权评分为主 + 本地双模型（XGBoost / LightGBM）为辅（与首页同一口径）；观望不参与统计。只统计收盘口径已定稿的交易日。' +
         (fuseStored ? ('已存档 ' + fuseStored + ' 条融合预测。') : '本版本起开始积累融合预测，更早的交易日没有该数据。') + '</div>' +
-        '<div class="review-ref">命中口径（v1.12.27 起对称）：看涨 / 涨 / 偏涨 = 次日涨幅 &gt; 0，看跌 / 跌 / 偏跌 = 次日跌幅 &lt; 0，持平（0%）不算命中；观望 / 震荡 / 中性不参与统计。历史复盘按新口径重算。</div>';
+        '<div class="review-ref">看涨命中率 = 预测「看涨」且下一交易日收盘涨幅 &gt; 0 的条数 ÷ 有下一交易日收盘数据的看涨条数；看跌命中率同理（&lt; 0）。持平（0%）不算命中，观望 / 震荡 / 中性不参与统计，停牌或次日未收盘显示「待复盘」也不进分母。</div>';
 
       list.innerHTML = '<div class="sub-title">按交易日</div>' + dates.map(function (d) {
         var meta = dayMeta[d];
@@ -3625,7 +3626,7 @@
             return reviewTag(j, pct);
           };
           if (it.llm) parts.push('大模型 ' + reviewPredHtml(it.llm, 'llm') + ' ' + tagOf(Review.judgeLlm(it.llm.direction, pct)));
-          if (it.local) parts.push('端侧 ' + reviewPredHtml(it.local, 'local') + ' ' + tagOf(Review.judgeLocal(it.local.dir, pct)));
+          if (it.local) parts.push('本地模型 ' + reviewPredHtml(it.local, 'local') + ' ' + tagOf(Review.judgeLocal(it.local.dir, pct)));
           if (it.fuse) parts.push('融合 ' + reviewPredHtml(it.fuse, 'fuse') + ' ' + tagOf(Review.judgeFuse(it.fuse.state, pct)));
           return '<div class="review-row' + (isProv ? ' prov-row' : '') + '">' +
             '<div class="review-row-top"><span class="review-name">' + esc(it.name || sid) + '<small>' + esc(it.code || '') + '</small>' + (isProv ? '<span class="review-tag prov">盘中暂定</span>' : '') + '</span>' +
@@ -4023,7 +4024,7 @@
   }
   function aiNdSourceText(nd, r) {
     var w = Array.isArray(nd.weights) ? nd.weights : [];
-    var parts = ['XGBoost / LightGBM 端侧本地推理（次日 1 日三分类模型 xgb_t1 / lgb_t1）'];
+    var parts = ['XGBoost / LightGBM 本地模型推理（次日 1 日三分类模型 xgb_t1 / lgb_t1）'];
     if (w.length >= 2 && isFinite(Number(w[0])) && isFinite(Number(w[1]))) {
       parts.push('融合权重 XGBoost ' + (Number(w[0]) * 100).toFixed(2) + '% / LightGBM ' + (Number(w[1]) * 100).toFixed(2) + '%');
     }
@@ -4138,7 +4139,7 @@
       var hint, summary;
       var dirTxts = (r.horizons || []).map(function (x) { return x.horizon + '日 ' + (x.signal || '—'); });
       if (r.excluded) {
-        hint = '该代码（前缀 ' + esc(info.excludePrefixes.join('、') || '排除') + '）按排除规则不参与预测，端侧不输出概率、预计涨跌幅与方向。';
+        hint = '该代码（前缀 ' + esc(info.excludePrefixes.join('、') || '排除') + '）按排除规则不参与预测，本地模型不输出概率、预计涨跌幅与方向。';
         summary = '当前自选 ' + watch.length + ' 只 · 该股票不参与预测';
       } else {
         hint = '1～5 日取融合并校准后概率最高的一类（涨 / 震荡 / 跌）；最高概率未达该方向门槛时标注「信号不明确」，不当作方向结论。';
@@ -4764,7 +4765,7 @@
     var hs = (res.horizons || []).slice().sort(function (a, b) { return a.horizon - b.horizon; });
     if (!hs.length) return '';
     var info = aiDecisionInfo(res.decision);
-    var subLine = 'XGBoost + LightGBM 端侧本地推理 · 截至 ' + esc(res.date || '') + (res.intraday ? ' 盘中' : ' 收盘') +
+    var subLine = 'XGBoost + LightGBM 本地模型推理 · 截至 ' + esc(res.date || '') + (res.intraday ? ' 盘中' : ' 收盘') +
       ' · 窗口 ' + res.rows + ' 根日K · 二分类 h1（次日涨超 1.5% 概率）';
     /* 训练信息只披露全量数据规模：finalTrain/testRange/oos 属三分类与回归口径，不在本卡片展示 */
     var tr = res.training || {};
@@ -4776,7 +4777,7 @@
         '<span class="ai-consist flat">不参与预测</span></div>' +
         aiIntradayNote(res.intraday, res.date) +
         '<div class="ai-status-note">该代码（' + esc(res.code || '') + '，前缀 ' + esc(info.excludePrefixes.join('、') || '排除') +
-        '）按排除规则不参与预测，端侧不输出概率与方向；上方传统组合指标仍可参考。</div>' +
+        '）按排除规则不参与预测，本地模型不输出概率与方向；上方传统组合指标仍可参考。</div>' +
         aiTrainingHtml(detailTraining, []) +
         '</div>';
     }
@@ -4877,7 +4878,7 @@
   function llmBaseBrief(st) {
     var b = st && st.base;
     if (!b) return '';
-    if (b.excluded) return '<div class="llm-base"><div class="llm-base-title">端侧基准信号（本地模型，不消耗 token）</div><div class="llm-base-row">· 该代码不参与端侧模型预测，综合判断仅依据行情、指标与资讯</div></div>';
+    if (b.excluded) return '<div class="llm-base"><div class="llm-base-title">本地模型基准信号（不消耗 token）</div><div class="llm-base-row">· 该代码不参与本地模型预测，综合判断仅依据行情、指标与资讯</div></div>';
     var parts = [];
     if (b.nextDay) parts.push('次日模型方向 <b class="' + llmDirCls(b.nextDay.direction) + '">' + esc(b.nextDay.direction) + '</b>（' + esc(b.nextDay.resonance) + ' · 置信度' + esc(b.nextDay.confidence) + '）');
     if (b.regression) {
@@ -4887,7 +4888,7 @@
     var w = st.all && st.all.byId && st.all.byId.weighted;
     if (w) parts.push('综合加权评分 <b>' + (w.score > 0 ? '+' : '') + w.score + '（' + esc(normState(w.state)) + '）</b>');
     if (!parts.length) return '';
-    return '<div class="llm-base"><div class="llm-base-title">端侧基准信号（本地模型，不消耗 token）</div>' +
+    return '<div class="llm-base"><div class="llm-base-title">本地模型基准信号（不消耗 token）</div>' +
       parts.map(function (p) { return '<div class="llm-base-row">· ' + p + '</div>'; }).join('') + '</div>';
   }
 
@@ -4897,7 +4898,7 @@
       (from === 'carry' ? '<span class="llm-tag carry">沿用</span>' :
         ((st && st.phase === 'result') ? '<span class="llm-tag fresh">已生成</span>' : ''));
     return '<div class="sp-head"><div><div class="sp-title">AI 综合预测</div>' +
-      '<div class="sp-sub">大模型 + 端侧双模型 / 技术指标 / 资讯公告 · 下个交易日方向</div></div>' + badge + '</div>';
+      '<div class="sp-sub">大模型 + 本地双模型 / 技术指标 / 资讯公告 · 下个交易日方向</div></div>' + badge + '</div>';
   }
 
   function llmResultHtml(st) {
@@ -4958,13 +4959,13 @@
       if (!hasKey) {
         main = '<div class="llm-err">大模型服务尚未配置（内置密钥缺失），暂不可调用。</div>';
       } else if (!st.baseReady) {
-        main = '<div class="llm-running"><span class="llm-spin"></span><span>正在准备端侧基准信号…</span></div>';
+        main = '<div class="llm-running"><span class="llm-spin"></span><span>正在准备本地模型基准信号…</span></div>';
       } else if (blk) {
         main = '<div class="llm-err">' + (blk === 'day'
           ? '今日调用次数已用完（每设备每日 ' + LlmJudge.DAILY_LIMIT + ' 次），明日 0 点重置。'
           : '本月 token 预算（' + LlmJudge.MONTHLY_BUDGET + ' 元）已用完，下月 1 日重置。') + '</div>';
       } else {
-        main = '<div class="llm-intro">结合端侧双模型次日预测、技术指标、传统组合评分与近期新闻公告，由大模型综合给出下个交易日涨 / 震荡 / 跌判断。不预生成、不批量，仅在点击时调用一次。</div>';
+        main = '<div class="llm-intro">结合本地双模型次日预测、技术指标、传统组合评分与近期新闻公告，由大模型综合给出下个交易日涨 / 震荡 / 跌判断。不预生成、不批量，仅在点击时调用一次。</div>';
       }
       body = main + '<div class="llm-actions"><button class="primary-btn small" data-action="llm-run" data-secid="' + esc(st.secid) + '"' +
         ((!hasKey || blk || !st.baseReady) ? ' disabled' : '') + '>AI 综合预测</button>' +
@@ -5271,7 +5272,7 @@
       st.phase = st.result ? 'result' : 'error';
       if (st.result) st.lastErr = msg;
       renderLlmCard();
-      toast('AI 综合预测失败', msg + '；可继续参考端侧基准信号', true);
+      toast('AI 综合预测失败', msg + '；可继续参考本地模型基准信号', true);
     }
     if (S.page === 'me') renderSettings();
   }
@@ -5327,7 +5328,7 @@
     if (!window.LlmJudge) { toast('大模型模块未加载', '', true); return; }
     var cfg = LlmJudge.getConfig();
     if (!cfg.apiKey) { toast('大模型服务尚未配置', '内置密钥缺失，暂不可调用', true); return; }
-    if (!st.baseReady) { toast('端侧基准信号仍在准备', '请稍候 1~2 秒再点击', false); return; }
+    if (!st.baseReady) { toast('本地模型基准信号仍在准备', '请稍候 1~2 秒再点击', false); return; }
     var key = llmKeyNow(st);
     st.key = key;
     if (!force) {
@@ -5486,14 +5487,27 @@
     }
     return 0;
   }
+  function verifyUpdateManifest(envelope) {
+    if (!window.UpdateTrust) return Promise.reject(new Error('更新安全校验模块未加载'));
+    var i = envelope && envelope.integrity;
+    if (!i) return Promise.reject(new Error('更新清单缺少可信签名'));
+    if (capBridge()) {
+      /* 原生环境：java.security 独立验签为准，外层字段与签名正文逐字段比对 */
+      return window.Capacitor.nativePromise('AppUpdater', 'verifyUpdateManifest', { payload: i.payload, signature: i.signature })
+        .then(function (info) {
+          UpdateTrust.validateManifest(info);
+          UpdateTrust.acceptEnvelope(envelope, info);
+          return info;
+        });
+    }
+    /* 浏览器/PWA：WebCrypto 验签 */
+    return UpdateTrust.verifyEnvelope(envelope);
+  }
   function fetchUpdateManifest() {
     return fetch(UPDATE_MANIFEST_URL + '?t=' + Date.now(), { cache: 'no-store' }).then(function (r) {
       if (!r || !r.ok) throw new Error('HTTP ' + (r ? r.status : 'ERR'));
       return r.json();
-    }).then(function (info) {
-      if (!info || !info.version) throw new Error('清单格式不正确');
-      return info;
-    });
+    }).then(verifyUpdateManifest);
   }
   /** 发现新版本弹窗：展示更新说明，点「立即更新」由原生下载更新包并调起系统安装 */
   function showUpdateDialog(info) {
@@ -5506,6 +5520,7 @@
       '<div class="modal-head"><h3>发现新版本 v' + esc(info.version) + '</h3><button class="close-btn" data-action="close-modal">×</button></div>' +
       '<div class="update-box">' +
         '<div class="update-cur">当前版本 v' + esc(APP_VERSION) + (info.date ? ' · 更新日期 ' + esc(info.date) : '') + '</div>' +
+        '<div class="update-cur">已验证发布签名 · 下载后将校验安装包指纹</div>' +
         (notes ? '<ul class="update-notes">' + notes + '</ul>' : '') +
       '</div>' +
       '<div class="update-progress" id="updateProgressWrap" hidden>' +
@@ -5526,9 +5541,32 @@
     if (S.updateDownloading) return;
     var cap = capBridge();
     if (!cap) {
-      closeModal();
-      try { window.open(info.url, '_blank'); } catch (e) {}
-      toast('已打开下载链接', '下载完成后的安装包可直接安装升级', false);
+      if (!window.UpdateTrust) { toast('更新失败', '安全校验模块未加载，已阻止下载', true); return; }
+      S.updateDownloading = true;
+      var webBtn = $('#btnUpdateNow'), webState = $('#updateState'), webWrap = $('#updateProgressWrap');
+      if (webBtn) { webBtn.disabled = true; webBtn.textContent = '正在校验…'; }
+      if (webWrap) webWrap.hidden = false;
+      if (webState) webState.textContent = '正在下载并校验 APK 指纹…';
+      fetch(info.url, { cache: 'no-store' }).then(function (r) {
+        if (!r || !r.ok) throw new Error('APK 下载失败');
+        return r.blob();
+      }).then(function (blob) {
+        return UpdateTrust.verifyBlob(blob, info.sha256).then(function () { return blob; });
+      }).then(function (blob) {
+        var link = document.createElement('a'), objectUrl = URL.createObjectURL(blob);
+        link.href = objectUrl;
+        link.download = '股票盯盘-v' + String(info.version).replace(/[^\w.\-]/g, '') + '.apk';
+        document.body.appendChild(link); link.click(); link.remove();
+        setTimeout(function () { URL.revokeObjectURL(objectUrl); }, 30000);
+        S.updateDownloading = false;
+        toast('校验通过', 'APK 指纹匹配，已开始下载', false);
+      }).catch(function (err) {
+        S.updateDownloading = false;
+        var msg = (err && err.message) || '无法校验下载文件';
+        if (webBtn) { webBtn.disabled = false; webBtn.textContent = '重试下载'; }
+        if (webState) webState.textContent = '更新失败：' + msg;
+        toast('更新失败', msg + '；未提供未校验的安装包', true);
+      });
       return;
     }
     S.updateDownloading = true;
@@ -5558,7 +5596,7 @@
       });
     }
     var fileName = '股票盯盘-v' + String(info.version || '').replace(/[^\w.\-]/g, '') + '.apk';
-    cap.nativePromise('AppUpdater', 'downloadAndInstall', { url: info.url, fileName: fileName }).then(function () {
+    cap.nativePromise('AppUpdater', 'downloadAndInstall', { url: info.url, fileName: fileName, sha256: info.sha256 }).then(function () {
       S.updateDownloading = false;
       if (S.updateListener && S.updateListener.remove) { try { S.updateListener.remove(); } catch (e) {} S.updateListener = null; }
       closeModal();
@@ -5596,10 +5634,10 @@
           '<div class="modal-foot"><button class="primary-btn" data-action="close-modal">知道了</button></div>'
         , null, { centered: true });
       }
-    }).catch(function () {
+    }).catch(function (err) {
       S.updateChecking = false;
       restoreVersionRow();
-      toast('检查更新失败', '请检查网络后重试', true);
+      toast('检查更新失败', (err && err.message) || '请检查网络后重试', true);
     });
   }
   /** 每天首次打开 App（或当天首次回到前台）自动检查更新：静默拉取清单，有新版才弹窗，无新版/断网不打扰 */

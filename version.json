@@ -1,13 +1,19 @@
 {
-  "version": "1.12.27",
-  "versionCode": 69,
+  "version": "1.12.29",
+  "versionCode": 71,
   "date": "2026-12-24",
   "url": "https://softprogram.tos-cn-beijing.volces.com/mysoft/stockpan-update.bin",
   "notes": [
-    "复盘命中口径改为对称方向判定：看涨 / 涨 / 偏涨 = 次日涨幅 > 0，看跌 / 跌 / 偏跌 = 次日跌幅 < 0，持平（0%）不算命中",
-    "观望 / 震荡 / 中性仍不参与涨跌命中统计；历史复盘按新口径重算，次日 +1.13% 等小幅上涨现在记为看涨命中",
-    "同步更新复盘页说明文案并移除原 1.5% 涨跌不对称参照线；详情页二分类 h1 的「涨超 1.5% 概率」口径保持不变",
+    "更新链路新增可信校验：更新清单必须通过发布签名验证（RS256），且下载的安装包 SHA-256 指纹需与清单一致，任一不符拒绝安装",
+    "检查更新时会先验证清单签名，验签失败或清单被改动会提示失败并阻止下载",
+    "新增 js/update-trust.js 负责验签与指纹核对，原生层同步内置验签与哈希校验",
     "以上为历史统计与行情信息展示，不构成投资建议"
   ],
-  "force": false
+  "force": false,
+  "sha256": "59b528400595cd547ed61a6f17ceaef579a88638a284ca3d3a7f22d7b6922258",
+  "integrity": {
+    "alg": "RS256",
+    "payload": "eyJkYXRlIjoiMjAyNi0xMi0yNCIsImZvcmNlIjpmYWxzZSwibm90ZXMiOlsi5pu05paw6ZO+6Lev5paw5aKe5Y+v5L+h5qCh6aqM77ya5pu05paw5riF5Y2V5b+F6aG76YCa6L+H5Y+R5biD562+5ZCN6aqM6K+B77yIUlMyNTbvvInvvIzkuJTkuIvovb3nmoTlronoo4XljIUgU0hBLTI1NiDmjIfnurnpnIDkuI7muIXljZXkuIDoh7TvvIzku7vkuIDkuI3nrKbmi5Lnu53lronoo4UiLCLmo4Dmn6Xmm7TmlrDml7bkvJrlhYjpqozor4HmuIXljZXnrb7lkI3vvIzpqoznrb7lpLHotKXmiJbmuIXljZXooqvmlLnliqjkvJrmj5DnpLrlpLHotKXlubbpmLvmraLkuIvovb0iLCLmlrDlop4ganMvdXBkYXRlLXRydXN0LmpzIOi0n+i0o+mqjOetvuS4juaMh+e6ueaguOWvue+8jOWOn+eUn+WxguWQjOatpeWGhee9rumqjOetvuS4juWTiOW4jOagoemqjCIsIuS7peS4iuS4uuWOhuWPsue7n+iuoeS4juihjOaDheS/oeaBr+Wxleekuu+8jOS4jeaehOaIkOaKlei1hOW7uuiuriJdLCJzaGEyNTYiOiI1OWI1Mjg0MDA1OTVjZDU0N2VkNjFhNmYxN2NlYWVmNTc5YTg4NjM4YTI4NGNhM2QzYTdmMjJkN2I2OTIyMjU4IiwidXJsIjoiaHR0cHM6Ly9zb2Z0cHJvZ3JhbS50b3MtY24tYmVpamluZy52b2xjZXMuY29tL215c29mdC9zdG9ja3Bhbi11cGRhdGUuYmluIiwidmVyc2lvbiI6IjEuMTIuMjkiLCJ2ZXJzaW9uQ29kZSI6NzF9",
+    "signature": "uPQQu4Fxwc6zDeoxEVq9akCzL/8Nn+g3wbMma88LdgXiUzPx4MyoeaE6Vfhbv01NNJafGQbVid6niPvcgwcUmIz9pg06s7AxC+K86mF3HdE/11yFsyk3H1nHyNYGSxEUgnRwkglNwShB1j6drzbcObsJuDCPnbOhkbGn6i/HtfrfcGm+FqZdhMCimCFKctCc5o1yw3BFpgVokSDOg9OT22XPuXQafcFMG+rVrmBGghy2XDFZ4YtdsxyO5NranxAtUZIot9uINxJ9oe6FWFJc4CeWiTRB5HPgagVoyo/C7NGAi4Iyu4HHuvdgJ7xYgK/fotf9Ka2DmyI4eJMLpfN7kO0RO/LItXkdL1WG8q2CqmTdeuqrYDfFdKkr9wcp0RluuPZZRQUYrbYS43aXTMsEEjiAWJ9lQKNKkWPDCUQz4W10qPjWb/yBmpLyNRItFhq64wNlqyY7B6BZ1wZoIPISk6jKwB3qIVjw/hH3DRPdQg/7aDQV43YF34npvsRMEiV/"
+  }
 }
