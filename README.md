@@ -141,6 +141,19 @@ Web 环境**无法真实读取屏幕内容或绕过目标应用的 FLAG_SECURE �
 
 > **v1.47 已打包并上传 TOS**（用户指令「上传tos」）。本地产物 `预测系统-v1.47修复版.apk`（universal，22.72MB）/ `-arm64.apk`（16.48MB），`versionCode 147 / versionName 1.47`。TOS 三件套已覆盖：`predict-update.zip`（sha256 `031f19ae…`）/ `predict-update-arm64.zip`（`f64e884b…`）/ `latest.json`（1.47/147，**含 `sha256` 与 `sha256Arm64`**），远端下载哈希与本地完全一致，响应头 `no-cache`，1.44 客户端实测正确弹出「发现新版本 v1.47」。从本版起客户端强制校验更新包哈希，清单必须同时带这两个字段。
 
+> **v1.51 已构建并上传 TOS**（用户指令「新增期，训练模型！训练完的结果。帮我打包进apk里面，然后上传tos」）。把 `tools/data/预测系统当天数据_2026-12-24.json`（274 期，期 2358–2627 及 4 条期号误读 81761–81764）与历史 1201 期按时间合并去重为 `tools/data/预测系统合计_2026-12-24.json`（1475 期），用 `tools/train_final.py` 全量重训 4 个内置模型并覆盖 `ai-models/`，旧模型备份在 `build-temp/backup-ai-models-v150/`。滚动时间回测（24 折 / 939 期）结果：
+
+> | 模型 | 命中率 | 多数类基线 | AUC | 结论 |
+> |---|---|---|---|---|
+> | 大小（红大/蓝大） | 47.60% | 56.02% | 0.4706 | 无可用信号（等同随机） |
+> | 蓝单双 | 51.76% | 47.07% | 0.5301 | 存在微弱信号 |
+> | 红单双 | 50.48% | 50.69% | 0.5021 | 无可用信号（等同随机） |
+> | 终极6 | 92.65% | 94.36% | 0.4865 | 无可用信号（等同随机） |
+>
+> 训练样本 1239 期（过滤序列 1240 期），`trainedAt 2026-12-24T15:07`；浏览器端加载与推理验证通过，`npm test` 12/12，APK 内 `ai-models/meta.json` 已确认新模型。TOS 三件套：`predict-update.zip`（22.74 MB，sha256 `c1e8a0e2bf0261733ac686e0ad3162ce61856f4a87264c7dc319d7c7d2fad3cc`）/ `predict-update-arm64.zip`（16.50 MB，sha256 `256e0177480b094677141ab2a150e95ff61754f8050fd1fa020b3fe12a34b25d`）/ `latest.json`（1.51/151，含两个 sha256，`no-cache`）；远端哈希一致，模拟 v1.47 客户端正确弹出「发现新版本 v1.51」。版本号：`APP_VERSION='1.51'` / `sw.js` 缓存 `datamonitor-v1.51` / `build.gradle` `versionCode 151 / versionName "1.51"` / `package.json 1.5.1`。OSS 通道未动。
+
+> **v1.50 已构建并上传 TOS**（用户指令「选区的时候提示文字位置改成底部位置，不然挡住选框了，改完上传tos」）。仅调整 `RegionSelectActivity` 提示文字布局：由顶部 `topMargin=48` 改为底部按钮栏上方的垂直容器内居中显示，字号 12、内边距收紧，不再遮挡顶部期号框与蓝红选框。TOS 三件套已覆盖：`predict-update.zip`（universal，22.74 MB，sha256 `1540912878b4f72d05050cb635a6c5f664bf30c2d0496a0a2d8e11aca2770490`）/ `predict-update-arm64.zip`（16.50 MB，sha256 `71f0bfcab866c8d45cb89e1490febccc467ef5ff91de496f4ca5c9a8011a4a25`）/ `latest.json`（1.50/150，含 `sha256` 与 `sha256Arm64`，`no-cache`）。远端下载哈希与本地完全一致，模拟 v1.47 客户端实测弹出「发现新版本 v1.50」，0 报错；OSS 通道未动。版本号为 `APP_VERSION='1.50'` / `sw.js` 缓存 `datamonitor-v1.50` / `build.gradle` `versionCode 150 / versionName "1.50"` / `package.json 1.5.0`。
+
 > **v1.49 已构建并上传 TOS**（用户指令「只上传TOS」）。TOS 三件套已覆盖：`predict-update.zip`（universal，22.74 MB，sha256 `fb544a582ec2bd9e38ce02e5293849b47942f8d472cdaf0f182fc5e1c782b2df`）/ `predict-update-arm64.zip`（16.50 MB，sha256 `a03e2c52e2b810d3fe123314b616525507299c609df81c517e77fa7ce4812d9e`）/ `latest.json`（1.49/149，含 `sha256` 与 `sha256Arm64`，`no-cache`）。远端下载哈希与本地一致，模拟 v1.47 客户端实测弹出「发现新版本 v1.49」。版本号为 `APP_VERSION='1.49'` / `sw.js` 缓存 `datamonitor-v1.49` / `build.gradle` `versionCode 149 / versionName "1.49"` / `package.json 1.4.9`。本轮改动：首页移除「录制样本核对」模块并删除对应代码；「采集中」按钮图标改为可爱小猫脸。同时包含 v1.48 的期号优先采集与可选期号选区（v1.48 未单独上传 TOS，由本版一并发布）。OSS 通道未动。
 
 本轮改动（v1.49，首页精简 + 采集中图标）：

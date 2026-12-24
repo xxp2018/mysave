@@ -74,16 +74,19 @@ public class RegionSelectActivity extends Activity {
         root.addView(selectionView, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
 
+        // 底部操作区：提示文字放在按钮栏上方，避免顶部提示挡住期号框/选区
+        LinearLayout bottom = new LinearLayout(this);
+        bottom.setOrientation(LinearLayout.VERTICAL);
+        bottom.setGravity(Gravity.CENTER_HORIZONTAL);
+
         hint = new TextView(this);
         hint.setTextColor(Color.WHITE);
-        hint.setTextSize(13);
-        hint.setBackgroundColor(Color.parseColor("#CC111827"));
-        hint.setPadding(24, 16, 24, 16);
-        FrameLayout.LayoutParams hp = new FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT,
-                Gravity.TOP | Gravity.CENTER_HORIZONTAL);
-        hp.topMargin = 48;
-        root.addView(hint, hp);
+        hint.setTextSize(12);
+        hint.setGravity(Gravity.CENTER);
+        hint.setBackgroundColor(Color.parseColor("#D9111827"));
+        hint.setPadding(18, 10, 18, 10);
+        bottom.addView(hint, new LinearLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT));
 
         LinearLayout bar = new LinearLayout(this);
         bar.setOrientation(LinearLayout.HORIZONTAL);
@@ -124,7 +127,9 @@ public class RegionSelectActivity extends Activity {
             @Override public void onClick(View v) { confirm(); }
         });
 
-        root.addView(bar, new FrameLayout.LayoutParams(
+        bottom.addView(bar, new LinearLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT));
+        root.addView(bottom, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT,
                 Gravity.BOTTOM));
         setContentView(root);
