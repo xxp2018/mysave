@@ -28,7 +28,7 @@
    v76（v1.12.23）：首页自选股新增排序（默认/涨幅↓↑/价格↓↑/换手率↓↑，置顶优先、排序持久化）；
         移除「添加股票」下方的提醒文字。
    v77（v1.12.24）：首页排序栏简化为一个类型一个按钮（默认/涨幅/价格/换手率），再次点击同一类型切换升降序。 */
-var CACHE = 'sdtool-shell-v78';
+var CACHE = 'sdtool-shell-v80';
 var SHELL = [
   './', './index.html', './css/style.css',
   './js/chart.umd.min.js', './js/api.js', './js/trade-cal.js', './js/store.js', './js/stats.js',

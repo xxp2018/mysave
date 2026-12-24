@@ -309,6 +309,52 @@ window.Store = (function () {
     });
     return out;
   }
+  /* v1.12.26：一次性迁移 v1.12.22 之前写入的旧复盘快照。
+     旧版 reviewRun 无论盘中还是收盘都写 done=true，导致盘中生成的快照在升级后
+     仍被 reviewSaveDaily 当作已定稿跳过，收盘后永远不会自动重算。
+     按 doneAt 区分新旧定稿；对旧快照用 savedAt 的北京时间判断当时是否已过收盘：
+       - 交易日 15:00 之后：确属收盘口径，补 doneAt 保留定稿，不改动历史统计；
+       - 盘中 / 时间缺失 / 非交易日：清除 done，条目标 provisional，等待收盘自动重算。
+     幂等：处理后要么有 doneAt、要么无 done，不会重复迁移。 */
+  function migrateLegacyReviewDays() {
+    var all = getReviews();
+    var changed = 0, reset = 0;
+    Object.keys(all).forEach(function (date) {
+      var day = all[date];
+      if (!day || day.done !== true || day.doneAt) return;
+      var ts = Number(day.savedAt) || 0;
+      var closed = false;
+      if (ts > 0) {
+        var raw = new Date(ts);
+        if (!isNaN(raw.getTime())) {
+          var bj = new Date(ts + (raw.getTimezoneOffset() + 480) * 60000);
+          var ds = bj.getFullYear() + '-' + pad(bj.getMonth() + 1) + '-' + pad(bj.getDate());
+          var mins = bj.getHours() * 60 + bj.getMinutes();
+          var cal = (typeof window !== 'undefined' && window.TradeCal) ? window.TradeCal : null;
+          var isTd = cal && cal.isTradingDay ? cal.isTradingDay(ds) : (bj.getDay() !== 0 && bj.getDay() !== 6);
+          closed = !!isTd && mins >= 900;
+        }
+      }
+      if (closed) {
+        day.doneAt = ts;
+      } else {
+        delete day.done;
+        delete day.savedAt;
+        day.provisionalAt = ts || Date.now();
+        day.legacyProvisional = true;
+        if (day.items && typeof day.items === 'object') {
+          Object.keys(day.items).forEach(function (sid) {
+            if (day.items[sid]) day.items[sid].provisional = true;
+          });
+        }
+        reset++;
+      }
+      all[date] = day;
+      changed++;
+    });
+    if (changed) saveReviews(all);
+    return { changed: changed, reset: reset };
+  }
   /* 写入/覆盖某交易日的某只股票预测记录 */
   function setReviewItem(date, secid, item) {
     var all = getReviews();
@@ -424,7 +470,7 @@ window.Store = (function () {
     getReports: getReports, saveReport: saveReport,
     getReviews: getReviews, saveReviews: saveReviews, getReviewDay: getReviewDay, setReviewItem: setReviewItem,
     saveReviewDay: saveReviewDay, isReviewDayDone: isReviewDayDone, isProvisionalItem: isProvisionalItem,
-    settledReviewItems: settledReviewItems, storageUsed: storageUsed,
+    settledReviewItems: settledReviewItems, migrateLegacyReviewDays: migrateLegacyReviewDays, storageUsed: storageUsed,
     exportAll: exportAll, clearHistory: clearHistory
   };
 })();

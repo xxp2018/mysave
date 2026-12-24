@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var APP_VERSION = '1.12.25';
+  var APP_VERSION = '1.12.27';
   /* 更新清单（火山引擎 TOS softprogram/mysoft/version.json）：{version, versionCode, date, url, notes, force}
      更新包 url 指向 TOS 上直接存放的 APK 文件内容（对象名不带 .apk 后缀，如 mysoft/stockpan-update.bin），
      原生层下载后直接保存为 .apk 并调起系统安装 */
@@ -3208,8 +3208,9 @@
     var st = marketState();
     if (st.cls === 'live' || st.auction || st.text === '待开盘' || st.text === '午间休市') return Promise.resolve(false);
     /* v1.12.22：只有「收盘口径已定稿」（day.done=true）才跳过；
-       盘中生成的暂定快照不写 done，收盘后仍会自动重算为收盘口径 */
-    return reviewRun(function (date, day) { return !(day && day.done); }, false, { auto: true });
+       v1.12.26：仅认带 doneAt 的新版定稿——旧版盘中误写 done=true 且无 doneAt 的快照
+       不再阻断收盘重算（启动时另有 Store.migrateLegacyReviewDays 做一次性迁移） */
+    return reviewRun(function (date, day) { return !(day && day.done && day.doneAt); }, false, { auto: true });
   }
 
   /* 实际执行一次「对全部自选股生成预测快照」。
@@ -3267,8 +3268,9 @@
       /* 自动保存只在收盘口径下执行；盘中暂定只在用户手动生成时写入，且不写 done */
       var provisional = reviewDateProvisional(date);
       if (opts.auto && provisional) return bail({ ok: false, reason: 'open', date: date });
-      /* 已收盘定稿的交易日不再被盘中暂定覆盖（防止设备时间异常时把定稿降级） */
-      if (provisional && day && day.done) return bail({ ok: false, reason: 'finalized', date: date });
+      /* 已按收盘口径定稿的交易日不再被盘中暂定覆盖（防止设备时间异常时把定稿降级）；
+         旧版无 doneAt 的 done 不视作权威定稿，允许升级后重算 */
+      if (provisional && day && day.done && day.doneAt) return bail({ ok: false, reason: 'finalized', date: date });
       return Promise.all(watch.map(function (s) {
         var rows = klines[s.secid];
         /* 停牌或数据落后的股票（最后一根日期不等于归属日）不生成，避免用旧行情冒充当日预测 */
@@ -3559,7 +3561,6 @@
         .then(function () { return { pctMaps: pctMaps, maps: maps }; });
     }).then(function (ctx) {
       var pctMaps = ctx.pctMaps, maps = ctx.maps;
-      var baseHit = window.AIEngine && AIEngine.binary ? Review.baseHitOf({ binary: AIEngine.binary() }) : Review.DEFAULT_BASE;
       /* 只汇总已定稿的交易日 */
       var total = Review.summarizeAll(settledDates.map(function (d) { return { date: d, items: dayMeta[d].settledItems }; }), pctMaps);
       var rt = Review.rates(total);
@@ -3599,7 +3600,7 @@
         '</div>' +
         '<div class="review-ref">融合预测 = 综合加权评分为主 + AI 双模型为辅（与首页同一口径）；观望不参与统计。只统计收盘口径已定稿的交易日。' +
         (fuseStored ? ('已存档 ' + fuseStored + ' 条融合预测。') : '本版本起开始积累融合预测，更早的交易日没有该数据。') + '</div>' +
-        '<div class="review-ref">参照线：任意股票次日涨幅超过 1.5% 的自然概率为 ' + (baseHit * 100).toFixed(2) + '%。「涨 / 偏涨 / 看涨命中率」需明显高于该值才说明预测有参考价值。</div>';
+        '<div class="review-ref">命中口径（v1.12.27 起对称）：看涨 / 涨 / 偏涨 = 次日涨幅 &gt; 0，看跌 / 跌 / 偏跌 = 次日跌幅 &lt; 0，持平（0%）不算命中；观望 / 震荡 / 中性不参与统计。历史复盘按新口径重算。</div>';
 
       list.innerHTML = '<div class="sub-title">按交易日</div>' + dates.map(function (d) {
         var meta = dayMeta[d];
@@ -6186,12 +6187,16 @@
     applyTheme(Store.getSettings().theme);
     S.watchSort = Store.getSettings().watchSort || 'default';
     if (!Store.getSettings().ack) showDisclaimer();
-    /* v1.12.22：启动即预加载交易日历（法定节假日休市、复盘下一交易日判定依赖它） */
+    /* v1.12.22：启动即预加载交易日历（法定节假日休市、复盘下一交易日判定依赖它）
+       v1.12.26：日历就绪后迁移旧版盘中误定稿快照，并补跑一次收盘自动复盘
+       （即使行情刷新失败，只要日K接口可用也能把当日暂定重算为收盘定稿） */
     if (window.TradeCal && TradeCal.preload) {
       try {
         TradeCal.preload(function () {
+          try { Store.migrateLegacyReviewDays(); } catch (e) {}
           try { updateStatus(); } catch (e) {}
           if (S.page === 'review') { try { renderReview(); } catch (e) {} }
+          try { reviewSaveDaily(); } catch (e) {}
         });
       } catch (e) {}
     }
