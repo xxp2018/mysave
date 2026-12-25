@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var APP_VERSION = '1.12.30';
+  var APP_VERSION = '1.12.31';
   /* 更新清单（火山引擎 TOS softprogram/mysoft/version.json）：
      {version, versionCode, date, url, notes, force, sha256, integrity:{alg:'RS256',payload,signature}}
      integrity 为发布端对清单正文的 RS256 签名（私钥仅存发布机，不入库不入包）。
@@ -3201,7 +3201,7 @@
     var o = (res.binary.oos && res.binary.oos['1']) || {};
     var base = isFinite(Number(o.baseHit)) ? Number(o.baseHit) : (window.Review ? Review.DEFAULT_BASE : 0.2372);
     var ratio = base > 0 ? pUp / base : 1;
-    var dir = ratio >= 1.35 ? '偏涨' : (ratio <= 0.60 ? '偏跌' : '中性');
+    var dir = ratio >= 1.25 ? '偏涨' : (ratio <= 0.75 ? '偏跌' : '中性');
     return { dir: dir, pUp: pUp };
   }
   function reviewSaveDaily() {
@@ -3943,11 +3943,11 @@
         (stat.length ? '<span class="ai-bin-stat">' + esc(stat.join(' · ')) + '</span>' : '') + '</div>';
     }).join('');
     return '<div class="ai-horizon-card ai-bin-card">' +
-      '<div class="ai-horizon-head"><strong>上涨概率（涨 vs 不涨）</strong>' +
+      '<div class="ai-horizon-head"><strong>上涨概率（涨 vs 不涨 · 已校准）</strong>' +
       '<span class="ai-signal flat">相对强弱</span></div>' +
       rows +
       '<div class="ai-status-note">独立二分类通道：概率指「未来 h 日收益超过 ' + (thr * 100).toFixed(1) +
-      '%」的可能性，用于同一交易日候选池内的相对强弱排序。样本外检验显示其排序能力强于绝对方向判断能力，' +
+      '%」的可能性（已按训练先验校正为真实命中率口径），用于同一交易日候选池内的相对强弱排序。样本外检验显示其排序能力强于绝对方向判断能力，' +
       '但提升幅度随周期迅速衰减：1 日最明显，3 日及以后已接近噪声（标注「弱」的周期不建议据此排序）；' +
       '概率高不代表一定上涨，不构成投资建议、不承诺收益。</div>' +
       '</div>';
@@ -4711,8 +4711,8 @@
   }
 
   /* 详情页：下个交易日涨跌 · 二分类 h1（涨 vs 不涨通道）
-     口径：pUp = 次日涨幅超过 upThreshold(默认1.5%) 的概率，基准命中率约 23.7%（不是 50%）。
-     方向用「相对基准的偏离」判定，只表达统计上的强弱倾向，不作为绝对涨跌断言。 */
+     口径：pUp = 次日涨幅超过 upThreshold(默认1.5%) 的真实概率（已按训练先验校正，基准命中率约 23.7%）。
+     方向用「相对基准的偏离」判定（>=1.25 倍偏涨、<=0.75 倍偏跌），只表达统计上的强弱倾向，不作为绝对涨跌断言。 */
   function aiBinaryNextDayDetail(res) {
     var b = res && res.binary;
     if (!b || !b.byHorizon) return '';
@@ -4728,8 +4728,8 @@
     var thr = isFinite(Number(b.upThreshold)) ? Number(b.upThreshold) : 0.015;
     var ratio = base > 0 ? pUp / base : 1;
     var dir, cls, tone;
-    if (ratio >= 1.35) { dir = '偏涨'; cls = 'up'; tone = '统计上处于强势区间'; }
-    else if (ratio <= 0.60) { dir = '偏跌'; cls = 'down'; tone = '大概率不涨'; }
+    if (ratio >= 1.25) { dir = '偏涨'; cls = 'up'; tone = '高于同期基准'; }
+    else if (ratio <= 0.75) { dir = '偏跌'; cls = 'down'; tone = '低于同期基准'; }
     else { dir = '中性'; cls = 'flat'; tone = '接近同期基准'; }
     function br(name, v) {
       if (!isFinite(Number(v))) return '';
@@ -4751,12 +4751,12 @@
       '<div class="ai-bin-head">' +
       '<span class="ai-bin-big ' + cls + '">' + dir + '</span>' +
       '<span class="ai-bin-tag ' + cls + '">' + esc(tone) + '</span></div>' +
-      '<div class="ai-bin-main"><span class="ai-bin-pup ' + cls + '">涨超 ' + fmtPct(thr) + ' 概率 ' + fmtPct(pUp) + '</span>' +
+      '<div class="ai-bin-main"><span class="ai-bin-pup ' + cls + '">涨超 ' + fmtPct(thr) + ' 概率 ' + fmtPct(pUp) + '（已校准）</span>' +
       '<span class="ai-bin-base">同期基准 ' + fmtPct(base) + '</span></div>' +
       '<div class="ai-bin-models">' + br('XGBoost', bh.xgb) + br('LightGBM', bh.lgb) + '</div>' +
       (stat.length ? '<div class="ai-bin-stats">' + esc(stat.join(' · ')) + '</div>' : '') +
       '<div class="ai-status-note">' + esc(b.note || '') +
-      ' 该方向为相对强弱的统计倾向，非绝对涨跌判断：单股次日方向准确率约五成，2026 下半年超额已明显回落。仅基于历史量价统计，不构成投资建议、不承诺收益。</div>' +
+      ' 概率已按训练先验（平衡样本权重）校正为真实命中率口径。该方向为相对强弱的统计倾向，非绝对涨跌判断：单股次日方向准确率约五成，2026 下半年超额已明显回落。仅基于历史量价统计，不构成投资建议、不承诺收益。</div>' +
       '</div></div>';
   }
 
@@ -5161,7 +5161,7 @@
     var bh = base.binary && base.binary.byHorizon ? base.binary.byHorizon['1'] : null;
     var bo = base.binary && base.binary.oos ? base.binary.oos['1'] : null;
     var out = {
-      note: '端侧三分类 h1（跌/震荡/涨，31项纯个股特征）+ 二分类 h1（次日涨幅超 1.5% 概率，相对基准强弱）；horizons1to5 仅含 h1；return5d 为旧 500 只池回归，仅作幅度背景；t日收盘数据预测之后交易日',
+      note: '端侧三分类 h1（跌/震荡/涨，31项纯个股特征）+ 二分类 h1（次日涨幅超 1.5% 概率，已按训练先验校正为真实命中率口径，相对基准强弱）；horizons1to5 仅含 h1；return5d 为旧 500 只池回归，仅作幅度背景；t日收盘数据预测之后交易日',
       nextDay: nd ? {
         direction: nd.direction, resonance: nd.resonance, confidence: nd.confidence,
         xgb: { dir: nd.xgb.dir, proba: tri(nd.xgb.proba), lead: llmRound(nd.xgb.lead, 4), confidence: nd.xgb.confidence },

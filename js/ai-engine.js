@@ -270,7 +270,20 @@
     };
   }
 
-  /* 单只股票的二分类概率（多周期）。返回 { horizon: {pUp, xgb, lgb} } */
+  /* 训练侧二分类用 class_weight=balanced，把正类权重放大了 (1-base)/base，
+     模型输出的是「平衡先验」下的分数而非真实命中率（h1 平均 0.47，基准仅 0.237）。
+     这里按训练先验换回真实概率：p_true = p / (p + (1-p) * (1-base)/base)。
+     单调变换，不改变同日横截面排序；base 缺失时原样返回。 */
+  function priorCorrect(p, o) {
+    var base = o ? Number(o.baseHit) : NaN;
+    if (!isFinite(p) || p <= 0 || p >= 1) return p;
+    if (!(base > 0 && base < 1)) return p;
+    var odds = (1 - base) / base;
+    return p / (p + (1 - p) * odds);
+  }
+
+  /* 单只股票的二分类概率（多周期）。返回 { horizon: {pUp, pUpRaw, xgb, lgb} }
+     pUp 为按训练先验校正后的真实概率口径，pUpRaw 保留模型原始输出备查。 */
   function runBinary(manifest, features, code, horizons) {
     var info = binaryInfo(manifest);
     if (!info) return Promise.resolve(null);
@@ -289,7 +302,10 @@
         var pl = mi.predictOne(ms[1], features);
         var wx = info.weights[0], wl = info.weights[1], s = wx + wl;
         if (!(s > 0)) { wx = 0.5; wl = 0.5; s = 1; }
-        return { horizon: Number(h), pUp: (wx * px + wl * pl) / s, xgb: px, lgb: pl };
+        var o = (info.oos || {})[String(h)] || null;
+        var raw = (wx * px + wl * pl) / s;
+        return { horizon: Number(h), pUp: priorCorrect(raw, o), pUpRaw: raw,
+          xgb: priorCorrect(px, o), lgb: priorCorrect(pl, o), xgbRaw: px, lgbRaw: pl };
       }));
     });
     if (!jobs.length) return Promise.resolve(null);

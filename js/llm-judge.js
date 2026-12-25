@@ -64,7 +64,7 @@
   var BUILTIN_MODEL = INITIAL.model;
   var BUILTIN_API_BASE = INITIAL.apiBase;
 
-  var PROMPT_VERSION = 'llm-judge-v3';
+  var PROMPT_VERSION = 'llm-judge-v4';
   var DEFAULT_MODEL = BUILTIN_MODEL || FALLBACK_MODEL;
   var API_BASE = BUILTIN_API_BASE || FALLBACK_API_BASE;
   var DAILY_LIMIT = 50;          // 每设备每日调用次数上限（缓存命中不计；重新生成计 1 次）
@@ -338,7 +338,7 @@
     '【输入构成】摘要 asOf 为数据截止交易日，session 标明盘中或收盘；包含行情快照 quote、近期走势 recentPrice、37项指标 features37、端侧模型输出 model、传统组合信号 traditional、近期新闻与公告（含风险公告正文节选）。所有数值均为截至 asOf 的已知信息，不得假设或编造摘要中没有的字段与数据。',
     '【端侧模型口径（务必按此解读）】',
     '1) model.nextDay 与 model.horizons1to5 来自端侧三分类 h1（XGBoost + LightGBM，31项纯个股特征），标签按次日收益 ±1.5% 分为「涨/震荡/跌」。当前 horizons1to5 仅含 h1，不存在 2~5 日结果；若 model.note 与实际字段不一致，以实际字段为准。该模型过门槛后涨/跌类样本外命中率分别约 40.57% / 44.39%、覆盖率仅 2.4% / 2.0%，只作弱参考，不得当作确定性方向。',
-    '2) model.binaryH1 来自端侧二分类 h1，是详情页当前展示的唯一明日方向信号：pUp 表示「次日涨幅超过 1.5% 的概率」，同期基准约 23.72%（不是 50%），样本外 AUC 约 0.6162、顶部信号真涨率约 32.64%。偏涨/偏跌/中性按 pUp 相对基准的偏离判定（>=1.35 倍偏涨、<=0.60 倍偏跌、其余中性），仅表达统计相对强弱，非绝对涨跌断言。禁止把 pUp 直接称作「上涨概率」，禁止用 0.5 当涨跌分界线。',
+    '2) model.binaryH1 来自端侧二分类 h1，是详情页当前展示的唯一明日方向信号：pUp 表示「次日涨幅超过 1.5% 的概率」（已按训练先验校正为真实命中率口径），同期基准约 23.72%（不是 50%），样本外 AUC 约 0.6162、顶部信号真涨率约 32.64%。偏涨/偏跌/中性按 pUp 相对基准的偏离判定（>=1.25 倍偏涨、<=0.75 倍偏跌、其余中性），仅表达统计相对强弱，非绝对涨跌断言：即使最高档 pUp 也只有 0.30~0.40，并不代表必然上涨。禁止把 pUp 直接称作「上涨概率」，禁止用 0.5 当涨跌分界线。',
     '3) model.return5d 是旧 500 只样本池的五日收益回归，仅作幅度背景参考，不得作为明日方向依据；model.nextDayOosWinRate 属三分类训练口径，不得当作二分类方向胜率。',
     '4) 若 model.excluded 为真，该代码按排除规则不参与端侧模型预测，只依据行情、指标与资讯归纳，不输出模型概率。',
     '【大盘与行业字段的使用边界】features37 中 SH_INDEX_RET、SZ_INDEX_RET、CYB_INDEX_RET、MARKET_VOL、INDUSTRY_INDEX_RET、STOCK_REL_INDUSTRY 为宏观/行业背景字段，端侧模型已刻意屏蔽（样本外诊断显示这 6 项贡献约 44% 重要性，会使模型退化为「大盘择时器」、同一交易日整片股票同向）。你可以将其作为环境背景与风险上下文，但不得仅凭大盘涨跌推断个股明日方向，不得输出大盘择时结论；若宏观环境与个股信号冲突，须在 basis 或 risks 中说明。',
