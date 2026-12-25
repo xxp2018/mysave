@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var APP_VERSION = '1.12.36';
+  var APP_VERSION = '1.12.37';
   /* 更新清单（火山引擎 TOS softprogram/mysoft/version.json）：
      {version, versionCode, date, url, notes, force, sha256, integrity:{alg:'RS256',payload,signature}}
      integrity 为发布端对清单正文的 RS256 签名（私钥仅存发布机，不入库不入包）。
@@ -5701,7 +5701,8 @@
       '<p>指标组合信号与涨跌预测由技术指标计算与历史同信号频率得出，仅供学习参考，不保证准确；所有投资决策与风险由用户自行承担。</p>' +
       '<p>价格到达提醒仅提示"价格已到指定数值"，不含任何交易建议。</p>' +
       '</div>' +
-      '<div class="modal-foot"><button class="primary-btn" data-action="close-modal">知道了</button></div>'
+      '<div class="modal-foot"><button class="primary-btn" data-action="close-modal">知道了</button></div>',
+      null, { centered: true }
     );
   }
   /* 通知点击直达个股详情：原生层把 secid/tab 通过 evaluateJavascript 或 consumeRoute 传入 */
