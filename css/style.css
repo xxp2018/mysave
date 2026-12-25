@@ -440,10 +440,11 @@ body.native-shell .app-header { padding-top: calc(10px + max(env(safe-area-inset
 }
 
 /* ---------- 皮肤切换 ---------- */
-.skin-row { display: flex; gap: 8px; }
+.skin-row { display: flex; gap: 8px; overflow-x: auto; flex-wrap: nowrap; -webkit-overflow-scrolling: touch; padding-bottom: 4px; scrollbar-width: none; }
+.skin-row::-webkit-scrollbar { display: none; }
 .skin-chip {
-  flex: 1; border: 1px solid var(--line); border-radius: 9px; padding: 8px 4px;
-  background: #fbfcfe; color: #64748b; font-size: 12px;
+  flex: 0 0 auto; border: 1px solid var(--line); border-radius: 9px; padding: 8px 12px;
+  background: #fbfcfe; color: #64748b; font-size: 12px; white-space: nowrap;
 }
 .skin-chip.active { border-color: var(--primary); background: var(--primary-soft); color: var(--primary); font-weight: 700; }
 
@@ -1968,6 +1969,39 @@ body.native-shell .dp-head { padding-top: calc(10px + max(env(safe-area-inset-to
 .review-bar i { display: block; height: 100%; border-radius: 999px; background: var(--primary); transition: width .25s ease; }
 .review-bar i.up { background: var(--up); }
 .review-bar i.down { background: var(--down); }
+
+/* ---------- 皮肤：樱花粉 · 静香（v1.12.38） ---------- */
+[data-theme="sakura"] {
+  --bg: #fff7fb;
+  --card: #ffffff;
+  --text: #4d2238;
+  --muted: #9c7286;
+  --line: #f8d9e7;
+  --primary: #f178a6;
+  --primary-deep: #e05a90;
+  --primary-soft: #ffe6f1;
+  --up: #e13666;
+  --down: #0f9960;
+  --flat: #a78a99;
+  --warn-bg: #fff8ed; --warn-line: #f7d9a6; --warn-text: #9a3412;
+  --risk-bg: #fff4f9; --risk-line: #f8cfe0;
+  --soft: #fff2f8;
+  --shadow: 0 2px 12px rgba(200, 90, 140, .12);
+}
+[data-theme="sakura"] body,
+[data-theme="sakura"] .app-shell { background: #fff7fb; }
+[data-theme="sakura"] .app-header,
+[data-theme="sakura"] .dp-head { background: linear-gradient(135deg, #f178a6 0%, #f7a1c2 100%); }
+[data-theme="sakura"] .app-header { border-bottom: 0; }
+[data-theme="sakura"] .icon-btn { background: rgba(255, 255, 255, .22); border-color: rgba(255, 255, 255, .35); color: #fff; }
+[data-theme="sakura"] .stock-card.pinned { border-color: #f6c1d8; }
+[data-theme="sakura"] .selector-chip { background: #fff; color: #b2557d; border-color: #f8d9e7; }
+[data-theme="sakura"] .selector-chip.active { background: var(--primary); border-color: var(--primary); color: #fff; }
+[data-theme="sakura"] .skin-chip { background: #fff; color: #b2557d; border-color: #f8d9e7; }
+[data-theme="sakura"] .skin-chip.active { background: var(--primary); border-color: var(--primary); color: #fff; }
+[data-theme="sakura"] .status-chip { background: rgba(255, 255, 255, .22); }
+[data-theme="sakura"] .status-chip.live { background: rgba(255, 255, 255, .34); color: #fff; }
+[data-theme="sakura"] .status-chip.closed { background: rgba(255, 255, 255, .16); }
 
 /* ---------- 热血少年漫 · 赤潮正红（v1.12.38）----------
    浅红网点纸 + 2px 粗黑描边 + 3px 硬边偏移阴影 + 漫画分镜卡片 + 红色「涨！」拟声词与速度线。
