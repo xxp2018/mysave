@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var APP_VERSION = '1.12.35';
+  var APP_VERSION = '1.12.36';
   /* 更新清单（火山引擎 TOS softprogram/mysoft/version.json）：
      {version, versionCode, date, url, notes, force, sha256, integrity:{alg:'RS256',payload,signature}}
      integrity 为发布端对清单正文的 RS256 签名（私钥仅存发布机，不入库不入包）。
@@ -3338,25 +3338,12 @@
   function renderReviewToolbar() {
     var bar = $('#reviewToolbar');
     if (!bar) return;
-    var st = marketState();
     var watchN = Store.getWatch().length;
-    var note;
-    /* v1.12.22：当前若处于盘中，仅当「最新日K日期 = 北京时间今天」时生成结果才是暂定；
-       若最新日K还是上一交易日（盘前尚未出今日数据），此时生成的是上一交易日的收盘口径快照。 */
-    var openNow = !!(st.cls === 'live' || st.auction || st.text === '待开盘' || st.text === '午间休市');
-    if (!watchN) {
-      note = '请先在「盯盘」页添加自选股。';
-    } else if (openNow) {
-      note = st.cls === 'live'
-        ? '当前为交易时段：若最新日K已是今日，现在生成的是盘中暂定结果（标「暂定」、不计入统计），收盘后自动重算为收盘口径。'
-        : '当前尚未收盘：若最新日K已是今日，现在生成的是暂定结果（标「暂定」、不计入统计），收盘后自动重算为收盘口径。';
-    } else {
-      note = '对当前 ' + watchN + ' 只自选股生成收盘预测快照，下一交易日收盘后可对照涨跌。';
-    }
-    var busy = !!S.reviewBusy;
+    var note = !watchN
+      ? '请先在「盯盘」页添加自选股。'
+      : '每个交易日收盘后会自动为当前 ' + watchN + ' 只自选股生成收盘预测快照，下一交易日收盘后可对照涨跌。';
     bar.innerHTML =
       '<div class="review-toolbar">' +
-      '<button class="primary-btn review-gen-btn" data-action="review-generate"' + (busy || !watchN ? ' disabled' : '') + '>' + (busy ? '正在生成…' : '生成复盘') + '</button>' +
       '<div class="review-toolbar-note">' + esc(note) + '</div>' +
       '</div>';
   }
@@ -3538,7 +3525,7 @@
     var all = Store.getReviews();
     var dates = Object.keys(all).filter(function (d) { return all[d] && all[d].items && Object.keys(all[d].items).length; }).sort().reverse();
     if (!dates.length) {
-      box.innerHTML = '<div class="panel"><div class="empty">还没有复盘数据。<br>可点击上方「生成复盘」立即生成，或等收盘后自动保存当日预测；下一个交易日收盘后即可查看命中情况。</div></div>';
+      box.innerHTML = '<div class="panel"><div class="empty">还没有复盘数据。<br>每个交易日收盘后会自动为自选股保存当日预测快照；下一个交易日收盘后即可查看命中情况。</div></div>';
       list.innerHTML = '';
       return;
     }
