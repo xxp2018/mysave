@@ -1963,3 +1963,8 @@ body.native-shell .dp-head { padding-top: calc(10px + max(env(safe-area-inset-to
 .review-day.collapsed .review-day-body { display: none; }
 .review-more-btn { display: block; width: 100%; margin: 10px 0 4px; }
 .review-day { scroll-margin-top: 72px; }
+/* v1.12.35 复盘汇总卡：命中率柱状条（0~100%） */
+.review-bar { height: 7px; border-radius: 999px; background: var(--line); overflow: hidden; margin: 6px 0 5px; }
+.review-bar i { display: block; height: 100%; border-radius: 999px; background: var(--primary); transition: width .25s ease; }
+.review-bar i.up { background: var(--up); }
+.review-bar i.down { background: var(--down); }

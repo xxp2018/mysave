@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var APP_VERSION = '1.12.34';
+  var APP_VERSION = '1.12.35';
   /* 更新清单（火山引擎 TOS softprogram/mysoft/version.json）：
      {version, versionCode, date, url, notes, force, sha256, integrity:{alg:'RS256',payload,signature}}
      integrity 为发布端对清单正文的 RS256 签名（私钥仅存发布机，不入库不入包）。
@@ -3449,6 +3449,11 @@
   function reviewRateText(rate) {
     return rate == null ? '—' : (rate * 100).toFixed(1) + '%';
   }
+  /* v1.12.35 复盘汇总：命中率用横向柱状条展示（0~100%），无样本时留空条 */
+  function reviewRateBar(rate, cls) {
+    var w = rate == null ? 0 : Math.max(0, Math.min(100, Number(rate) * 100));
+    return '<div class="review-bar"><i class="' + (cls || '') + '" style="width:' + w.toFixed(1) + '%"></i></div>';
+  }
   function reviewTag(j, pct) {
     if (j === 'hit') return '<span class="review-tag hit">命中</span>';
     if (j === 'miss') return '<span class="review-tag miss">未中</span>';
@@ -3597,12 +3602,12 @@
         '<div class="metric-grid">' +
         '<div class="panel stat-card"><div class="stat-label">已定稿交易日</div><div class="stat-value">' + settledDayN + '</div></div>' +
         '<div class="panel stat-card"><div class="stat-label">已复盘预测</div><div class="stat-value">' + total.judged + '</div></div>' +
-        '<div class="panel stat-card"><div class="stat-label">融合 · 看涨命中率</div><div class="stat-value up">' + reviewRateText(rt.fuseUp) + '</div><div class="stat-label">' + total.fuse.up.n + ' 条</div></div>' +
-        '<div class="panel stat-card"><div class="stat-label">融合 · 看跌命中率</div><div class="stat-value down">' + reviewRateText(rt.fuseDown) + '</div><div class="stat-label">' + total.fuse.down.n + ' 条</div></div>' +
-        '<div class="panel stat-card"><div class="stat-label">大模型 · 涨命中率</div><div class="stat-value up">' + reviewRateText(rt.llmUp) + '</div><div class="stat-label">' + total.llm.up.n + ' 条</div></div>' +
-        '<div class="panel stat-card"><div class="stat-label">大模型 · 跌命中率</div><div class="stat-value down">' + reviewRateText(rt.llmDown) + '</div><div class="stat-label">' + total.llm.down.n + ' 条</div></div>' +
-        '<div class="panel stat-card"><div class="stat-label">本地模型 · 偏涨命中率</div><div class="stat-value up">' + reviewRateText(rt.localUp) + '</div><div class="stat-label">' + total.local.up.n + ' 条</div></div>' +
-        '<div class="panel stat-card"><div class="stat-label">本地模型 · 偏跌命中率</div><div class="stat-value down">' + reviewRateText(rt.localDown) + '</div><div class="stat-label">' + total.local.down.n + ' 条</div></div>' +
+        '<div class="panel stat-card"><div class="stat-label">融合 · 看涨命中率</div><div class="stat-value up">' + reviewRateText(rt.fuseUp) + '</div>' + reviewRateBar(rt.fuseUp, 'up') + '<div class="stat-label">' + total.fuse.up.n + ' 条</div></div>' +
+        '<div class="panel stat-card"><div class="stat-label">融合 · 看跌命中率</div><div class="stat-value down">' + reviewRateText(rt.fuseDown) + '</div>' + reviewRateBar(rt.fuseDown, 'down') + '<div class="stat-label">' + total.fuse.down.n + ' 条</div></div>' +
+        '<div class="panel stat-card"><div class="stat-label">大模型 · 涨命中率</div><div class="stat-value up">' + reviewRateText(rt.llmUp) + '</div>' + reviewRateBar(rt.llmUp, 'up') + '<div class="stat-label">' + total.llm.up.n + ' 条</div></div>' +
+        '<div class="panel stat-card"><div class="stat-label">大模型 · 跌命中率</div><div class="stat-value down">' + reviewRateText(rt.llmDown) + '</div>' + reviewRateBar(rt.llmDown, 'down') + '<div class="stat-label">' + total.llm.down.n + ' 条</div></div>' +
+        '<div class="panel stat-card"><div class="stat-label">本地模型 · 偏涨命中率</div><div class="stat-value up">' + reviewRateText(rt.localUp) + '</div>' + reviewRateBar(rt.localUp, 'up') + '<div class="stat-label">' + total.local.up.n + ' 条</div></div>' +
+        '<div class="panel stat-card"><div class="stat-label">本地模型 · 偏跌命中率</div><div class="stat-value down">' + reviewRateText(rt.localDown) + '</div>' + reviewRateBar(rt.localDown, 'down') + '<div class="stat-label">' + total.local.down.n + ' 条</div></div>' +
         '</div>' +
         '<div class="review-ref">融合预测 = 综合指标加权评分为主 + 本地双模型（XGBoost / LightGBM）为辅（与首页同一口径）；观望不参与统计。只统计收盘口径已定稿的交易日。' +
         (fuseStored ? ('已存档 ' + fuseStored + ' 条融合预测。') : '本版本起开始积累融合预测，更早的交易日没有该数据。') + '</div>' +
