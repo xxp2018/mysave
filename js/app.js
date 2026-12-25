@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var APP_VERSION = '1.12.37';
+  var APP_VERSION = '1.12.38';
   /* 更新清单（火山引擎 TOS softprogram/mysoft/version.json）：
      {version, versionCode, date, url, notes, force, sha256, integrity:{alg:'RS256',payload,signature}}
      integrity 为发布端对清单正文的 RS256 签名（私钥仅存发布机，不入库不入包）。
@@ -195,7 +195,7 @@
     return 'red';
   }
   function applyTheme(theme) {
-    var pref = ['red', 'dark', 'glass', 'system'].indexOf(theme) >= 0 ? theme : 'red';
+    var pref = ['red', 'dark', 'glass', 'manga', 'system'].indexOf(theme) >= 0 ? theme : 'red';
     var t = pref === 'system' ? systemTheme() : pref;
     document.documentElement.setAttribute('data-theme', t);
     document.documentElement.setAttribute('data-theme-pref', pref);
@@ -203,10 +203,10 @@
        同时同步浏览器地址栏/状态栏颜色，避免玻璃皮肤配红顶栏。 */
     try {
       var meta = document.querySelector('meta[name="theme-color"]');
-      if (meta) meta.setAttribute('content', t === 'glass' ? '#e6ecf7' : (t === 'dark' ? '#0f172a' : '#c62828'));
+      if (meta) meta.setAttribute('content', t === 'glass' ? '#e6ecf7' : (t === 'dark' ? '#0f172a' : (t === 'manga' ? '#e52424' : '#c62828')));
     } catch (e) {}
     /* 液态玻璃皮肤：通知原生把顶部状态栏图标/系统时间改成黑色（浅色背景）；
-       其他皮肤恢复白字红底。仅 APK 原生环境生效，浏览器/PWA 无此插件则静默跳过。 */
+       其他皮肤恢复白字红底（含赤潮少年漫的正红顶栏）。仅 APK 原生环境生效，浏览器/PWA 无此插件则静默跳过。 */
     try {
       if (window.Capacitor && typeof window.Capacitor.nativePromise === 'function' &&
           (!window.Capacitor.isNativePlatform || window.Capacitor.isNativePlatform())) {
@@ -1949,7 +1949,7 @@
       '<div class="switch-row"><div><div class="switch-label">复盘提醒</div><div class="switch-desc">下一交易日收盘后，提示上一交易日的自选股预测是否命中（需开启系统通知）</div></div>' +
       '<button class="switch' + (s.reviewNotify !== false ? ' on' : '') + '" data-action="toggle-review-notify" aria-label="复盘提醒"></button></div>' +
       '<div class="field"><label>界面皮肤</label><div class="skin-row">' +
-      [['red', '经典红'], ['dark', '暗色'], ['system', '跟随系统'], ['glass', '液态玻璃']].map(function (x) {
+      [['red', '经典红'], ['dark', '暗色'], ['system', '跟随系统'], ['glass', '液态玻璃'], ['manga', '赤潮少年漫']].map(function (x) {
         /* 载具属性必须是 data-skin 而不是 data-theme：
            主题变量块是 [data-theme="glass"] { --text: … }，若按钮自己带 data-theme="glass"，
            它就会把玻璃主题的变量套在自己身上——暗色页里这个按钮取 var(--text) 得到深藏青，
@@ -6137,7 +6137,8 @@
         applyTheme(theme); renderSettings();
         toast('皮肤已切换', theme === 'dark' ? '暗色主题'
           : (theme === 'system' ? '跟随系统（' + (systemTheme() === 'dark' ? '深色' : '浅色') + '）'
-          : (theme === 'glass' ? '液态玻璃主题' : '经典红主题')));
+          : (theme === 'glass' ? '液态玻璃主题'
+          : (theme === 'manga' ? '赤潮少年漫 · 红涨主题' : '经典红主题'))));
       }
       else if (action === 'heat-tab') { S.heatTab = btn.getAttribute('data-tab'); S.heatSector = null; renderHeat(); }
       else if (action === 'heat-kind') { S.heatKind = btn.getAttribute('data-kind'); renderHeat(); }

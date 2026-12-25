@@ -1,18 +1,18 @@
 {
-  "version": "1.12.37",
-  "versionCode": 79,
+  "version": "1.12.38",
+  "versionCode": 80,
   "date": "2026-12-25",
   "url": "https://softprogram.tos-cn-beijing.volces.com/mysoft/stockpan-update.bin",
   "notes": [
-    "「关于与免责声明」弹窗改为屏幕垂直居中显示",
-    "「我的」页去掉顶部「设置」小标题，设置项直接展示",
+    "新增「赤潮少年漫」皮肤：浅红网点纸 + 粗黑描边 + 硬阴影 +「涨！」漫画拟声词，红涨贯穿背景与顶栏",
+    "在「我的 → 界面皮肤」中可切换，A 股红涨绿跌保持不变",
     "以上为历史统计与行情信息展示，不构成投资建议"
   ],
   "force": false,
-  "sha256": "d3c2c6133efddcbeafe83e3bf1e40d8478ba7b4105a1b2138e1767a035f00cd5",
+  "sha256": "767026825392a0901e782d663131d1d76920c80a3111ee7c0da70dd88c036a8d",
   "integrity": {
     "alg": "RS256",
-    "payload": "eyJkYXRlIjoiMjAyNi0xMi0yNSIsImZvcmNlIjpmYWxzZSwibm90ZXMiOlsi44CM5YWz5LqO5LiO5YWN6LSj5aOw5piO44CN5by556qX5pS55Li65bGP5bmV5Z6C55u05bGF5Lit5pi+56S6Iiwi44CM5oiR55qE44CN6aG15Y675o6J6aG26YOo44CM6K6+572u44CN5bCP5qCH6aKY77yM6K6+572u6aG555u05o6l5bGV56S6Iiwi5Lul5LiK5Li65Y6G5Y+y57uf6K6h5LiO6KGM5oOF5L+h5oGv5bGV56S677yM5LiN5p6E5oiQ5oqV6LWE5bu66K6uIl0sInNoYTI1NiI6ImQzYzJjNjEzM2VmZGRjYmVhZmU4M2UzYmYxZTQwZDg0NzhiYTdiNDEwNWExYjIxMzhlMTc2N2EwMzVmMDBjZDUiLCJ1cmwiOiJodHRwczovL3NvZnRwcm9ncmFtLnRvcy1jbi1iZWlqaW5nLnZvbGNlcy5jb20vbXlzb2Z0L3N0b2NrcGFuLXVwZGF0ZS5iaW4iLCJ2ZXJzaW9uIjoiMS4xMi4zNyIsInZlcnNpb25Db2RlIjo3OX0=",
-    "signature": "QgvBv0LEnjjfIlzO7X4kcfnGVWyKc2zH8UEpSU5cEgXk/x9rIvoILPcS8lWcmuWsNSFBvEoZKgP5P3um6vmU9lalzt+tne/ICzqYr58FmuLrGu66w4I/UoBO4jVndSpku8lCTp/hYZX9INEFCPFgUQnVLsApMV77c2HL+J0O1sbUTgAvSzMO7Pi6HkuYodYK/BPoBky2jJvZEeYNtzrqeHUANef90mqavXJf+vqq6OvkvI4p4mlw2BIiHGRvtScDPaw75AGoBgAYaH5JbHBgDeTyRARXwzqsp1jb0CelFTZraUpAVvQrmWvb5jwBuxNIQme58guOn9/EXR26UbqP549zYoNz39rhg/cDwOBzU2X/xvfwLkwOuM9kk7GK8Kqp30xILTaFR09GNL+4kkqZDFd5H0f/W23e1MDivD463ukc1mSqDnE1Csn6P0+xXZNhh1+r+vXTsvo66RzA7wslwAs/9WHcNgrgJSCpPa2sVjYezZ4OVUAym+Mq0CbeUNeV"
+    "payload": "eyJkYXRlIjoiMjAyNi0xMi0yNSIsImZvcmNlIjpmYWxzZSwibm90ZXMiOlsi5paw5aKe44CM6LWk5r2u5bCR5bm05ryr44CN55qu6IKk77ya5rWF57qi572R54K557q4ICsg57KX6buR5o+P6L65ICsg56Gs6Zi05b2xICvjgIzmtqjvvIHjgI3mvKvnlLvmi5/lo7Dor43vvIznuqLmtqjotK/nqb/og4zmma/kuI7pobbmoI8iLCLlnKjjgIzmiJHnmoQg4oaSIOeVjOmdouearuiCpOOAjeS4reWPr+WIh+aNou+8jEEg6IKh57qi5rao57u/6LeM5L+d5oyB5LiN5Y+YIiwi5Lul5LiK5Li65Y6G5Y+y57uf6K6h5LiO6KGM5oOF5L+h5oGv5bGV56S677yM5LiN5p6E5oiQ5oqV6LWE5bu66K6uIl0sInNoYTI1NiI6Ijc2NzAyNjgyNTM5MmEwOTAxZTc4MmQ2NjMxMzFkMWQ3NjkyMGM4MGEzMTExZWU3YzBkYTcwZGQ4OGMwMzZhOGQiLCJ1cmwiOiJodHRwczovL3NvZnRwcm9ncmFtLnRvcy1jbi1iZWlqaW5nLnZvbGNlcy5jb20vbXlzb2Z0L3N0b2NrcGFuLXVwZGF0ZS5iaW4iLCJ2ZXJzaW9uIjoiMS4xMi4zOCIsInZlcnNpb25Db2RlIjo4MH0=",
+    "signature": "lCkL9RTgtvR8fbpXYl+6ACMf1YQ9GczVs7y5i8q50q8EKE7uF3To4QXM2+gdbPUz1D4EBxeNZ7f9b9RDD2Q3DInlf/FZiyQ4C82WHAgZoMoVbRc4PbQ1bA7gIvs2KbXMHV++JDGgRkQT4MkofWIMr56OiLs85JLj6e6pB1n7LR6baHJ+w2qD9TEslPvJ+f0APM9XYYhB9ICIkKXzINgMzO74U1eEA3epjyPc8aefTSRTan7KjqGUGLkJgrxaN6DIiumxVox0chrTZdiRa6N3liLhd/FsZFJ92dVnSiNL4rj09zoIof0XkS2p1y+1K3neOtCVLy6tdPLPnCgU6U8NVb5z10zN0qrkGF+ntUN26Ue10nB3rAH+gDqCoTPpkr93xg8heZJXTPT5f08YBJf4Nmb2/QjMcIGM2la7c8TAiAyaRlVWwtjecSoP6ZjMwNVrz0E2G9FdKAAGD+jCsnrnC8RjnELLiGiwfnTboI36qyJgvgAWmRLfy3YB8MrOvZMR"
   }
 }

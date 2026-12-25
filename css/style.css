@@ -1968,3 +1968,284 @@ body.native-shell .dp-head { padding-top: calc(10px + max(env(safe-area-inset-to
 .review-bar i { display: block; height: 100%; border-radius: 999px; background: var(--primary); transition: width .25s ease; }
 .review-bar i.up { background: var(--up); }
 .review-bar i.down { background: var(--down); }
+
+/* ---------- 热血少年漫 · 赤潮正红（v1.12.38）----------
+   浅红网点纸 + 2px 粗黑描边 + 3px 硬边偏移阴影 + 漫画分镜卡片 + 红色「涨！」拟声词与速度线。
+   配色围绕 A 股涨跌：涨 = 红色贯穿背景网点、顶栏、底栏与主按钮，跌 = 绿色清晰对照。 */
+[data-theme="manga"] {
+  --bg: #fff0ef;
+  --card: #fffdf9;
+  --text: #2a1414;
+  --muted: #8c5a57;
+  --line: #efd5cf;
+  --primary: #e52424;
+  --primary-deep: #c81e1e;
+  --primary-soft: #e5242418;
+  --up: #e52424;
+  --down: #009e68;
+  --flat: #8c5a57;
+  --warn-bg: #fff8ed;
+  --warn-line: #f7d9a6;
+  --warn-text: #9a3412;
+  --risk-bg: #fff4e5;
+  --risk-line: #f2cf95;
+  --radius: 10px;
+  --shadow: 3px 3px 0 #1a1a1a;
+  --soft: #fff8f7;
+  --manga-ink: #1a1a1a;
+  --manga-dot: #f5bcb6;
+  --manga-yellow: #ffe14d;
+}
+[data-theme="manga"] body,
+[data-theme="manga"] .app-shell,
+[data-theme="manga"] .detail-page {
+  background-color: var(--bg);
+  background-image: radial-gradient(var(--manga-dot) 1px, transparent 1.1px);
+  background-size: 9px 9px;
+}
+/* 漫画装饰层放在 isolation 堆叠上下文的负 z-index：
+   位于浅红网点纸之上、所有页面内容之下，不会遮挡文字与按钮。 */
+[data-theme="manga"] .app-shell { isolation: isolate; }
+[data-theme="manga"] .app-shell::before {
+  content: "涨！";
+  position: fixed;
+  top: 146px;
+  right: max(6px, calc((100vw - 520px) / 2 + 6px));
+  z-index: -1;
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-select: none;
+  font-size: 34px;
+  font-weight: 900;
+  letter-spacing: 1px;
+  color: #e52424;
+  -webkit-text-stroke: 1.8px #1a1a1a;
+  transform: rotate(-12deg);
+  opacity: .24;
+}
+[data-theme="manga"] .app-shell::after {
+  content: "";
+  position: fixed;
+  top: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(100vw, 520px);
+  height: 122px;
+  z-index: -1;
+  pointer-events: none;
+  background: repeating-conic-gradient(from 0deg at 50% -20px,
+    transparent 0deg 6deg, #e5242444 6deg 7deg);
+  opacity: .45;
+}
+/* 顶栏 / 底栏：正红通栏 + 粗黑描边 */
+[data-theme="manga"] .app-header {
+  background: #e52424;
+  color: #ffffff;
+  border-bottom: 2px solid #1a1a1a;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+[data-theme="manga"] .brand-text h1 { color: #ffffff; font-weight: 900; }
+[data-theme="manga"] .brand-text p,
+[data-theme="manga"] .status-plain,
+[data-theme="manga"] .status-chip.closed { color: #ffe0dc; }
+[data-theme="manga"] .brand-mark {
+  background: #fff0ef;
+  border: 2px solid #1a1a1a;
+  box-shadow: 2px 2px 0 #1a1a1a;
+  border-radius: 10px;
+  padding: 0;
+}
+[data-theme="manga"] .icon-btn,
+[data-theme="manga"] .page-head .icon-btn {
+  background: #fff0ef;
+  border: 2px solid #1a1a1a;
+  box-shadow: 2px 2px 0 #1a1a1a;
+  color: #c81e1e;
+  font-weight: 900;
+}
+[data-theme="manga"] .status-chip {
+  background: #fff8f7;
+  border: 1.5px solid #1a1a1a;
+  color: #2a1414;
+  border-radius: 999px;
+  font-weight: 800;
+}
+[data-theme="manga"] .status-chip.live,
+[data-theme="manga"] .status-soft.live-src {
+  background: #fff0ef;
+  color: #c81e1e;
+  border-color: #1a1a1a;
+}
+[data-theme="manga"] .status-chip.closed { background: #ffffff30; border-color: #1a1a1a; }
+[data-theme="manga"] .bottom-nav {
+  background: #e52424;
+  border-top: 2px solid #1a1a1a;
+  box-shadow: none;
+}
+[data-theme="manga"] .nav-item { color: #ffd6d2; font-weight: 800; }
+[data-theme="manga"] .nav-item.active { color: #ffe14d; font-weight: 900; }
+[data-theme="manga"] .nav-badge { border-color: #1a1a1a; background: #ffe14d; color: #1a1a1a; }
+/* 分镜卡片：粗黑描边 + 硬边偏移阴影 */
+[data-theme="manga"] .stock-card,
+[data-theme="manga"] .alert-card,
+[data-theme="manga"] .panel,
+[data-theme="manga"] .report-card,
+[data-theme="manga"] .stat-card,
+[data-theme="manga"] .pick-row,
+[data-theme="manga"] .news-card,
+[data-theme="manga"] .notice-card,
+[data-theme="manga"] .chart-card,
+[data-theme="manga"] .signal-panel,
+[data-theme="manga"] .strategy-card,
+[data-theme="manga"] .me-hero,
+[data-theme="manga"] .menu-group,
+[data-theme="manga"] .heat-item,
+[data-theme="manga"] .scan-row,
+[data-theme="manga"] .bt-cell,
+[data-theme="manga"] .weight-cell,
+[data-theme="manga"] .custom-item,
+[data-theme="manga"] .check-pill,
+[data-theme="manga"] .signal-log,
+[data-theme="manga"] .llm-card,
+[data-theme="manga"] .ai-horizon-card,
+[data-theme="manga"] .lz-card,
+[data-theme="manga"] .update-box,
+[data-theme="manga"] .doc-body {
+  background: #fffdf9;
+  border: 2px solid #1a1a1a;
+  border-radius: 10px;
+  box-shadow: 3px 3px 0 #1a1a1a;
+}
+[data-theme="manga"] .menu-item,
+[data-theme="manga"] .menu-item:last-child {
+  background: #fffdf9;
+  border-color: #1a1a1a;
+  box-shadow: none;
+}
+[data-theme="manga"] .stock-card.pinned {
+  background: #fff9e6;
+  border-color: #1a1a1a;
+}
+[data-theme="manga"] .pin-mark,
+[data-theme="manga"] .sig-tag,
+[data-theme="manga"] .review-tag.prov {
+  background: #ffe14d;
+  color: #1a1a1a;
+  border: 1.5px solid #1a1a1a;
+  font-weight: 900;
+}
+[data-theme="manga"] .menu-ico { background: #ffe14d; color: #1a1a1a; border: 1.5px solid #1a1a1a; }
+/* 按钮 / 输入 / 选中态 */
+[data-theme="manga"] .primary-btn,
+[data-theme="manga"] .mini-btn.primary,
+[data-theme="manga"] .selector-chip.active,
+[data-theme="manga"] .chip-btn.active,
+[data-theme="manga"] .skin-chip.active,
+[data-theme="manga"] .kline-period.active,
+[data-theme="manga"] .detail-tab.active,
+[data-theme="manga"] .review-gen-btn {
+  background: #e52424;
+  color: #ffffff;
+  border: 2px solid #1a1a1a;
+  border-radius: 9px;
+  box-shadow: 2.5px 2.5px 0 #1a1a1a;
+  font-weight: 800;
+}
+[data-theme="manga"] .mini-btn,
+[data-theme="manga"] .ghost-btn,
+[data-theme="manga"] .selector-chip,
+[data-theme="manga"] .chip-btn,
+[data-theme="manga"] .skin-chip,
+[data-theme="manga"] .kline-period,
+[data-theme="manga"] .detail-tab,
+[data-theme="manga"] .field input,
+[data-theme="manga"] .field select,
+[data-theme="manga"] .date-bar input,
+[data-theme="manga"] .news-search-row input,
+[data-theme="manga"] .pick-input,
+[data-theme="manga"] .review-date-pick select,
+[data-theme="manga"] input,
+[data-theme="manga"] select {
+  background: #fff8f7;
+  color: #2a1414;
+  border: 2px solid #1a1a1a;
+  border-radius: 9px;
+  box-shadow: 2px 2px 0 #1a1a1a;
+}
+[data-theme="manga"] .mini-btn.watch-del {
+  background: #fff0ef;
+  color: #c81e1e;
+  border: 2px solid #1a1a1a;
+}
+[data-theme="manga"] .danger-btn {
+  background: #fff0ef;
+  border: 2px solid #1a1a1a;
+  color: #c81e1e;
+}
+[data-theme="manga"] .risk-banner,
+[data-theme="manga"] .notice-card.warn,
+[data-theme="manga"] .compliance-strip,
+[data-theme="manga"] .update-tip,
+[data-theme="manga"] .pick-h-warn {
+  background: #fff8ed;
+  border: 2px solid #1a1a1a;
+  color: #9a3412;
+}
+[data-theme="manga"] .heat-track,
+[data-theme="manga"] .prob-track,
+[data-theme="manga"] .review-bar,
+[data-theme="manga"] .ai-prob-fill,
+[data-theme="manga"] .sp-gauge-track {
+  background: #f2cbc6;
+  border: 1px solid #1a1a1a;
+}
+[data-theme="manga"] .modal-backdrop {
+  background: rgba(26, 18, 18, .58);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+[data-theme="manga"] .modal,
+[data-theme="manga"] .sheet,
+[data-theme="manga"] .detail-panel {
+  background: #fffdf9;
+  border: 2px solid #1a1a1a;
+  border-radius: 12px;
+  box-shadow: 4px 4px 0 #1a1a1a;
+}
+[data-theme="manga"] .toast {
+  background: #1a1a1a;
+  color: #ffffff;
+  border: 2px solid #e52424;
+  box-shadow: 3px 3px 0 #e52424;
+}
+[data-theme="manga"] .page-disclaimer,
+[data-theme="manga"] .chart-foot,
+[data-theme="manga"] .hint,
+[data-theme="manga"] .review-ref,
+[data-theme="manga"] .stock-code,
+[data-theme="manga"] .metric-label { color: #8c5a57; }
+/* 涨跌色始终锁定 A 股惯例：红涨绿跌 */
+[data-theme="manga"] .up,
+[data-theme="manga"] .price.up,
+[data-theme="manga"] .pct.up { color: #e52424 !important; }
+[data-theme="manga"] .down,
+[data-theme="manga"] .price.down,
+[data-theme="manga"] .pct.down { color: #009e68 !important; }
+/* 漫画贴纸标签：粗黑描边；看涨红底白字、看跌绿底白字、强信号亮黄 */
+[data-theme="manga"] .sp-state,
+[data-theme="manga"] .st-badge,
+[data-theme="manga"] .news-tag,
+[data-theme="manga"] .review-tag,
+[data-theme="manga"] .lz-tag,
+[data-theme="manga"] .pick-tag {
+  border: 1.5px solid #1a1a1a;
+  border-radius: 6px;
+  font-weight: 900;
+}
+[data-theme="manga"] .sp-state.bull { background: #e52424; color: #ffffff; }
+[data-theme="manga"] .sp-state.bear { background: #009e68; color: #ffffff; }
+[data-theme="manga"] .sp-state.flat { background: #ffe14d; color: #1a1a1a; }
+[data-theme="manga"] .st-badge.st-strong { background: #ffe14d; color: #1a1a1a; }
+[data-theme="manga"] .st-badge.st-mid { background: #fff4e5; color: #9a3412; }
+[data-theme="manga"] .st-badge.st-weak { background: #fff8f7; color: #8c5a57; }
