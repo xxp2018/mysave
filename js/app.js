@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var APP_VERSION = '1.12.33';
+  var APP_VERSION = '1.12.34';
   /* 更新清单（火山引擎 TOS softprogram/mysoft/version.json）：
      {version, versionCode, date, url, notes, force, sha256, integrity:{alg:'RS256',payload,signature}}
      integrity 为发布端对清单正文的 RS256 签名（私钥仅存发布机，不入库不入包）。
@@ -4744,9 +4744,10 @@
       '</div></div>';
   }
 
-  /* 详情页：下个交易日涨跌 · 二分类 h1（涨 vs 不涨通道）
+  /* 详情页：下个交易日方向 · 二分类 h1（涨 vs 不涨通道）
      口径：pUp = 次日涨幅超过 upThreshold(默认1.5%) 的真实概率（已按训练先验校正，基准命中率约 23.7%）。
-     方向用「相对基准的偏离」判定（>=1.25 倍偏涨、<=0.75 倍偏跌），只表达统计上的强弱倾向，不作为绝对涨跌断言。 */
+     方向用「相对基准的偏离」映射为 看涨 / 看跌 / 震荡（>=1.25 倍看涨、<=0.75 倍看跌），
+     其中「看跌」只表示大涨概率低于同期基准，并非预测股价会下跌。 */
   function aiBinaryNextDayDetail(res) {
     var b = res && res.binary;
     if (!b || !b.byHorizon) return '';
@@ -4762,9 +4763,9 @@
     var thr = isFinite(Number(b.upThreshold)) ? Number(b.upThreshold) : 0.015;
     var ratio = base > 0 ? pUp / base : 1;
     var dir, cls, tone;
-    if (ratio >= 1.25) { dir = '偏涨'; cls = 'up'; tone = '高于同期基准'; }
-    else if (ratio <= 0.75) { dir = '偏跌'; cls = 'down'; tone = '低于同期基准'; }
-    else { dir = '中性'; cls = 'flat'; tone = '接近同期基准'; }
+    if (ratio >= 1.25) { dir = '看涨'; cls = 'up'; tone = '大涨概率高于同期基准'; }
+    else if (ratio <= 0.75) { dir = '看跌'; cls = 'down'; tone = '大涨概率低于同期基准'; }
+    else { dir = '震荡'; cls = 'flat'; tone = '接近同期基准'; }
     function br(name, v) {
       if (!isFinite(Number(v))) return '';
       var mcls = Number(v) >= base ? 'up' : 'down';
@@ -4780,7 +4781,7 @@
       stat.push('基准涨超 ' + fmtPct(thr) + ' 概率 ' + fmtPct(base));
     }
     if (days) stat.push('测试 ' + days + ' 个交易日');
-    return '<div class="sp-block"><div class="sp-block-title">下个交易日涨跌 · 二分类模型（h1）</div>' +
+    return '<div class="sp-block"><div class="sp-block-title">下个交易日方向 · 二分类模型（h1）</div>' +
       '<div class="ai-bin-detail">' +
       '<div class="ai-bin-head">' +
       '<span class="ai-bin-big ' + cls + '">' + dir + '</span>' +
@@ -4790,7 +4791,7 @@
       '<div class="ai-bin-models">' + br('XGBoost', bh.xgb) + br('LightGBM', bh.lgb) + '</div>' +
       (stat.length ? '<div class="ai-bin-stats">' + esc(stat.join(' · ')) + '</div>' : '') +
       '<div class="ai-status-note">' + esc(b.note || '') +
-      ' 概率已按训练先验（平衡样本权重）校正为真实命中率口径。该方向为相对强弱的统计倾向，非绝对涨跌判断：单股次日方向准确率约五成，2026 下半年超额已明显回落。仅基于历史量价统计，不构成投资建议、不承诺收益。</div>' +
+      ' 概率已按训练先验（平衡样本权重）校正为真实命中率口径。看涨 / 看跌 / 震荡由 pUp 与同期基准的偏离映射（≥1.25 倍看涨、≤0.75 倍看跌）；「看跌」仅表示次日涨超 1.5% 的概率低于同期基准，并非预测股价会下跌。单股次日方向准确率约五成，仅基于历史量价统计，不构成投资建议、不承诺收益。</div>' +
       '</div></div>';
   }
 
@@ -4839,8 +4840,8 @@
       '<span class="ai-dir-note">' + esc(tradNote) + '</span></div>' +
       '</div>' +
       aiBinaryNextDayDetail(res) +
-      '<p class="hint">AI 方向仅取二分类 h1 的「涨超 1.5% 概率」相对同期基准的强弱偏离，表达统计相对倾向，' +
-      '不作为绝对涨跌断言；传统组合看涨/看跌为有方向信号，观望视为无方向，仅作对照。' +
+      '<p class="hint">AI 方向取二分类 h1 的「涨超 1.5% 概率」相对同期基准的强弱偏离：高于基准 1.25 倍为看涨、低于 0.75 倍为看跌、其余为震荡；' +
+      '看跌仅表示大涨概率低于同期基准，不代表预测下跌。传统组合看涨/看跌为有方向信号，观望视为无方向，仅作对照。' +
       '模型仅基于历史量价统计，不构成投资建议、不承诺收益。</p>' +
       aiTrainingHtml(detailTraining, []) +
       '</div>';
