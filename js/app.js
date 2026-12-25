@@ -79,10 +79,54 @@
     }
   }
 
+  /* ---------------- 红蓝联名主题：号码变化光波 ---------------- */
+  var lastWaveSig = null;
+  var waveTimer = null;
+  var pendingWave = null;
+  function playNumberWave(changedBlue, changedRed) {
+    if (document.documentElement.getAttribute('data-theme') !== 'action') return;
+    var row = document.querySelector('.issue-row.latest');
+    if (!row) return;
+    var blue = row.querySelector('.value-blue');
+    var red = row.querySelector('.value-red');
+    row.classList.remove('wave-fire');
+    if (blue) blue.classList.remove('wave-blue');
+    if (red) red.classList.remove('wave-red');
+    void row.offsetWidth;   // 强制回流，连续换号也能从头重播
+    row.classList.add('wave-fire');
+    if (changedBlue && blue) blue.classList.add('wave-blue');
+    if (changedRed && red) red.classList.add('wave-red');
+    clearTimeout(waveTimer);
+    waveTimer = setTimeout(function () {
+      row.classList.remove('wave-fire');
+      if (blue) blue.classList.remove('wave-blue');
+      if (red) red.classList.remove('wave-red');
+    }, 780);
+  }
+
   function renderLatest() {
     var recs = Store.state.records;
+    var rec = recs.length ? recs[recs.length - 1] : null;
     // 仅展示实时读取到的目标软件屏幕最新数据（非本软件预测）
-    renderIssueRow(recs.length ? recs[recs.length - 1] : null, recs.length, 'latest');
+    var sig = rec ? (rec.blue + '|' + rec.red) : '';
+    var prev = lastWaveSig;
+    lastWaveSig = sig;
+    renderIssueRow(rec, recs.length, 'latest');
+    // 首次渲染建立基线不播放；之后只要蓝/红号码变化就发一次光波
+    // 放到下一帧播放：等 renderAll 的预测重算结束，避免主线程阻塞导致光波卡顿或一闪而过
+    if (prev !== null && sig !== prev && rec) {
+      var parts = prev.split('|');
+      pendingWave = {
+        blue: parts[0] !== String(rec.blue),
+        red: parts[1] !== String(rec.red)
+      };
+      requestAnimationFrame(function () {
+        if (!pendingWave) return;
+        var w = pendingWave;
+        pendingWave = null;
+        playNumberWave(w.blue, w.red);
+      });
+    }
   }
 
   /**
@@ -2298,10 +2342,12 @@
   }
 
   /* ---------------- 关于预测系统 ---------------- */
-  var APP_VERSION = '1.51';
+  var APP_VERSION = '1.53';
   /** 版本更新记录（最新的在最前）。date 用于展示，desc 为该版改动摘要。 */
   var CHANGELOG = [
-    { ver: '1.51', date: '2026-12-24', tag: '当前版本', desc: '合并 2026-12-24 新增期数据（274 期）后全量重训 4 个内置 AI 模型：训练数据 1201 → 1475 期，过滤序列 1240 期，滚动回测 24 折 / 939 期。大小命中 47.60%（多数类基线 56.02%，AUC 0.4706）、蓝单双 51.76%（基线 47.07%，AUC 0.5301）、红单双 50.48%（基线 50.69%，AUC 0.5021）、终极6 92.65%（基线 94.36%，AUC 0.4865）；除蓝单双仍为微弱信号外，其余仍无可用信号。' },
+    { ver: '1.53', date: '2026-12-25', tag: '当前版本', desc: '红蓝联名主题细节打磨：① 顶栏/控制栏/底栏统一为深蓝纯色，去掉左右蓝红硬切色块；② 移除实时屏幕数据下方的大块「动感光波」角色横幅，界面更清爽；③ 蓝色/红色数值卡守护角色右移并缩小后统一等高底对齐，不再遮挡数字；④ 每次换号（蓝或红数字变化）时触发一次光波特效：蓝白红横向扫光 + 数字周围扩散的蓝/红能量环 + 数字脉冲，首次加载不触发、连续换号可重播，尊重「减少动态效果」；⑤ 概率卡「终极6」角标换成小葵（野原向日葵）头像。' },
+    { ver: '1.52', date: '2026-12-25', desc: '新增「红蓝联名」外观主题（动感超人 × 小新，G1 红蓝对撞加强光晕版）：红蓝双色融入底幕、顶栏、按钮、数值卡与蓝白红动感光波，真实角色沿轮廓泛柔和蓝／红光并带轻微呼吸光效；设置页新增主题入口，兼容原有主色调与「减少动态效果」设置。' },
+    { ver: '1.51', date: '2026-12-24', desc: '合并 2026-12-24 新增期数据（274 期）后全量重训 4 个内置 AI 模型：训练数据 1201 → 1475 期，过滤序列 1240 期，滚动回测 24 折 / 939 期。大小命中 47.60%（多数类基线 56.02%，AUC 0.4706）、蓝单双 51.76%（基线 47.07%，AUC 0.5301）、红单双 50.48%（基线 50.69%，AUC 0.5021）、终极6 92.65%（基线 94.36%，AUC 0.4865）；除蓝单双仍为微弱信号外，其余仍无可用信号。' },
     { ver: '1.50', date: '2026-12-24', desc: '选区界面提示文字移到屏幕底部（按钮栏上方），不再遮住顶部期号框与选框；提示更紧凑居中。' },
     { ver: '1.49', date: '2026-12-24', desc: '首页移除「录制样本核对」模块并清理对应代码，同时把「采集中」按钮图标换成一只会轻轻点头的小猫脸（眯眼笑、粉腮红、奶黄脸），三种主题下都清晰可辨，尊重系统「减少动态效果」设置。期号优先采集判定与可选期号选区保持不变。' },
     { ver: '1.48', date: '2026-12-21', desc: '采集判定改为「可见期号为主、画面变化为辅」。① 期号优先判定：期号可读时以「第 N 期」的期号数字判断换期——同号且红蓝数字一致跳过重复保存；新期号即使红蓝数字与上一期完全相同也会写入（修掉旧「仅看画面变化」漏掉同数字新期的老问题）；期号回退、同号但数字不一致、期号区画面未变而期号变了、期号跳变过大，一律判为需复核不写入。期号读不出时自动回退旧的画面变化判定，并单独统计回退次数。② 新增可选「期号选区」：系统框选界面多了一个黄框按钮，框住屏幕上可见的期号文字（如「第 1201 期」）即可启用；不框则完全沿用旧的蓝红两框协议，旧版本选区与旧原生回调保持兼容。③ 原生识别链路升级：新增多预处理变体（原图 / 灰度拉伸 / 二值化放大 / 放大）的文本读取与多数票一致性判断，ML Kit 无结果时用 Tesseract 单行数字兜底；期号与上一期相同且红蓝画面无变化时直接短路跳过，不再白跑红蓝 OCR。④ 界面新增期号判定状态、期号计数（期号保存 / 跳过重复 / 期号回退 / 推断漏采期数）与期号抓帧实拍。' },

@@ -1,5 +1,5 @@
 /* ============ sw.js — Service Worker（离线缓存） ============ */
-var CACHE = 'datamonitor-v1.51';
+var CACHE = 'datamonitor-v1.53';
 var ASSETS = [
   './',
   './index.html',
@@ -23,6 +23,11 @@ var ASSETS = [
   './js/xgb.js',
   './js/ai-predict.js',
   './js/app.js',
+  './assets/cast/action.png',
+  './assets/cast/shin.png',
+  './assets/cast/shin_head.png',
+  './assets/cast/shiro.png',
+  './assets/cast/himawari.png',
   './manifest.webmanifest'
 ];
 

@@ -1394,3 +1394,194 @@ html[data-theme="glass"] .forecast-caveat { background: rgba(194,116,15,.07); bo
 .frame-cell-head.issue b { color: #fbbf24; }
 .capture-counters.issue-counters { grid-template-columns: repeat(4, 1fr); margin-top: -4px; }
 .capture-counters.issue-counters .cnt-label { font-size: 9px; line-height: 1.25; }
+
+/* ============ 红蓝联名主题（G1 动感超人 × 小新 · 加强光晕） ============ */
+/* 角色层默认隐藏，仅红蓝联名主题启用，避免影响其它主题 */
+.cast-brand-ico, .cast-btn-ico, .cast-fig, .cast-av { display: none; }
+
+html[data-theme="action"] {
+  --accent:#00a8ff!important; --accent-soft:rgba(0,168,255,.18)!important;
+  --bg:#0b1024; --panel:#13213f; --panel-2:#1a1732;
+  --text:#f0f6ff; --text-2:#a8c1e2; --line:rgba(120,175,240,.42);
+  --shadow:0 8px 26px rgba(0,0,0,.5); --grid-line:rgba(120,175,240,.18); --chart-bg:#101c38;
+  --red:#ff2d55; --blue:#00b4ff; --green:#39e6a8; --gold:#ffd166;
+}
+html[data-theme="action"] body {
+  background-color:#0b1024;
+  background-image:
+    radial-gradient(circle at 8% 14%,rgba(0,168,255,.40),transparent 42%),
+    radial-gradient(circle at 92% 34%,rgba(255,45,85,.40),transparent 44%),
+    repeating-conic-gradient(from 0deg at 50% 10%,rgba(120,175,240,.07) 0deg 5deg,transparent 5deg 13deg);
+  background-attachment:fixed;
+}
+html[data-theme="action"] .topbar,
+html[data-theme="action"] .control-bar,
+html[data-theme="action"] .bottom-nav {
+  background:#13213f;
+  border-color:#5fa8ff; box-shadow:0 3px 16px rgba(0,168,255,.22);
+}
+html[data-theme="action"] .topbar { border-bottom:2px solid #5fa8ff; }
+html[data-theme="action"] .bottom-nav { border-top:2px solid #5fa8ff; }
+html[data-theme="action"] .panel,
+html[data-theme="action"] .duel-card,
+html[data-theme="action"] .acc-card,
+html[data-theme="action"] .acc-group,
+html[data-theme="action"] .parity-box,
+html[data-theme="action"] .u6-box,
+html[data-theme="action"] .forecast-box {
+  background:linear-gradient(165deg,#13213f,#1a1732);
+  border:2px solid #5b8fd0; border-radius:14px;
+  box-shadow:-3px 0 14px rgba(0,168,255,.20),3px 0 14px rgba(255,45,85,.20),0 8px 26px rgba(0,0,0,.5);
+}
+html[data-theme="action"] .value-card,
+html[data-theme="action"] .duel-side,
+html[data-theme="action"] .parity-side,
+html[data-theme="action"] .prob-card,
+html[data-theme="action"] .issue-row,
+html[data-theme="action"] .forecast-tabs {
+  background:#16284a; border:1.5px solid rgba(120,175,240,.42); border-radius:10px;
+}
+html[data-theme="action"] .prob-card,
+html[data-theme="action"] .issue-row.latest,
+html[data-theme="action"] .value-card { position:relative; overflow:visible; }
+html[data-theme="action"] .value-card { min-height:88px; }
+html[data-theme="action"] .value-blue { background:linear-gradient(155deg,rgba(0,180,255,.20),transparent); }
+html[data-theme="action"] .value-red  { background:linear-gradient(155deg,rgba(255,45,85,.22),transparent); }
+html[data-theme="action"] .value-num,
+html[data-theme="action"] .prob-val,
+html[data-theme="action"] .duel-pct b,
+html[data-theme="action"] .u6-val,
+html[data-theme="action"] .acc-val { font-weight:900; text-shadow:0 0 14px rgba(120,190,255,.45); }
+html[data-theme="action"] .btn-start {
+  background:linear-gradient(100deg,#00a8ff 0 48%,#ff2d55 100%);
+  color:#fff; font-weight:900; border:2px solid #dcecff; border-radius:12px;
+  box-shadow:0 0 14px rgba(0,168,255,.45),0 4px 0 #0a1a3a;
+}
+html[data-theme="action"] .btn-start.is-running {
+  background:linear-gradient(100deg,#ff2d55,#00a8ff); color:#fff; animation:none;
+  box-shadow:0 0 18px rgba(255,45,85,.55),0 4px 0 #0a1a3a;
+}
+html[data-theme="action"] .btn-select { color:#7cd4ff; border-color:#00a8ff; background:rgba(0,168,255,.16); font-weight:800; }
+html[data-theme="action"] .btn-ghost,
+html[data-theme="action"] .btn-stop { background:#16284a; color:#f0f6ff; border-color:rgba(120,175,240,.42); }
+html[data-theme="action"] .nav-item.active { color:#7cd4ff; font-weight:800; }
+html[data-theme="action"] .segmented button.active,
+html[data-theme="action"] .forecast-tabs .ftab.active {
+  background:linear-gradient(100deg,#00a8ff,#ff2d55); color:#fff; font-weight:800;
+}
+html[data-theme="action"] .issue-badge { background:linear-gradient(100deg,#00a8ff,#ff2d55); color:#fff; }
+html[data-theme="action"] .topbar .app-sub { color:#bcd6f5; }
+html[data-theme="action"] .brand-icon { display:none; }
+html[data-theme="action"] #btnStart .ico-start,
+html[data-theme="action"] #btnStart .ico-running { display:none; }
+
+/* 角色替换图标：轻柔双色辉光 */
+html[data-theme="action"] .cast-brand-ico {
+  display:block; width:36px; height:36px; border-radius:50%; flex-shrink:0;
+  border:2px solid #7cd4ff; background:#0b1024; object-fit:cover; object-position:center 20%;
+  box-shadow:0 0 8px rgba(0,168,255,.85),0 0 20px rgba(255,45,85,.50),0 0 0 2px rgba(0,168,255,.45);
+}
+html[data-theme="action"] .cast-btn-ico {
+  display:block; width:22px; height:22px; border-radius:50%; flex-shrink:0;
+  border:1.5px solid #7cd4ff; object-fit:cover; object-position:center 20%;
+  box-shadow:0 0 7px rgba(0,168,255,.9),0 0 16px rgba(255,45,85,.5);
+}
+
+/* 数值卡守护角色：沿轮廓加强蓝/红辉光，靠右放置不遮挡数字，左右两角色同高同底线对齐 */
+html[data-theme="action"] .cast-fig {
+  display:flex; align-items:flex-end; justify-content:flex-end;
+  position:absolute; right:-12px; bottom:-12px; width:54px; height:58px; z-index:4; pointer-events:none;
+}
+html[data-theme="action"] .cast-fig img { width:auto; height:52px; max-width:100%; object-fit:contain; display:block; }
+html[data-theme="action"] .cast-fig.glow-blue img {
+  filter:drop-shadow(0 0 7px rgba(0,168,255,1)) drop-shadow(0 0 20px rgba(0,168,255,.68)) drop-shadow(0 0 34px rgba(0,168,255,.38));
+  animation:cast-glow-blue 2.8s ease-in-out infinite;
+}
+html[data-theme="action"] .cast-fig.glow-red img {
+  filter:drop-shadow(0 0 7px rgba(255,45,85,1)) drop-shadow(0 0 20px rgba(255,45,85,.68)) drop-shadow(0 0 34px rgba(255,45,85,.38));
+  animation:cast-glow-red 2.8s ease-in-out 1.4s infinite;
+}
+
+/* 概率卡角标：蓝红交替微光 */
+html[data-theme="action"] .cast-av {
+  display:block; position:absolute; right:-3px; top:-9px; width:24px; height:24px;
+  border-radius:50%; overflow:hidden; border:2px solid #7cd4ff; background:#16284a; z-index:4; pointer-events:none;
+}
+html[data-theme="action"] .cast-av img { width:100%; height:100%; object-fit:cover; object-position:center 22%; display:block; }
+html[data-theme="action"] .cast-av.glow-blue {
+  box-shadow:0 0 8px rgba(0,168,255,1),0 0 20px rgba(0,168,255,.68),0 0 30px rgba(0,168,255,.35);
+  animation:cast-ring-blue 2.8s ease-in-out infinite;
+}
+html[data-theme="action"] .cast-av.glow-red {
+  border-color:#ff6b8a;
+  box-shadow:0 0 8px rgba(255,45,85,1),0 0 20px rgba(255,45,85,.68),0 0 30px rgba(255,45,85,.35);
+  animation:cast-ring-red 2.8s ease-in-out 1.4s infinite;
+}
+
+@keyframes cast-glow-blue {
+  0%,100% { filter:drop-shadow(0 0 6px rgba(0,168,255,.88)) drop-shadow(0 0 18px rgba(0,168,255,.55)) drop-shadow(0 0 30px rgba(0,168,255,.30)); }
+  50%     { filter:drop-shadow(0 0 9px rgba(0,168,255,1)) drop-shadow(0 0 24px rgba(0,168,255,.78)) drop-shadow(0 0 40px rgba(0,168,255,.48)); }
+}
+@keyframes cast-glow-red {
+  0%,100% { filter:drop-shadow(0 0 6px rgba(255,45,85,.88)) drop-shadow(0 0 18px rgba(255,45,85,.55)) drop-shadow(0 0 30px rgba(255,45,85,.30)); }
+  50%     { filter:drop-shadow(0 0 9px rgba(255,45,85,1)) drop-shadow(0 0 24px rgba(255,45,85,.78)) drop-shadow(0 0 40px rgba(255,45,85,.48)); }
+}
+@keyframes cast-ring-blue {
+  0%,100% { box-shadow:0 0 7px rgba(0,168,255,.85),0 0 18px rgba(0,168,255,.55),0 0 26px rgba(0,168,255,.28); }
+  50%     { box-shadow:0 0 10px rgba(0,168,255,1),0 0 24px rgba(0,168,255,.80),0 0 36px rgba(0,168,255,.48); }
+}
+@keyframes cast-ring-red {
+  0%,100% { box-shadow:0 0 7px rgba(255,45,85,.85),0 0 18px rgba(255,45,85,.55),0 0 26px rgba(255,45,85,.28); }
+  50%     { box-shadow:0 0 10px rgba(255,45,85,1),0 0 24px rgba(255,45,85,.80),0 0 36px rgba(255,45,85,.48); }
+}
+/* 号码变化光波：横向扫光 + 蓝/红圆形能量环 + 数字脉冲 */
+html[data-theme="action"] .issue-row.latest::before {
+  content:""; position:absolute; inset:0; z-index:5; opacity:0; pointer-events:none;
+  clip-path:inset(0 round 10px);
+}
+html[data-theme="action"] .issue-row.latest.wave-fire::before {
+  background:linear-gradient(100deg,transparent 0%,rgba(0,180,255,.06) 26%,rgba(0,212,255,.52) 43%,rgba(255,255,255,.92) 50%,rgba(255,45,85,.52) 57%,rgba(255,45,85,.06) 74%,transparent 100%);
+  animation:cast-wave-sweep .72s ease-out forwards;
+}
+html[data-theme="action"] .value-card::after {
+  content:""; position:absolute; left:50%; top:55%; width:24px; height:24px; border-radius:50%;
+  transform:translate(-50%,-50%) scale(.3); opacity:0; pointer-events:none; z-index:3;
+}
+html[data-theme="action"] .value-blue.wave-blue::after {
+  border:2px solid #7cd4ff; box-shadow:0 0 14px #00b4ff,inset 0 0 10px rgba(0,180,255,.4);
+  animation:cast-wave-ring .7s ease-out forwards;
+}
+html[data-theme="action"] .value-red.wave-red::after {
+  border:2px solid #ff7a95; box-shadow:0 0 14px #ff2d55,inset 0 0 10px rgba(255,45,85,.4);
+  animation:cast-wave-ring .7s ease-out forwards;
+}
+html[data-theme="action"] .value-card.wave-blue .value-num,
+html[data-theme="action"] .value-card.wave-red .value-num {
+  animation:cast-num-pop .48s ease-out;
+}
+@keyframes cast-wave-sweep {
+  0%   { opacity:0; transform:translateX(-100%); }
+  18%  { opacity:1; }
+  100% { opacity:0; transform:translateX(100%); }
+}
+@keyframes cast-wave-ring {
+  0%   { opacity:.95; transform:translate(-50%,-50%) scale(.35); }
+  100% { opacity:0; transform:translate(-50%,-50%) scale(4.6); }
+}
+@keyframes cast-num-pop {
+  0%   { transform:scale(1); filter:brightness(1); }
+  35%  { transform:scale(1.18); filter:brightness(1.6) drop-shadow(0 0 12px currentColor); }
+  100% { transform:scale(1); filter:brightness(1); }
+}
+@media (max-width: 430px) {
+  #themeSeg button { padding:5px 5px; font-size:10px; white-space:nowrap; }
+}
+@media (prefers-reduced-motion: reduce) {
+  html[data-theme="action"] .cast-fig img,
+  html[data-theme="action"] .cast-av { animation:none; }
+  html[data-theme="action"] .issue-row.latest.wave-fire::before,
+  html[data-theme="action"] .value-card.wave-blue::after,
+  html[data-theme="action"] .value-card.wave-red::after,
+  html[data-theme="action"] .value-card.wave-blue .value-num,
+  html[data-theme="action"] .value-card.wave-red .value-num { animation:none; }
+}

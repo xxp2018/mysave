@@ -80,7 +80,7 @@ s.listen(PORT, '127.0.0.1', async () => {
   await p.screenshot({ path: path.join(__dirname, 'glass-app.png'), fullPage: false });
 
   const ok =
-    btnCount === 5 && hasGlassBtn === 1 &&
+    btnCount === 6 && hasGlassBtn === 1 &&
     r.themeAttr === 'glass' && r.metaColor === '#f3ece2' && r.activeLabel === '液态玻璃' &&
     r.bodyHasGradient && r.panelBackdrop.indexOf('blur') >= 0 &&
     r.topBackdrop.indexOf('blur') >= 0 && r.navBackdrop.indexOf('blur') >= 0 &&

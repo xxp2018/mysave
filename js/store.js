@@ -14,7 +14,7 @@
     // AI(XGBoost) 预测：与算力预测完全独立的一套结算/历史/准确率
     aiPrediction: { correct: 0, total: 0, history: [], pending: null },
     settings: {
-      theme: 'light',       // light | dark | system | cyber
+      theme: 'light',       // light | dark | system | cyber | glass | action
       color: 'red',         // red | blue | purple | teal
       statRange: '50',      // all | 20 | 50 | 100 | today
       mode: 'screen',       // 固定为屏幕采集模式
@@ -222,6 +222,7 @@
     var meta = document.querySelector('meta[name="theme-color"]');
     if (meta) meta.setAttribute('content',
       actual === 'cyber' ? '#060a16' :
+      actual === 'action' ? '#0b1024' :
       actual === 'glass' ? '#f3ece2' :
       actual === 'dark'  ? '#0f1219' : '#f2f4f8');
   }

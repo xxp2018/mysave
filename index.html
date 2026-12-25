@@ -16,6 +16,7 @@
 <header class="topbar" id="topbar">
   <div class="topbar-title">
     <img class="brand-icon" src="icons/icon-192.png" alt="财神">
+    <img class="cast-brand-ico" src="assets/cast/action.png" alt="">
     <div>
       <div class="app-name">预测系统</div>
       <div class="app-sub" id="headerSub">概率教学 · 独立随机试验演示</div>
@@ -49,6 +50,7 @@
         <path d="M11.2 14.1h1.6l-.8.9z" fill="#E56A84"/>
         <path d="M10.2 16c.6.8 1.4.8 1.8 0 .4.8 1.2.8 1.8 0" fill="none" stroke="#6B4423" stroke-width="1.2" stroke-linecap="round"/>
       </svg>
+      <img class="cast-btn-ico" src="assets/cast/action.png" alt="">
       <span class="lbl-start">开始</span><span class="lbl-running">采集中</span>
     </button>
     <button class="btn btn-stop" id="btnStop" disabled>
@@ -81,11 +83,13 @@
           <div class="value-card value-blue">
             <div class="value-label">蓝色数值</div>
             <div class="value-num" id="latestBlue">--</div>
+            <span class="cast-fig val glow-blue" aria-hidden="true"><img src="assets/cast/action.png" alt=""></span>
           </div>
           <div class="value-vs">VS</div>
           <div class="value-card value-red">
             <div class="value-label">红色数值</div>
             <div class="value-num" id="latestRed">--</div>
+            <span class="cast-fig val glow-red" aria-hidden="true"><img src="assets/cast/shin.png" alt=""></span>
           </div>
           <div class="result-tag" id="latestResult">等待数据</div>
         </div>
@@ -101,21 +105,25 @@
           <div class="prob-name"><span class="dot blue"></span>蓝大</div>
           <div class="prob-val" id="probBlueBig">0.0%</div>
           <div class="prob-count" id="cntBlueBig">0 次</div>
+          <span class="cast-av prob glow-blue" aria-hidden="true"><img src="assets/cast/shin_head.png" alt=""></span>
         </div>
         <div class="prob-card" data-key="redBig">
           <div class="prob-name"><span class="dot red"></span>红大</div>
           <div class="prob-val" id="probRedBig">0.0%</div>
           <div class="prob-count" id="cntRedBig">0 次</div>
+          <span class="cast-av prob glow-blue" aria-hidden="true"><img src="assets/cast/action.png" alt=""></span>
         </div>
         <div class="prob-card" data-key="tie">
           <div class="prob-name"><span class="dot green"></span>和局</div>
           <div class="prob-val" id="probTie">0.0%</div>
           <div class="prob-count" id="cntTie">0 次</div>
+          <span class="cast-av prob glow-red" aria-hidden="true"><img src="assets/cast/shiro.png" alt=""></span>
         </div>
         <div class="prob-card" data-key="ultimate6">
           <div class="prob-name"><span class="dot gold"></span>终极6</div>
           <div class="prob-val" id="probUltimate6">0.0%</div>
           <div class="prob-count" id="cntUltimate6">0 次</div>
+          <span class="cast-av prob glow-red" aria-hidden="true"><img src="assets/cast/himawari.png" alt=""></span>
         </div>
       </div>
 
@@ -399,6 +407,7 @@
           <button data-theme="system">跟随系统</button>
           <button data-theme="cyber">赛博</button>
           <button data-theme="glass">液态玻璃</button>
+          <button data-theme="action">红蓝联名</button>
         </div>
       </div>
       <div class="setting-row">
