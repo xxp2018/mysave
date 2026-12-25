@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var APP_VERSION = '1.12.31';
+  var APP_VERSION = '1.12.32';
   /* 更新清单（火山引擎 TOS softprogram/mysoft/version.json）：
      {version, versionCode, date, url, notes, force, sha256, integrity:{alg:'RS256',payload,signature}}
      integrity 为发布端对清单正文的 RS256 签名（私钥仅存发布机，不入库不入包）。
@@ -96,6 +96,10 @@
     pickTs: 0,
     detailAiToken: 0,
     detailLlmToken: 0,
+    /* v1.12.32 复盘明细：一次最多展示的天数、展开中的交易日、跳转目标 */
+    reviewDayLimit: 14,
+    reviewOpen: {},
+    reviewScrollTo: '',
     llmState: null,      /* 详情页 AI 综合预测卡片状态：{secid, tab, phase, key, ...} */
     llmListenersReady: false,
     webOverlayOpen: false,
@@ -3604,7 +3608,17 @@
         (fuseStored ? ('已存档 ' + fuseStored + ' 条融合预测。') : '本版本起开始积累融合预测，更早的交易日没有该数据。') + '</div>' +
         '<div class="review-ref">看涨命中率 = 预测「看涨」且下一交易日收盘涨幅 &gt; 0 的条数 ÷ 有下一交易日收盘数据的看涨条数；看跌命中率同理（&lt; 0）。持平（0%）不算命中，观望 / 震荡 / 中性不参与统计，停牌或次日未收盘显示「待复盘」也不进分母。</div>';
 
-      list.innerHTML = '<div class="sub-title">按交易日</div>' + dates.map(function (d) {
+      var REVIEW_PAGE = 14;
+      var limit = Math.max(REVIEW_PAGE, Number(S.reviewDayLimit) || REVIEW_PAGE);
+      var shownDates = dates.slice(0, limit);
+      var openMap = S.reviewOpen || (S.reviewOpen = {});
+      /* 首次进入默认只展开最新一天，其余折叠，避免存放很多天后首屏被拉得很长 */
+      if (!S.reviewOpenInit) { S.reviewOpenInit = true; if (!Object.keys(openMap).length) openMap[dates[0]] = true; }
+      var ctlHtml = '<div class="review-list-ctl">' +
+        '<label class="review-date-pick">跳到 <select id="reviewDateJump">' + dates.map(function (d) { return '<option value="' + esc(d) + '">' + esc(d) + '</option>'; }).join('') + '</select></label>' +
+        '<button class="mini-btn" data-action="review-expand-all">全部展开</button>' +
+        '<button class="mini-btn" data-action="review-collapse-all">全部收起</button></div>';
+      list.innerHTML = '<div class="sub-title">按交易日（共 ' + dates.length + ' 天，显示最近 ' + shownDates.length + ' 天，点击日期展开/收起）</div>' + ctlHtml + shownDates.map(function (d) {
         var meta = dayMeta[d];
         var itemsShown = all[d].items;
         var s = meta.done ? Review.summarize(meta.settledItems, pctMaps[d] || {}) : { stocks: 0, judged: 0 };
@@ -3613,9 +3627,10 @@
         if (!meta.done) { dayCls = ' prov'; dayTxt = '盘中暂定'; }
         else if (pending) { dayCls = ''; dayTxt = s.judged ? '部分待复盘' : '待下一交易日'; }
         else { dayCls = ' hit'; dayTxt = '已复盘'; }
-        var head = '<div class="review-day-head"><span><b>' + esc(d) + '</b> · ' + (meta.done ? s.stocks : Object.keys(itemsShown).length) + ' 只' +
+        var isOpen = !!openMap[d];
+        var head = '<div class="review-day-head" data-action="review-toggle" data-date="' + esc(d) + '" role="button" aria-expanded="' + (isOpen ? 'true' : 'false') + '"><span class="review-day-title"><b>' + esc(d) + '</b> · ' + (meta.done ? s.stocks : Object.keys(itemsShown).length) + ' 只' +
           (meta.done && meta.provN ? ' <small class="review-prov-note">含 ' + meta.provN + ' 条盘中小结</small>' : '') + '</span>' +
-          '<span class="review-tag' + dayCls + '">' + dayTxt + '</span></div>';
+          '<span class="review-day-right"><span class="review-tag' + dayCls + '">' + dayTxt + '</span><span class="review-day-arrow" aria-hidden="true">▾</span></span></div>';
         var body = Object.keys(itemsShown).map(function (sid) {
           var it = itemsShown[sid] || {};
           var isProv = !!it.provisional;
@@ -3634,8 +3649,27 @@
             '<span class="review-pct ' + (pct == null ? 'flat' : (pct > 0 ? 'up' : (pct < 0 ? 'down' : 'flat'))) + '">' + (isProv || !meta.done ? '暂不判定' : (pct == null ? '次日 —' : '次日 ' + signNum(pct * 100) + '%')) + '</span></div>' +
             '<div class="review-row-preds">' + parts.map(function (x) { return '<span>' + x + '</span>'; }).join('') + '</div></div>';
         }).join('');
-        return '<div class="panel review-day">' + head + (body ? '<div class="review-day-body">' + body + '</div>' : '') + '</div>';
-      }).join('');
+        return '<div class="panel review-day' + (isOpen ? '' : ' collapsed') + '" data-review-day="' + esc(d) + '">' + head + (body ? '<div class="review-day-body">' + body + '</div>' : '') + '</div>';
+      }).join('') +
+        (dates.length > shownDates.length ? '<button class="ghost-btn review-more-btn" data-action="review-more">加载更早的复盘（还有 ' + (dates.length - shownDates.length) + ' 天）</button>' : '');
+      var sel = $('#reviewDateJump');
+      if (sel) sel.addEventListener('change', function () {
+        var jd = sel.value;
+        if (!jd) return;
+        openMap[jd] = true;
+        var idx = dates.indexOf(jd);
+        if (idx >= 0 && idx + 1 > limit) S.reviewDayLimit = idx + 1;
+        S.reviewScrollTo = jd;
+        renderReview();
+      });
+      if (S.reviewScrollTo) {
+        var targetDate = S.reviewScrollTo;
+        S.reviewScrollTo = '';
+        setTimeout(function () {
+          var el = document.querySelector('.review-day[data-review-day="' + targetDate + '"]');
+          if (el && el.scrollIntoView) { try { el.scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch (e) { el.scrollIntoView(); } }
+        }, 60);
+      }
     }).catch(function () {
       box.innerHTML = '<div class="empty">复盘数据读取失败，请下拉刷新后重试。</div>';
       list.innerHTML = '';
@@ -5897,6 +5931,29 @@
       else if (action === 'review-goto-list') {
         var rl = document.getElementById('reviewList');
         if (rl && rl.scrollIntoView) { try { rl.scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch (e) { rl.scrollIntoView(); } }
+      }
+      else if (action === 'review-toggle') {
+        var dayEl = btn.closest ? btn.closest('.review-day') : null;
+        var dkey = btn.getAttribute('data-date');
+        if (dayEl && dkey) {
+          var nowCollapsed = dayEl.classList.toggle('collapsed');
+          S.reviewOpen[dkey] = !nowCollapsed;
+          btn.setAttribute('aria-expanded', nowCollapsed ? 'false' : 'true');
+        }
+      }
+      else if (action === 'review-expand-all' || action === 'review-collapse-all') {
+        var openAll = action === 'review-expand-all';
+        $$('.review-day').forEach(function (el) {
+          var dk = el.getAttribute('data-review-day');
+          el.classList.toggle('collapsed', !openAll);
+          if (dk) S.reviewOpen[dk] = openAll;
+          var hd = el.querySelector('.review-day-head');
+          if (hd) hd.setAttribute('aria-expanded', openAll ? 'true' : 'false');
+        });
+      }
+      else if (action === 'review-more') {
+        S.reviewDayLimit = (Number(S.reviewDayLimit) || 14) + 14;
+        renderReview();
       }
       else if (action === 'review-generate') {
         if (S.reviewBusy) return;

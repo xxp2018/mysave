@@ -1950,3 +1950,16 @@ body.native-shell .dp-head { padding-top: calc(10px + max(env(safe-area-inset-to
 .review-goto { display: inline-block; margin-left: 6px; padding: 1px 8px; border: 1px solid currentColor; border-radius: 999px; background: transparent; color: var(--primary); font-size: 11px; font-weight: 600; cursor: pointer; }
 .review-goto:active { opacity: .7; }
 [data-theme="dark"] .review-goto { color: #ff8a8a; }
+/* v1.12.32 复盘明细：按交易日折叠 + 日期跳转 + 分页加载 */
+.review-list-ctl { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 0 0 8px; }
+.review-date-pick { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
+.review-date-pick select { font-size: 12px; padding: 4px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--text); }
+.review-day-head { cursor: pointer; user-select: none; -webkit-user-select: none; }
+.review-day-title { min-width: 0; }
+.review-day-right { display: inline-flex; align-items: center; gap: 6px; flex: none; }
+.review-day-right .review-tag { margin-left: 0; }
+.review-day-arrow { display: inline-block; font-size: 11px; color: var(--muted); transition: transform .15s ease; }
+.review-day.collapsed .review-day-arrow { transform: rotate(-90deg); }
+.review-day.collapsed .review-day-body { display: none; }
+.review-more-btn { display: block; width: 100%; margin: 10px 0 4px; }
+.review-day { scroll-margin-top: 72px; }
