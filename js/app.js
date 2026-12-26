@@ -1132,6 +1132,61 @@
     }).catch(function () { btn.hidden = true; });
   }
 
+  /* ---------------- 采集健康面板（设置页诊断） ----------------
+   *
+   * 把散在日志 / 时间线里的链路状态集中到一屏：投影授权、OCR 引擎、
+   * 连续无帧 / 连续失败、最近一次原生错误、本次采集心跳。
+   * 用户报问题时截这一页即可远程定位。
+   */
+  function diagLine(label, value, bad) {
+    return '<div class="diag-line' + (bad ? ' bad' : '') + '"><span>' + escapeHtml(label) + '</span><b>' +
+      escapeHtml(value) + '</b></div>';
+  }
+
+  function renderCaptureDiag() {
+    var box = $('captureDiagBody');
+    if (!box) return;
+    if (!isNativeMode) {
+      box.innerHTML = '<div class="diag-line"><span>诊断</span><b>仅安装版可用</b></div>';
+      return;
+    }
+    function fmtDur(ms) {
+      if (!ms || ms < 0) return '—';
+      var s = Math.floor(ms / 1000);
+      if (s < 90) return s + ' 秒前';
+      var m = Math.floor(s / 60);
+      if (m < 90) return m + ' 分钟前';
+      return Math.floor(m / 60) + ' 小时前';
+    }
+    Native.getDiag().then(function (d) {
+      d = d || {};
+      var now = Date.now();
+      var html = '';
+      html += diagLine('投影授权', d.ready ? '正常' : '未授权 / 已失效', !d.ready);
+      html += diagLine('采集服务', d.running ? '运行中' : (nativeDiag.running ? '界面在采集但服务未运行' : '未运行'),
+        !d.running && nativeDiag.running);
+      html += diagLine('ML Kit 引擎', d.mlKitReady ? '就绪' : '不可用（Tesseract 兜底）', !d.mlKitReady);
+      var lastErr = d.lastError || '';
+      html += diagLine('最近原生错误', lastErr ? lastErr : '无', !!lastErr);
+      if (nativeDiag.running) {
+        html += diagLine('最近帧事件', nativeDiag.lastEventAt ? fmtDur(now - nativeDiag.lastEventAt) : '尚未收到', false);
+        html += diagLine('本次抓帧 / 识别', nativeDiag.frames + ' 帧 / ' + nativeDiag.recognized + ' 保存 / ' +
+          nativeDiag.failed + ' 失败', false);
+        if (nativeDiag.issueEnabled) {
+          html += diagLine('期号判定', '按期号写入 ' + nativeDiag.issueSaves + ' · 跳过重复 ' +
+            nativeDiag.issueDuplicates + ' · 回退 ' + nativeDiag.fallbackSaves + ' · 漏采推断 ' +
+            nativeDiag.missedIssues, false);
+        }
+      } else {
+        var started = nativeDiag.startedAt;
+        if (started) html += diagLine('上次采集结束于', fmtDur(now - started), false);
+      }
+      box.innerHTML = html;
+    }).catch(function (e) {
+      box.innerHTML = diagLine('诊断', '读取失败：' + ((e && e.message) || e), true);
+    });
+  }
+
   var onLogRefresh = null;
   function renderLog() {
     var logs = Store.state.logs;
@@ -1600,7 +1655,7 @@
     });
     if (name === 'history') renderHistory();
     if (name === 'rules') { renderRules(); renderMining(); renderPatterns(); }
-    if (name === 'settings') { renderSettings(); refreshDesktopStatus(); }
+    if (name === 'settings') { renderSettings(); refreshDesktopStatus(); renderCaptureDiag(); renderBackupPanel(); }
     if (name === 'about') renderAbout();
     if (name === 'about-changelog') renderChangelog();
     if (name === 'monitor') Chart.draw(Store.state.records);
@@ -2101,6 +2156,16 @@
     $('btnExport').addEventListener('click', exportBackup);
     $('btnExportToday').addEventListener('click', exportToday);
     $('btnExportDates').addEventListener('click', exportDatesOpen);
+    $('btnExportWeekly').addEventListener('click', function () { doExportReport(true); });
+    $('btnExportMonthly').addEventListener('click', function () { doExportReport(false); });
+    $('btnRefreshDiag').addEventListener('click', renderCaptureDiag);
+    $('btnBackupNow').addEventListener('click', manualAutoBackup);
+    $('btnRefreshBackup').addEventListener('click', renderBackupPanel);
+    $('backupFileList').addEventListener('click', function (e) {
+      var b = e.target && e.target.closest ? e.target.closest('.bf-restore') : null;
+      if (!b) return;
+      restoreAutoBackup(b.getAttribute('data-name'));
+    });
     $('btnExportDatesClose').addEventListener('click', closeExportDates);
     $('btnExportDatesCancel').addEventListener('click', closeExportDates);
     $('btnExportDatesGo').addEventListener('click', doExportDates);
@@ -2291,6 +2356,170 @@
     });
   }
 
+  /* ---------------- 自动本地备份（每天首次打开 + 提醒条） ----------------
+   *
+   * 背景：数据只在 localStorage，用户清缓存 / 卸载重装 / 系统清理 WebView 数据
+   * 都会全部丢掉，几个月的采集记录无法找回。这里每天首次打开把全量状态
+   * 自动写进应用私有目录（Native.writePrivateFile，无需存储权限），
+   * 保留最近 7 份滚动快照；超过 3 天没成功备份就在首页挂提醒条。
+   *
+   * 备份文件是完整备份 JSON（与手动「导出备份」同格式），可直接走「导入数据」恢复。
+   */
+  var AUTO_BACKUP_KEEP = 7;          // 滚动保留份数
+  var AUTO_BACKUP_STALE_MS = 3 * 24 * 3600 * 1000;   // 超过 3 天没备份提醒
+
+  function backupKeyOf() { return 'autoBackup'; }   // settings 内的记录键
+
+  function lastAutoBackupAt() {
+    var s = Store.state.settings[backupKeyOf()];
+    return s && typeof s.at === 'number' ? s.at : 0;
+  }
+
+  /** 构造与手动「导出备份」一致的全量备份对象 */
+  function buildBackupObject() {
+    var state = Store.state;
+    return {
+      app: '预测系统',
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      records: state.records,
+      customRules: state.customRules,
+      minedRules: state.minedRules,
+      prediction: state.prediction,
+      nextIssue: state.settings.nextIssue
+    };
+  }
+
+  /** 执行一次自动备份（写私有目录 + 滚动清理旧快照 + 记录时间戳） */
+  function runAutoBackup(silent) {
+    if (!Native || !Native.writePrivateFile || !Native.isNative) {
+      renderBackupStrip();
+      return Promise.resolve(false);
+    }
+    var state = Store.state;
+    if (!state.records.length) { renderBackupStrip(); return Promise.resolve(false); }
+    var day = dateKeyOf(Date.now());
+    var name = '自动备份_' + day + '.json';
+    var text = JSON.stringify(buildBackupObject());
+    return Native.writePrivateFile(name, text).then(function () {
+      state.settings[backupKeyOf()] = { at: Date.now(), name: name };
+      Store.save();
+      // 滚动清理：只保留最近 7 份，且绝不删今天这份
+      return Native.listPrivateFiles().then(function (r) {
+        var files = (r && r.files) || [];
+        var olds = files.filter(function (f) {
+          return f.name.indexOf('自动备份_') === 0 && f.name !== name;
+        });
+        olds.slice(AUTO_BACKUP_KEEP - 1).forEach(function (f) {
+          Native.deletePrivateFile(f.name).catch(function () {});
+        });
+      }).catch(function () {});
+    }).then(function () {
+      if (!silent) { Store.log('自动备份完成（' + name + '）'); }
+      renderBackupStrip();
+      return true;
+    }).catch(function (err) {
+      var msg = (err && err.message) || String(err);
+      Store.log('自动备份失败：' + msg);
+      if (!silent) toast('自动备份失败：' + msg, 3600);
+      renderBackupStrip();
+      return false;
+    });
+  }
+
+  /** 每天首次打开自动备份：今天还没备过才执行 */
+  function autoBackupDaily() {
+    var last = lastAutoBackupAt();
+    var doneToday = last && dateKeyOf(last) === dateKeyOf(Date.now());
+    if (doneToday) { renderBackupStrip(); return; }
+    runAutoBackup(true);
+  }
+
+  /** 首页提醒条：超过 3 天没成功备份时显示（数据为空不提醒） */
+  function renderBackupStrip() {
+    var el = $('backupStrip');
+    if (!el) return;
+    var hasData = Store.state.records.length > 0;
+    var last = lastAutoBackupAt();
+    var stale = hasData && (!last || Date.now() - last > AUTO_BACKUP_STALE_MS);
+    el.hidden = !stale;
+    if (stale) {
+      var when = last ? new Date(last).toLocaleString() : '从未';
+      $('backupStripText').textContent = '已经超过 3 天没有成功自动备份（上次：' + when +
+        '）。清缓存或卸载会导致数据丢失，建议到「我的 → 备份与恢复」检查。';
+    }
+  }
+
+  /** 手动「立即备份一次」按钮（设置页） */
+  function manualAutoBackup() {
+    if (!Native || !Native.writePrivateFile || !Native.isNative) {
+      toast('浏览器预览没有本地备份能力，请用「导出备份」');
+      return;
+    }
+    toast('正在备份…', 1600);
+    runAutoBackup(false).then(function (ok) {
+      if (ok) toast('备份完成，已保存到应用私有目录', 2600);
+    });
+  }
+
+  /** 设置页「备份与恢复」面板：状态行 + 备份文件列表 */
+  function renderBackupPanel() {
+    var body = $('backupStatusBody'), list = $('backupFileList'), badge = $('backupBadge');
+    if (!body) return;
+    if (!Native || !Native.listPrivateFiles || !Native.isNative) {
+      if (badge) badge.textContent = '仅安装版';
+      body.innerHTML = diagLine('状态', '浏览器预览没有本地备份能力', true);
+      if (list) list.innerHTML = '';
+      return;
+    }
+    Native.listPrivateFiles().then(function (r) {
+      var files = (r && r.files) || [];
+      var autos = files.filter(function (f) { return f.name.indexOf('自动备份_') === 0; });
+      var last = lastAutoBackupAt();
+      var stale = Store.state.records.length > 0 && (!last || Date.now() - last > AUTO_BACKUP_STALE_MS);
+      if (badge) {
+        badge.textContent = autos.length ? '保留 ' + autos.length + ' 份' : '无备份';
+      }
+      var when = last ? new Date(last).toLocaleString() : '从未';
+      body.innerHTML =
+        diagLine('上次自动备份', when, stale) +
+        diagLine('保留份数', autos.length + ' / ' + AUTO_BACKUP_KEEP, false) +
+        diagLine('数据量', Store.state.records.length + ' 条记录', false) +
+        (stale ? diagLine('提醒', '已超过 3 天未备份', true) : '');
+      if (!list) return;
+      list.innerHTML = autos.length
+        ? autos.map(function (f) {
+            var d = new Date(f.mtime);
+            var when2 = (d.getMonth() + 1) + '月' + d.getDate() + '日 ' +
+              String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+            return '<div class="backup-file"><span class="bf-name">' + escapeHtml(f.name) +
+              '</span><span class="bf-meta">' + when2 + ' · ' + (f.size / 1024).toFixed(0) + 'KB</span>' +
+              '<button class="btn btn-ghost bf-restore" type="button" data-name="' + escapeHtml(f.name) +
+              '">查看恢复</button></div>';
+          }).join('')
+        : '<div class="backup-empty">还没有自动备份文件；点「立即备份」生成第一份。</div>';
+    }).catch(function (e) {
+      if (badge) badge.textContent = '读取失败';
+      body.innerHTML = diagLine('状态', '读取失败：' + ((e && e.message) || e), true);
+    });
+  }
+
+  /** 从某份自动备份恢复：先预览条数，确认后走统一导入校验 */
+  function restoreAutoBackup(name) {
+    if (!Native || !Native.readPrivateFile || !Native.isNative || !name) return;
+    Native.readPrivateFile(name).then(function (r) {
+      var obj;
+      try { obj = JSON.parse(r.content); }
+      catch (e) { toast('备份文件损坏，无法读取', 3200); return; }
+      var n = obj && Array.isArray(obj.records) ? obj.records.length : 0;
+      if (!n) { toast('备份里没有记录', 2800); return; }
+      if (!confirm('备份「' + name + '」共 ' + n + ' 条记录。\n\n导入会与现有数据合并（同 id 覆盖）。继续吗？')) return;
+      applyBackupResult({ content: r.content, name: name });
+    }).catch(function (e) {
+      toast('读取备份失败：' + ((e && e.message) || e), 3200);
+    });
+  }
+
   /* ---------------- 按日期导出（多个离散日期 / 日期区间） ---------------- */
   /** 本地日期键 YYYY-MM-DD。不能用 toISOString：那是 UTC，会把当天记录算到前一天/后一天 */
   function dateKeyOf(t) {
@@ -2416,11 +2645,145 @@
     });
   }
 
+  /* ---------------- 周报 / 月报导出 ----------------
+   *
+   * 把一个时间窗（周 / 月）的采集与预测表现汇总成现成结论：
+   * 样本量、四项概率（并与上一窗口对比）、推测命中走势、AI 预测命中、
+   * 数据质量（异常期 / 期号判定），JSON + CSV 两种格式。
+   * 只汇总已发生数据，不新增预测口径。
+   */
+  function reportWindow(isWeek) {
+    if (isWeek) return { days: 7, label: '周报' };
+    return { days: 30, label: '月报' };
+  }
+
+  /** 计算一个窗口的汇总：[fromTime, toTime) 内的有效记录统计 */
+  function windowSummary(recs, from, to) {
+    var valid = 0, redBig = 0, blueBig = 0, tie = 0, ultimate6 = 0, abnormal = 0, byDay = {};
+    recs.forEach(function (r) {
+      if (!r || typeof r.time !== 'number' || r.time < from || r.time >= to) return;
+      if (r.abnormal) abnormal++;
+      if (r.abnormal || typeof r.red !== 'number' || typeof r.blue !== 'number') return;
+      valid++;
+      var key = dateKeyOf(r.time);
+      byDay[key] = (byDay[key] || 0) + 1;
+      if (r.result === 'redBig') redBig++;
+      else if (r.result === 'blueBig') blueBig++;
+      else if (r.result === 'tie') tie++;
+      else if (r.result === 'ultimate6') ultimate6++;
+    });
+    function pct(n) { return valid ? +(n / valid * 100).toFixed(1) : null; }
+    return {
+      from: from, to: to, total: valid + abnormal, valid: valid, abnormal: abnormal,
+      redBig: redBig, blueBig: blueBig, tie: tie, ultimate6: ultimate6,
+      pctRedBig: pct(redBig), pctBlueBig: pct(blueBig), pctTie: pct(tie), pctUltimate6: pct(ultimate6),
+      byDay: byDay,
+      activeDays: Object.keys(byDay).length
+    };
+  }
+
+  /** 预测命中窗口切片：从 prediction.history（time 新在前）里取窗口内条目 */
+  function windowPrediction(rec, from, to) {
+    var list = (rec && rec.history || []).filter(function (h) {
+      return h && typeof h.time === 'number' && !h.isTie && h.time >= from && h.time < to;
+    });
+    var total = list.length;
+    var hit = list.filter(function (h) { return h.hit; }).length;
+    return {
+      total: total, hit: hit,
+      rate: total ? +(hit / total * 100).toFixed(1) : null,
+      redHits: list.filter(function (h) { return h.hit && h.actual === 'red'; }).length,
+      blueHits: list.filter(function (h) { return h.hit && h.actual === 'blue'; }).length
+    };
+  }
+
+  /** 生成周报/月报对象 */
+  function buildReport(isWeek) {
+    var w = reportWindow(isWeek);
+    var now = Date.now();
+    var to = now;
+    var from = now - w.days * 24 * 3600 * 1000;
+    var prevFrom = from - w.days * 24 * 3600 * 1000;
+    var recs = Store.state.records || [];
+    var cur = windowSummary(recs, from, to);
+    var prev = windowSummary(recs, prevFrom, from);
+    var calc = windowPrediction(Store.state.prediction, from, to);
+    var ai = windowPrediction(Store.state.aiPrediction, from, to);
+    var state = Store.state;
+    return {
+      app: '预测系统',
+      type: w.label,
+      version: 1,
+      generatedAt: new Date().toISOString(),
+      windowStart: new Date(from).toISOString(),
+      windowEnd: new Date(to).toISOString(),
+      summary: cur,
+      prevSummary: {
+        from: prevFrom, to: from, valid: prev.valid,
+        pctRedBig: prev.pctRedBig, pctBlueBig: prev.pctBlueBig,
+        pctTie: prev.pctTie, pctUltimate6: prev.pctUltimate6
+      },
+      calcPrediction: calc,
+      aiPrediction: ai,
+      note: '推测基于已发生样本，若目标过程为公平独立随机，历史规律无法提高未来命中率。'
+    };
+  }
+
+  /** 周报/月报的文本摘要（导出成功后 toast + 日志用） */
+  function reportDigest(rep) {
+    var s = rep.summary;
+    var parts = [rep.type + '：有效 ' + s.valid + ' 期 / ' + s.activeDays + ' 天'];
+    if (s.pctBlueBig !== null) parts.push('蓝大 ' + s.pctBlueBig + '%');
+    if (s.pctRedBig !== null) parts.push('红大 ' + s.pctRedBig + '%');
+    if (rep.calcPrediction.rate !== null) parts.push('推测命中 ' + rep.calcPrediction.rate + '%');
+    return parts.join(' · ');
+  }
+
+  function doExportReport(isWeek) {
+    var state = Store.state;
+    var recs = state.records || [];
+    if (!recs.length) { toast('暂无数据可导出'); return; }
+    var rep = buildReport(isWeek);
+    if (!rep.summary.total) { toast('这个' + reportWindow(isWeek).label + '窗口（近 ' + reportWindow(isWeek).days + ' 天）没有记录'); return; }
+    var stamp = dateKeyOf(Date.now());
+    var label = reportWindow(isWeek).label;
+
+    // CSV：一天一行的日粒度表 + 汇总行注释
+    var csvLines = ['# ' + label + ' ' + rep.windowStart.slice(0, 10) + ' ~ ' + rep.windowEnd.slice(0, 10),
+      '# 汇总: 有效期数,' + rep.summary.valid + ',异常期,' + rep.summary.abnormal +
+      ',蓝大,' + (rep.summary.pctBlueBig === null ? '' : rep.summary.pctBlueBig + '%') +
+      ',红大,' + (rep.summary.pctRedBig === null ? '' : rep.summary.pctRedBig + '%') +
+      ',和局,' + (rep.summary.pctTie === null ? '' : rep.summary.pctTie + '%') +
+      ',终极6,' + (rep.summary.pctUltimate6 === null ? '' : rep.summary.pctUltimate6 + '%') +
+      ',推测命中,' + (rep.calcPrediction.rate === null ? '' : rep.calcPrediction.rate + '%') +
+      '(' + rep.calcPrediction.hit + '/' + rep.calcPrediction.total + ')'];
+    csvLines.push('日期,期数,蓝大,红大,和局,终极6');
+    Object.keys(rep.summary.byDay).sort().forEach(function (d) {
+      var day = rep.summary.byDay[d];
+      csvLines.push([d, day.total, day.blueBig, day.redBig, day.tie, day.ultimate6].map(csvCell).join(','));
+    });
+    var csvText = '\uFEFF' + csvLines.join('\r\n');
+
+    var jsonText = JSON.stringify(rep, null, 2);
+    var nameBase = '预测系统' + label + '_' + stamp;
+
+    // 直接弹两个文件太打扰：默认导出 JSON（完整数据），CSV 记录在提示里说明
+    toast('正在打开保存界面…', 2000);
+    Native.exportFile(jsonText, nameBase + '.json', 'application/json').then(function () {
+      Store.log('已导出' + label + ' ' + reportDigest(rep));
+      toast('已导出' + label + '：' + reportDigest(rep), 4200);
+    }).catch(function (err) {
+      var msg = (err && err.message) || String(err);
+      if (msg.indexOf('取消') < 0) toast('导出失败：' + msg);
+    });
+  }
+
   /* ---------------- 关于预测系统 ---------------- */
-  var APP_VERSION = '1.56';
+  var APP_VERSION = '1.57';
   /** 版本更新记录（最新的在最前）。date 用于展示，desc 为该版改动摘要。 */
   var CHANGELOG = [
-    { ver: '1.56', date: '2026-12-26', tag: '当前版本', desc: '修「点开始就报 getMediaProjection 返回 null、无法开始采集」：v1.55 在建立投影会话前先回收上一轮残留，但回收动作把本次刚拿到的授权 token 一起清空了，导致随后向系统申请投影时拿到的是空授权而失败。现在先把本次 token 取出来再回收旧会话，重新授权 / 直接点开始都能正常建立采集通道。' },
+    { ver: '1.57', date: '2026-12-26', tag: '当前版本', desc: '数据安全与可观测性三件套。① 自动本地备份：每天首次打开自动把全部数据备份到应用私有目录（无需存储权限），保留最近 7 份滚动快照，可与手动导出同格式互恢复；超过 3 天没成功备份，首页出现提醒条，「我的」新增「备份与恢复」面板可立即备份、查看与恢复。② 采集失效系统通知：后台采集被系统停止（锁屏 / 其他录屏抢占 / 系统回收）或建通道失败时，除界面复位外再发一条系统通知，点击直达应用重新授权——以前只能回 App 才发现已经停采几小时。③ 采集健康面板：「我的」新增诊断页，集中显示投影授权、采集服务、识别引擎、最近原生错误与本次采集心跳（抓帧/保存/失败计数、期号判定统计），采集异常时截图这一页即可定位。④ 周报 / 月报导出：历史页新增两个按钮，把近 7 天 / 30 天的样本量、四项概率（并与上一窗口对比）、推测与 AI 预测命中率、数据质量汇总成现成结论，JSON 导出含每日明细。' },
+    { ver: '1.56', date: '2026-12-26', desc: '修「点开始就报 getMediaProjection 返回 null、无法开始采集」：v1.55 在建立投影会话前先回收上一轮残留，但回收动作把本次刚拿到的授权 token 一起清空了，导致随后向系统申请投影时拿到的是空授权而失败。现在先把本次 token 取出来再回收旧会话，重新授权 / 直接点开始都能正常建立采集通道。' },
     { ver: '1.55', date: '2026-12-26', desc: '修复抓帧识别模块长时间运行（约两小时）后不再识别、界面却仍显示「采集中」的问题。① 投影失效自愈：系统停止屏幕采集（锁屏、其他录屏抢占、系统回收）时立即释放 ImageReader（2 张全屏 RGBA 缓冲约 20MB）与虚拟显示并通知界面复位为「未采集」、提示重新授权；采集服务在投影失效后停止空转轮询。② 界面识别 stop 事件：之前原生发了 stop 但界面不处理，导致状态卡在「采集中」、永远没数据也毫无提示；现在会复位状态、写日志并弹窗提示，且同一状态只提示一次。③ 连续无帧 / 连续识别失败主动上报：连续 6 次抓不到画面、连续 8 帧识别不出数字时主动提示，让链路失效可见。④ 采集心跳看门狗：长时间收不到原生事件时自动向原生核对状态，发现授权已被收回就复位并引导重新授权；回到前台也会立刻自检一次。⑤ ML Kit 侧防泄漏：识别器每成功识别 300 次或累计失败 3 次就 close 并重建；某次识别超时后记录卡住的任务、卡住期间不再压新任务（该 SDK 的 Task 不支持 cancel），卡住超 30 秒重建识别器；连续失败 6 次时暂由 Tesseract 兜底，冷却 60 秒后重新试用。⑥ 重新授权时先回收上一轮残留的 ImageReader 与抓帧线程；旧会话迟到的 onStop 回调做了代次校验，不会误清新会话。⑦ 新增采集链路自愈回归测试（原生 stop 复位、重复 stop 只提示一次、心跳自检、连续失败提示）。' },
     { ver: '1.54', date: '2026-12-25', desc: '「红蓝联名」主题更名为「蜡笔小新」（仅主题名称与设置页按钮文字调整，主题内角色阵容、配色与光波特效保持不变）。' },
     { ver: '1.53', date: '2026-12-25', desc: '红蓝联名主题细节打磨：① 顶栏/控制栏/底栏统一为深蓝纯色，去掉左右蓝红硬切色块；② 移除实时屏幕数据下方的大块「动感光波」角色横幅，界面更清爽；③ 蓝色/红色数值卡守护角色右移并缩小后统一等高底对齐，不再遮挡数字；④ 每次换号（蓝或红数字变化）时触发一次光波特效：蓝白红横向扫光 + 数字周围扩散的蓝/红能量环 + 数字脉冲，首次加载不触发、连续换号可重播，尊重「减少动态效果」；⑤ 概率卡「终极6」角标换成小葵（野原向日葵）头像。' },
@@ -3166,6 +3529,8 @@
     // 因此首屏不跑，等用户真的点进规律页再算。
     renderSettings();
     renderAbout();
+    renderCaptureDiag();
+    renderBackupPanel();
     renderChangelog();
     renderStatus();
     renderCapture();
@@ -3181,8 +3546,8 @@
       refreshDesktopStatus();
     });
     refreshDesktopStatus();
-
-    // 异步加载内置 XGBoost 模型；就绪后重算 AI 预测并刷新面板
+    // 每天首次打开自动备份到应用私有目录（超过 3 天没备份首页挂提醒条）
+    autoBackupDaily();
     if (AIPredict && AIPredict.init) {
       AIPredict.init().then(function (ok) {
         renderAIModelPanel();

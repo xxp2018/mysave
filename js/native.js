@@ -369,6 +369,43 @@
     return dataCall('readStorageFile', { path: path }).then(resolveImportResult);
   }
 
+  // ---- 应用私有目录备份（自动备份 / 恢复）----
+  // 私有目录不需要存储权限，卸载重装才丢；文件名限字母数字汉字点横线。
+
+  /** 写私有备份文件；name 限 1-80 位文件名字符 */
+  function writePrivateFile(name, content) {
+    if (!isNative) return Promise.reject(new Error('原生桥不可用'));
+    return dataCall('writePrivateFile', { name: name, content: content });
+  }
+
+  /** 列私有备份文件；返回 {files:[{name,size,mtime}]}（新在前） */
+  function listPrivateFiles() {
+    if (!isNative) return Promise.resolve({ files: [] });
+    return dataCall('listPrivateFiles', {});
+  }
+
+  /** 读私有备份文件全文；返回 {content,size} */
+  function readPrivateFile(name) {
+    if (!isNative) return Promise.reject(new Error('原生桥不可用'));
+    return dataCall('readPrivateFile', { name: name });
+  }
+
+  /** 删私有备份文件（滚动清理旧快照用） */
+  function deletePrivateFile(name) {
+    if (!isNative) return Promise.resolve();
+    return dataCall('deletePrivateFile', { name: name });
+  }
+
+  /** 采集诊断信息：{ready,running,lastError,lastGrabBlack,mlKitReady,region}；浏览器降级全 false */
+  function getDiag() {
+    if (!isNative) {
+      return Promise.resolve({ ready: false, running: false, lastError: '', lastGrabBlack: false, mlKitReady: false, region: '' });
+    }
+    return call('getDiag', {}).catch(function () {
+      return { ready: false, running: false, lastError: '', lastGrabBlack: false, mlKitReady: false, region: '' };
+    });
+  }
+
   // ---- 应用内更新：下载更新包（ZIP 内 APK 或直接 APK）、解压并调起系统安装 ----
   var UPDATER_PLUGIN = 'AppUpdater';
 
@@ -500,6 +537,11 @@
     listStorageFiles: listStorageFiles,
     readStorageFile: readStorageFile,
     acceptSharedFile: acceptSharedFile,
+    writePrivateFile: writePrivateFile,
+    listPrivateFiles: listPrivateFiles,
+    readPrivateFile: readPrivateFile,
+    deletePrivateFile: deletePrivateFile,
+    getDiag: getDiag,
     downloadAndInstall: downloadAndInstall,
     getAbi: getAbi,
     init: init,

@@ -137,6 +137,18 @@ Web 环境**无法真实读取屏幕内容或绕过目标应用的 FLAG_SECURE �
 
 ## 四、Android APK（已打包）
 
+> **v1.57 已构建并上传 TOS**（用户指令「做1，2，7，10条」——自动备份、采集失效系统通知、采集健康面板、周报/月报导出）。四项改动：
+
+- **自动本地备份**：每天首次打开自动把全量数据（记录/关注规则/推测统计/下一期号）写入应用私有目录（`DataFilePlugin` 新增 `writePrivateFile/listPrivateFiles/readPrivateFile/deletePrivateFile`，免存储权限），文件名 `自动备份_YYYY-MM-DD.json`，滚动保留最近 7 份；超过 3 天没成功备份，首页顶部出现提醒条。「我的」新增「备份与恢复」面板：显示上次备份时间/保留份数/数据量，可「立即备份」，文件列表可「查看恢复」（与现有 `Store.validateBackup` 导入校验同一条链路，合并语义）。
+- **采集失效系统通知**：`CaptureService` 新增 `capture_alert` 通知渠道（IMPORTANCE_DEFAULT）与 `postCaptureAlert()`——投影失效（轮询循环检测 `!isReady()`）或建通道失败时，前台不可见即发系统通知（BigTextStyle，点击直达 MainActivity，`AUTO_CANCEL`），Android 13+ 未授通知权限时静默跳过；前台可见时不发（界面已有 toast），通知失败不影响采集主流程。
+- **采集健康面板**：`ScreenCapturePlugin` 新增 `getDiag()`（ready/running/lastError/lastGrabBlack/mlKitReady/region 只读快照），`js/native.js` 暴露 `getDiag()`；「我的」新增「采集健康」面板渲染投影授权/采集服务/ML Kit 引擎/最近原生错误/本次心跳（帧数、保存、失败、期号判定计数），浏览器降级显示「仅安装版可用」。
+- **周报 / 月报导出**：历史页新增「周报」「月报」按钮——近 7/30 天窗口内样本量、四项概率（蓝大/红大/和局/终极6，含与上一窗口对比）、算力与 AI 预测命中率、数据质量（异常期）、每日明细；导出 JSON（完整结构）+ 摘要 toast；窗口无数据不导出。
+- **验证**：新增 `tests/v157-features.test.js` 36 项全过（提醒条显隐、假桥备份/清理/恢复、周报月报数字口径、7 天空窗口不导出、原生 Java 静态检查），`npm test` 15/15 通过；`assembleRelease` 成功。版本号：`APP_VERSION='1.57'` / `sw.js` 缓存 `datamonitor-v1.57` / `build.gradle` `versionCode 157 / versionName "1.57"` / `package.json 1.5.7`。
+
+> **v1.56 已打包并上传 TOS + 推送 git**（用户截图报错「直接点击开始。报错了，无法开始。」→ 热修）。v1.55 的 `initFromService()` 在建立投影会话前调用 `releaseProjection()` 回收旧会话，而该函数会把 `pendingData` 清空，导致 `getMediaProjection(pendingResultCode, pendingData)` 收到空 token 必然返回 null。修复为先取局部 `tokenCode`/`tokenData` 再释放。TOS 三件套：`predict-update.zip`（universal，sha256 `c2fcc25d…3a7571`）/ `predict-update-arm64.zip`（`2fc693ac…c04b687`）/ `latest.json`（1.56/156），远端哈希一致，模拟 1.47 客户端弹窗 PASS；git 提交 `904b962` 已推送。
+
+> **v1.55 已打包并上传 TOS + 推送 git**（用户指令「可以，6 条都改，改完上传TOS和推送git」）。修复抓帧识别运行约两小时后静默失效（非典型内存泄漏：投影被系统停止后链路空转 + ML Kit 超时任务堆积 + reader 未 close 等），7 项修复详见 git 提交 `25b1702`。TOS 三件套已覆盖，远端哈希一致，1.47 客户端弹窗 PASS。
+
 > **v1.46 已打包并上传 TOS**（用户后续指令「上传tos」）。本地产物 `预测系统-v1.46液态玻璃版.apk`（universal，22.72MB）/ `-arm64.apk`（16.48MB），`versionCode 146 / versionName 1.46`。TOS 三件套已覆盖：`predict-update.zip`（sha256 `05f50171…`）/ `predict-update-arm64.zip`（`ee378d1e…`）/ `latest.json`（1.46/146），远端下载哈希与本地完全一致，响应头 `no-cache`，1.44 客户端实测正确弹出「发现新版本 v1.46」。
 
 > **v1.47 已打包并上传 TOS**（用户指令「上传tos」）。本地产物 `预测系统-v1.47修复版.apk`（universal，22.72MB）/ `-arm64.apk`（16.48MB），`versionCode 147 / versionName 1.47`。TOS 三件套已覆盖：`predict-update.zip`（sha256 `031f19ae…`）/ `predict-update-arm64.zip`（`f64e884b…`）/ `latest.json`（1.47/147，**含 `sha256` 与 `sha256Arm64`**），远端下载哈希与本地完全一致，响应头 `no-cache`，1.44 客户端实测正确弹出「发现新版本 v1.47」。从本版起客户端强制校验更新包哈希，清单必须同时带这两个字段。

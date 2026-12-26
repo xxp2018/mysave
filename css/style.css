@@ -1585,3 +1585,17 @@ html[data-theme="action"] .value-card.wave-red .value-num {
   html[data-theme="action"] .value-card.wave-blue .value-num,
   html[data-theme="action"] .value-card.wave-red .value-num { animation:none; }
 }
+
+/* ---- 采集健康诊断 & 备份面板 ---- */
+.diag-line { display:flex; justify-content:space-between; align-items:baseline; gap:10px; padding:6px 0; border-bottom:1px dashed var(--line, rgba(0,0,0,.08)); font-size:12px; }
+.diag-line:last-child { border-bottom:none; }
+.diag-line span { color:var(--text-2, #888); flex:0 0 auto; }
+.diag-line b { font-weight:600; text-align:right; word-break:break-all; max-width:70%; }
+.diag-line.bad b { color:#e5484d; }
+.backup-file-list { margin-top:10px; display:flex; flex-direction:column; gap:6px; }
+.backup-file { display:flex; justify-content:space-between; align-items:center; gap:8px; font-size:11px; padding:7px 9px; border:1px solid var(--line, rgba(0,0,0,.08)); border-radius:8px; }
+.backup-file .bf-name { flex:1 1 auto; word-break:break-all; }
+.backup-file .bf-meta { color:var(--text-2, #888); flex:0 0 auto; }
+.backup-file .bf-restore { flex:0 0 auto; }
+.backup-file .bf-restore.btn { font-size:10px; padding:4px 10px; height:auto; }
+.backup-empty { font-size:11px; color:var(--text-2, #888); text-align:center; padding:10px 0; }

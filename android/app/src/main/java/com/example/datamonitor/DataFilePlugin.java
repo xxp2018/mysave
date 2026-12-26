@@ -537,6 +537,154 @@ public class DataFilePlugin extends Plugin {
         }, "data-read").start();
     }
 
+    // ======================= 应用私有目录备份（自动备份专用） =======================
+
+    /**
+     * 应用私有目录（getFilesDir）内写入文件：不需要任何存储权限、卸载重装才丢。
+     * 自动备份走这里而不是公开目录——不产生「下载目录里一堆备份文件」的观感，
+     * 也不会被系统清理工具当成垃圾文件。
+     */
+    @PluginMethod
+    public void writePrivateFile(final PluginCall call) {
+        final String name = call.getString("name");
+        final String content = call.getString("content");
+        if (name == null || !name.matches("[A-Za-z0-9._\\-\\u4e00-\\u9fa5]{1,80}")) {
+            call.reject("无效的文件名");
+            return;
+        }
+        if (content == null) { call.reject("缺少写入内容"); return; }
+        new Thread(new Runnable() {
+            @Override public void run() {
+                try {
+                    Context ctx = getBridge().getContext();
+                    File dir = new File(ctx.getFilesDir(), "backups");
+                    if (!dir.exists() && !dir.mkdirs()) throw new IOException("无法创建备份目录");
+                    File out = new File(dir, name);
+                    // 防呆：路径逃逸（name 里带 .. 已被正则挡住，这里再验一次父目录）
+                    if (!out.getCanonicalPath().startsWith(dir.getCanonicalPath() + File.separator)) {
+                        call.reject("无效的文件名");
+                        return;
+                    }
+                    FileOutputStream fos = new FileOutputStream(out);
+                    try {
+                        fos.write(content.getBytes("UTF-8"));
+                        fos.flush();
+                    } finally { fos.close(); }
+                    JSObject r = new JSObject();
+                    r.put("ok", true);
+                    r.put("path", out.getAbsolutePath());
+                    r.put("size", out.length());
+                    call.resolve(r);
+                } catch (Throwable t) {
+                    call.reject("写入备份失败：" + msgOf(t));
+                }
+            }
+        }, "backup-write").start();
+    }
+
+    /** 列出私有备份目录里的文件（按修改时间新的在前） */
+    @PluginMethod
+    public void listPrivateFiles(final PluginCall call) {
+        new Thread(new Runnable() {
+            @Override public void run() {
+                try {
+                    Context ctx = getBridge().getContext();
+                    File dir = new File(ctx.getFilesDir(), "backups");
+                    JSArray arr = new JSArray();
+                    File[] list = dir.listFiles();
+                    if (list != null) {
+                        java.util.Arrays.sort(list, new Comparator<File>() {
+                            @Override public int compare(File a, File b) {
+                                return Long.compare(b.lastModified(), a.lastModified());
+                            }
+                        });
+                        for (File f : list) {
+                            if (f == null || !f.isFile()) continue;
+                            JSObject o = new JSObject();
+                            o.put("name", f.getName());
+                            o.put("size", f.length());
+                            o.put("mtime", f.lastModified());
+                            arr.put(o);
+                        }
+                    }
+                    JSObject r = new JSObject();
+                    r.put("files", arr);
+                    call.resolve(r);
+                } catch (Throwable t) {
+                    call.reject("读取备份列表失败：" + msgOf(t));
+                }
+            }
+        }, "backup-list").start();
+    }
+
+    /** 读取私有备份文件全文（恢复用）；返回 {content} */
+    @PluginMethod
+    public void readPrivateFile(final PluginCall call) {
+        final String name = call.getString("name");
+        if (name == null || !name.matches("[A-Za-z0-9._\\-\\u4e00-\\u9fa5]{1,80}")) {
+            call.reject("无效的文件名");
+            return;
+        }
+        new Thread(new Runnable() {
+            @Override public void run() {
+                try {
+                    Context ctx = getBridge().getContext();
+                    File dir = new File(ctx.getFilesDir(), "backups");
+                    File f = new File(dir, name);
+                    if (!f.getCanonicalPath().startsWith(dir.getCanonicalPath() + File.separator)
+                            || !f.exists() || !f.isFile()) {
+                        call.reject("备份文件不存在");
+                        return;
+                    }
+                    if (f.length() > MAX_FILE_BYTES) {
+                        call.reject("备份文件过大（超过 30MB）");
+                        return;
+                    }
+                    FileInputStream fis = new FileInputStream(f);
+                    String text;
+                    try {
+                        java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
+                        byte[] buf = new byte[16384];
+                        int n;
+                        while ((n = fis.read(buf)) > 0) bos.write(buf, 0, n);
+                        text = bos.toString("UTF-8");
+                    } finally { fis.close(); }
+                    JSObject r = new JSObject();
+                    r.put("content", text);
+                    r.put("size", f.length());
+                    call.resolve(r);
+                } catch (Throwable t) {
+                    call.reject("读取备份失败：" + msgOf(t));
+                }
+            }
+        }, "backup-read").start();
+    }
+
+    /** 删除私有备份文件（滚动清理旧快照用） */
+    @PluginMethod
+    public void deletePrivateFile(final PluginCall call) {
+        final String name = call.getString("name");
+        if (name == null || !name.matches("[A-Za-z0-9._\\-\\u4e00-\\u9fa5]{1,80}")) {
+            call.reject("无效的文件名");
+            return;
+        }
+        new Thread(new Runnable() {
+            @Override public void run() {
+                try {
+                    Context ctx = getBridge().getContext();
+                    File dir = new File(ctx.getFilesDir(), "backups");
+                    File f = new File(dir, name);
+                    if (f.getCanonicalPath().startsWith(dir.getCanonicalPath() + File.separator)) {
+                        f.delete();
+                    }
+                    call.resolve();
+                } catch (Throwable t) {
+                    call.reject("删除备份失败：" + msgOf(t));
+                }
+            }
+        }, "backup-del").start();
+    }
+
     private boolean hasStorageAccess() {
         if (Build.VERSION.SDK_INT >= 30) {
             return Environment.isExternalStorageManager();

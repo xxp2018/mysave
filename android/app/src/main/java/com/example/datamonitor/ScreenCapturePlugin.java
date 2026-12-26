@@ -62,6 +62,11 @@ public class ScreenCapturePlugin extends Plugin {
         appVisible = visible;
     }
 
+    /** 应用是否在前台（采集失效通知据此决定是否打扰用户） */
+    static boolean isAppVisible() {
+        return appVisible;
+    }
+
     /**
      * 统一的安全回传口：WebView 可能已被销毁（用户在后台久留后系统回收页面，
      * 或 Activity 重建中），此时 notifyListeners 会抛异常。这类异常发生在
@@ -295,6 +300,30 @@ public class ScreenCapturePlugin extends Plugin {
     }
 
     /* ---------------- 桌面能力：实时悬浮窗 + 桌面小组件 ---------------- */
+
+    /**
+     * 采集诊断信息（设置页「采集健康」面板用）：
+     * 投影状态、OCR 引擎状态、上次错误与选区记忆。只读、轻量，随时可调。
+     */
+    @PluginMethod
+    public void getDiag(PluginCall call) {
+        JSObject r = new JSObject();
+        try {
+            r.put("ready", mgr.isReady());
+            r.put("running", capturing && mgr.isReady());
+            r.put("lastError", mgr.getLastError() == null ? "" : mgr.getLastError());
+            r.put("lastGrabBlack", mgr.wasLastGrabBlack());
+            r.put("mlKitReady", MlKitDigitRecognizer.available());
+            r.put("region", lastRegion());
+        } catch (Throwable t) {
+            r.put("ready", false);
+            r.put("running", false);
+            r.put("lastError", "诊断读取失败：" + (t.getMessage() == null ? t.getClass().getSimpleName() : t.getMessage()));
+            r.put("mlKitReady", false);
+            r.put("region", "");
+        }
+        call.resolve(r);
+    }
 
     /** 桌面显示状态：{ overlayGranted, overlayEnabled, overlayShowing, widgetPinned } */
     @PluginMethod

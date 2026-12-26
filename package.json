@@ -1,6 +1,6 @@
 {
   "name": "data-monitor-app",
-  "version": "1.5.6",
+  "version": "1.5.7",
   "description": "预测系统 - 历史统计、概率分析与趋势追踪（Web 原型，可打包为移动 App）",
   "private": true,
   "scripts": {

@@ -3,6 +3,7 @@ package com.example.datamonitor;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
+import android.app.PendingIntent;
 import android.app.Service;
 import android.content.Context;
 import android.content.Intent;
@@ -27,7 +28,9 @@ public class CaptureService extends Service {
     public static final String EXTRA_INTERVAL = "interval";
 
     private static final int NOTIF_ID = 9101;
+    private static final int ALERT_NOTIF_ID = 9102;
     private static final String CHANNEL_ID = "screen_capture";
+    private static final String ALERT_CHANNEL_ID = "capture_alert";
     private static final String WAKE_TAG = "predict:screen-on";
 
     private volatile boolean running = false;
@@ -104,6 +107,9 @@ public class CaptureService extends Service {
         if (!displayOk) {
             releaseScreenOn();
             ScreenCapturePlugin.notifyCaptureStopped("建立屏幕采集通道失败", ScreenCaptureManager.get().getLastError());
+            postCaptureAlert("建立屏幕采集通道失败",
+                    (ScreenCaptureManager.get().getLastError() == null || ScreenCaptureManager.get().getLastError().isEmpty()
+                            ? "请回到应用重新点「开始」" : ScreenCaptureManager.get().getLastError()));
             return START_NOT_STICKY;
         }
         // 采集模式：若已有轮询线程先停掉，避免重复启动导致多线程抓帧
@@ -148,6 +154,10 @@ public class CaptureService extends Service {
                         running = false;
                         ScreenCapturePlugin.notifyCaptureStopped("屏幕采集已停止",
                                 "请回到应用重新点击「开始」或「选区」重新授权");
+                        // 后台失效时用户看不到界面 toast：再发一条系统通知，
+                        // 点击直达应用重新授权（前台服务有通知权限，无 sign-in 要求）
+                        postCaptureAlert("屏幕采集已停止",
+                                "锁屏或被其他应用停止，点此回去重新点「开始」");
                         stopSelf();
                         break;
                     }
@@ -229,6 +239,50 @@ public class CaptureService extends Service {
         NotificationChannel ch = new NotificationChannel(CHANNEL_ID, "屏幕采集", NotificationManager.IMPORTANCE_LOW);
         ch.setDescription("后台屏幕采集运行中");
         nm.createNotificationChannel(ch);
+        // 采集异常提醒渠道：默认重要性（响一声、横幅）——失效必须被用户看见，
+        // 否则后台停采几小时才发现，中间数据全断。
+        NotificationChannel alert = new NotificationChannel(ALERT_CHANNEL_ID, "采集异常提醒",
+                NotificationManager.IMPORTANCE_DEFAULT);
+        alert.setDescription("屏幕采集被系统停止或链路失效时提醒重新授权");
+        nm.createNotificationChannel(alert);
+    }
+
+    /**
+     * 采集失效 / 建通道失败时发一条系统通知（与前台常驻通知不同 ID、不同渠道）。
+     * 点击直达 MainActivity；应用已在前台时不发（用户看得见界面 toast）。
+     * Android 13+ 需要 POST_NOTIFICATIONS 运行时权限——manifest 已声明，未授予时
+     * notify 静默失败，不影响主流程。
+     */
+    private void postCaptureAlert(String title, String text) {
+        try {
+            // 前台可见时界面会复位并 toast，再发通知反而是打扰
+            if (ScreenCapturePlugin.isAppVisible()) return;
+            NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm == null) return;
+            if (Build.VERSION.SDK_INT >= 24 && !nm.areNotificationsEnabled()) return;
+
+            Intent open = new Intent(this, MainActivity.class);
+            open.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+            int pflags = PendingIntent.FLAG_UPDATE_CURRENT;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) pflags |= PendingIntent.FLAG_IMMUTABLE;
+            PendingIntent pi = PendingIntent.getActivity(this, 9103, open, pflags);
+
+            Notification.Builder b;
+            if (Build.VERSION.SDK_INT >= 26) {
+                b = new Notification.Builder(this, ALERT_CHANNEL_ID);
+            } else {
+                b = new Notification.Builder(this);
+            }
+            b.setSmallIcon(android.R.drawable.ic_dialog_alert)
+                    .setContentTitle(title)
+                    .setContentText(text)
+                    .setStyle(new Notification.BigTextStyle().bigText(text))
+                    .setContentIntent(pi)
+                    .setAutoCancel(true);
+            nm.notify(ALERT_NOTIF_ID, b.build());
+        } catch (Throwable ignored) {
+            // 通知失败绝不影响采集主流程
+        }
     }
 
     private Notification buildNotification() {

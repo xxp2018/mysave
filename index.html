@@ -63,6 +63,10 @@
 <main class="main">
   <!-- ---- 首页（监测页） ---- -->
   <div class="view active" id="view-monitor">
+    <!-- 备份提醒条：超过 3 天没有成功自动备份时显示 -->
+    <div class="ai-notice warn" id="backupStrip" hidden style="margin:10px 12px 0">
+      <span id="backupStripText"></span>
+    </div>
     <!-- 上半屏：统计结果 -->
     <section class="panel stats-panel" id="statsPanel">
       <div class="panel-head">
@@ -327,6 +331,8 @@
           <button class="btn btn-ghost" id="btnExport">导出备份</button>
           <button class="btn btn-ghost" id="btnExportToday">导出当天数据</button>
           <button class="btn btn-ghost" id="btnExportDates">按日期导出</button>
+          <button class="btn btn-ghost" id="btnExportWeekly">周报</button>
+          <button class="btn btn-ghost" id="btnExportMonthly">月报</button>
           <button class="btn btn-ghost" id="btnImport">导入数据</button>
           <button class="btn btn-ghost danger" id="btnClearHistory">清空</button>
         </div>
@@ -513,6 +519,28 @@
         </div>
       </div>
       <p class="hint small">链路：每周期截取一帧 → 裁剪选区 → 与内存基准图比对。画面无变化则跳过（不调用 OCR、不入内存）；检测到变化才触发离线识别，成功后更新基准图并带时间戳保存；识别失败保留原基准图，等待下次变化重试。识别引擎与训练数据均已打包进 App，本机运行、永久免费、无云端费用。</p>
+    </section>
+
+    <!-- 采集健康诊断：链路状态集中一屏，报问题时截这页即可 -->
+    <section class="panel" id="captureDiagPanel">
+      <div class="panel-head"><h2>采集健康</h2><span class="engine-badge" id="captureDiagBadge">—</span></div>
+      <div id="captureDiagBody"><div class="diag-line"><span>诊断</span><b>加载中…</b></div></div>
+      <div class="region-actions" style="margin-top:10px">
+        <button class="btn btn-ghost" id="btnRefreshDiag" type="button">刷新诊断</button>
+      </div>
+      <p class="hint small">投影授权 / 采集服务 / 识别引擎 / 最近原生错误 / 本次采集心跳，全部只读。采集突然没数据时先看这里：授权失效就重新点「开始」，引擎不可用会自动换备用识别引擎。</p>
+    </section>
+
+    <!-- 备份与恢复：自动备份状态 + 立即备份 + 备份文件管理 -->
+    <section class="panel" id="backupPanel">
+      <div class="panel-head"><h2>备份与恢复</h2><span class="engine-badge" id="backupBadge">—</span></div>
+      <div id="backupStatusBody"><div class="diag-line"><span>状态</span><b>加载中…</b></div></div>
+      <div class="region-actions" style="margin-top:10px">
+        <button class="btn btn-ghost" id="btnBackupNow" type="button">立即备份</button>
+        <button class="btn btn-ghost" id="btnRefreshBackup" type="button">刷新</button>
+      </div>
+      <div class="backup-file-list" id="backupFileList"></div>
+      <p class="hint small">每天首次打开会自动把全部数据备份到应用私有目录（无需任何权限），保留最近 7 份；超过 3 天没成功备份，首页会出现提醒条。私有目录只有本应用能读，卸载重装会清空——重要数据仍建议定期「导出备份」到微信/网盘。</p>
     </section>
 
     <section class="panel" id="aiModelPanel">
