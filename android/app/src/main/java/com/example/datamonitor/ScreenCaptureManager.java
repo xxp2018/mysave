@@ -49,11 +49,19 @@ public final class ScreenCaptureManager {
     private ScreenCaptureManager() {}
 
     private Context appCtx;
-    private MediaProjection projection;
-    private ImageReader reader;
-    private VirtualDisplay virtualDisplay;
+    // volatile：采集轮询线程（pollThread）与 onStop 回调线程（captureHandler）跨线程读写
+    private volatile MediaProjection projection;
+    private volatile ImageReader reader;
+    private volatile VirtualDisplay virtualDisplay;
     private HandlerThread captureThread;
     private Handler captureHandler;
+
+    /** 连续抓不到帧的周期数：达到阈值主动上报一次，避免「静默失效」（界面显示采集中但永远没数据） */
+    private int noFrameStreak = 0;
+    /** 连续识别失败的周期数：达到阈值主动上报一次，提醒检查选区/屏幕 */
+    private int failStreak = 0;
+    private static final int NO_FRAME_ALERT = 6;
+    private static final int FAIL_ALERT = 8;
 
     private int screenW, screenH, densityDpi;
     private String lastError = "";
@@ -121,7 +129,13 @@ public final class ScreenCaptureManager {
     public synchronized boolean initFromService(Context ctx) {
         lastError = "";
         if (projection != null) return true;   // 已建立，避免重复消费一次性 token
+        // 上次会话的残留：CaptureService 每次启动（含重新授权/保活模式）都会走到这里，
+        // 旧会话若没被 onStop 清理（如系统直接杀会话、reader 只置 null），会多留一套
+        // ImageReader（2 张全屏 RGBA 缓冲约 20MB）和一条 HandlerThread，长期运行累积。
         if (pendingData == null) { lastError = "授权数据为空（未收到系统授权结果）"; return false; }
+        // 上一次会话的残留（被系统停止后 reader / HandlerThread 可能还在）：先彻底回收，
+        // 避免每重新授权一次就多留一套 ImageReader（2 张全屏 RGBA 缓冲）+ 一条 HandlerThread。
+        releaseProjection();
         try {
             appCtx = ctx.getApplicationContext();
             MediaProjectionManager mpm = (MediaProjectionManager)
@@ -143,13 +157,29 @@ public final class ScreenCaptureManager {
 
             // 必须在 createVirtualDisplay 之前注册回调，否则抛 IllegalStateException；
             // 系统回收投影时清理状态，避免后续抓帧拿到黑屏/空帧。
+            // 用局部引用做「代次」校验：旧会话（例如 initFromService 开头 releaseProjection()
+            // 停掉的那一个）的 onStop 回调是异步的，可能在新会话建好之后才执行；若不校验，
+            // 它会把新会话的 projection/reader/virtualDisplay 一起清空，采集刚启动就失效。
+            final android.media.projection.MediaProjection thisProjection = projection;
             projection.registerCallback(new android.media.projection.MediaProjection.Callback() {
                 @Override public void onStop() {
+                    boolean stale;
                     synchronized (ScreenCaptureManager.this) {
-                        try { if (virtualDisplay != null) virtualDisplay.release(); } catch (Throwable ignored) {}
-                        virtualDisplay = null; reader = null; projection = null; pendingData = null;
+                        stale = (projection != thisProjection);
+                        if (!stale) {
+                            try { if (virtualDisplay != null) virtualDisplay.release(); } catch (Throwable ignored) {}
+                            // reader 必须 close() 而不是只置 null：它持有 2 张全屏 RGBA 缓冲（约 20MB），
+                            // 只置 null 要等 GC finalize 才释放，长时间反复授权/停止会累积。
+                            try { if (reader != null) reader.close(); } catch (Throwable ignored) {}
+                            virtualDisplay = null; reader = null; projection = null; pendingData = null;
+                            noFrameStreak = 0; failStreak = 0;
+                        }
                     }
-                    ScreenCapturePlugin.emitEvent("stop", "系统已停止屏幕采集", "请重新点击选区授权");
+                    if (stale) return;
+                    // 通知 JS：采集已被系统停止（锁屏 / 其他录屏抢占 / 系统回收），
+                    // 必须让界面复位为「未采集」并引导重新授权，否则会一直显示「采集中」但永远没数据。
+                    ScreenCapturePlugin.notifyCaptureStopped("系统已停止屏幕采集",
+                            "请回到应用重新点击「开始」或「选区」重新授权");
                 }
             }, captureHandler);
 
@@ -260,6 +290,8 @@ public final class ScreenCaptureManager {
         virtualDisplay = null; reader = null; projection = null;
         try { if (captureThread != null) captureThread.quitSafely(); } catch (Throwable ignored) {}
         captureThread = null; captureHandler = null;
+        pendingData = null;
+        noFrameStreak = 0; failStreak = 0;
     }
 
     /** 抓当前屏幕一帧（同步等待，最多约 1.5 秒）。采集循环用，直接取队列里的最新一帧。 */
@@ -965,9 +997,24 @@ public final class ScreenCaptureManager {
      *   4) 识别出红蓝后交给 IssueGate 最终判定：save / skip / review。
      */
     public void tick(double[][] regions, String algo, String endpoint, Callback cb) {
-        if (!isReady() || regions == null || regions.length < 2) return;
+        // 投影失效（被系统停止 / 尚未授权）：静默返回会让界面一直显示「采集中」却永远没数据，
+        // 这里每轮都上报一次，让 JS 能复位状态并提示重新授权。
+        if (!isReady()) {
+            ScreenCapturePlugin.notifyCaptureStopped("屏幕采集已停止", "请回到应用重新点击「开始」或「选区」重新授权");
+            return;
+        }
+        if (regions == null || regions.length < 2) return;
         Bitmap frame = grabFrame();
-        if (frame == null) return;
+        if (frame == null) {
+            // 抓不到帧：单次失败可能是切屏动画/瞬间黑屏，连续失败才上报，避免刷屏
+            noFrameStreak++;
+            if (noFrameStreak == NO_FRAME_ALERT) {
+                String why = (lastError == null || lastError.isEmpty()) ? "屏幕帧为空" : lastError;
+                if (cb != null) cb.onEvent("fail", "连续抓不到画面 · 本帧未写入", why);
+            }
+            return;
+        }
+        noFrameStreak = 0;
         if (cb != null) cb.onEvent("frame", "抓帧成功", frame.getWidth() + "×" + frame.getHeight());
 
         boolean hasIssue = regions.length >= 3 && regions[2] != null && regions[2].length >= 4;
@@ -1073,10 +1120,17 @@ public final class ScreenCaptureManager {
         if (cycleValue[0] < 0 || cycleValue[1] < 0) {
             if (cb != null) cb.onEvent("fail", "需复核 · 本帧未写入",
                     detectNote[0] + " | " + detectNote[1]);
+            // 连续多帧识别不出数字：主动上报一次，避免用户只看到「采集中」却不知识别已失效
+            failStreak++;
+            if (failStreak == FAIL_ALERT) {
+                if (cb != null) cb.onEvent("fail", "连续多帧识别失败 · 请检查选区或屏幕",
+                        "已连续 " + failStreak + " 帧识别不出数字：" + detectNote[0] + " | " + detectNote[1]);
+            }
             cleanup(narrows, frame);
             if (cb != null) cb.onPreviewPair(urls[0], urls[1], captions[0], captions[1], urls[2], captions[2]);
             return;
         }
+        failStreak = 0;
 
         // 第四步：期号优先判定（期号可读看期号，不可读回退视觉指纹）
         boolean sameAsLastSaved = lastSavedHash[0] != null && lastSavedHash[1] != null

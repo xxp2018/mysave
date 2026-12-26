@@ -80,7 +80,7 @@ server.listen(PORT, '127.0.0.1', async () => {
 
   assert.strictEqual(on.theme, 'action');
   assert.strictEqual(on.meta, '#0b1024');
-  assert.strictEqual(on.active, '红蓝联名');
+  assert.strictEqual(on.active, '蜡笔小新');
   assert.strictEqual(on.overflowX, false, '不应出现横向溢出');
   assert.strictEqual(on.heroGone, true, '实时屏幕数据下的大块角色横幅应已移除');
   assert.strictEqual(on.brandVisible, true);

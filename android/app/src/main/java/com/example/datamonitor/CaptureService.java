@@ -93,11 +93,17 @@ public class CaptureService extends Service {
             // 不启动轮询。点「开始」时会带 region 再启动本服务进入采集模式。
             // 保活不是采集：这里明确释放屏幕唤醒锁，避免上一轮采集的锁遗留下来。
             releaseScreenOn();
+            // 同时停掉可能还在跑的轮询线程（例如重新授权时又发了一次保活启动）
+            running = false;
+            if (pollThread != null) {
+                try { pollThread.interrupt(); } catch (Throwable ignored) {}
+                pollThread = null;
+            }
             return START_STICKY;
         }
         if (!displayOk) {
             releaseScreenOn();
-            ScreenCapturePlugin.emitEvent("fail", "建立屏幕采集通道失败", ScreenCaptureManager.get().getLastError());
+            ScreenCapturePlugin.notifyCaptureStopped("建立屏幕采集通道失败", ScreenCaptureManager.get().getLastError());
             return START_NOT_STICKY;
         }
         // 采集模式：若已有轮询线程先停掉，避免重复启动导致多线程抓帧
@@ -136,6 +142,15 @@ public class CaptureService extends Service {
             @Override
             public void run() {
                 while (running) {
+                    // 投影会话已被系统停止（锁屏 / 其他录屏抢占 / 系统回收）：不再空转轮询，
+                    // 复位插件状态并通知 JS，然后结束本服务（释放前台通知与屏幕唤醒锁）。
+                    if (!ScreenCaptureManager.get().isReady()) {
+                        running = false;
+                        ScreenCapturePlugin.notifyCaptureStopped("屏幕采集已停止",
+                                "请回到应用重新点击「开始」或「选区」重新授权");
+                        stopSelf();
+                        break;
+                    }
                     try {
                         ScreenCaptureManager.get().tick(regions, algo, endpoint,
                                 new ScreenCaptureManager.Callback() {

@@ -3,6 +3,7 @@ package com.example.datamonitor;
 import android.graphics.Bitmap;
 import android.graphics.Rect;
 
+import com.google.android.gms.tasks.Task;
 import com.google.android.gms.tasks.Tasks;
 import com.google.mlkit.vision.common.InputImage;
 import com.google.mlkit.vision.text.Text;
@@ -22,16 +23,49 @@ import java.util.concurrent.TimeUnit;
  *
  * 本类只负责「读一次」：把一张候选图读成一个 0~9 的数字，读不出或有歧义返回 -1。
  * 「连续三次一致才稳定」的校验放在 ScreenCaptureManager.recognizeDigit() 里做。
+ *
+ * 长时间运行防护（防「跑两小时就不识别」）：
+ *   1) ML Kit 的 Task 不支持 cancel：一旦某次 process() 卡住，Tasks.await 超时后任务仍在跑，
+ *      并持有 InputImage 与位图引用。这里记录卡住的任务，卡住期间不再往 ML Kit 压新任务
+ *      （否则每帧又新建十来个，位图全被引用着），等它自己返回或超时后重建识别器；
+ *   2) 每 MAX_USES 次成功识别或连续 FAIL_RESET 次失败后 close() 并重建识别器，
+ *      清空 native 推理上下文与模型缓存；
+ *   3) 连续失败达到 FAIL_UNAVAILABLE 时 available() 暂时返回 false，让上层走 Tesseract 兜底。
  */
 final class MlKitDigitRecognizer {
 
     private static volatile TextRecognizer recognizer;
+
+    /** 连续失败次数（仅成功时清零）：达到 FAIL_UNAVAILABLE 时暂时让位给 Tesseract */
+    private static volatile int failStreak = 0;
+    private static final int FAIL_RESET = 3;
+    private static final int FAIL_UNAVAILABLE = 6;
+    /** 距离上次重建后的失败次数：每累计 FAIL_RESET 次就 close 并重建一次识别器 */
+    private static volatile int failSinceReset = 0;
+    /** 进入「暂不可用」的时刻（elapsedRealtime），用于冷却后重建再试 */
+    private static volatile long unavailableSince = 0;
+    private static final long RETRY_AFTER_MS = 60000L;
+    /** 累计成功识别次数：达到 MAX_USES 后主动 close 并重建，清掉 native 推理缓存 */
+    private static volatile int uses = 0;
+    private static final int MAX_USES = 300;
+
+    /** 卡住的识别任务：非 null 表示上一次 process() 超时后还没返回 */
+    private static volatile Task<Text> stuckTask = null;
+    private static volatile long stuckSince = 0;
+    /** 卡住超过这个时长（毫秒）就重建识别器，丢掉卡死的 native 上下文 */
+    private static final long STUCK_RESET_MS = 30000L;
 
     private MlKitDigitRecognizer() {}
 
     /** 构造 ML Kit 识别器失败时（例如某些精简系统缺少依赖），走 Tesseract 兜底 */
     static boolean available() {
         try {
+            if (failStreak >= FAIL_UNAVAILABLE) {
+                // 连续失败过多：先让 Tesseract 兜底；冷却一段时间后彻底重建识别器再试 ML Kit
+                long waited = android.os.SystemClock.elapsedRealtime() - unavailableSince;
+                if (waited < RETRY_AFTER_MS) return false;
+                resetRecognizer(true);
+            }
             return get() != null;
         } catch (Throwable t) {
             return false;
@@ -47,6 +81,76 @@ final class MlKitDigitRecognizer {
             }
         }
         return recognizer;
+    }
+
+    /**
+     * 关闭并重建识别器（清空 native 推理缓存）。调用方保证下次 get() 会重新创建。
+     * @param full true 时同时清空连续失败累计（冷却结束后重新试用 ML Kit）
+     */
+    private static synchronized void resetRecognizer(boolean full) {
+        TextRecognizer old = recognizer;
+        recognizer = null;
+        uses = 0;
+        failSinceReset = 0;
+        stuckTask = null;
+        if (full) {
+            failStreak = 0;
+            unavailableSince = 0;
+        }
+        if (old != null) {
+            try { old.close(); } catch (Throwable ignored) {}
+        }
+    }
+
+    /** 一次识别成功：计数并决定是否周期重建识别器 */
+    private static void onSuccess() {
+        uses++;
+        failStreak = 0;
+        failSinceReset = 0;
+        unavailableSince = 0;
+        if (uses >= MAX_USES) resetRecognizer(false);
+    }
+
+    /** 一次识别失败：每累计 FAIL_RESET 次重建识别器；连续失败过多则让位 Tesseract */
+    private static void onFailure() {
+        int f = ++failStreak;
+        failSinceReset++;
+        if (f >= FAIL_UNAVAILABLE && unavailableSince == 0) {
+            unavailableSince = android.os.SystemClock.elapsedRealtime();
+        }
+        if (failSinceReset >= FAIL_RESET) resetRecognizer(false);
+    }
+
+    /**
+     * 同步跑一次 ML Kit 识别（超时 6 秒），并处理「任务卡住」。
+     * Task 没有 cancel()，所以超时后只能：记录这个任务 → 卡住期间不再压新任务 →
+     * 等它返回或超时足够久后重建识别器。
+     */
+    private static Text processSync(TextRecognizer rec, InputImage image) throws Exception {
+        Task<Text> pending = stuckTask;
+        if (pending != null) {
+            if (!pending.isComplete()) {
+                long waited = android.os.SystemClock.elapsedRealtime() - stuckSince;
+                if (waited < STUCK_RESET_MS) {
+                    // 上一次识别还没返回：本帧不再压新任务，避免任务与位图越堆越多
+                    throw new IllegalStateException("ML Kit 上一次识别仍未返回（已等 " + waited + "ms）");
+                }
+                // 卡住太久：重建识别器丢掉卡死的上下文，允许继续尝试
+                resetRecognizer(false);
+            } else {
+                stuckTask = null;
+            }
+        }
+        Task<Text> task = rec.process(image);
+        try {
+            return Tasks.await(task, 6, TimeUnit.SECONDS);
+        } catch (Exception e) {
+            if (!task.isComplete()) {
+                stuckTask = task;
+                stuckSince = android.os.SystemClock.elapsedRealtime();
+            }
+            throw e;
+        }
     }
 
     /** 一次识别的变体：像素不同的同一张图，exact 是「用户框选区域」在这张图里的位置 */
@@ -295,8 +399,9 @@ final class MlKitDigitRecognizer {
         if (v == null || v.bmp == null || v.exact == null) return -1;
         try {
             InputImage image = InputImage.fromBitmap(v.bmp, 0);
-            Text text = Tasks.await(get().process(image), 6, TimeUnit.SECONDS);
-            if (text == null) return -1;
+            Text text = processSync(get(), image);
+            if (text == null) { onFailure(); return -1; }
+            onSuccess();
 
             Rect allowed = expand(v.exact, 0.20f);
 
@@ -347,6 +452,7 @@ final class MlKitDigitRecognizer {
 
             return readFallback(text);
         } catch (Throwable t) {
+            onFailure();
             return -1;
         }
     }
@@ -359,8 +465,9 @@ final class MlKitDigitRecognizer {
         if (v == null || v.bmp == null || v.exact == null) return null;
         try {
             InputImage image = InputImage.fromBitmap(v.bmp, 0);
-            Text text = Tasks.await(get().process(image), 6, TimeUnit.SECONDS);
-            if (text == null) return null;
+            Text text = processSync(get(), image);
+            if (text == null) { onFailure(); return null; }
+            onSuccess();
             Rect allowed = expand(v.exact, 0.25f);
             StringBuilder out = new StringBuilder();
             for (Text.TextBlock block : text.getTextBlocks()) {
@@ -385,6 +492,7 @@ final class MlKitDigitRecognizer {
             String res = out.toString().trim();
             return res.isEmpty() ? null : res;
         } catch (Throwable t) {
+            onFailure();
             return null;
         }
     }

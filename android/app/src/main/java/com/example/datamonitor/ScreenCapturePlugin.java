@@ -76,6 +76,22 @@ public class ScreenCapturePlugin extends Plugin {
         } catch (Throwable ignored) {}
     }
 
+    /**
+     * 采集因投影失效 / 服务异常而停止：复位 capturing 状态，并在之前确实在采集时
+     * 只通知一次 JS（type=stop），让界面复位为「未采集」并引导重新授权。
+     */
+    static void notifyCaptureStopped(String text, String detail) {
+        ScreenCapturePlugin p = current;
+        boolean was;
+        if (p != null) {
+            was = p.capturing;
+            p.capturing = false;
+        } else {
+            was = true;   // 插件实例不在了也发一次，WebView 侧安全忽略
+        }
+        if (was) emitEvent("stop", text, detail);
+    }
+
     /** 供前台服务回传诊断事件 */
     public static void emitEvent(String type, String text, String detail) {
         JSObject e = new JSObject();
@@ -452,8 +468,12 @@ public class ScreenCapturePlugin extends Plugin {
     @PluginMethod
     public void getStatus(PluginCall call) {
         JSObject r = new JSObject();
-        r.put("ready", mgr.isReady());
-        r.put("running", capturing);
+        boolean ready = mgr.isReady();
+        // 投影已失效但 capturing 还挂着（例如 onStop 回调没送达）：这里顺手复位，
+        // 避免 JS 心跳自检时被旧标记误导为「还在采集」。
+        if (!ready && capturing) capturing = false;
+        r.put("ready", ready);
+        r.put("running", capturing && ready);
         r.put("region", lastRegion());
         call.resolve(r);
     }

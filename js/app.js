@@ -1206,6 +1206,8 @@
     running: false, hasRegion: false, region: null, regions: null, baselineReady: false,
     baselineHash: '未建立', regionImage: null,
     frames: 0, skipped: 0, recognized: 0, failed: 0, timeline: [],
+    // 采集心跳：最近一次收到原生事件的时间、本次采集开始时间（看门狗据此判断链路是否还活着）
+    startedAt: 0, lastEventAt: 0,
     // 期号优先判定相关统计（界面展示 + 核对）
     issueEnabled: false, lastIssue: null, lastIssueFrame: null,
     issueSaves: 0, issueDuplicates: 0, issueReview: 0, fallbackSaves: 0, missedIssues: 0
@@ -1343,10 +1345,32 @@
     var cell = $('frameIssueCell');
     if (cell) cell.hidden = !nativeDiag.issueEnabled;
   }
+  /**
+   * 采集被系统停止 / 链路失效时的统一收尾：复位界面状态、写日志、提示重新授权。
+   * 只在「确实处于采集中」时执行一次，避免 stop 事件重复提示。
+   */
+  function handleCaptureStopped(text, detail) {
+    if (!nativeDiag.running && !Native.isCapturing()) return;
+    nativeDiag.running = false;
+    nativeDiag.lastEventAt = 0;
+    Native.setCapturing(false);
+    var t = text || '屏幕采集已停止';
+    nativePushTimeline('fail', t, detail || '');
+    Store.log(t + (detail ? ' · ' + detail : ''));
+    renderStatus(); renderCapture(nativeDiag); renderLog();
+    toast(t + (detail ? '，' + detail : '，请重新点「开始」授权'), 5200);
+  }
+
   if (Native) {
     Native.init({
       onEvent: function (type, text, detail) {
+        // 系统停止了投影会话（锁屏 / 其他录屏抢占 / 系统回收）：复位为未采集并引导重新授权
+        if (type === 'stop') {
+          handleCaptureStopped(text, detail);
+          return;
+        }
         nativeDiag.running = Native.isCapturing();
+        nativeDiag.lastEventAt = Date.now();
         if (type === 'frame') nativeDiag.frames++;
         else if (type === 'skip') {
           nativeDiag.frames++; nativeDiag.skipped++;
@@ -1355,6 +1379,12 @@
         else if (type === 'fail') {
           nativeDiag.frames++; nativeDiag.failed++;
           if (detail && /期号|需复核/.test(detail)) nativeDiag.issueReview++;
+          // 原生连续多帧抓不到画面 / 识别不出数字时主动上报一次：让用户看见链路已失效
+          if (text && text.indexOf('连续') >= 0) {
+            nativePushTimeline('fail', text, detail || '');
+            Store.log(text + (detail ? ' · ' + detail : ''));
+            toast(text + (detail ? '（' + detail + '）' : ''), 4600);
+          }
         }
         else if (type === 'ok') {
           nativeDiag.frames++; nativeDiag.recognized++; nativeDiag.baselineReady = true; nativeDiag.baselineHash = '基准已建立';
@@ -1785,12 +1815,57 @@
     nativeDiag.lastIssue = null; nativeDiag.lastIssueFrame = null;
     nativeDiag.issueSaves = 0; nativeDiag.issueDuplicates = 0;
     nativeDiag.issueReview = 0; nativeDiag.fallbackSaves = 0; nativeDiag.missedIssues = 0;
+    nativeDiag.lastEventAt = 0;
   }
+
+  /**
+   * 采集心跳自检（看门狗）：长时间收不到原生事件，或原生报告投影已失效时，
+   * 主动把界面复位为「未采集」并提示重新授权。
+   * 背景：Android 会因锁屏 / 其他录屏抢占 / 系统回收停止 MediaProjection，
+   * 过去这种情况原生不发任何事件、JS 也不检查，界面会一直显示「采集中」但永远没数据。
+   */
+  var captureWatchdogBusy = false;
+  function checkCaptureHealth() {
+    if (!isNativeMode || !Native || !Native.getStatus) return;
+    if (!nativeDiag.running || captureWatchdogBusy) return;
+    var now = Date.now();
+    var interval = nativeDiag.intervalMs || ((parseInt(Store.state.settings.captureInterval, 10) || 10) * 1000);
+    // 刚点开始的一小段时间内允许还没收到第一帧（授权/建通道需要时间）
+    var sinceStart = now - (nativeDiag.startedAt || now);
+    var sinceEvent = nativeDiag.lastEventAt ? (now - nativeDiag.lastEventAt) : sinceStart;
+    if (sinceEvent < interval * 3 + 20000) return;
+    captureWatchdogBusy = true;
+    Native.getStatus().then(function (s) {
+      captureWatchdogBusy = false;
+      if (!nativeDiag.running) return;   // 等待期间用户已手动停止
+      if (!s || !s.ready) {
+        handleCaptureStopped('屏幕采集已失效（授权被系统收回）', '请重新点击「开始」或「选区」授权');
+      } else if (!s.running) {
+        handleCaptureStopped('屏幕采集服务已停止', '请重新点击「开始」恢复采集');
+      } else if (nativeDiag.lastEventAt && Date.now() - nativeDiag.lastEventAt > interval * 3 + 20000) {
+        // 服务说还在跑，但很久没有任何帧事件：原生侧识别线程可能卡死
+        nativeDiag.lastEventAt = Date.now();   // 避免每轮都刷同一条提示
+        nativePushTimeline('fail', '识别链路疑似卡住 · 仍在采集', '长时间没有新的帧结果，可尝试停止后重新开始');
+        Store.log('警告：长时间未收到抓帧结果，识别链路可能卡住');
+        renderCapture(nativeDiag); renderLog();
+        toast('长时间没有新的抓帧结果，识别可能卡住；若持续无数据请停止后重新开始', 5200);
+      }
+    }).catch(function () { captureWatchdogBusy = false; });
+  }
+  if (isNativeMode) {
+    // 15 秒轮询一次；是否真正自检由 checkCaptureHealth 内的「多久没事件」判断
+    setInterval(checkCaptureHealth, 15000);
+  }
+  // 供自动化测试直接触发一次心跳自检
+  global.__dmCaptureHealth = checkCaptureHealth;
 
   function startCaptureNow(s) {
     nativeDiag.running = true;
     nativeDiag.intervalMs = (parseInt(s.captureInterval, 10) || 10) * 1000;
     resetNativeCounters();
+    // resetNativeCounters 会清掉 lastEventAt，所以心跳时间在它之后设置
+    nativeDiag.startedAt = Date.now();
+    nativeDiag.lastEventAt = Date.now();
     resetFramePreview();
     Native.setCapturing(true);
     renderStatus(); renderCapture(nativeDiag);
@@ -2342,10 +2417,12 @@
   }
 
   /* ---------------- 关于预测系统 ---------------- */
-  var APP_VERSION = '1.53';
+  var APP_VERSION = '1.55';
   /** 版本更新记录（最新的在最前）。date 用于展示，desc 为该版改动摘要。 */
   var CHANGELOG = [
-    { ver: '1.53', date: '2026-12-25', tag: '当前版本', desc: '红蓝联名主题细节打磨：① 顶栏/控制栏/底栏统一为深蓝纯色，去掉左右蓝红硬切色块；② 移除实时屏幕数据下方的大块「动感光波」角色横幅，界面更清爽；③ 蓝色/红色数值卡守护角色右移并缩小后统一等高底对齐，不再遮挡数字；④ 每次换号（蓝或红数字变化）时触发一次光波特效：蓝白红横向扫光 + 数字周围扩散的蓝/红能量环 + 数字脉冲，首次加载不触发、连续换号可重播，尊重「减少动态效果」；⑤ 概率卡「终极6」角标换成小葵（野原向日葵）头像。' },
+    { ver: '1.55', date: '2026-12-26', tag: '当前版本', desc: '修复抓帧识别模块长时间运行（约两小时）后不再识别、界面却仍显示「采集中」的问题。① 投影失效自愈：系统停止屏幕采集（锁屏、其他录屏抢占、系统回收）时立即释放 ImageReader（2 张全屏 RGBA 缓冲约 20MB）与虚拟显示并通知界面复位为「未采集」、提示重新授权；采集服务在投影失效后停止空转轮询。② 界面识别 stop 事件：之前原生发了 stop 但界面不处理，导致状态卡在「采集中」、永远没数据也毫无提示；现在会复位状态、写日志并弹窗提示，且同一状态只提示一次。③ 连续无帧 / 连续识别失败主动上报：连续 6 次抓不到画面、连续 8 帧识别不出数字时主动提示，让链路失效可见。④ 采集心跳看门狗：长时间收不到原生事件时自动向原生核对状态，发现授权已被收回就复位并引导重新授权；回到前台也会立刻自检一次。⑤ ML Kit 侧防泄漏：识别器每成功识别 300 次或累计失败 3 次就 close 并重建；某次识别超时后记录卡住的任务、卡住期间不再压新任务（该 SDK 的 Task 不支持 cancel），卡住超 30 秒重建识别器；连续失败 6 次时暂由 Tesseract 兜底，冷却 60 秒后重新试用。⑥ 重新授权时先回收上一轮残留的 ImageReader 与抓帧线程；旧会话迟到的 onStop 回调做了代次校验，不会误清新会话。⑦ 新增采集链路自愈回归测试（原生 stop 复位、重复 stop 只提示一次、心跳自检、连续失败提示）。' },
+    { ver: '1.54', date: '2026-12-25', desc: '「红蓝联名」主题更名为「蜡笔小新」（仅主题名称与设置页按钮文字调整，主题内角色阵容、配色与光波特效保持不变）。' },
+    { ver: '1.53', date: '2026-12-25', desc: '红蓝联名主题细节打磨：① 顶栏/控制栏/底栏统一为深蓝纯色，去掉左右蓝红硬切色块；② 移除实时屏幕数据下方的大块「动感光波」角色横幅，界面更清爽；③ 蓝色/红色数值卡守护角色右移并缩小后统一等高底对齐，不再遮挡数字；④ 每次换号（蓝或红数字变化）时触发一次光波特效：蓝白红横向扫光 + 数字周围扩散的蓝/红能量环 + 数字脉冲，首次加载不触发、连续换号可重播，尊重「减少动态效果」；⑤ 概率卡「终极6」角标换成小葵（野原向日葵）头像。' },
     { ver: '1.52', date: '2026-12-25', desc: '新增「红蓝联名」外观主题（动感超人 × 小新，G1 红蓝对撞加强光晕版）：红蓝双色融入底幕、顶栏、按钮、数值卡与蓝白红动感光波，真实角色沿轮廓泛柔和蓝／红光并带轻微呼吸光效；设置页新增主题入口，兼容原有主色调与「减少动态效果」设置。' },
     { ver: '1.51', date: '2026-12-24', desc: '合并 2026-12-24 新增期数据（274 期）后全量重训 4 个内置 AI 模型：训练数据 1201 → 1475 期，过滤序列 1240 期，滚动回测 24 折 / 939 期。大小命中 47.60%（多数类基线 56.02%，AUC 0.4706）、蓝单双 51.76%（基线 47.07%，AUC 0.5301）、红单双 50.48%（基线 50.69%，AUC 0.5021）、终极6 92.65%（基线 94.36%，AUC 0.4865）；除蓝单双仍为微弱信号外，其余仍无可用信号。' },
     { ver: '1.50', date: '2026-12-24', desc: '选区界面提示文字移到屏幕底部（按钮栏上方），不再遮住顶部期号框与选框；提示更紧凑居中。' },
@@ -3130,7 +3207,17 @@
     // 每天第一次打开 App 自动检查更新，有新版本弹窗提示（静默失败，不打扰启动）
     setTimeout(autoCheckUpdateDaily, 700);
     document.addEventListener('visibilitychange', function () {
-      if (!document.hidden) { autoCheckUpdateDaily(); refreshDesktopStatus(); }
+      if (!document.hidden) {
+        autoCheckUpdateDaily(); refreshDesktopStatus();
+        // 回到前台立刻自检一次采集链路：后台期间系统可能已停止投影（锁屏/被抢占）
+        if (isNativeMode && nativeDiag.running) {
+          Native.getStatus().then(function (s) {
+            if (!s || !s.ready) {
+              handleCaptureStopped('屏幕采集已失效（授权被系统收回）', '请重新点击「开始」或「选区」授权');
+            }
+          }).catch(function () {});
+        }
+      }
     });
     // 监听系统主题变化
     if (window.matchMedia) {
