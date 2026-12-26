@@ -137,6 +137,8 @@ Web 环境**无法真实读取屏幕内容或绕过目标应用的 FLAG_SECURE �
 
 ## 四、Android APK（已打包）
 
+> **v1.60 已构建并上传 TOS**（用户从 5 个候选试听中选定 1 号「金币叮咚」）。`celebrate.js` 在触发瞬间短震 180ms 后延迟 500ms 播放三声上行清脆铃音 + 高音泛音（Web Audio 纯本地合成，零联网、零音频文件）；点「开始」或任意首次交互即解锁音频，避免后台命中被 WebView 静音；3 秒满强度 + 2 秒渐隐节奏保持不变。`tests/ultimate-celebrate.test.js` 扩至 22 项（含 0.5 秒前不响、0.5 秒后频率与发声时机校验），`npm test` 17/17。
+
 > **v1.59 已构建并上传 TOS**（用户反馈「终极6出来了特效太快了，改成短暂手机震动并在3秒后特效逐渐消失」）。`celebrate.js` 改为：触发瞬间短震 180ms（`ScreenCapturePlugin.vibrate` 原生 `Vibrator`/`VibratorManager`，浏览器回退 `navigator.vibrate`），「终极6!」文字与撒花/礼炮满强度保持 3 秒，3 秒后 2 秒线性淡出并收尾；纸片下落更慢并带左右摆动，3 秒内分 5 批补放礼炮，避免一闪而过。CSS 移除 1.8s `fxPop` 动画，改由 JS 逐帧同步文字与画布透明度。新增 `tests/ultimate-celebrate.test.js` 16 项，`npm test` 16/16。
 
 > **v1.58 已构建并上传 TOS**（用户反馈「点击刷新诊断，没有反应，也没有提示」→ 热修）。`renderCaptureDiag(true)` 增加刷新中态（按钮禁用 + 「刷新中…」）、「最近刷新」时间戳、徽标状态（正常/授权失效/读取失败/仅安装版）与 toast 提示；浏览器预览点刷新明确说明「完整诊断请在安装版查看」；`native.js` 的 `getDiag()` 不再吞掉原生桥异常，失败时如实显示「诊断读取失败：…」而不是误报「授权失效」。`tests/v157-features.test.js` 扩至 44 项（含原生成功/失败两条刷新路径），`npm test` 15/15。

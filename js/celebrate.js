@@ -1,4 +1,4 @@
-/* ============ celebrate.js — 终极6 命中：短暂震动 + 3 秒后渐隐撒花礼炮 ============ */
+/* ============ celebrate.js — 终极6 命中：短暂震动 + 0.5s 后金币叮咚 + 3 秒后渐隐撒花礼炮 ============ */
 (function (global) {
   'use strict';
 
@@ -6,9 +6,11 @@
   var FADE_MS = 2000;       // 3 秒后开始逐渐消失，2 秒淡完
   var TOTAL_MS = HOLD_MS + FADE_MS;
   var VIBRATE_MS = 180;     // 短暂手机震动（一次短震，不反复）
+  var SOUND_DELAY_MS = 500; // 短震后 0.5 秒响提示音（「金币叮咚」本地合成）
 
   var canvas, ctx, textEl, running = false, raf = 0;
   var confetti = [], sparks = [], timers = [];
+  var audioCtx = null;
   var COLORS = ['#e5484d', '#d4a017', '#2f7ef7', '#2fae6a', '#f06bb0', '#ff8a3d', '#ffffff'];
 
   function pick() { return COLORS[Math.floor(Math.random() * COLORS.length)]; }
@@ -96,6 +98,62 @@
     try { if (navigator.vibrate) navigator.vibrate(VIBRATE_MS); } catch (e) { /* 不支持则忽略 */ }
   }
 
+  /* ---------------- 提示音：金币叮咚（Web Audio 本地合成，零联网/零体积） ---------------- */
+  /** 在用户手势（点「开始」/任意点击）时提前解锁音频，避免后台命中时 WebView 静音 */
+  function unlockAudio() {
+    try {
+      var AC = global.AudioContext || global.webkitAudioContext;
+      if (!AC) return;
+      if (!audioCtx) audioCtx = new AC();
+      if (audioCtx.state === 'suspended') {
+        var p = audioCtx.resume();
+        if (p && typeof p.catch === 'function') p.catch(function () {});
+      }
+    } catch (e) { /* 不支持音频则静默跳过 */ }
+  }
+
+  function tone(c, freq, t, dur, opt) {
+    opt = opt || {};
+    var osc = c.createOscillator(), g = c.createGain();
+    osc.type = opt.type || 'sine';
+    osc.frequency.setValueAtTime(freq, t);
+    var vol = opt.vol || 0.22;
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(vol, t + (opt.atk || 0.008));
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    osc.connect(g);
+    g.connect(c.destination);
+    osc.start(t); osc.stop(t + dur + 0.03);
+  }
+
+  /** 1 号「金币叮咚」：三声上行清脆铃音 + 高音泛音，约 0.75s */
+  function renderCoinChime(c, t) {
+    tone(c, 1046.5, t, 0.28, { vol: 0.24 });
+    tone(c, 1318.5, t + 0.12, 0.42, { vol: 0.22 });
+    tone(c, 1568.0, t + 0.24, 0.52, { vol: 0.20 });
+    tone(c, 3136.0, t + 0.24, 0.30, { type: 'triangle', vol: 0.04 });
+  }
+
+  function playSound() {
+    unlockAudio();
+    if (!audioCtx) return;
+    var c = audioCtx, startAt = c.currentTime + 0.01;
+    if (c.state === 'suspended') {
+      var p = c.resume();
+      if (p && typeof p.then === 'function') {
+        p.then(function () { renderCoinChime(c, c.currentTime + 0.01); }).catch(function () {});
+      }
+      return;
+    }
+    renderCoinChime(c, startAt);
+  }
+
+  // 首次任意用户交互即解锁音频（后台采集命中时不会再受自动播放限制）
+  ['pointerdown', 'touchstart', 'keydown', 'click'].forEach(function (ev) {
+    try { document.addEventListener(ev, unlockAudio, { capture: true, passive: true, once: true }); }
+    catch (e) { /* 老 WebView 忽略 */ }
+  });
+
   function fire() {
     init();
     if (running) return;
@@ -119,6 +177,7 @@
     later(function () { burst(w * 0.2, h * 0.82, 60, true); burst(w * 0.8, h * 0.82, 60, true); }, 2350);
 
     vibrate();
+    later(playSound, SOUND_DELAY_MS); // 0.5 秒后响「金币叮咚」
 
     var start = performance.now(), lastT = 0;
     function loop(t) {
@@ -179,5 +238,8 @@
     raf = requestAnimationFrame(loop);
   }
 
-  global.Celebrate = { fire: fire, HOLD_MS: HOLD_MS, FADE_MS: FADE_MS, VIBRATE_MS: VIBRATE_MS };
+  global.Celebrate = {
+    fire: fire, unlockAudio: unlockAudio, playSound: playSound,
+    HOLD_MS: HOLD_MS, FADE_MS: FADE_MS, VIBRATE_MS: VIBRATE_MS, SOUND_DELAY_MS: SOUND_DELAY_MS
+  };
 })(window);

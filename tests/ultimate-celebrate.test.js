@@ -1,7 +1,8 @@
-/* 终极6 命中特效回归：短暂震动 + 3 秒满强度 + 3 秒后逐渐消失
- *  1) 时长常量与原生/浏览器震动调用
- *  2) 文字在 3 秒保持期不消失、3 秒后渐隐、5 秒后收尾隐藏
- *  3) CSS 不再用 1.8s 动画覆盖 JS 渐隐
+/* 终极6 命中特效回归：短暂震动 + 0.5s 后金币叮咚 + 3 秒满强度 + 3 秒后逐渐消失
+ *  1) 时长常量、提示音延迟与原生/浏览器震动调用
+ *  2) 0.5 秒后才响「金币叮咚」四声上行铃音
+ *  3) 文字在 3 秒保持期不消失、3 秒后渐隐、5 秒后收尾隐藏
+ *  4) CSS 不再用 1.8s 动画覆盖 JS 渐隐
  */
 const { chromium } = require('playwright');
 const fs = require('fs');
@@ -41,7 +42,34 @@ function check(name, ok, detail) {
   const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block' });
   await ctx.addInitScript(() => {
     window.__vibes = [];
+    window.__tones = [];
     navigator.vibrate = function (v) { window.__vibes.push(v); return true; };
+    // 轻量 Web Audio 替身：记录每个 oscillator 的频率与发声时刻，不依赖真实声卡
+    function FakeAC() {
+      this.state = 'running';
+      this.sampleRate = 44100;
+      this.currentTime = 0;
+      this.destination = {};
+    }
+    FakeAC.prototype.resume = function () { return Promise.resolve(); };
+    FakeAC.prototype.createOscillator = function () {
+      var o = {
+        type: 'sine', f: 0,
+        frequency: { setValueAtTime: function (f) { o.f = f; }, exponentialRampToValueAtTime: function () {} },
+        connect: function () {}, disconnect: function () {},
+        start: function (t) { window.__tones.push({ f: o.f, type: o.type, at: t, wall: Date.now() }); },
+        stop: function () {}
+      };
+      return o;
+    };
+    FakeAC.prototype.createGain = function () {
+      return {
+        gain: { setValueAtTime: function () {}, exponentialRampToValueAtTime: function () {} },
+        connect: function () {}, disconnect: function () {}
+      };
+    };
+    window.AudioContext = FakeAC;
+    window.webkitAudioContext = FakeAC;
   });
   const p = await ctx.newPage();
   const errs = [];
@@ -56,23 +84,43 @@ function check(name, ok, detail) {
       hold: window.Celebrate && window.Celebrate.HOLD_MS,
       fade: window.Celebrate && window.Celebrate.FADE_MS,
       vibe: window.Celebrate && window.Celebrate.VIBRATE_MS,
+      soundDelay: window.Celebrate && window.Celebrate.SOUND_DELAY_MS,
+      unlock: !!(window.Celebrate && window.Celebrate.unlockAudio),
+      playSound: !!(window.Celebrate && window.Celebrate.playSound),
       nativeVibrate: !!(window.NativeCapture && window.NativeCapture.vibrate)
     }));
     check('保持 3 秒', cfg.hold === 3000, String(cfg.hold));
     check('渐隐 2 秒', cfg.fade === 2000, String(cfg.fade));
     check('短震 180ms', cfg.vibe === 180, String(cfg.vibe));
+    check('提示音延迟 0.5 秒', cfg.soundDelay === 500, String(cfg.soundDelay));
+    check('音频解锁与播放接口已暴露', cfg.unlock && cfg.playSound);
     check('NativeCapture.vibrate 已暴露', cfg.nativeVibrate);
 
-    await p.evaluate(() => window.Celebrate.fire());
+    const fireAt = await p.evaluate(() => { window.__fireAt = Date.now(); window.Celebrate.fire(); return window.__fireAt; });
     await p.waitForTimeout(120);
     const t0 = await p.evaluate(() => ({
       vibes: window.__vibes.slice(),
+      tones: window.__tones.slice(),
       canvas: getComputedStyle(document.getElementById('fxCanvas')).display,
       textAnim: getComputedStyle(document.getElementById('fxText')).animationName
     }));
     check('触发一次短暂震动', t0.vibes.length === 1 && t0.vibes[0] === 180, JSON.stringify(t0.vibes));
+    check('0.5 秒前不响提示音', t0.tones.length === 0, String(t0.tones.length));
     check('特效画布已显示', t0.canvas === 'block', t0.canvas);
     check('文字不再被 CSS 动画覆盖', t0.textAnim === 'none', t0.textAnim);
+
+    await p.waitForTimeout(520); // 约 0.64s：提示音已响
+    const tSnd = await p.evaluate(() => ({
+      tones: window.__tones.slice(),
+      fireAt: window.__fireAt
+    }));
+    const freqs = tSnd.tones.map(x => x.f);
+    const firstDelay = tSnd.tones.length ? (tSnd.tones[0].wall - fireAt) : -1;
+    check('0.5 秒后响金币叮咚（4 个振荡器）', tSnd.tones.length === 4, JSON.stringify(freqs));
+    check('提示音在 0.5 秒后发声', firstDelay >= 450 && firstDelay < 900, firstDelay + 'ms');
+    check('金币叮咚上行三音 + 泛音',
+      freqs.length === 4 && freqs[0] === 1046.5 && freqs[1] === 1318.5 && freqs[2] === 1568 && freqs[3] === 3136,
+      JSON.stringify(freqs));
 
     await p.waitForTimeout(1100); // 约 1.2s：保持期
     const t1 = await p.evaluate(() => ({
