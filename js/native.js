@@ -396,14 +396,12 @@
     return dataCall('deletePrivateFile', { name: name });
   }
 
-  /** 采集诊断信息：{ready,running,lastError,lastGrabBlack,mlKitReady,region}；浏览器降级全 false */
+  /** 采集诊断信息：{ready,running,lastError,lastGrabBlack,mlKitReady,region}；浏览器降级全 false，原生桥异常如实抛出 */
   function getDiag() {
     if (!isNative) {
       return Promise.resolve({ ready: false, running: false, lastError: '', lastGrabBlack: false, mlKitReady: false, region: '' });
     }
-    return call('getDiag', {}).catch(function () {
-      return { ready: false, running: false, lastError: '', lastGrabBlack: false, mlKitReady: false, region: '' };
-    });
+    return call('getDiag', {});
   }
 
   // ---- 应用内更新：下载更新包（ZIP 内 APK 或直接 APK）、解压并调起系统安装 ----

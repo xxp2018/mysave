@@ -1143,13 +1143,27 @@
       escapeHtml(value) + '</b></div>';
   }
 
-  function renderCaptureDiag() {
+  function renderCaptureDiag(fromClick) {
     var box = $('captureDiagBody');
     if (!box) return;
+    var btn = $('btnRefreshDiag');
+    var badge = $('captureDiagBadge');
+    var now = Date.now();
+    var stamp = new Date(now).toLocaleTimeString('zh-CN', { hour12: false });
+    function setBtn(busy) {
+      if (!btn) return;
+      btn.disabled = !!busy;
+      btn.textContent = busy ? '刷新中…' : '刷新诊断';
+    }
     if (!isNativeMode) {
-      box.innerHTML = '<div class="diag-line"><span>诊断</span><b>仅安装版可用</b></div>';
+      box.innerHTML = diagLine('诊断', '仅安装版可用', true) + diagLine('最近刷新', stamp, false);
+      if (badge) badge.textContent = '仅安装版';
+      setBtn(false);
+      if (fromClick) toast('浏览器预览仅显示降级信息，完整诊断请在安装版查看', 2800);
       return;
     }
+    setBtn(true);
+    if (badge) badge.textContent = '读取中…';
     function fmtDur(ms) {
       if (!ms || ms < 0) return '—';
       var s = Math.floor(ms / 1000);
@@ -1160,7 +1174,6 @@
     }
     Native.getDiag().then(function (d) {
       d = d || {};
-      var now = Date.now();
       var html = '';
       html += diagLine('投影授权', d.ready ? '正常' : '未授权 / 已失效', !d.ready);
       html += diagLine('采集服务', d.running ? '运行中' : (nativeDiag.running ? '界面在采集但服务未运行' : '未运行'),
@@ -1181,9 +1194,17 @@
         var started = nativeDiag.startedAt;
         if (started) html += diagLine('上次采集结束于', fmtDur(now - started), false);
       }
+      html += diagLine('最近刷新', stamp, false);
       box.innerHTML = html;
+      setBtn(false);
+      if (badge) badge.textContent = d.ready ? '正常' : '授权失效';
+      if (fromClick) toast('诊断已刷新（' + stamp + '）', 2200);
     }).catch(function (e) {
-      box.innerHTML = diagLine('诊断', '读取失败：' + ((e && e.message) || e), true);
+      var msg = (e && e.message) || String(e);
+      box.innerHTML = diagLine('诊断', '读取失败：' + msg, true) + diagLine('最近刷新', stamp, false);
+      setBtn(false);
+      if (badge) badge.textContent = '读取失败';
+      if (fromClick) toast('诊断读取失败：' + msg, 3000);
     });
   }
 
@@ -2158,7 +2179,7 @@
     $('btnExportDates').addEventListener('click', exportDatesOpen);
     $('btnExportWeekly').addEventListener('click', function () { doExportReport(true); });
     $('btnExportMonthly').addEventListener('click', function () { doExportReport(false); });
-    $('btnRefreshDiag').addEventListener('click', renderCaptureDiag);
+    $('btnRefreshDiag').addEventListener('click', function () { renderCaptureDiag(true); });
     $('btnBackupNow').addEventListener('click', manualAutoBackup);
     $('btnRefreshBackup').addEventListener('click', renderBackupPanel);
     $('backupFileList').addEventListener('click', function (e) {
@@ -2779,10 +2800,11 @@
   }
 
   /* ---------------- 关于预测系统 ---------------- */
-  var APP_VERSION = '1.57';
+  var APP_VERSION = '1.58';
   /** 版本更新记录（最新的在最前）。date 用于展示，desc 为该版改动摘要。 */
   var CHANGELOG = [
-    { ver: '1.57', date: '2026-12-26', tag: '当前版本', desc: '数据安全与可观测性三件套。① 自动本地备份：每天首次打开自动把全部数据备份到应用私有目录（无需存储权限），保留最近 7 份滚动快照，可与手动导出同格式互恢复；超过 3 天没成功备份，首页出现提醒条，「我的」新增「备份与恢复」面板可立即备份、查看与恢复。② 采集失效系统通知：后台采集被系统停止（锁屏 / 其他录屏抢占 / 系统回收）或建通道失败时，除界面复位外再发一条系统通知，点击直达应用重新授权——以前只能回 App 才发现已经停采几小时。③ 采集健康面板：「我的」新增诊断页，集中显示投影授权、采集服务、识别引擎、最近原生错误与本次采集心跳（抓帧/保存/失败计数、期号判定统计），采集异常时截图这一页即可定位。④ 周报 / 月报导出：历史页新增两个按钮，把近 7 天 / 30 天的样本量、四项概率（并与上一窗口对比）、推测与 AI 预测命中率、数据质量汇总成现成结论，JSON 导出含每日明细。' },
+    { ver: '1.58', date: '2026-12-26', tag: '当前版本', desc: '修「采集健康」面板点「刷新诊断」无反应、无提示：刷新时按钮显示「刷新中…」并禁用，完成后显示「最近刷新」时间与徽标（正常/授权失效）、弹提示「诊断已刷新」；浏览器预览点刷新会提示「完整诊断请在安装版查看」；原生诊断桥调用失败时如实显示「读取失败」并提示错误原因，不再被误报成「授权失效」。' },
+    { ver: '1.57', date: '2026-12-26', desc: '数据安全与可观测性三件套。① 自动本地备份：每天首次打开自动把全部数据备份到应用私有目录（无需存储权限），保留最近 7 份滚动快照，可与手动导出同格式互恢复；超过 3 天没成功备份，首页出现提醒条，「我的」新增「备份与恢复」面板可立即备份、查看与恢复。② 采集失效系统通知：后台采集被系统停止（锁屏 / 其他录屏抢占 / 系统回收）或建通道失败时，除界面复位外再发一条系统通知，点击直达应用重新授权——以前只能回 App 才发现已经停采几小时。③ 采集健康面板：「我的」新增诊断页，集中显示投影授权、采集服务、识别引擎、最近原生错误与本次采集心跳（抓帧/保存/失败计数、期号判定统计），采集异常时截图这一页即可定位。④ 周报 / 月报导出：历史页新增两个按钮，把近 7 天 / 30 天的样本量、四项概率（并与上一窗口对比）、推测与 AI 预测命中率、数据质量汇总成现成结论，JSON 导出含每日明细。' },
     { ver: '1.56', date: '2026-12-26', desc: '修「点开始就报 getMediaProjection 返回 null、无法开始采集」：v1.55 在建立投影会话前先回收上一轮残留，但回收动作把本次刚拿到的授权 token 一起清空了，导致随后向系统申请投影时拿到的是空授权而失败。现在先把本次 token 取出来再回收旧会话，重新授权 / 直接点开始都能正常建立采集通道。' },
     { ver: '1.55', date: '2026-12-26', desc: '修复抓帧识别模块长时间运行（约两小时）后不再识别、界面却仍显示「采集中」的问题。① 投影失效自愈：系统停止屏幕采集（锁屏、其他录屏抢占、系统回收）时立即释放 ImageReader（2 张全屏 RGBA 缓冲约 20MB）与虚拟显示并通知界面复位为「未采集」、提示重新授权；采集服务在投影失效后停止空转轮询。② 界面识别 stop 事件：之前原生发了 stop 但界面不处理，导致状态卡在「采集中」、永远没数据也毫无提示；现在会复位状态、写日志并弹窗提示，且同一状态只提示一次。③ 连续无帧 / 连续识别失败主动上报：连续 6 次抓不到画面、连续 8 帧识别不出数字时主动提示，让链路失效可见。④ 采集心跳看门狗：长时间收不到原生事件时自动向原生核对状态，发现授权已被收回就复位并引导重新授权；回到前台也会立刻自检一次。⑤ ML Kit 侧防泄漏：识别器每成功识别 300 次或累计失败 3 次就 close 并重建；某次识别超时后记录卡住的任务、卡住期间不再压新任务（该 SDK 的 Task 不支持 cancel），卡住超 30 秒重建识别器；连续失败 6 次时暂由 Tesseract 兜底，冷却 60 秒后重新试用。⑥ 重新授权时先回收上一轮残留的 ImageReader 与抓帧线程；旧会话迟到的 onStop 回调做了代次校验，不会误清新会话。⑦ 新增采集链路自愈回归测试（原生 stop 复位、重复 stop 只提示一次、心跳自检、连续失败提示）。' },
     { ver: '1.54', date: '2026-12-25', desc: '「红蓝联名」主题更名为「蜡笔小新」（仅主题名称与设置页按钮文字调整，主题内角色阵容、配色与光波特效保持不变）。' },

@@ -136,18 +136,23 @@ const RECS = [
       lines: document.querySelectorAll('#captureDiagBody .diag-line').length,
       text: document.getElementById('captureDiagBody').textContent
     }));
-    check('诊断面板渲染（浏览器降级 1 行）', diag.lines === 1, String(diag.lines));
+    check('诊断面板渲染（浏览器降级含刷新时间）', diag.lines === 2 && /最近刷新/.test(diag.text), String(diag.lines));
     check('诊断浏览器提示仅安装版', /仅安装版可用/.test(diag.text), diag.text.slice(0, 120));
 
-    // 浏览器模式下点「刷新诊断」不报错、仍渲染降级行
+    // 浏览器模式下点「刷新诊断」给出明确提示，而非静默无反应
     await p.evaluate(() => document.getElementById('btnRefreshDiag').click());
     await p.waitForTimeout(350);
     const diag2 = await p.evaluate(() => ({
       lines: document.querySelectorAll('#captureDiagBody .diag-line').length,
-      text: document.getElementById('captureDiagBody').textContent
+      text: document.getElementById('captureDiagBody').textContent,
+      toast: document.getElementById('toast').textContent,
+      toastShow: document.getElementById('toast').classList.contains('show'),
+      badge: document.getElementById('captureDiagBadge').textContent
     }));
-    check('刷新诊断浏览器降级稳定', diag2.lines === 1 && /仅安装版可用/.test(diag2.text),
+    check('刷新诊断浏览器降级稳定', diag2.lines === 2 && /仅安装版可用/.test(diag2.text),
       diag2.text.slice(0, 80));
+    check('刷新诊断浏览器点击有提示', diag2.toastShow && /完整诊断请在安装版查看/.test(diag2.toast), diag2.toast);
+    check('刷新诊断徽标显示仅安装版', diag2.badge === '仅安装版', diag2.badge);
 
     const bp = await p.evaluate(() => ({
       badge: document.getElementById('backupBadge').textContent,
@@ -268,6 +273,64 @@ const RECS = [
     ['writePrivateFile', 'listPrivateFiles', 'readPrivateFile', 'deletePrivateFile'].forEach(m => {
       check('DataFilePlugin.' + m + ' 存在', dfSrc.includes('public void ' + m));
     });
+
+    /* ---- 6) 刷新诊断反馈：原生模式成功 / 失败两条路径 ---- */
+    const nctx = await b.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block' });
+    await nctx.addInitScript(() => {
+      window.__diagCalls = 0;
+      window.__diagFail = false;
+      window.Capacitor = {
+        isNativePlatform: () => true,
+        nativePromise: (plugin, method) => {
+          if (method === 'getDiag') {
+            window.__diagCalls++;
+            if (window.__diagFail) return Promise.reject(new Error('原生桥超时'));
+            return Promise.resolve({
+              ready: true, running: false, lastError: '', lastGrabBlack: false,
+              mlKitReady: true, region: '1,2,3,4;5,6,7,8'
+            });
+          }
+          return Promise.resolve({});
+        },
+        addListener: () => Promise.resolve({ remove: () => {} })
+      };
+    });
+    const np = await nctx.newPage();
+    await np.goto(`http://127.0.0.1:${PORT}/index.html`, { waitUntil: 'load' });
+    await np.waitForTimeout(600);
+    await np.evaluate(() => {
+      const nav = [...document.querySelectorAll('.nav-item')].find(x => x.dataset.view === 'settings');
+      if (nav) nav.click();
+    });
+    await np.waitForTimeout(300);
+    const diagCallsBefore = await np.evaluate(() => window.__diagCalls);
+    await np.evaluate(() => document.getElementById('btnRefreshDiag').click());
+    await np.waitForTimeout(300);
+    const diagAfter = await np.evaluate(() => ({
+      calls: window.__diagCalls,
+      body: document.getElementById('captureDiagBody').textContent,
+      toast: document.getElementById('toast').textContent,
+      toastShow: document.getElementById('toast').classList.contains('show'),
+      badge: document.getElementById('captureDiagBadge').textContent,
+      btnDisabled: document.getElementById('btnRefreshDiag').disabled
+    }));
+    check('原生模式点刷新确实调用 getDiag', diagAfter.calls > diagCallsBefore, diagCallsBefore + '->' + diagAfter.calls);
+    check('原生模式刷新后 toast 明确提示', diagAfter.toastShow && /诊断已刷新/.test(diagAfter.toast), diagAfter.toast);
+    check('原生模式刷新后显示最近刷新与正常徽标', /最近刷新/.test(diagAfter.body) && diagAfter.badge === '正常', diagAfter.badge);
+    check('原生模式刷新按钮恢复可点', diagAfter.btnDisabled === false);
+
+    await np.evaluate(() => { window.__diagFail = true; document.getElementById('btnRefreshDiag').click(); });
+    await np.waitForTimeout(300);
+    const afterFail = await np.evaluate(() => ({
+      body: document.getElementById('captureDiagBody').textContent,
+      toast: document.getElementById('toast').textContent,
+      toastShow: document.getElementById('toast').classList.contains('show'),
+      badge: document.getElementById('captureDiagBadge').textContent,
+      btnDisabled: document.getElementById('btnRefreshDiag').disabled
+    }));
+    check('原生桥失败时如实提示读取失败', /读取失败/.test(afterFail.body) && /原生桥超时/.test(afterFail.toast), afterFail.toast);
+    check('原生桥失败时徽标为读取失败且按钮恢复', afterFail.badge === '读取失败' && afterFail.btnDisabled === false, afterFail.badge);
+    await nctx.close();
 
     check('页面无 JS 错误', errs.length === 0, errs.join('|'));
   } catch (e) {
