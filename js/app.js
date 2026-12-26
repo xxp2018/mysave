@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var APP_VERSION = '1.12.40';
+  var APP_VERSION = '1.12.41';
   /* 更新清单（火山引擎 TOS softprogram/mysoft/version.json）：
      {version, versionCode, date, url, notes, force, sha256, integrity:{alg:'RS256',payload,signature}}
      integrity 为发布端对清单正文的 RS256 签名（私钥仅存发布机，不入库不入包）。
@@ -486,7 +486,24 @@
     } catch (e) {}
   }
 
+  /* 勿扰时段（v1.12.41）：设置里可开；该时段内不弹页面提示与系统通知，仍记录预警日志。 */
+  function inQuietHours() {
+    var s = Store.getSettings();
+    if (!s.quietEnabled) return false;
+    function mins(v) {
+      var p = String(v || '').split(':');
+      var h = parseInt(p[0], 10), m = parseInt(p[1] || '0', 10);
+      if (!isFinite(h) || !isFinite(m)) return -1;
+      return h * 60 + m;
+    }
+    var a = mins(s.quietStart || '22:00'), b = mins(s.quietEnd || '07:00');
+    if (a < 0 || b < 0 || a === b) return false;
+    var now = new Date(), cur = now.getHours() * 60 + now.getMinutes();
+    return a < b ? (cur >= a && cur < b) : (cur >= a || cur < b);
+  }
+
   function notify(title, body, log) {
+    if (inQuietHours()) { if (log) Store.addAlertLog(log); return; }
     toast(title, body, true);
     if (log) Store.addAlertLog(log);
     var settings = Store.getSettings();
@@ -702,6 +719,82 @@
     }).catch(function () { S.lzCheckBusy = false; });
   }
 
+  /* 技术形态提醒（v1.12.41）：均线站上/跌破、N 日新高/新低。
+     需要日K数据，在刷新行情 / 批量扫描 / 启动后异步检查；同一条件每自然日提醒一次。 */
+  function checkTechAlerts() {
+    var alerts = Store.getAlerts().filter(function (a) {
+      return a.enabled !== false && a.secid && (a.maDir || a.newHigh > 0 || a.newLow > 0);
+    });
+    if (!alerts.length || S.techCheckBusy) return;
+    S.techCheckBusy = true;
+    var bySecid = {};
+    alerts.forEach(function (a) { bySecid[a.secid] = true; });
+    Promise.all(Object.keys(bySecid).map(function (sid) {
+      return ensureKline(sid).then(function (rows) {
+        return rows && rows.length >= 10 ? { secid: sid, rows: rows } : null;
+      }).catch(function () { return null; });
+    })).then(function (list) {
+      var map = {};
+      list.forEach(function (x) { if (x) map[x.secid] = x.rows; });
+      var today = Store.dateStr();
+      alerts.forEach(function (a) {
+        var rows = map[a.secid];
+        if (!rows || !rows.length) return;
+        var last = rows[rows.length - 1];
+        var close = Number(last.close);
+        if (!(close > 0)) return;
+        var trig = a.triggered || {};
+        var changed = false;
+        function fire(field, cond, title, body, target, text) {
+          if (!cond || trig[field + 'Date'] === today) return;
+          trig[field + 'Date'] = today; trig[field + 'Price'] = close; changed = true;
+          notify(title, body, { secid: a.secid, code: a.code, name: a.name, type: field, price: close, target: target, text: text });
+        }
+        if (a.maDir && a.maPeriod) {
+          var p = Number(a.maPeriod) || 20;
+          if (rows.length >= p) {
+            var sum = 0, ok = true;
+            for (var k = rows.length - p; k < rows.length; k++) {
+              var cv = Number(rows[k].close);
+              if (!isFinite(cv)) { ok = false; break; }
+              sum += cv;
+            }
+            if (ok) {
+              var ma = sum / p;
+              var above = close >= ma;
+              var wantAbove = a.maDir !== 'below';
+              fire('ma', wantAbove ? above : !above,
+                '均线形态提醒 · ' + (wantAbove ? '站上 MA' : '跌破 MA') + p,
+                (a.name || '') + ' 最新收盘 ' + close.toFixed(2) + '，' + (above ? '站上' : '跌破') + ' MA' + p + '（' + ma.toFixed(2) + '）。仅为均线数据提醒，不构成投资建议。',
+                ma, (wantAbove ? '站上 ' : '跌破 ') + 'MA' + p);
+            }
+          }
+        }
+        function nHighLow(field, n, isHigh) {
+          n = Math.floor(Number(n) || 0);
+          if (!(n > 0) || rows.length < n + 1) return;
+          var ref = isHigh ? -Infinity : Infinity;
+          for (var k = rows.length - 1 - n; k < rows.length - 1; k++) {
+            var v = Number(isHigh ? rows[k].high : rows[k].low);
+            if (!isFinite(v)) continue;
+            if (isHigh ? v > ref : v < ref) ref = v;
+          }
+          var now = Number(isHigh ? last.high : last.low);
+          if (!isFinite(ref) || !isFinite(now)) return;
+          var cond = isHigh ? now >= ref : now <= ref;
+          var lab = n + ' 日新' + (isHigh ? '高' : '低');
+          fire(field, cond, lab + '提醒',
+            (a.name || '') + ' 最新' + (isHigh ? '最高 ' : '最低 ') + now.toFixed(2) + '，' + (cond ? '已创 ' : '未创 ') + lab + '（参考 ' + ref.toFixed(2) + '）。仅为价格区间数据提醒，不构成投资建议。',
+            ref, lab);
+        }
+        if (a.newHigh > 0) nHighLow('newHigh', a.newHigh, true);
+        if (a.newLow > 0) nHighLow('newLow', a.newLow, false);
+        if (changed) Store.updateAlert(a.id, { triggered: trig });
+      });
+      S.techCheckBusy = false;
+    }).catch(function () { S.techCheckBusy = false; });
+  }
+
   function refreshAll(manual) {
     if (S.refreshing) return Promise.resolve();
     S.refreshing = true;
@@ -725,6 +818,7 @@
       checkPriceAlerts(quotes);
       checkAlertSignals();
       checkLowZoneAlerts();
+      checkTechAlerts();
       quotes.forEach(function (q) { S.quotes[q.secid] = q; });
       Store.saveQuotes(quotes);
       S.lastUpdate = Date.now();
@@ -1360,6 +1454,34 @@
       bollLine('bollLo', '#0284c7', [4, 3]);
     }
 
+    /* v1.12.41：提醒位价位线（仅当前详情股票的生效提醒，上限红 / 下限绿） */
+    var kSecid = opts.secid || S.detailSecid || S.selected || '';
+    if (kSecid) {
+      var kAlerts = Store.getAlerts().filter(function (a) {
+        return a && a.secid === kSecid && a.enabled !== false && (a.upper != null || a.lower != null);
+      });
+      kAlerts.forEach(function (a) {
+        [['upper', Number(a.upper), UP, '上限'], ['lower', Number(a.lower), DOWN, '下限']].forEach(function (it) {
+          var v = it[1];
+          if (!(v > 0) || !isFinite(v) || v < lo || v > hi) return;
+          var yy = yP(v);
+          ctx.save();
+          ctx.strokeStyle = it[2]; ctx.lineWidth = 1; ctx.setLineDash([5, 4]); ctx.globalAlpha = .85;
+          ctx.beginPath(); ctx.moveTo(padL, yy); ctx.lineTo(padL + plotW, yy); ctx.stroke();
+          ctx.setLineDash([]);
+          ctx.font = '9px -apple-system, BlinkMacSystemFont, sans-serif';
+          ctx.textAlign = 'right'; ctx.textBaseline = 'bottom';
+          var label = it[3] + ' ' + v.toFixed(2);
+          var tw2 = ctx.measureText(label).width;
+          ctx.fillStyle = dark ? 'rgba(13,23,40,.86)' : 'rgba(255,255,255,.88)';
+          ctx.fillRect(padL + plotW - tw2 - 6, yy - 12, tw2 + 8, 12);
+          ctx.fillStyle = it[2];
+          ctx.fillText(label, padL + plotW - 2, yy - 1);
+          ctx.restore();
+        });
+      });
+    }
+
     /* K 线信号标记：金叉 / 死叉 / 突破 / 背离（每日只标一个最优先事件） */
     if (events && events.length) {
       var prio = { divergence: 3, breakout: 2, golden: 1, death: 1 };
@@ -1431,6 +1553,41 @@
         }
       });
       ctx.restore();
+    }
+
+    /* v1.12.41 复盘预测点：在对应交易日蜡烛上方/下方标记预测方向
+       （融合优先，其次本地模型，再大模型；红▲=看涨、绿▼=看跌、橙点=震荡/中性） */
+    if (kSecid) {
+      var revAll = Store.getReviews ? Store.getReviews() : null;
+      if (revAll) {
+        var revPts = {};
+        Object.keys(revAll).forEach(function (dt) {
+          var it = revAll[dt] && revAll[dt].items && revAll[dt].items[kSecid];
+          if (!it || it.provisional) return;
+          var st = (it.fuse && it.fuse.state) || (it.local && it.local.dir) || (it.llm && it.llm.direction) || '';
+          if (!st) return;
+          revPts[String(dt).slice(0, 10)] = (st === '看涨' || st === '涨' || st === '偏涨') ? 'up'
+            : ((st === '看跌' || st === '跌' || st === '偏跌') ? 'down' : 'flat');
+        });
+        ctx.save();
+        for (j = 0; j < n; j++) {
+          var kd = String(data[j].date || '').slice(0, 10);
+          var kind2 = revPts[kd];
+          if (!kind2) continue;
+          var rcx = padL + step * (j + 0.5);
+          var ry = kind2 === 'down' ? yP(data[j].high) - 11 : yP(data[j].low) + 11;
+          ctx.fillStyle = kind2 === 'up' ? UP : (kind2 === 'down' ? DOWN : '#f59e0b');
+          ctx.beginPath();
+          if (kind2 === 'down') {
+            ctx.moveTo(rcx, ry + 4); ctx.lineTo(rcx - 3.5, ry - 2.5); ctx.lineTo(rcx + 3.5, ry - 2.5); ctx.closePath(); ctx.fill();
+          } else if (kind2 === 'up') {
+            ctx.moveTo(rcx, ry - 4); ctx.lineTo(rcx - 3.5, ry + 2.5); ctx.lineTo(rcx + 3.5, ry + 2.5); ctx.closePath(); ctx.fill();
+          } else {
+            ctx.arc(rcx, ry, 2.6, 0, Math.PI * 2); ctx.fill();
+          }
+        }
+        ctx.restore();
+      }
     }
 
     /* 副图 */
@@ -1914,6 +2071,9 @@
     if (a.pctUp > 0) out.push('涨幅≥' + Number(a.pctUp).toFixed(2) + '%');
     if (a.pctDown > 0) out.push('跌幅≥' + Number(a.pctDown).toFixed(2) + '%');
     if (a.volRatio > 0) out.push('量比≥' + Number(a.volRatio).toFixed(2));
+    if (a.maDir && a.maPeriod) out.push((a.maDir === 'below' ? '跌破 MA' : '站上 MA') + a.maPeriod);
+    if (a.newHigh > 0) out.push(a.newHigh + '日新高');
+    if (a.newLow > 0) out.push(a.newLow + '日新低');
     if (a.sigLong != null) out.push('看涨评分≥' + a.sigLong);
     if (a.sigShort != null) out.push('看跌评分≤' + a.sigShort);
     if (a.sigStrong) out.push('仅强信号');
@@ -1940,6 +2100,13 @@
       '<div class="field"><label>跌幅达到（%）</label><input id="alertPctDown" type="number" step="0.1" min="0" inputmode="decimal" placeholder="如 5"></div></div>' +
       '<div class="alert-sec-title">成交量异动</div>' +
       '<div class="field"><label>量比达到（倍）</label><input id="alertVol" type="number" step="0.1" min="0" inputmode="decimal" placeholder="如 2（当日量比 ≥ 设置值提醒）"></div>' +
+      '<div class="alert-sec-title">技术形态（刷新 / 扫描时检查）</div>' +
+      '<div class="form-row"><div class="field"><label>均线周期</label><select id="alertMaPeriod">' +
+      '<option value="">不启用</option><option value="5">MA5</option><option value="10">MA10</option><option value="20">MA20</option><option value="60">MA60</option>' +
+      '</select></div>' +
+      '<div class="field"><label>均线方向</label><select id="alertMaDir"><option value="above">站上均线</option><option value="below">跌破均线</option></select></div></div>' +
+      '<div class="form-row"><div class="field"><label>创 N 日新高</label><input id="alertNewHigh" type="number" min="0" step="1" inputmode="numeric" placeholder="如 20"></div>' +
+      '<div class="field"><label>创 N 日新低</label><input id="alertNewLow" type="number" min="0" step="1" inputmode="numeric" placeholder="如 20"></div></div>' +
       '<div class="alert-sec-title">信号评分条件（打开 / 刷新 / 扫描时检查）</div>' +
       '<div class="form-row"><div class="field"><label>看涨评分 ≥</label><input id="alertSigLong" type="number" step="1" inputmode="numeric" placeholder="如 40"></div>' +
       '<div class="field"><label>看跌评分 ≤（负数）</label><input id="alertSigShort" type="number" step="1" inputmode="numeric" placeholder="如 -40"></div></div>' +
@@ -1966,7 +2133,7 @@
       var trig = a.triggered || {};
       var hit = trig.upperDate === today || trig.lowerDate === today || trig.pctUpDate === today ||
         trig.pctDownDate === today || trig.volDate === today || trig.sigLongDate === today || trig.sigShortDate === today ||
-        trig.lzDate === today;
+        trig.lzDate === today || trig.maDate === today || trig.newHighDate === today || trig.newLowDate === today;
       function val(v) { return v != null && isFinite(v) ? v : ''; }
       return '<div class="alert-card' + (hit ? ' triggered' : '') + '">' +
         '<div class="alert-top"><div><div class="alert-name">' + esc(a.name) + ' <span class="stock-code">' + esc(a.code) + '</span></div>' +
@@ -1979,6 +2146,16 @@
         '<div class="field"><label>涨幅%（≥）</label><input id="pup-' + esc(a.id) + '" type="number" step="0.1" min="0" inputmode="decimal" value="' + val(a.pctUp) + '" placeholder="如 5"></div>' +
         '<div class="field"><label>跌幅%（≥）</label><input id="pdn-' + esc(a.id) + '" type="number" step="0.1" min="0" inputmode="decimal" value="' + val(a.pctDown) + '" placeholder="如 5"></div>' +
         '<div class="field"><label>量比（≥倍）</label><input id="vr-' + esc(a.id) + '" type="number" step="0.1" min="0" inputmode="decimal" value="' + val(a.volRatio) + '" placeholder="如 2"></div>' +
+        '<div class="field"><label>均线周期</label><select id="ma-' + esc(a.id) + '">' +
+        [['', '不启用'], ['5', 'MA5'], ['10', 'MA10'], ['20', 'MA20'], ['60', 'MA60']].map(function (o) {
+          var cur = a.maDir && a.maPeriod ? String(a.maPeriod) : '';
+          return '<option value="' + o[0] + '"' + (cur === o[0] ? ' selected' : '') + '>' + o[1] + '</option>';
+        }).join('') + '</select></div>' +
+        '<div class="field"><label>均线方向</label><select id="mad-' + esc(a.id) + '">' +
+        '<option value="above"' + (a.maDir !== 'below' ? ' selected' : '') + '>站上均线</option>' +
+        '<option value="below"' + (a.maDir === 'below' ? ' selected' : '') + '>跌破均线</option></select></div>' +
+        '<div class="field"><label>N 日新高</label><input id="nh-' + esc(a.id) + '" type="number" min="0" step="1" inputmode="numeric" value="' + val(a.newHigh) + '" placeholder="如 20"></div>' +
+        '<div class="field"><label>N 日新低</label><input id="nl-' + esc(a.id) + '" type="number" min="0" step="1" inputmode="numeric" value="' + val(a.newLow) + '" placeholder="如 20"></div>' +
         '<div class="field"><label>信号强度</label><label class="check-pill strong-pill"><input type="checkbox" id="strong-' + esc(a.id) + '"' + (a.sigStrong ? ' checked' : '') + '><span>仅强信号</span></label></div>' +
         '<div class="field"><label>看涨评分 ≥</label><input id="sgl-' + esc(a.id) + '" type="number" step="1" inputmode="numeric" value="' + val(a.sigLong) + '" placeholder="如 40"></div>' +
         '<div class="field"><label>看跌评分 ≤</label><input id="sgs-' + esc(a.id) + '" type="number" step="1" inputmode="numeric" value="' + val(a.sigShort) + '" placeholder="如 -40"></div>' +
@@ -2008,6 +2185,10 @@
       '<button class="switch' + (s.annPush !== false ? ' on' : '') + '" data-action="toggle-annpush" aria-label="重要公告推送"></button></div>' +
       '<div class="switch-row"><div><div class="switch-label">复盘提醒</div><div class="switch-desc">下一交易日收盘后，提示上一交易日的自选股预测是否命中（需开启系统通知）</div></div>' +
       '<button class="switch' + (s.reviewNotify !== false ? ' on' : '') + '" data-action="toggle-review-notify" aria-label="复盘提醒"></button></div>' +
+      '<div class="switch-row"><div><div class="switch-label">勿扰时段</div><div class="switch-desc">该时段内不弹页面提示与系统通知（预警仍记录到日志；时段内触发的提醒当天不补发）</div></div>' +
+      '<button class="switch' + (s.quietEnabled ? ' on' : '') + '" data-action="toggle-quiet" aria-label="勿扰时段"></button></div>' +
+      (s.quietEnabled ? '<div class="form-row"><div class="field"><label>开始时间</label><input id="quietStart" type="time" value="' + esc(s.quietStart || '22:00') + '"></div>' +
+        '<div class="field"><label>结束时间</label><input id="quietEnd" type="time" value="' + esc(s.quietEnd || '07:00') + '"></div></div>' : '') +
       '<div class="field"><label>界面皮肤</label><div class="skin-row">' +
       [['red', '经典红'], ['sakura', '樱花粉'], ['dark', '暗色'], ['system', '跟随系统'], ['glass', '液态玻璃'], ['manga', '赤潮少年漫']].map(function (x) {
         /* 载具属性必须是 data-skin 而不是 data-theme：
@@ -2146,9 +2327,12 @@
     if (f.sigLong != null && f.sigLong <= 0) { if (toastErr) toast('看涨评分阈值应为正数，如 40', '', true); return false; }
     if (f.sigShort != null && f.sigShort >= 0) { if (toastErr) toast('看跌评分阈值应为负数，如 -40', '', true); return false; }
     if (f.sigLong != null && f.sigShort != null && f.sigLong <= f.sigShort) { if (toastErr) toast('信号阈值关系有误', '看涨评分阈值应大于看跌评分阈值', true); return false; }
+    if (f.newHigh != null && f.newHigh <= 0) { if (toastErr) toast('N 日新高需大于 0', '', true); return false; }
+    if (f.newLow != null && f.newLow <= 0) { if (toastErr) toast('N 日新低需大于 0', '', true); return false; }
     var any = f.upper != null || f.lower != null || f.pctUp != null || f.pctDown != null || f.volRatio != null ||
-      f.sigLong != null || f.sigShort != null || f.sigStrong || !!f.lzLevel;
-    if (!any) { if (toastErr) toast('请至少填写一个提醒条件', '可填写价位、涨跌幅、量比、信号评分或低位信号条件', true); return false; }
+      f.sigLong != null || f.sigShort != null || f.sigStrong || !!f.lzLevel ||
+      !!(f.maDir && f.maPeriod) || (f.newHigh > 0) || (f.newLow > 0);
+    if (!any) { if (toastErr) toast('请至少填写一个提醒条件', '可填写价位、涨跌幅、量比、均线形态、新高新低、信号评分或低位信号条件', true); return false; }
     return true;
   }
   function addAlertFromForm() {
@@ -2158,6 +2342,8 @@
       upper: optNum(($('#alertUpper') || {}).value), lower: optNum(($('#alertLower') || {}).value),
       pctUp: optNum(($('#alertPctUp') || {}).value), pctDown: optNum(($('#alertPctDown') || {}).value),
       volRatio: optNum(($('#alertVol') || {}).value),
+      maPeriod: optNum(($('#alertMaPeriod') || {}).value), maDir: (($('#alertMaPeriod') || {}).value ? (($('#alertMaDir') || {}).value || 'above') : ''),
+      newHigh: optNum(($('#alertNewHigh') || {}).value), newLow: optNum(($('#alertNewLow') || {}).value),
       sigLong: optNum(($('#alertSigLong') || {}).value), sigShort: optNum(($('#alertSigShort') || {}).value),
       sigStrong: !!($('#alertSigStrong') || {}).checked,
       lzLevel: (($('#alertLzLevel') || {}).value || '')
@@ -2611,6 +2797,7 @@
       checkSignalSubs(S.scanResults);
       checkAlertSignals();
       checkLowZoneAlerts();
+      checkTechAlerts();
       if (S.page === 'alerts') renderSignalSubs();
     });
   }
@@ -2641,6 +2828,7 @@
         checkSignalSubs(results);
         checkAlertSignals();
         checkLowZoneAlerts();
+        checkTechAlerts();
         renderWatch();
         if (S.page === 'alerts') renderSignalSubs();
         var upN = 0, downN = 0;
@@ -6064,7 +6252,10 @@
         function fval(prefix) { return optNum(($('#' + prefix + '-' + id) || {}).value); }
         var f = {
           upper: fval('up'), lower: fval('down'), pctUp: fval('pup'), pctDown: fval('pdn'),
-          volRatio: fval('vr'), sigLong: fval('sgl'), sigShort: fval('sgs'),
+          volRatio: fval('vr'),
+          maPeriod: fval('ma'), maDir: (($('#ma-' + id) || {}).value ? (($('#mad-' + id) || {}).value || 'above') : ''),
+          newHigh: fval('nh'), newLow: fval('nl'),
+          sigLong: fval('sgl'), sigShort: fval('sgs'),
           sigStrong: !!($('#strong-' + id) || {}).checked,
           lzLevel: (($('#lzl-' + id) || {}).value || '')
         };
@@ -6142,6 +6333,13 @@
         S.reviewNotified = false;
         renderSettings();
         toast(rOn ? '复盘提醒已开启' : '复盘提醒已关闭', rOn ? '下一交易日收盘后会提示上一交易日的预测命中情况' : '将不再发送复盘提醒');
+      }
+      else if (action === 'toggle-quiet') {
+        var qset = Store.getSettings();
+        var qOn = !qset.quietEnabled;
+        Store.setSettings({ quietEnabled: qOn });
+        renderSettings();
+        toast(qOn ? '勿扰时段已开启' : '勿扰时段已关闭', qOn ? (qset.quietStart || '22:00') + ' ~ ' + (qset.quietEnd || '07:00') + ' 内不弹提醒' : '提醒恢复正常');
       }
       else if (action === 'toggle-annpush') {
         var aset = Store.getSettings();
@@ -6369,6 +6567,13 @@
       if (t.id === 'setInterval') { Store.setSettings({ intervalSec: parseInt(t.value, 10) || 10 }); scheduleTimer(); syncNativeAlerts(); toast('刷新间隔已更新'); }
       if (t.id === 'setAmp') { Store.setSettings({ ampThreshold: parseFloat(t.value) || 3 }); syncNativeAlerts(); }
       if (t.id === 'setQuick') { Store.setSettings({ quickThreshold: parseFloat(t.value) || 1.2 }); syncNativeAlerts(); }
+      if (t.id === 'quietStart' || t.id === 'quietEnd') {
+        var qs = {};
+        qs[t.id] = t.value || (t.id === 'quietStart' ? '22:00' : '07:00');
+        Store.setSettings(qs);
+        toast('勿扰时段已更新', (t.id === 'quietStart' ? t.value : (Store.getSettings().quietStart || '22:00')) + ' ~ ' +
+          (t.id === 'quietEnd' ? t.value : (Store.getSettings().quietEnd || '07:00')));
+      }
     });
 
     window.addEventListener('online', function () { refreshAll(false); });
