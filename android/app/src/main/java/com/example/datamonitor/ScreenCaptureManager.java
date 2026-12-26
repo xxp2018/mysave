@@ -133,6 +133,10 @@ public final class ScreenCaptureManager {
         // 旧会话若没被 onStop 清理（如系统直接杀会话、reader 只置 null），会多留一套
         // ImageReader（2 张全屏 RGBA 缓冲约 20MB）和一条 HandlerThread，长期运行累积。
         if (pendingData == null) { lastError = "授权数据为空（未收到系统授权结果）"; return false; }
+        // 先把本次授权 token 取到局部变量：releaseProjection() 会把 pendingData 清空，
+        // 若直接传字段，getMediaProjection 会收到 null 而失败（「getMediaProjection 返回 null」）。
+        final int tokenCode = pendingResultCode;
+        final Intent tokenData = pendingData;
         // 上一次会话的残留（被系统停止后 reader / HandlerThread 可能还在）：先彻底回收，
         // 避免每重新授权一次就多留一套 ImageReader（2 张全屏 RGBA 缓冲）+ 一条 HandlerThread。
         releaseProjection();
@@ -140,7 +144,7 @@ public final class ScreenCaptureManager {
             appCtx = ctx.getApplicationContext();
             MediaProjectionManager mpm = (MediaProjectionManager)
                     appCtx.getSystemService(Context.MEDIA_PROJECTION_SERVICE);
-            projection = mpm.getMediaProjection(pendingResultCode, pendingData);
+            projection = mpm.getMediaProjection(tokenCode, tokenData);
             if (projection == null) { lastError = "getMediaProjection 返回 null"; return false; }
             pendingData = null;   // token 一次性，用完即弃
 
