@@ -38,11 +38,18 @@ window.Review = (function () {
     return 'na';
   }
 
-  /* 本地模型方向判定：偏涨、偏跌分别与同一标准比较，分开统计 */
+  /* 本地模型方向判定：看涨、看跌分别与同一标准比较，分开统计；
+     兼容旧快照里的「偏涨 / 偏跌 / 中性」标签（v1.12.40 前记录）。 */
+  function localDirKind(dir) {
+    if (dir === '看涨' || dir === '偏涨') return 'up';
+    if (dir === '看跌' || dir === '偏跌') return 'down';
+    return '';
+  }
   function judgeLocal(dir, pct) {
     if (pct == null) return 'na';
-    if (dir === '偏涨') return pct > UP_THR ? 'hit' : 'miss';
-    if (dir === '偏跌') return pct < 0 ? 'hit' : 'miss';
+    var k = localDirKind(dir);
+    if (k === 'up') return pct > UP_THR ? 'hit' : 'miss';
+    if (k === 'down') return pct < 0 ? 'hit' : 'miss';
     return 'na';
   }
 
@@ -88,8 +95,9 @@ window.Review = (function () {
       var lo = it.local;
       if (lo && lo.dir) {
         has = true;
-        if (lo.dir === '偏涨' || lo.dir === '偏跌') {
-          var lb = lo.dir === '偏涨' ? r.local.up : r.local.down;
+        var lk = localDirKind(lo.dir);
+        if (lk) {
+          var lb = lk === 'up' ? r.local.up : r.local.down;
           var lj = judgeLocal(lo.dir, pct);
           if (lj === 'na') r.local.na++;
           else { lb.n++; if (lj === 'hit') lb.hit++; }

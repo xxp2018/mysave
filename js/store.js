@@ -42,9 +42,23 @@ window.Store = (function () {
   function addWatch(stock) {
     var list = getWatch();
     if (list.some(function (s) { return s.secid === stock.secid; })) return false;
-    list.push({ secid: stock.secid, code: stock.code, name: stock.name, pinned: false, addedAt: Date.now() });
+    var item = { secid: stock.secid, code: stock.code, name: stock.name, pinned: false, addedAt: Date.now() };
+    if (stock.group) item.group = String(stock.group);
+    list.push(item);
     setWatch(list);
     return true;
+  }
+  function setWatchGroup(secid, group) {
+    var list = getWatch();
+    var g = String(group == null ? '' : group).trim().slice(0, 12);
+    var hit = false;
+    list.forEach(function (s) {
+      if (s.secid !== secid) return;
+      hit = true;
+      if (g) s.group = g; else delete s.group;
+    });
+    if (hit) setWatch(list);
+    return hit;
   }
   function removeWatch(secid) {
     setWatch(getWatch().filter(function (s) { return s.secid !== secid; }));
@@ -452,7 +466,7 @@ window.Store = (function () {
 
   return {
     dateStr: dateStr, clockStr: clockStr,
-    getWatch: getWatch, setWatch: setWatch, addWatch: addWatch, removeWatch: removeWatch,
+    getWatch: getWatch, setWatch: setWatch, addWatch: addWatch, setWatchGroup: setWatchGroup, removeWatch: removeWatch,
     togglePin: togglePin, sortWatch: sortWatch,
     getAlerts: getAlerts, setAlerts: setAlerts, addAlert: addAlert, updateAlert: updateAlert, removeAlert: removeAlert,
     getSettings: getSettings, setSettings: setSettings,

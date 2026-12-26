@@ -2263,6 +2263,38 @@ body.native-shell .dp-head { padding-top: calc(10px + max(env(safe-area-inset-to
 [data-theme="manga"] .up,
 [data-theme="manga"] .price.up,
 [data-theme="manga"] .pct.up { color: #e52424 !important; }
+
+/* v1.12.40 自选分组 + 搜索 */
+.watch-group-bar:empty { display: none; }
+.watch-search-row { margin: 0 0 10px; }
+.watch-search-row input {
+  width: 100%; border: 1px solid var(--line); border-radius: 10px; padding: 8px 11px;
+  font-size: 12px; background: #fff; color: var(--text);
+}
+.watch-search-row input:focus { outline: none; border-color: var(--primary); box-shadow: 0 0 0 2px var(--primary-soft); }
+.wg-tag { display: inline-block; font-size: 10px; font-weight: 600; padding: 1px 7px; margin-left: 5px; border-radius: 999px; background: var(--primary-soft); color: var(--primary); vertical-align: middle; }
+[data-theme="dark"] .watch-search-row input { background: #182235; border-color: var(--line); color: var(--text); }
+[data-theme="sakura"] .watch-search-row input:focus { box-shadow: 0 0 0 2px #ffe6f1; }
+
+/* v1.12.40 复盘：按 AI 置信度分层 + 按个股复盘 */
+.rv-conf-card, .rv-stock-card { padding: 12px 12px 8px; }
+.rv-conf-head, .rv-conf-row { display: grid; grid-template-columns: 54px 1fr 1fr; gap: 6px; align-items: center; font-size: 12px; }
+.rv-conf-head { font-size: 10px; color: var(--muted); padding-bottom: 6px; border-bottom: 1px dashed var(--line); }
+.rv-conf-row { padding: 7px 0; border-bottom: 1px dashed var(--line); }
+.rv-conf-row:last-of-type { border-bottom: 0; }
+.rv-conf-lv { font-weight: 700; }
+.rv-conf-cell { font-variant-numeric: tabular-nums; font-weight: 700; }
+.rv-conf-cell.up { color: var(--up); }
+.rv-conf-cell.down { color: var(--down); }
+.rv-conf-cell small, .rv-cell small { font-weight: 400; color: var(--muted); margin-left: 4px; font-size: 10px; }
+.rv-hint { font-size: 10px; color: var(--muted); margin: 6px 0 4px; line-height: 1.6; }
+.rv-stock-head, .rv-stock-row { display: grid; grid-template-columns: 1.5fr 1fr 1fr 1fr; gap: 6px; align-items: center; font-size: 12px; }
+.rv-stock-head { font-size: 10px; color: var(--muted); padding-bottom: 6px; border-bottom: 1px dashed var(--line); }
+.rv-stock-row { padding: 7px 0; border-bottom: 1px dashed var(--line); }
+.rv-stock-row:last-of-type { border-bottom: 0; }
+.rv-stock-name { min-width: 0; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rv-stock-name small { display: block; font-weight: 400; color: var(--muted); font-size: 10px; margin-top: 1px; }
+.rv-cell { font-variant-numeric: tabular-nums; font-weight: 600; }
 [data-theme="manga"] .down,
 [data-theme="manga"] .price.down,
 [data-theme="manga"] .pct.down { color: #009e68 !important; }

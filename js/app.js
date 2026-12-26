@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var APP_VERSION = '1.12.39';
+  var APP_VERSION = '1.12.40';
   /* 更新清单（火山引擎 TOS softprogram/mysoft/version.json）：
      {version, versionCode, date, url, notes, force, sha256, integrity:{alg:'RS256',payload,signature}}
      integrity 为发布端对清单正文的 RS256 签名（私钥仅存发布机，不入库不入包）。
@@ -15,6 +15,8 @@
   var S = {
     page: 'watch',
     watchSort: 'default',    /* v1.12.23：首页自选股排序键，持久化在 Store.settings.watchSort */
+    watchQuery: '',          /* v1.12.40：自选搜索关键字 */
+    watchGroup: '',          /* v1.12.40：自选分组过滤（''=全部） */
     /* 页面历史栈：栈底恒为首页 watch，记录 tab 页导航顺序，供系统返回键/全面屏手势逐页回退 */
     pageStack: ['watch'],
     quotes: {},
@@ -962,31 +964,87 @@
       b.textContent = x.label + (active && x.key !== 'default' ? (curDesc ? ' ↓' : ' ↑') : '');
     });
   }
+  /* v1.12.40 自选分组：从自选列表里取出去重后的分组名（未分组不计入） */
+  function watchGroupNames(list) {
+    var seen = {}, out = [];
+    (list || []).forEach(function (s) {
+      var g = s && s.group ? String(s.group) : '';
+      if (g && !seen[g]) { seen[g] = 1; out.push(g); }
+    });
+    return out;
+  }
+  function renderWatchGroupBar(groups) {
+    var bar = $('#watchGroupBar');
+    if (!bar) return;
+    if (!groups.length && !S.watchGroup) { bar.innerHTML = ''; bar.style.display = 'none'; return; }
+    bar.style.display = '';
+    var cur = S.watchGroup || '';
+    bar.innerHTML = '<button class="selector-chip' + (cur === '' ? ' active' : '') + '" data-action="watch-group-filter" data-group="">全部</button>' +
+      groups.map(function (g) {
+        return '<button class="selector-chip' + (cur === g ? ' active' : '') + '" data-action="watch-group-filter" data-group="' + esc(g) + '">' + esc(g) + '</button>';
+      }).join('');
+  }
+  function openWatchGroupModal(secid) {
+    var s = Store.getWatch().filter(function (x) { return x.secid === secid; })[0];
+    if (!s) return;
+    var groups = watchGroupNames(Store.getWatch());
+    openModal(
+      '<div class="modal-head"><h3>设置分组</h3><button class="close-btn" data-action="close-modal">×</button></div>' +
+      '<div class="field"><label>分组名称（留空表示不分组）</label>' +
+      '<input id="wgName" type="text" maxlength="12" placeholder="例如：白酒 / 科技 / 观察" value="' + esc(s.group || '') + '" autocomplete="off"></div>' +
+      (groups.length ? '<div class="sub-title">已有分组（点击填入）</div><div class="skin-row wg-chips">' + groups.map(function (g) {
+        return '<button class="skin-chip" data-action="pick-watch-group" data-group="' + esc(g) + '">' + esc(g) + '</button>';
+      }).join('') + '</div>' : '') +
+      '<div class="modal-foot"><button class="primary-btn" data-action="save-watch-group" data-secid="' + esc(secid) + '">保存</button>' +
+      '<button class="ghost-btn" data-action="clear-watch-group" data-secid="' + esc(secid) + '">不分组</button></div>',
+      null, { centered: true }
+    );
+    setTimeout(function () { var el = $('#wgName'); if (el) el.focus(); }, 80);
+  }
+
   function renderWatch() {
     var box = $('#watchList');
     if (!S.watchSort) S.watchSort = Store.getSettings().watchSort || 'default';
-    var watch = Store.getWatch();
+    var allWatch = Store.getWatch();
     var day = Store.getDay(Store.dateStr());
     renderWatchSortBar();
-    if (!watch.length) {
+    var groups = watchGroupNames(allWatch);
+    if (S.watchGroup && groups.indexOf(S.watchGroup) < 0) S.watchGroup = '';
+    renderWatchGroupBar(groups);
+    if (!allWatch.length) {
       box.innerHTML = '<div class="empty">自选列表为空。<br>点击右上角"添加股票"开始建立学习清单。</div>';
+      return;
+    }
+    var kw = String(S.watchQuery || '').trim().toLowerCase();
+    var watch = allWatch.filter(function (s) {
+      if (S.watchGroup && String(s.group || '') !== S.watchGroup) return false;
+      if (kw) {
+        var hay = String(s.name || '').toLowerCase() + ' ' + String(s.code || '') + ' ' + String(s.secid || '');
+        if (hay.indexOf(kw) < 0) return false;
+      }
+      return true;
+    });
+    if (!watch.length) {
+      box.innerHTML = '<div class="empty">没有匹配的自选股。<br>换个关键词，或切回「全部」分组试试。</div>';
       return;
     }
     watch = sortWatchRows(watch, day, S.watchSort);
     box.innerHTML = watch.map(function (s) {
       var q = watchQuoteOf(s, day);
+      var gtag = s.group ? ' <span class="wg-tag">' + esc(s.group) + '</span>' : '';
       if (!q) {
         return '<div class="stock-card" data-action="detail" data-secid="' + esc(s.secid) + '" role="button"><div class="stock-top"><div class="stock-tap"><div class="stock-name">' + esc(s.name) +
-          (s.pinned ? ' <span class="pin-mark">置顶</span>' : '') + '</div><div class="stock-code">' + esc(s.code) + ' · 点击查看详情</div></div>' +
+          (s.pinned ? ' <span class="pin-mark">置顶</span>' : '') + gtag + '</div><div class="stock-code">' + esc(s.code) + ' · 点击查看详情</div></div>' +
           '<div class="stock-price"><div class="price flat">--</div><div class="pct flat">等待行情</div></div></div>' +
           '<div class="card-actions">' +
+          '<button class="mini-btn" data-action="watch-group" data-secid="' + esc(s.secid) + '">分组</button>' +
           '<button class="mini-btn" data-action="pin" data-secid="' + esc(s.secid) + '">' + (s.pinned ? '取消置顶' : '置顶') + '</button>' +
           '<button class="mini-btn" data-action="del-watch" data-secid="' + esc(s.secid) + '">删除</button></div></div>';
       }
       var cls = dirClass(q.pct);
       var pts = (day.quotes && day.quotes[s.secid] && day.quotes[s.secid].points) || [];
       return '<div class="stock-card' + (s.pinned ? ' pinned' : '') + '" data-action="detail" data-secid="' + esc(s.secid) + '" role="button" aria-label="查看' + esc(q.name || s.name) + '详情">' +
-        '<div class="stock-top"><div class="stock-tap"><div class="stock-name">' + esc(q.name || s.name) + (s.pinned ? ' <span class="pin-mark">置顶</span>' : '') + '</div>' +
+        '<div class="stock-top"><div class="stock-tap"><div class="stock-name">' + esc(q.name || s.name) + (s.pinned ? ' <span class="pin-mark">置顶</span>' : '') + gtag + '</div>' +
         '<div class="stock-code">' + esc(q.code || s.code) + ' · 分时快照 ' + pts.length + ' 点 · 点击查看详情</div>' + watchSignalTag(s.secid) + '</div>' +
         '<div class="stock-price"><div class="price ' + cls + '">' + fmtPrice(q) + '</div>' +
         '<div class="pct ' + cls + '">' + signNum(q.pct || 0) + '% · ' + signNum(q.change || 0) + '</div></div></div>' +
@@ -998,6 +1056,7 @@
         '<span class="spark-gap" aria-hidden="true"></span></div>' +
         '<div class="card-actions">' +
         '<button class="mini-btn" data-action="set-alert" data-secid="' + esc(s.secid) + '">设置提醒</button>' +
+        '<button class="mini-btn" data-action="watch-group" data-secid="' + esc(s.secid) + '">分组</button>' +
         '<button class="mini-btn" data-action="pin" data-secid="' + esc(s.secid) + '">' + (s.pinned ? '取消置顶' : '置顶') + '</button>' +
         '<button class="mini-btn" data-action="del-watch" data-secid="' + esc(s.secid) + '">删除</button>' +
         '</div></div>';
@@ -1042,6 +1101,7 @@
   }
 
   function addStock(stock) {
+    if (S.watchGroup && !stock.group) stock.group = S.watchGroup;
     if (Store.addWatch(stock)) {
       toast('已加入自选', stock.name + ' ' + stock.code);
       closeModal();
@@ -3205,7 +3265,7 @@
     var o = (res.binary.oos && res.binary.oos['1']) || {};
     var base = isFinite(Number(o.baseHit)) ? Number(o.baseHit) : (window.Review ? Review.DEFAULT_BASE : 0.2372);
     var ratio = base > 0 ? pUp / base : 1;
-    var dir = ratio >= 1.25 ? '偏涨' : (ratio <= 0.75 ? '偏跌' : '中性');
+    var dir = ratio >= 1.25 ? '看涨' : (ratio <= 0.75 ? '看跌' : '震荡');
     return { dir: dir, pUp: pUp };
   }
   function reviewSaveDaily() {
@@ -3441,6 +3501,58 @@
     var w = rate == null ? 0 : Math.max(0, Math.min(100, Number(rate) * 100));
     return '<div class="review-bar"><i class="' + (cls || '') + '" style="width:' + w.toFixed(1) + '%"></i></div>';
   }
+  /* v1.12.40 复盘：按个股汇总（大模型 / 本地模型 / 融合各自的命中条数）与按大模型置信度分层 */
+  function reviewDetailStats(settledDates, dayMeta, pctMaps) {
+    var stocks = {}, conf = {};
+    function addLlm(b, dir, pct) {
+      if (pct == null) return;
+      if (dir !== '涨' && dir !== '跌') return;
+      b.n++;
+      if (dir === '涨' ? pct > 0 : pct < 0) b.hit++;
+    }
+    function localKind(dir) {
+      if (dir === '看涨' || dir === '偏涨') return 'up';
+      if (dir === '看跌' || dir === '偏跌') return 'down';
+      return '';
+    }
+    function addLocal(b, dir, pct) {
+      if (pct == null) return;
+      var k = localKind(dir);
+      if (!k) return;
+      b.n++;
+      if (k === 'up' ? pct > 0 : pct < 0) b.hit++;
+    }
+    function addFuse(b, state, pct) {
+      if (pct == null) return;
+      if (state !== '看涨' && state !== '看跌') return;
+      b.n++;
+      if (state === '看涨' ? pct > 0 : pct < 0) b.hit++;
+    }
+    settledDates.forEach(function (d) {
+      var items = dayMeta[d].settledItems, pm = pctMaps[d] || {};
+      Object.keys(items).forEach(function (sid) {
+        var it = items[sid] || {};
+        var pct = pm[sid] != null ? Number(pm[sid]) : null;
+        var st = stocks[sid] || (stocks[sid] = {
+          secid: sid, name: it.name || sid, code: it.code || '',
+          llm: { n: 0, hit: 0 }, local: { n: 0, hit: 0 }, fuse: { n: 0, hit: 0 }
+        });
+        if (it.llm && it.llm.direction) addLlm(st.llm, it.llm.direction, pct);
+        if (it.local && it.local.dir) addLocal(st.local, it.local.dir, pct);
+        if (it.fuse && it.fuse.state) addFuse(st.fuse, it.fuse.state, pct);
+        var c = it.llm && it.llm.confidence;
+        if (c === '高' || c === '中' || c === '低') {
+          var cb = conf[c] || (conf[c] = { up: { n: 0, hit: 0 }, down: { n: 0, hit: 0 } });
+          if (it.llm.direction === '涨') addLlm(cb.up, '涨', pct);
+          else if (it.llm.direction === '跌') addLlm(cb.down, '跌', pct);
+        }
+      });
+    });
+    var list = Object.keys(stocks).map(function (k) { return stocks[k]; })
+      .filter(function (s) { return (s.llm.n + s.local.n + s.fuse.n) > 0; })
+      .sort(function (a, b) { return (b.llm.n + b.local.n + b.fuse.n) - (a.llm.n + a.local.n + a.fuse.n); });
+    return { stocks: list, conf: conf };
+  }
   function reviewTag(j, pct) {
     if (j === 'hit') return '<span class="review-tag hit">命中</span>';
     if (j === 'miss') return '<span class="review-tag miss">未中</span>';
@@ -3593,12 +3705,36 @@
         '<div class="panel stat-card"><div class="stat-label">融合 · 看跌命中率</div><div class="stat-value down">' + reviewRateText(rt.fuseDown) + '</div>' + reviewRateBar(rt.fuseDown, 'down') + '<div class="stat-label">' + total.fuse.down.n + ' 条</div></div>' +
         '<div class="panel stat-card"><div class="stat-label">大模型 · 涨命中率</div><div class="stat-value up">' + reviewRateText(rt.llmUp) + '</div>' + reviewRateBar(rt.llmUp, 'up') + '<div class="stat-label">' + total.llm.up.n + ' 条</div></div>' +
         '<div class="panel stat-card"><div class="stat-label">大模型 · 跌命中率</div><div class="stat-value down">' + reviewRateText(rt.llmDown) + '</div>' + reviewRateBar(rt.llmDown, 'down') + '<div class="stat-label">' + total.llm.down.n + ' 条</div></div>' +
-        '<div class="panel stat-card"><div class="stat-label">本地模型 · 偏涨命中率</div><div class="stat-value up">' + reviewRateText(rt.localUp) + '</div>' + reviewRateBar(rt.localUp, 'up') + '<div class="stat-label">' + total.local.up.n + ' 条</div></div>' +
-        '<div class="panel stat-card"><div class="stat-label">本地模型 · 偏跌命中率</div><div class="stat-value down">' + reviewRateText(rt.localDown) + '</div>' + reviewRateBar(rt.localDown, 'down') + '<div class="stat-label">' + total.local.down.n + ' 条</div></div>' +
+        '<div class="panel stat-card"><div class="stat-label">本地模型 · 看涨命中率</div><div class="stat-value up">' + reviewRateText(rt.localUp) + '</div>' + reviewRateBar(rt.localUp, 'up') + '<div class="stat-label">' + total.local.up.n + ' 条</div></div>' +
+        '<div class="panel stat-card"><div class="stat-label">本地模型 · 看跌命中率</div><div class="stat-value down">' + reviewRateText(rt.localDown) + '</div>' + reviewRateBar(rt.localDown, 'down') + '<div class="stat-label">' + total.local.down.n + ' 条</div></div>' +
         '</div>' +
         '<div class="review-ref">融合预测 = 综合指标加权评分为主 + 本地双模型（XGBoost / LightGBM）为辅（与首页同一口径）；观望不参与统计。只统计收盘口径已定稿的交易日。' +
         (fuseStored ? ('已存档 ' + fuseStored + ' 条融合预测。') : '本版本起开始积累融合预测，更早的交易日没有该数据。') + '</div>' +
         '<div class="review-ref">看涨命中率 = 预测「看涨」且下一交易日收盘涨幅 &gt; 0 的条数 ÷ 有下一交易日收盘数据的看涨条数；看跌命中率同理（&lt; 0）。持平（0%）不算命中，观望 / 震荡 / 中性不参与统计，停牌或次日未收盘显示「待复盘」也不进分母。</div>';
+      var ds = reviewDetailStats(settledDates, dayMeta, pctMaps);
+      function rvCell(n, hit) { return n ? reviewRateText(hit / n) + ' <small>' + hit + '/' + n + '</small>' : '—'; }
+      var confHtml = ['高', '中', '低'].map(function (c) {
+        var b = ds.conf[c] || { up: { n: 0, hit: 0 }, down: { n: 0, hit: 0 } };
+        return '<div class="rv-conf-row"><span class="rv-conf-lv">' + c + '</span>' +
+          '<span class="rv-conf-cell up">' + (b.up.n ? reviewRateText(b.up.hit / b.up.n) + '<small>' + b.up.hit + '/' + b.up.n + '</small>' : '—') + '</span>' +
+          '<span class="rv-conf-cell down">' + (b.down.n ? reviewRateText(b.down.hit / b.down.n) + '<small>' + b.down.hit + '/' + b.down.n + '</small>' : '—') + '</span></div>';
+      }).join('');
+      var stockHtml = ds.stocks.map(function (s) {
+        return '<div class="rv-stock-row"><span class="rv-stock-name">' + esc(s.name) + '<small>' + esc(s.code) + '</small></span>' +
+          '<span class="rv-cell">' + rvCell(s.llm.n, s.llm.hit) + '</span>' +
+          '<span class="rv-cell">' + rvCell(s.local.n, s.local.hit) + '</span>' +
+          '<span class="rv-cell">' + rvCell(s.fuse.n, s.fuse.hit) + '</span></div>';
+      }).join('');
+      box.innerHTML += '<div class="sub-title">按 AI 置信度分层（大模型）</div>' +
+        '<div class="panel rv-conf-card">' +
+        '<div class="rv-conf-head"><span>置信度</span><span>看涨命中</span><span>看跌命中</span></div>' + confHtml +
+        '<div class="rv-hint">置信度来自大模型输出（高 / 中 / 低），只统计有次日涨跌的条目；条目少时仅供参考。</div></div>' +
+        '<div class="sub-title">按个股复盘</div>' +
+        '<div class="panel rv-stock-card">' +
+        (ds.stocks.length
+          ? '<div class="rv-stock-head"><span>股票</span><span>大模型</span><span>本地模型</span><span>融合</span></div>' + stockHtml
+          : '<div class="empty">暂无已定稿的个股复盘数据</div>') +
+        '<div class="rv-hint">每格为命中率与「命中 / 参与统计条数」；按参与统计条数从多到少排列。</div></div>';
 
       var REVIEW_PAGE = 14;
       var limit = Math.max(REVIEW_PAGE, Number(S.reviewDayLimit) || REVIEW_PAGE);
@@ -5874,6 +6010,28 @@
       }
       else if (action === 'goto-watch') { switchPage('watch'); }
       else if (action === 'pin') { Store.togglePin(secid); renderWatch(); renderAlertForm(); }
+      else if (action === 'watch-group') { openWatchGroupModal(secid); }
+      else if (action === 'watch-group-filter') {
+        S.watchGroup = btn.getAttribute('data-group') || '';
+        renderWatch();
+      }
+      else if (action === 'pick-watch-group') {
+        var wgIn = $('#wgName');
+        if (wgIn) { wgIn.value = btn.getAttribute('data-group') || ''; wgIn.focus(); }
+      }
+      else if (action === 'save-watch-group') {
+        var wgi = $('#wgName');
+        Store.setWatchGroup(secid, wgi ? wgi.value : '');
+        closeModal();
+        renderWatch();
+        toast('分组已更新');
+      }
+      else if (action === 'clear-watch-group') {
+        Store.setWatchGroup(secid, '');
+        closeModal();
+        renderWatch();
+        toast('已移出分组');
+      }
       else if (action === 'del-watch') {
         var st = Store.getWatch().filter(function (s) { return s.secid === secid; })[0] || {};
         openModal(
@@ -6199,6 +6357,10 @@
         S.newsQuery = t.value || '';
         S.newsLimit = NEWS_PAGE_SIZE;
         renderNewsView();
+      }
+      if (t && t.id === 'watchSearch') {
+        S.watchQuery = t.value || '';
+        renderWatch();
       }
     });
 

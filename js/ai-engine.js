@@ -347,15 +347,22 @@
     return prefixes.some(function (p) { return String(code).indexOf(String(p)) === 0; });
   }
 
-  /* 本地时间是否处于 A 股交易时段（不含节假日判断，仅用于盘中数据标识） */
+  /* 北京时间（东八区）「墙上时间」，与 TradeCal.bjNow 同一口径；
+     设备不在东八区时也能正确判断 A 股交易时段与交易日。 */
+  function bjNowDate() {
+    var n = new Date();
+    return new Date(n.getTime() + (n.getTimezoneOffset() + 480) * 60000);
+  }
+
+  /* 北京时间是否处于 A 股交易时段（不含节假日判断，仅用于盘中数据标识） */
   function inTradingSession() {
-    var d = new Date(), day = d.getDay(), t = d.getHours() * 60 + d.getMinutes();
+    var d = bjNowDate(), day = d.getDay(), t = d.getHours() * 60 + d.getMinutes();
     if (day === 0 || day === 6) return false;
     return (t >= 570 && t <= 690) || (t >= 780 && t <= 900);
   }
 
   function localDateStr() {
-    var d = new Date(), p = function (n) { return n < 10 ? '0' + n : '' + n; };
+    var d = bjNowDate(), p = function (n) { return n < 10 ? '0' + n : '' + n; };
     return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate());
   }
 
