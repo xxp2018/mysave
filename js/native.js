@@ -404,6 +404,16 @@
     return call('getDiag', {});
   }
 
+  /** 短暂手机震动（终极6 命中）；安装版走原生 Vibrator，失败或非原生回退 Vibration API */
+  function vibrate(ms) {
+    var d = Math.max(1, Math.min(1000, Math.round(ms || 180)));
+    function webFallback() {
+      try { if (navigator.vibrate) navigator.vibrate(d); } catch (e) { /* 不支持则忽略 */ }
+    }
+    if (!isNative) { webFallback(); return Promise.resolve(); }
+    return call('vibrate', { ms: d }).catch(webFallback);
+  }
+
   // ---- 应用内更新：下载更新包（ZIP 内 APK 或直接 APK）、解压并调起系统安装 ----
   var UPDATER_PLUGIN = 'AppUpdater';
 
@@ -540,6 +550,7 @@
     readPrivateFile: readPrivateFile,
     deletePrivateFile: deletePrivateFile,
     getDiag: getDiag,
+    vibrate: vibrate,
     downloadAndInstall: downloadAndInstall,
     getAbi: getAbi,
     init: init,

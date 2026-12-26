@@ -325,6 +325,39 @@ public class ScreenCapturePlugin extends Plugin {
         call.resolve(r);
     }
 
+    /** 短暂手机震动（终极6 命中提示）；Android 12+ 用 VibratorManager，旧版用 Vibrator，无震动硬件时静默跳过 */
+    @PluginMethod
+    public void vibrate(PluginCall call) {
+        int ms = call.getInt("ms", 180);
+        if (ms < 1) ms = 180;
+        if (ms > 1000) ms = 1000;
+        try {
+            Context ctx = getBridge().getContext();
+            if (Build.VERSION.SDK_INT >= 31) {
+                android.os.VibratorManager vm =
+                        (android.os.VibratorManager) ctx.getSystemService(Context.VIBRATOR_MANAGER_SERVICE);
+                if (vm != null) {
+                    android.os.Vibrator v = vm.getDefaultVibrator();
+                    if (v != null && v.hasVibrator()) {
+                        v.vibrate(android.os.VibrationEffect.createOneShot(
+                                ms, android.os.VibrationEffect.DEFAULT_AMPLITUDE));
+                    }
+                }
+            } else {
+                android.os.Vibrator v = (android.os.Vibrator) ctx.getSystemService(Context.VIBRATOR_SERVICE);
+                if (v != null && v.hasVibrator()) {
+                    if (Build.VERSION.SDK_INT >= 26) {
+                        v.vibrate(android.os.VibrationEffect.createOneShot(
+                                ms, android.os.VibrationEffect.DEFAULT_AMPLITUDE));
+                    } else {
+                        v.vibrate(ms);
+                    }
+                }
+            }
+        } catch (Throwable ignored) { /* 无权限或硬件不支持时不影响特效 */ }
+        call.resolve();
+    }
+
     /** 桌面显示状态：{ overlayGranted, overlayEnabled, overlayShowing, widgetPinned } */
     @PluginMethod
     public void getDesktopStatus(PluginCall call) {

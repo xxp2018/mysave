@@ -449,14 +449,8 @@ html[data-theme="cyber"] .forecast-caveat { background: rgba(0,229,255,.05); bor
   color: #ffd45e; text-shadow: 0 0 18px rgba(229,72,77,.9), 0 4px 0 #a81c18;
   opacity: 0; pointer-events: none;
 }
-#fxText.show { animation: fxPop 1.8s ease-out forwards; }
-@keyframes fxPop {
-  0% { opacity: 0; transform: translate(-50%,-50%) scale(.4) rotate(-8deg); }
-  18% { opacity: 1; transform: translate(-50%,-50%) scale(1.15) rotate(3deg); }
-  32% { transform: translate(-50%,-50%) scale(1) rotate(0); }
-  75% { opacity: 1; }
-  100% { opacity: 0; transform: translate(-50%,-60%) scale(1.05); }
-}
+/* 「终极6!」文字的弹出、3 秒保持与 3 秒后渐隐由 celebrate.js 逐帧控制，
+   避免 CSS animation 覆盖内联 opacity；此处仅保留基础样式。 */
 .forecast-methods { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; margin: 10px 0; }
 .forecast-methods[hidden] { display: none !important; }
 .forecast-method {
