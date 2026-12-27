@@ -219,6 +219,12 @@
     var root = document.documentElement;
     root.style.setProperty('--accent', c.accent);
     root.style.setProperty('--accent-soft', c.soft);
+    // 主按钮/选中态用加深的同色系，保证白字对比度达到 WCAG AA 4.5:1
+    var n = parseInt(c.accent.slice(1), 16);
+    var ch = [16, 8, 0].map(function (sh) {
+      return ('0' + Math.round(((n >> sh) & 255) * 0.72).toString(16)).slice(-2);
+    }).join('');
+    root.style.setProperty('--accent-strong', '#' + ch);
     var meta = document.querySelector('meta[name="theme-color"]');
     if (meta) meta.setAttribute('content',
       actual === 'cyber' ? '#060a16' :

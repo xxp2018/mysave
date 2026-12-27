@@ -1593,3 +1593,132 @@ html[data-theme="action"] .value-card.wave-red .value-num {
 .backup-file .bf-restore { flex:0 0 auto; }
 .backup-file .bf-restore.btn { font-size:10px; padding:4px 10px; height:auto; }
 .backup-empty { font-size:11px; color:var(--text-2, #888); text-align:center; padding:10px 0; }
+
+/* ============ 无障碍：语义隐藏与键盘焦点 ============ */
+.sr-only {
+  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+  overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
+}
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.rule-input-row input:focus-visible,
+.setting-row input:focus-visible,
+.manual-entry input:focus-visible,
+.setting-row select:focus-visible,
+.history-tools select:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.select-overlay:focus { outline: none; }
+
+/* ============ 历史页：分组工具栏 / 空状态 / 危险区 ============ */
+.more-menu { position: relative; }
+.more-menu > summary {
+  list-style: none; display: inline-flex; align-items: center; gap: 6px;
+  min-height: 44px; cursor: pointer; user-select: none;
+}
+.more-menu > summary::-webkit-details-marker { display: none; }
+.more-caret {
+  display: inline-block; width: 0; height: 0; border-left: 4px solid transparent;
+  border-right: 4px solid transparent; border-top: 5px solid currentColor;
+  transition: transform .24s cubic-bezier(.22,1,.36,1);
+}
+.more-menu[open] .more-caret { transform: rotate(180deg); }
+.more-menu-pop {
+  position: absolute; top: calc(100% + 6px); left: 0; z-index: 30;
+  display: flex; flex-direction: column; gap: 5px; min-width: 148px;
+  padding: 8px; border-radius: 12px;
+  background: var(--panel); border: 1px solid var(--accent);
+  box-shadow: 0 10px 28px rgba(20, 30, 60, .18);
+  animation: pop-in .22s cubic-bezier(.22,1,.36,1) both;
+}
+.more-menu-pop .btn { justify-content: flex-start; min-height: 44px; width: 100%; }
+@keyframes pop-in {
+  from { opacity: 0; transform: translateY(-6px) scale(.96); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+@media (prefers-reduced-motion: reduce) { .more-menu-pop { animation: none; } }
+.history-danger-zone {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  margin-top: 14px; padding: 10px 12px; border-radius: 10px;
+  border: 1px dashed rgba(229, 72, 77, .45);
+  font-size: 11px; color: var(--text-2);
+}
+.history-danger-zone .btn { flex: 0 0 auto; }
+.btn-danger-outline {
+  background: transparent; color: #c52731; border: 1px solid rgba(197, 39, 49, .5);
+  min-height: 44px;
+}
+.btn-danger-outline:hover, .btn-danger-outline:active { background: rgba(229, 72, 77, .1); }
+.history-empty { text-align: center; padding: 26px 14px 22px; }
+.he-avatar {
+  width: 64px; height: 64px; border-radius: 20px; object-fit: cover;
+  box-shadow: 0 0 0 3px var(--accent-soft), 0 8px 20px rgba(20, 30, 60, .18);
+  animation: he-float 3s ease-in-out infinite;
+}
+@keyframes he-float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-4px); } }
+@media (prefers-reduced-motion: reduce) { .he-avatar { animation: none; } }
+.he-title { font-size: 15px; font-weight: 800; margin-top: 12px; }
+.he-desc { font-size: 12px; color: var(--text-2); margin: 6px auto 14px; max-width: 260px; line-height: 1.6; }
+.he-actions { display: flex; justify-content: center; gap: 8px; flex-wrap: wrap; }
+
+/* ============ 主题分组与触控/对比度加固 ============ */
+:root { --accent-strong: #c52731; }
+.theme-groups { display: flex; flex-direction: column; gap: 10px; }
+.theme-group-title { font-size: 11px; font-weight: 700; color: var(--text-2); margin-bottom: 5px; letter-spacing: .5px; }
+.theme-seg { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
+.theme-seg button {
+  display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+  min-height: 44px; padding: 6px 8px; font-size: 12px;
+}
+.theme-seg button.active {
+  box-shadow: 0 0 0 1px var(--accent), 0 2px 10px var(--accent-soft);
+}
+.sw {
+  width: 14px; height: 14px; border-radius: 50%; flex: 0 0 auto;
+  border: 1px solid rgba(255, 255, 255, .55);
+  transition: transform .25s cubic-bezier(.22,1,.36,1);
+}
+.sw-cyber { background: linear-gradient(135deg, #06121f, #00e5ff 55%, #ff2d95); box-shadow: 0 0 6px rgba(0,229,255,.6); }
+.sw-glass { background: linear-gradient(135deg, #fff5e2, #f3c76b 60%, #e59b45); }
+.sw-action { background: linear-gradient(135deg, #ff8a3d, #e5484d 55%, #2f7ef7); box-shadow: 0 0 6px rgba(229,72,77,.5); }
+.theme-seg button:hover .sw, .theme-seg button.active .sw { transform: scale(1.15) rotate(12deg); }
+
+/* 触控目标 ≥44px（视觉尺寸尽量保持不变，用命中区扩展） */
+.btn, .segmented button, .ftab, .control-actions .btn, select, input[type="text"], input[type="number"], input[type="date"] {
+  min-height: 44px;
+}
+.control-bar { height: calc(var(--ctrl-h) + 6px); }
+body { padding-top: calc(var(--topbar-h) + var(--ctrl-h) + 16px); }
+.help-btn { position: relative; }
+.help-btn::before { content: ''; position: absolute; inset: -14px; }
+.select-close { min-width: 44px; min-height: 44px; }
+.color-opt { min-height: 44px; }
+
+/* 对比度 ≥4.5:1（不改首页主按钮 --accent 视觉） */
+.btn-primary, .ftab.active {
+  background: var(--accent-strong);
+  color: #fff;
+}
+.btn-ghost.danger { background: var(--panel-2); color: #c52731; }
+.color-opt.active { color: var(--text); background: var(--accent-soft); border-color: var(--c); box-shadow: 0 0 0 1px var(--c); }
+.ftab.active { color: #fff; }
+.ftab:not(.active) { color: #576076; }
+html[data-theme="dark"] .ftab:not(.active),
+html[data-theme="cyber"] .ftab:not(.active),
+html[data-theme="action"] .ftab:not(.active) { color: #c3ccd9; }
+html[data-theme="dark"] .btn-ghost.danger,
+html[data-theme="cyber"] .btn-ghost.danger,
+html[data-theme="action"] .btn-ghost.danger { color: #ff8a8f; }
+
+/* 修正：空状态文字在 nowrap 表格中换行、菜单项与主标签对比度、色块触控宽度 */
+.history-empty, .history-empty * { white-space: normal; }
+.history-tools .btn, .more-menu-pop .btn { height: 44px; min-height: 44px; }
+.color-opt { min-width: 44px; }
+.forecast-tabs .ftab.active { background: var(--accent-strong); color: #fff; }
+.forecast-tabs .ftab:not(.active) { color: #576076; }
+html[data-theme="dark"] .forecast-tabs .ftab:not(.active),
+html[data-theme="cyber"] .forecast-tabs .ftab:not(.active),
+html[data-theme="action"] .forecast-tabs .ftab:not(.active) { color: #c3ccd9; }

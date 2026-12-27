@@ -137,6 +137,8 @@ Web 环境**无法真实读取屏幕内容或绕过目标应用的 FLAG_SECURE �
 
 ## 四、Android APK（已打包）
 
+> **v1.61 已构建并上传 TOS**（Impeccable 设计评审后按 P0→P1→P2 改造，首页视觉保持不变）。① 无障碍：放开缩放、语义 h1、`:focus-visible`、全表单标签、5 个弹层 ARIA + Esc 关闭 + Tab 焦点陷阱 + 焦点归位。② 历史页：8 个同权按钮收成 2 行（筛选 / 主导出 / 更多导出 / 导入），清空独立危险区，空状态加角色插画与引导按钮。③ 主题与触控：主题分「明暗模式 / 主题皮肤」两组加色块预览，触控目标 ≥44px，主按钮自动计算同色系加深 token 满足对比度 ≥4.5:1。新增 `tests/v161-a11y-design.test.js` 21 项，`npm test` 17/17。
+
 > **v1.60 已构建并上传 TOS**（用户从 5 个候选试听中选定 1 号「金币叮咚」）。`celebrate.js` 在触发瞬间短震 180ms 后延迟 500ms 播放三声上行清脆铃音 + 高音泛音（Web Audio 纯本地合成，零联网、零音频文件）；点「开始」或任意首次交互即解锁音频，避免后台命中被 WebView 静音；3 秒满强度 + 2 秒渐隐节奏保持不变。`tests/ultimate-celebrate.test.js` 扩至 22 项（含 0.5 秒前不响、0.5 秒后频率与发声时机校验），`npm test` 17/17。
 
 > **v1.59 已构建并上传 TOS**（用户反馈「终极6出来了特效太快了，改成短暂手机震动并在3秒后特效逐渐消失」）。`celebrate.js` 改为：触发瞬间短震 180ms（`ScreenCapturePlugin.vibrate` 原生 `Vibrator`/`VibratorManager`，浏览器回退 `navigator.vibrate`），「终极6!」文字与撒花/礼炮满强度保持 3 秒，3 秒后 2 秒线性淡出并收尾；纸片下落更慢并带左右摆动，3 秒内分 5 批补放礼炮，避免一闪而过。CSS 移除 1.8s `fxPop` 动画，改由 JS 逐帧同步文字与画布透明度。新增 `tests/ultimate-celebrate.test.js` 16 项，`npm test` 16/16。

@@ -776,7 +776,14 @@
         '<td>' + srcLabel + '</td>' +
         '<td>' + (r.abnormal ? '<span class="tag abnormal">需核对</span>' : '<span class="tag ok">正常</span>') + '</td>' +
         '</tr>';
-    }).join('') || '<tr><td colspan="7" style="text-align:center;color:var(--text-2);padding:20px">暂无记录</td></tr>';
+    }).join('') || '<tr><td colspan="7"><div class="history-empty">' +
+      '<img class="he-avatar" src="assets/cast/action.png" alt="" aria-hidden="true">' +
+      '<div class="he-title">还没有收集到记录</div>' +
+      '<p class="he-desc">先框选目标数字、点「开始」，采到第一期就会自动出现在这里。</p>' +
+      '<div class="he-actions">' +
+      '<button class="btn btn-primary" type="button" data-he="go">去开始采集</button>' +
+      '<button class="btn btn-ghost" type="button" data-he="help">使用方法</button>' +
+      '</div></div></td></tr>';
 
     var st = Stats.computeStats(state.records);
     var abn = st.skipped;
@@ -2169,6 +2176,26 @@
     // 历史
     $('historyFilter').addEventListener('change', renderHistory);
     $('btnLoadMore').addEventListener('click', function () { historyLimit += 50; renderHistory(); });
+    // 历史页「更多导出」菜单：选中某项后自动收起
+    var moreMenu = $('historyMoreMenu');
+    if (moreMenu) {
+      moreMenu.addEventListener('click', function (e) {
+        if (e.target.closest('.more-menu-pop button')) moreMenu.open = false;
+      });
+      document.addEventListener('click', function (e) {
+        if (moreMenu.open && !moreMenu.contains(e.target)) moreMenu.open = false;
+      });
+    }
+    // 历史空状态引导按钮
+    var historyBody = $('historyBody');
+    if (historyBody) {
+      historyBody.addEventListener('click', function (e) {
+        var act = e.target.closest('[data-he]');
+        if (!act) return;
+        if (act.dataset.he === 'go') { switchView('monitor'); toast('点上方「选区」框好数字，再点「开始」'); }
+        else if (act.dataset.he === 'help' && $('btnHelp')) $('btnHelp').click();
+      });
+    }
     $('btnClearHistory').addEventListener('click', function () {
       if (!confirm('确定清空全部历史数据？此操作不可撤销。')) return;
       Store.clearRecords();
@@ -2246,8 +2273,9 @@
 
     // 设置
     $('themeSeg').addEventListener('click', function (e) {
-      if (!e.target.dataset.theme) return;
-      Store.state.settings.theme = e.target.dataset.theme;
+      var btn = e.target.closest('button[data-theme]');
+      if (!btn) return;
+      Store.state.settings.theme = btn.dataset.theme;
       Store.save(); Store.applyTheme(); renderSettings();
       Chart.draw(Store.state.records);
     });
@@ -2804,10 +2832,11 @@
   }
 
   /* ---------------- 关于预测系统 ---------------- */
-  var APP_VERSION = '1.60';
+  var APP_VERSION = '1.61';
   /** 版本更新记录（最新的在最前）。date 用于展示，desc 为该版改动摘要。 */
   var CHANGELOG = [
-    { ver: '1.60', date: '2026-12-26', tag: '当前版本', desc: '终极6 命中新增「金币叮咚」提示音（用户从 5 个候选试听中选定 1 号）：触发瞬间短震 180ms，0.5 秒后响三声上行清脆铃音 + 高音泛音（Web Audio 纯本地合成，不联网、不增 APK 体积），随后特效满强度保持 3 秒、3 秒后 2 秒渐隐；点「开始」或任意首次交互时解锁音频，避免后台命中被 WebView 静音。' },
+    { ver: '1.61', date: '2026-12-27', tag: '当前版本', desc: '界面可访问性与历史页重构（首页视觉不变）。① 无障碍与键盘：放开双指缩放，补语义 h1、全局 :focus-visible 焦点样式、全部表单标签；5 个弹层统一声明 dialog/aria-modal/aria-labelledby，支持 Esc 关闭、Tab 焦点陷阱与关闭后焦点归位。② 历史页：8 个同权按钮收成「筛选 + 主导出备份 + 更多导出 + 导入」两行，清空移到独立危险区并加确认提示；空状态换成角色插画 +「去开始采集 / 使用方法」引导。③ 主题与触控：主题拆为「明暗模式 / 主题皮肤」两组并加色块预览，按钮与控件触控目标统一 ≥44px，主按钮改用同色系加深 token 保证白字对比度达标。' },
+    { ver: '1.60', date: '2026-12-26', desc: '终极6 命中新增「金币叮咚」提示音（用户从 5 个候选试听中选定 1 号）：触发瞬间短震 180ms，0.5 秒后响三声上行清脆铃音 + 高音泛音（Web Audio 纯本地合成，不联网、不增 APK 体积），随后特效满强度保持 3 秒、3 秒后 2 秒渐隐；点「开始」或任意首次交互时解锁音频，避免后台命中被 WebView 静音。' },
     { ver: '1.59', date: '2026-12-26', desc: '终极6 命中特效放慢：开出终极6 时先短震 180ms（安装版走原生 Vibrator，浏览器回退 Vibration API），随后撒花 / 礼炮 /「终极6!」文字满强度保持 3 秒，3 秒后再用 2 秒逐渐淡出消失（此前文字 1.8 秒就结束、粒子一两秒落光，一闪而过）；礼炮在 3 秒内分批补放，纸片下落更慢并带左右摆动。' },
     { ver: '1.58', date: '2026-12-26', desc: '修「采集健康」面板点「刷新诊断」无反应、无提示：刷新时按钮显示「刷新中…」并禁用，完成后显示「最近刷新」时间与徽标（正常/授权失效）、弹提示「诊断已刷新」；浏览器预览点刷新会提示「完整诊断请在安装版查看」；原生诊断桥调用失败时如实显示「读取失败」并提示错误原因，不再被误报成「授权失效」。' },
     { ver: '1.57', date: '2026-12-26', desc: '数据安全与可观测性三件套。① 自动本地备份：每天首次打开自动把全部数据备份到应用私有目录（无需存储权限），保留最近 7 份滚动快照，可与手动导出同格式互恢复；超过 3 天没成功备份，首页出现提醒条，「我的」新增「备份与恢复」面板可立即备份、查看与恢复。② 采集失效系统通知：后台采集被系统停止（锁屏 / 其他录屏抢占 / 系统回收）或建通道失败时，除界面复位外再发一条系统通知，点击直达应用重新授权——以前只能回 App 才发现已经停采几小时。③ 采集健康面板：「我的」新增诊断页，集中显示投影授权、采集服务、识别引擎、最近原生错误与本次采集心跳（抓帧/保存/失败计数、期号判定统计），采集异常时截图这一页即可定位。④ 周报 / 月报导出：历史页新增两个按钮，把近 7 天 / 30 天的样本量、四项概率（并与上一窗口对比）、推测与 AI 预测命中率、数据质量汇总成现成结论，JSON 导出含每日明细。' },
@@ -3539,6 +3568,69 @@
     requestAnimationFrame(function () { setTimeout(playForecastSheen, 80); });
   }
 
+  /* ---------------- 弹层无障碍：ARIA / Esc 关闭 / 焦点管理 ---------------- */
+  function initOverlayA11y() {
+    var overlays = Array.prototype.slice.call(document.querySelectorAll('.select-overlay'));
+    var lastFocus = null;
+    overlays.forEach(function (ov) {
+      ov.setAttribute('role', 'dialog');
+      ov.setAttribute('aria-modal', 'true');
+      var title = ov.querySelector('.select-sheet-title');
+      if (title) {
+        if (!title.id) title.id = 'title-' + ov.id;
+        ov.setAttribute('aria-labelledby', title.id);
+      }
+    });
+    function topOpen() {
+      for (var i = overlays.length - 1; i >= 0; i--) {
+        if (!overlays[i].hidden) return overlays[i];
+      }
+      return null;
+    }
+    document.addEventListener('keydown', function (e) {
+      var ov = topOpen();
+      if (!ov) return;
+      if (e.key === 'Escape') {
+        var close = ov.querySelector('.select-close');
+        if (close && !close.hidden && !close.disabled) {
+          e.preventDefault(); e.stopPropagation();
+          close.click();
+        }
+        return;
+      }
+      if (e.key === 'Tab') {
+        // 焦点陷阱：Tab 只在当前弹层内循环
+        var items = Array.prototype.slice.call(ov.querySelectorAll(
+          'button:not([disabled]):not([hidden]), input:not([disabled]), select:not([disabled]), [tabindex="0"]'
+        )).filter(function (el) { return el.offsetParent !== null; });
+        if (!items.length) return;
+        var first = items[0], last = items[items.length - 1];
+        if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+        else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+        else if (!ov.contains(document.activeElement)) { e.preventDefault(); first.focus(); }
+      }
+    }, true);
+    if (window.MutationObserver) {
+      var obs = new MutationObserver(function (muts) {
+        muts.forEach(function (m) {
+          if (m.attributeName !== 'hidden') return;
+          var ov = m.target;
+          if (ov.hidden) {
+            if (lastFocus && typeof lastFocus.focus === 'function') {
+              try { lastFocus.focus(); } catch (e) { /* 元素已移除则忽略 */ }
+              lastFocus = null;
+            }
+          } else {
+            lastFocus = document.activeElement;
+            var first = ov.querySelector('button:not([disabled]):not([hidden]), input:not([disabled]), select:not([disabled])');
+            if (first) { try { first.focus({ preventScroll: true }); } catch (e) { /* 忽略 */ } }
+          }
+        });
+      });
+      overlays.forEach(function (ov) { obs.observe(ov, { attributes: true, attributeFilter: ['hidden'] }); });
+    }
+  }
+
   function init() {
     // 本地存储写失败（空间满 / 隐私模式禁用）时给用户可见提示，不再静默丢数据
     window.__onStoreSaveError = function (err) {
@@ -3547,6 +3639,7 @@
     Store.applyTheme();
     Chart.init();
     bindEvents();
+    initOverlayA11y();
     // 首屏只做「看得见 + 点得动」的部分；最重的预测段推到下一帧（见 renderAll 注释）
     renderAll(true);
     renderHistory();

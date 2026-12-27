@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="theme-color" content="#f5f7fa">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
@@ -12,10 +12,12 @@
 </head>
 <body>
 
+<h1 class="sr-only">预测系统</h1>
+
 <!-- ============ 顶部栏 ============ -->
 <header class="topbar" id="topbar">
   <div class="topbar-title">
-    <img class="brand-icon" src="icons/icon-192.png" alt="财神">
+    <img class="brand-icon" src="icons/icon-192.png" alt="预测系统图标" id="brandIcon">
     <img class="cast-brand-ico" src="assets/cast/action.png" alt="">
     <div>
       <div class="app-name">预测系统</div>
@@ -322,19 +324,23 @@
       <div class="panel-head history-head">
         <h2>历史明细</h2>
         <div class="history-tools">
-          <select id="historyFilter">
+          <select id="historyFilter" aria-label="筛选历史记录">
             <option value="all">全部记录</option>
             <option value="screen">屏幕采集</option>
             <option value="manual">手动录入</option>
             <option value="abnormal">仅异常</option>
           </select>
-          <button class="btn btn-ghost" id="btnExport">导出备份</button>
-          <button class="btn btn-ghost" id="btnExportToday">导出当天数据</button>
-          <button class="btn btn-ghost" id="btnExportDates">按日期导出</button>
-          <button class="btn btn-ghost" id="btnExportWeekly">周报</button>
-          <button class="btn btn-ghost" id="btnExportMonthly">月报</button>
+          <button class="btn btn-primary" id="btnExport">导出备份</button>
+          <details class="more-menu" id="historyMoreMenu">
+            <summary class="btn btn-ghost" role="button">更多导出 <i class="more-caret" aria-hidden="true"></i></summary>
+            <div class="more-menu-pop">
+              <button class="btn btn-ghost" id="btnExportToday" type="button">导出当天数据</button>
+              <button class="btn btn-ghost" id="btnExportDates" type="button">按日期导出</button>
+              <button class="btn btn-ghost" id="btnExportWeekly" type="button">周报</button>
+              <button class="btn btn-ghost" id="btnExportMonthly" type="button">月报</button>
+            </div>
+          </details>
           <button class="btn btn-ghost" id="btnImport">导入数据</button>
-          <button class="btn btn-ghost danger" id="btnClearHistory">清空</button>
         </div>
       </div>
       <div class="history-summary" id="historySummary"></div>
@@ -347,6 +353,10 @@
         </table>
       </div>
       <div class="load-more-wrap"><button class="btn btn-ghost" id="btnLoadMore">加载更多</button></div>
+      <div class="history-danger-zone">
+        <span>清空后无法撤销，建议先「导出备份」</span>
+        <button class="btn btn-danger-outline" id="btnClearHistory" type="button">清空全部历史</button>
+      </div>
     </section>
   </div>
 
@@ -358,7 +368,7 @@
       </div>
       <p class="hint">格式：三位数字，前两位为前两期各自"至少出现的数值"，末位为历史统计中该模式之后出现过的数值。例如 <b>996</b> 用于回溯：前两期每期红蓝中至少出现一个 9 时，历史上一期出现过 6。此为历史复盘标注，不代表未来会发生。多条用英文逗号分隔。<br><b>参与预测</b>：末位是 6 的模式（如 996）一旦「最近两期」分别满足前两位，接下来<b>两期（含本期）</b>的终极6 预测按「规律 50% + 其余六路算法 50%」加权；命中的模式会变金色。</p>
       <div class="rule-input-row">
-        <input type="text" id="customRuleInput" placeholder="例如：996,997,456">
+        <input type="text" id="customRuleInput" aria-label="关注模式规则" placeholder="例如：996,997,456">
         <button class="btn btn-primary" id="btnAddRule">添加</button>
       </div>
       <div class="chip-list" id="customRuleList"></div>
@@ -368,7 +378,7 @@
       <div class="panel-head">
         <h2>历史高频模式挖掘</h2>
         <div class="refresh-controls">
-          <select id="autoRefresh">
+          <select id="autoRefresh" aria-label="规律自动刷新频率">
             <option value="0">关闭自动刷新</option>
             <option value="30">每 30 分钟</option>
             <option value="60" selected>每 1 小时</option>
@@ -405,20 +415,30 @@
   <div class="view" id="view-settings">
     <section class="panel">
       <div class="panel-head"><h2>外观主题</h2></div>
-      <div class="setting-row">
-        <div class="setting-label">界面模式</div>
-        <div class="segmented" id="themeSeg">
-          <button data-theme="light" class="active">浅色</button>
-          <button data-theme="dark">深色</button>
-          <button data-theme="system">跟随系统</button>
-          <button data-theme="cyber">赛博</button>
-          <button data-theme="glass">液态玻璃</button>
-          <button data-theme="action">蜡笔小新</button>
+      <div class="setting-row theme-setting">
+        <div class="setting-label">界面主题</div>
+        <div class="theme-groups" id="themeSeg" role="group" aria-label="界面主题">
+          <div class="theme-group">
+            <div class="theme-group-title">明暗模式</div>
+            <div class="segmented theme-seg">
+              <button type="button" data-theme="light" class="active">浅色</button>
+              <button type="button" data-theme="dark">深色</button>
+              <button type="button" data-theme="system">跟随系统</button>
+            </div>
+          </div>
+          <div class="theme-group">
+            <div class="theme-group-title">主题皮肤</div>
+            <div class="segmented theme-seg">
+              <button type="button" data-theme="cyber"><span class="sw sw-cyber" aria-hidden="true"></span>赛博</button>
+              <button type="button" data-theme="glass"><span class="sw sw-glass" aria-hidden="true"></span>液态玻璃</button>
+              <button type="button" data-theme="action"><span class="sw sw-action" aria-hidden="true"></span>蜡笔小新</button>
+            </div>
+          </div>
         </div>
       </div>
       <div class="setting-row">
         <div class="setting-label">主色调</div>
-        <div class="color-options" id="colorOptions">
+        <div class="color-options" id="colorOptions" role="group" aria-label="主色调">
           <button class="color-opt active" data-color="red" style="--c:#e5484d"><span></span>红</button>
           <button class="color-opt" data-color="blue" style="--c:#3b82f6"><span></span>蓝</button>
           <button class="color-opt" data-color="purple" style="--c:#8b5cf6"><span></span>紫</button>
@@ -431,7 +451,7 @@
       <div class="panel-head"><h2>统计设置</h2></div>
       <div class="setting-row">
         <div class="setting-label">样本区间</div>
-        <select id="statRange">
+        <select id="statRange" aria-label="统计样本区间">
           <option value="all">全部历史</option>
           <option value="20">最近 20 期</option>
           <option value="50" selected>最近 50 期</option>
@@ -447,7 +467,7 @@
       <div class="panel-head"><h2>数据源</h2></div>
       <div class="setting-row">
         <div class="setting-label">接入方式</div>
-        <select id="dataSource">
+        <select id="dataSource" aria-label="数据源接入方式">
           <option value="simulate" selected>内置模拟数据（演示/测试）</option>
           <option value="manual">手动录入</option>
           <option value="api">自有软件数据接口</option>
@@ -455,11 +475,11 @@
       </div>
       <div class="setting-row" id="apiUrlRow" style="display:none">
         <div class="setting-label">接口地址</div>
-        <input type="text" id="apiUrl" placeholder="https://...  GET 返回 {issue,time,red,blue}">
+        <input type="text" id="apiUrl" aria-label="接口地址" placeholder="https://...  GET 返回 {issue,time,red,blue}">
       </div>
       <div class="setting-row" id="simIntervalRow">
         <div class="setting-label">模拟节奏</div>
-        <select id="simInterval">
+        <select id="simInterval" aria-label="模拟节奏">
           <option value="5">每 5 秒一期（演示加速）</option>
           <option value="12" selected>每 12 秒一期</option>
           <option value="15">每 15 秒一期</option>
@@ -467,8 +487,8 @@
         </select>
       </div>
       <div class="manual-entry" id="manualEntry" style="display:none">
-        <div class="setting-row"><input type="number" id="manualBlue" placeholder="蓝色数值 0-9" min="0" max="9"></div>
-        <div class="setting-row"><input type="number" id="manualRed" placeholder="红色数值 0-9" min="0" max="9"></div>
+        <div class="setting-row"><input type="number" id="manualBlue" aria-label="手动录入蓝色数值" placeholder="蓝色数值 0-9" min="0" max="9"></div>
+        <div class="setting-row"><input type="number" id="manualRed" aria-label="手动录入红色数值" placeholder="红色数值 0-9" min="0" max="9"></div>
         <button class="btn btn-primary" id="btnAddManual">录入这一期</button>
       </div>
       <p class="hint small" id="sourceHint">原型说明：采集统一走屏幕采集模式，数据来自内置模拟数据、手动录入或自有软件接口三种通道。FLAG_SECURE 绕过能力不在本原型中实现。</p>
@@ -478,7 +498,7 @@
       <div class="panel-head"><h2>选区采集与识别</h2></div>
       <div class="setting-row">
         <div class="setting-label">轮询间隔</div>
-        <select id="captureInterval">
+        <select id="captureInterval" aria-label="采集轮询间隔">
           <option value="10" selected>每 10 秒一帧</option>
           <option value="5">每 5 秒（演示加速）</option>
           <option value="2">每 2 秒（演示加速）</option>
@@ -486,7 +506,7 @@
       </div>
       <div class="setting-row">
         <div class="setting-label">变化检测算法</div>
-        <select id="hashAlgo">
+        <select id="hashAlgo" aria-label="画面变化检测算法">
           <option value="dhash" selected>dHash（感知哈希）</option>
           <option value="pixel">像素差值</option>
         </select>
@@ -667,7 +687,7 @@
 </nav>
 
 <!-- ============ 本机文件选择弹层（导入模型/备份兜底，不依赖第三方文件选择器） ============ -->
-<div class="select-overlay" id="filePickOverlay" hidden>
+<div class="select-overlay" id="filePickOverlay" role="dialog" aria-modal="true" aria-labelledby="filePickTitle" hidden>
   <div class="select-sheet file-pick-sheet">
     <div class="select-sheet-head">
       <div>
@@ -686,11 +706,11 @@
 </div>
 
 <!-- ============ 按日期导出弹层：多个离散日期 / 日期区间 ============ -->
-<div class="select-overlay" id="exportDatesOverlay" hidden>
+<div class="select-overlay" id="exportDatesOverlay" role="dialog" aria-modal="true" aria-labelledby="exportDatesTitle" hidden>
   <div class="select-sheet export-dates-sheet">
     <div class="select-sheet-head">
       <div>
-        <div class="select-sheet-title">按日期导出记录</div>
+        <div class="select-sheet-title" id="exportDatesTitle">按日期导出记录</div>
         <div class="select-sheet-sub">可添加多个日期，或按区间筛选；只导出记录，不改动现有数据</div>
       </div>
       <button class="select-close" id="btnExportDatesClose" type="button" aria-label="关闭">&times;</button>
@@ -731,14 +751,14 @@
 </div>
 
 <!-- ============ 选区弹层 ============ -->
-<div class="select-overlay" id="selectOverlay" hidden>
+<div class="select-overlay" id="selectOverlay" role="dialog" aria-modal="true" aria-labelledby="selectOverlayTitle" hidden>
   <div class="select-sheet">
     <div class="select-sheet-head">
       <div>
-        <div class="select-sheet-title">框选目标数字区域</div>
+        <div class="select-sheet-title" id="selectOverlayTitle">框选目标数字区域</div>
         <div class="select-sheet-sub">在下方画面中拖拽矩形，框住要识别的数字</div>
       </div>
-      <button class="select-close" id="btnSelectClose" aria-label="关闭">&times;</button>
+      <button class="select-close" id="btnSelectClose" type="button" aria-label="关闭">&times;</button>
     </div>
     <div class="select-stage" id="selectStage">
       <canvas id="selectCanvas" width="360" height="640"></canvas>
@@ -757,14 +777,14 @@
 </div>
 
 <!-- ============ 使用方法弹窗 ============ -->
-<div class="select-overlay help-overlay" id="helpOverlay" hidden>
+<div class="select-overlay help-overlay" id="helpOverlay" role="dialog" aria-modal="true" aria-labelledby="helpOverlayTitle" hidden>
   <div class="select-sheet help-sheet">
     <div class="select-sheet-head">
       <div>
-        <div class="select-sheet-title">屏幕采集 · 使用方法</div>
+        <div class="select-sheet-title" id="helpOverlayTitle">屏幕采集 · 使用方法</div>
         <div class="select-sheet-sub">三步走：选区 → 开始 → 停止</div>
       </div>
-      <button class="select-close" id="btnHelpClose" aria-label="关闭">&times;</button>
+      <button class="select-close" id="btnHelpClose" type="button" aria-label="关闭">&times;</button>
     </div>
 
     <ol class="help-steps">
@@ -799,7 +819,7 @@
 </div>
 
 <!-- ============ 发现新版本弹窗（每日首次打开自动检查） ============ -->
-<div class="select-overlay update-overlay" id="updateOverlay" hidden>
+<div class="select-overlay update-overlay" id="updateOverlay" role="dialog" aria-modal="true" aria-labelledby="updateTitle" hidden>
   <div class="select-sheet update-sheet">
     <div class="select-sheet-head">
       <div>
