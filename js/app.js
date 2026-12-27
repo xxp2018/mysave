@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var APP_VERSION = '1.12.41';
+  var APP_VERSION = '1.12.42';
   /* 更新清单（火山引擎 TOS softprogram/mysoft/version.json）：
      {version, versionCode, date, url, notes, force, sha256, integrity:{alg:'RS256',payload,signature}}
      integrity 为发布端对清单正文的 RS256 签名（私钥仅存发布机，不入库不入包）。
@@ -145,14 +145,44 @@
     var d = new Date(ts), p = function (n) { return n < 10 ? '0' + n : '' + n; };
     return p(d.getHours()) + ':' + p(d.getMinutes()) + ':' + p(d.getSeconds());
   }
+  /* v1.12.42：单条 toast 替换旧提示并置底，避免连续操作堆叠遮挡标题/筛选栏 */
+  var _toastFadeTimer = null, _toastRemoveTimer = null;
   function toast(title, body, warn) {
     var host = $('#toastHost');
+    if (!host) return;
+    clearTimeout(_toastFadeTimer);
+    clearTimeout(_toastRemoveTimer);
+    host.innerHTML = '';
     var div = document.createElement('div');
     div.className = 'toast' + (warn ? ' warn' : '');
+    div.setAttribute('role', 'status');
+    div.setAttribute('aria-atomic', 'true');
     div.innerHTML = '<div class="toast-title">' + esc(title) + '</div>' + (body ? '<div class="toast-body">' + esc(body) + '</div>' : '');
     host.appendChild(div);
-    setTimeout(function () { div.style.opacity = '0'; div.style.transition = 'opacity .25s'; }, 3200);
-    setTimeout(function () { div.remove(); }, 3500);
+    _toastFadeTimer = setTimeout(function () { div.style.opacity = '0'; div.style.transition = 'opacity .25s'; }, 3200);
+    _toastRemoveTimer = setTimeout(function () { div.remove(); }, 3500);
+  }
+
+  /* v1.12.42：无障碍语义补齐——表单 label 与控件关联、切换类按钮 aria-pressed */
+  var _fieldSeq = 0;
+  function linkFieldLabels(root) {
+    var scope = root || document;
+    var fields = scope.querySelectorAll ? scope.querySelectorAll('.field, .lz-cfg-field') : [];
+    for (var i = 0; i < fields.length; i++) {
+      var field = fields[i];
+      var lbl = field.querySelector(':scope > label');
+      var ctrl = field.querySelector(':scope > input, :scope > select, :scope > textarea');
+      if (!lbl || !ctrl || lbl.getAttribute('for')) continue;
+      if (!ctrl.id) ctrl.id = 'fld_' + (++_fieldSeq);
+      lbl.setAttribute('for', ctrl.id);
+    }
+  }
+  function syncToggleAria(root) {
+    var scope = root || document;
+    var btns = scope.querySelectorAll ? scope.querySelectorAll('.selector-chip, .chip-btn, .skin-chip[data-action="set-theme"]') : [];
+    for (var i = 0; i < btns.length; i++) {
+      if (btns[i].tagName === 'BUTTON') btns[i].setAttribute('aria-pressed', btns[i].classList.contains('active') ? 'true' : 'false');
+    }
   }
 
   /* v1.12.22：交易时段与「今天」一律按北京时间（东八区）判定，不再依赖设备本地时区 */
@@ -877,9 +907,16 @@
     }
     S.page = page;
     $$('.page').forEach(function (p) { p.classList.toggle('active', p.id === 'page-' + page); });
-    $$('.nav-item').forEach(function (n) { n.classList.toggle('active', n.getAttribute('data-page') === page); });
+    $$('.nav-item').forEach(function (n) {
+      var on = n.getAttribute('data-page') === page;
+      n.classList.toggle('active', on);
+      if (on) n.setAttribute('aria-current', 'page'); else n.removeAttribute('aria-current');
+    });
     window.scrollTo(0, 0);
     renderPage(page);
+    var pageEl = document.getElementById('page-' + page);
+    linkFieldLabels(pageEl);
+    syncToggleAria(pageEl);
     /* 返回到之前离开的页面：恢复到离开时的位置；其余情况保持顶部 */
     var restoreY = (mode === 'back') ? pageScrollPos[page] : null;
     if (restoreY) {
@@ -1983,7 +2020,9 @@
         redrawDetailKline(rows);
       }, function () { /* readout 已在 redraw 中更新 */ });
     }).catch(function () {
-      if (document.getElementById('detailBody') && S.klineView.period !== 'trend' && S.detailSecid === secid) $('#detailBody').innerHTML = '<div class="empty">日K线数据暂不可用，请稍后重试。</div>' + detailFoot(secid);
+      if (document.getElementById('detailBody') && S.klineView.period !== 'trend' && S.detailSecid === secid) {
+        $('#detailBody').innerHTML = '<div class="empty">日K线数据暂不可用，请稍后重试。<br><button class="mini-btn" data-action="retry-detail-kline" data-secid="' + esc(secid) + '">重试</button></div>' + detailFoot(secid);
+      }
     });
   }
 
@@ -2107,6 +2146,8 @@
       '<div class="field"><label>均线方向</label><select id="alertMaDir"><option value="above">站上均线</option><option value="below">跌破均线</option></select></div></div>' +
       '<div class="form-row"><div class="field"><label>创 N 日新高</label><input id="alertNewHigh" type="number" min="0" step="1" inputmode="numeric" placeholder="如 20"></div>' +
       '<div class="field"><label>创 N 日新低</label><input id="alertNewLow" type="number" min="0" step="1" inputmode="numeric" placeholder="如 20"></div></div>' +
+      /* v1.12.42：低频条件与长说明折叠，降低一屏决策项 */
+      '<details class="alert-fold"><summary>更多条件：信号评分 / 相对低位</summary>' +
       '<div class="alert-sec-title">信号评分条件（打开 / 刷新 / 扫描时检查）</div>' +
       '<div class="form-row"><div class="field"><label>看涨评分 ≥</label><input id="alertSigLong" type="number" step="1" inputmode="numeric" placeholder="如 40"></div>' +
       '<div class="field"><label>看跌评分 ≤（负数）</label><input id="alertSigShort" type="number" step="1" inputmode="numeric" placeholder="如 -40"></div></div>' +
@@ -2116,9 +2157,10 @@
       '<option value="">不启用</option>' +
       '<option value="candidate">候选及以上（相对低位 + 止跌确认）</option>' +
       '<option value="confirm">仅「条件成立」（低位 + 止跌 + 入场）</option>' +
-      '</select><p class="hint">低位信号按日K收盘计算，盘中只作暂定，收盘后才推送。风控否决（高位放量派发、放量破前低、单日破位等）会直接压制信号，不会推送。</p></div>' +
+      '</select><p class="hint">低位信号按日K收盘计算，盘中只作暂定，收盘后才推送。风控否决（高位放量派发、放量破前低、单日破位等）会直接压制信号，不会推送。</p></div></details>' +
       '<button class="primary-btn" data-action="add-alert" style="width:100%">保存提醒设置</button>' +
-      '<p class="hint">所有提醒仅提示数值或技术指标统计结果，不附带任何买入或卖出建议。价位、涨跌幅、量比条件在后台也会由系统定时检查；信号评分条件在 App 打开、刷新或批量扫描时检查。同一条件每自然日提醒一次。</p>';
+      '<details class="alert-fold"><summary>提醒规则说明</summary>' +
+      '<p class="hint">所有提醒仅提示数值或技术指标统计结果，不附带任何买入或卖出建议。价位、涨跌幅、量比条件在后台也会由系统定时检查；信号评分条件在 App 打开、刷新或批量扫描时检查。同一条件每自然日提醒一次。</p></details>';
   }
   function renderAlerts() {
     var alerts = Store.getAlerts();
@@ -2189,14 +2231,14 @@
       '<button class="switch' + (s.quietEnabled ? ' on' : '') + '" data-action="toggle-quiet" aria-label="勿扰时段"></button></div>' +
       (s.quietEnabled ? '<div class="form-row"><div class="field"><label>开始时间</label><input id="quietStart" type="time" value="' + esc(s.quietStart || '22:00') + '"></div>' +
         '<div class="field"><label>结束时间</label><input id="quietEnd" type="time" value="' + esc(s.quietEnd || '07:00') + '"></div></div>' : '') +
-      '<div class="field"><label>界面皮肤</label><div class="skin-row">' +
+      '<div class="field"><label>界面皮肤</label><div class="skin-scroll"><div class="skin-row" id="skinRow">' +
       [['red', '经典红'], ['sakura', '樱花粉'], ['dark', '暗色'], ['system', '跟随系统'], ['glass', '液态玻璃'], ['manga', '赤潮少年漫']].map(function (x) {
         /* 载具属性必须是 data-skin 而不是 data-theme：
            主题变量块是 [data-theme="glass"] { --text: … }，若按钮自己带 data-theme="glass"，
            它就会把玻璃主题的变量套在自己身上——暗色页里这个按钮取 var(--text) 得到深藏青，
            变成"深底深字"看不见。换成 data-skin 彻底断开这个串味。 */
         return '<button class="skin-chip' + (s.theme === x[0] ? ' active' : '') + '" data-action="set-theme" data-skin="' + x[0] + '">' + x[1] + '</button>';
-      }).join('') + '</div></div>' +
+      }).join('') + '</div><span class="skin-scroll-hint" aria-hidden="true">更多 ›</span></div></div>' +
       '<div class="form-row"><div class="field"><label>自动刷新间隔</label><select id="setInterval">' +
       [5, 10, 30, 60].map(function (v) { return '<option value="' + v + '"' + (s.intervalSec === v ? ' selected' : '') + '>' + v + ' 秒</option>'; }).join('') +
       '</select></div><div class="field"><label>日内波动观察阈值（%）</label><input id="setAmp" type="number" step="0.1" value="' + esc(s.ampThreshold) + '"></div></div>' +
@@ -2206,6 +2248,18 @@
       '<button class="ghost-btn" data-action="reset-source">重新检测</button></div>' +
       '<p class="hint">自动在东方财富 / 腾讯 / 新浪公开行情接口间切换，主源不可用时启用备用源。全部数据仅用于历史统计与行情记录，非投资建议。</p></div></div>' +
       llmSettingsHtml();
+    /* v1.12.42：皮肤横滑到底时隐藏右缘渐隐与「更多 ›」提示 */
+    var skinRow = $('#skinRow');
+    if (skinRow && skinRow.parentElement) {
+      var skinWrap = skinRow.parentElement;
+      var syncSkinHint = function () {
+        skinWrap.classList.toggle('at-end', skinRow.scrollLeft + skinRow.clientWidth >= skinRow.scrollWidth - 4);
+      };
+      skinRow.addEventListener('scroll', syncSkinHint, { passive: true });
+      syncSkinHint();
+    }
+    linkFieldLabels($('#settingsPanel'));
+    syncToggleAria($('#settingsPanel'));
   }
   /* 入场信号页（v1.12.16）：相对低位与入场信号参数独立成页（原在「我的」设置面板内）。 */
   function renderEntry() {
@@ -6092,6 +6146,10 @@
       var id = btn.getAttribute('data-id');
 
       if (action === 'refresh') { refreshAll(true); }
+      else if (action === 'retry-detail-kline') {
+        var rsecid = secid || S.detailSecid;
+        if (rsecid) { delete S.klineCache[rsecid]; renderDetailKline(rsecid); }
+      }
       else if (action === 'close-web') { closeWebOverlay(); }
       else if (action === 'close-doc') { closeDoc(); }
       else if (action === 'doc-font') { setDocFont(btn.getAttribute('data-dir')); }
@@ -6547,6 +6605,9 @@
           Store.clearHistory(); S.historyDate = null; renderHistory(); toast('本地历史已清空');
         }
       }
+      /* 动态渲染后同步无障碍语义 */
+      linkFieldLabels(document);
+      syncToggleAria(document);
     });
 
     document.addEventListener('input', function (e) {

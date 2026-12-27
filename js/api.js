@@ -241,10 +241,11 @@ window.API = (function () {
   function getQuotes(secids) {
     var list = (secids || []).filter(Boolean);
     if (!list.length) return Promise.resolve([]);
+    /* v1.12.42：东方财富接口在部分网络下超时无响应，默认先用稳定可达的腾讯行情，失败再回退东财 */
     return fallback('quote',
-      function () { return emGetQuotes(list); },
       function () { return qqGetQuotes(list); },
-      '东方财富', '腾讯行情');
+      function () { return emGetQuotes(list); },
+      '腾讯行情', '东方财富');
   }
 
   /* ---------------- 历史 K 线 ---------------- */
@@ -345,12 +346,13 @@ window.API = (function () {
     });
   }
   function getKline(secid, limit) {
-    /* 4 级备援：东方财富 → 腾讯前复权 → 腾讯不复权 → 新浪，任一可用即恢复详情页 K线 */
+    /* v1.12.42：4 级备援改为 腾讯前复权 → 腾讯不复权 → 新浪 → 东方财富。
+       东方财富在部分网络下直接超时，放在最后避免每次先等一个不可达的主源。 */
     return fallbackChain('hist', [
-      { name: '东方财富', fn: function () { return emGetKline(secid, limit); } },
       { name: '腾讯行情', fn: function () { return qqGetKline(secid, limit); } },
       { name: '腾讯日K', fn: function () { return qqGetKlinePlain(secid, limit); } },
-      { name: '新浪财经', fn: function () { return sinaGetKline(secid, limit); } }
+      { name: '新浪财经', fn: function () { return sinaGetKline(secid, limit); } },
+      { name: '东方财富', fn: function () { return emGetKline(secid, limit); } }
     ]);
   }
 
@@ -424,10 +426,11 @@ window.API = (function () {
     });
   }
   function getTrends(secid) {
+    /* v1.12.42：分时同样先用腾讯，失败再回退东财 */
     return fallback('hist',
-      function () { return emGetTrends(secid); },
       function () { return qqGetTrends(secid); },
-      '东方财富', '腾讯行情');
+      function () { return emGetTrends(secid); },
+      '腾讯行情', '东方财富');
   }
 
   /* ---------------- 证券搜索 ---------------- */

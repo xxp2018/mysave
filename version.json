@@ -1,19 +1,18 @@
 {
-  "version": "1.12.41",
-  "versionCode": 83,
-  "date": "2026-12-26",
+  "version": "1.12.42",
+  "versionCode": 84,
+  "date": "2026-12-27",
   "url": "https://softprogram.tos-cn-beijing.volces.com/mysoft/stockpan-update.bin",
   "notes": [
-    "预警新增技术形态条件：收盘价站上 / 跌破 MA5/10/20/60、创 N 日新高 / 新低，可在提醒卡片里编辑",
-    "新增「勿扰时段」设置：时段内不弹页面提示与系统通知，预警仍记录日志",
-    "K 线图新增标记：提醒位的上限/下限价位线，以及每日复盘预测方向点（红▲看涨 / 绿▼看跌 / 橙点震荡）",
+    "行情、分时与日K 数据源顺序调整：优先腾讯行情，东方财富放到备源最后，避免其超时导致首页与详情页无数据",
+    "部分网络下也能更快取到行情数据",
     "以上为历史统计与行情信息展示，不构成投资建议"
   ],
   "force": false,
-  "sha256": "03200611355a22bfe4913bb2dbf64c4ed339c4270450a8f4913e1cae51fc9e74",
+  "sha256": "11c9eaf426a317406b0d0f89e5bbdcfe99b240fa6ee628153b87bbbc2c076574",
   "integrity": {
     "alg": "RS256",
-    "payload": "eyJkYXRlIjoiMjAyNi0xMi0yNiIsImZvcmNlIjpmYWxzZSwibm90ZXMiOlsi6aKE6K2m5paw5aKe5oqA5pyv5b2i5oCB5p2h5Lu277ya5pS255uY5Lu356uZ5LiKIC8g6LeM56C0IE1BNS8xMC8yMC82MOOAgeWImyBOIOaXpeaWsOmrmCAvIOaWsOS9ju+8jOWPr+WcqOaPkOmGkuWNoeeJh+mHjOe8lui+kSIsIuaWsOWinuOAjOWLv+aJsOaXtuauteOAjeiuvue9ru+8muaXtuauteWGheS4jeW8uemhtemdouaPkOekuuS4juezu+e7n+mAmuefpe+8jOmihOitpuS7jeiusOW9leaXpeW/lyIsIksg57q/5Zu+5paw5aKe5qCH6K6w77ya5o+Q6YaS5L2N55qE5LiK6ZmQL+S4i+mZkOS7t+S9jee6v++8jOS7peWPiuavj+aXpeWkjeebmOmihOa1i+aWueWQkeeCue+8iOe6ouKWsueci+a2qCAvIOe7v+KWvOeci+i3jCAvIOapmeeCuemch+iNoe+8iSIsIuS7peS4iuS4uuWOhuWPsue7n+iuoeS4juihjOaDheS/oeaBr+Wxleekuu+8jOS4jeaehOaIkOaKlei1hOW7uuiuriJdLCJzaGEyNTYiOiIwMzIwMDYxMTM1NWEyMmJmZTQ5MTNiYjJkYmY2NGM0ZWQzMzljNDI3MDQ1MGE4ZjQ5MTNlMWNhZTUxZmM5ZTc0IiwidXJsIjoiaHR0cHM6Ly9zb2Z0cHJvZ3JhbS50b3MtY24tYmVpamluZy52b2xjZXMuY29tL215c29mdC9zdG9ja3Bhbi11cGRhdGUuYmluIiwidmVyc2lvbiI6IjEuMTIuNDEiLCJ2ZXJzaW9uQ29kZSI6ODN9",
-    "signature": "RCwoxXGp9lFIsivLcHyHxjZlS2e/H8Detwbiu+d7jvIWGFE6HvUPRgohpVm1cqmDJ2qbefNuAdPHjeoPHSs+Ptv3hM2aVFv3Y9jWAfk+MKfDFTmUewBU72+yWssAgR8v+xjJtFXt6fQTJ82Pb5O7wiriPxjUn6TMdU7IbHk0bzFGQ09AzUdp3LwavrkAdUcrjGomNTr1qlZYZOF8PAn+v7bXpXmwl5RVGGNdgArwHeK6KO3YfdvuhDwnmgRkjme+nK1QnGJ6JqvGDoN3B3V6q6mTZ3eB/7poa63EGPUB025O9UxbgKZKlzQv6CwxcJ7mFrR3UA3h1e8d0cel0ZXZGZrgYHoa2nNiwK5/Nx08T7O/DMhhEO43nT4XjLPFfZMJoVJ1jk8aC3d8uoIpJFYDbHxT8PmifsDAj1+T0FFBTOaiEwoCcaEvDWbyGdWuGN7IAcVYgo+MYbhJ/daqeKyNVDzghhIi/sd8k23I2HZ1c84WUuAB0o2spJqulKU2Eabv"
+    "payload": "eyJkYXRlIjoiMjAyNi0xMi0yNyIsImZvcmNlIjpmYWxzZSwibm90ZXMiOlsi6KGM5oOF44CB5YiG5pe25LiO5pelSyDmlbDmja7mupDpobrluo/osIPmlbTvvJrkvJjlhYjohb7orq/ooYzmg4XvvIzkuJzmlrnotKLlr4zmlL7liLDlpIfmupDmnIDlkI7vvIzpgb/lhY3lhbbotoXml7blr7zoh7TpppbpobXkuI7or6bmg4XpobXml6DmlbDmja4iLCLpg6jliIbnvZHnu5zkuIvkuZ/og73mm7Tlv6vlj5bliLDooYzmg4XmlbDmja4iLCLku6XkuIrkuLrljoblj7Lnu5/orqHkuI7ooYzmg4Xkv6Hmga/lsZXnpLrvvIzkuI3mnoTmiJDmipXotYTlu7rorq4iXSwic2hhMjU2IjoiMTFjOWVhZjQyNmEzMTc0MDZiMGQwZjg5ZTViYmRjZmU5OWIyNDBmYTZlZTYyODE1M2I4N2JiYmMyYzA3NjU3NCIsInVybCI6Imh0dHBzOi8vc29mdHByb2dyYW0udG9zLWNuLWJlaWppbmcudm9sY2VzLmNvbS9teXNvZnQvc3RvY2twYW4tdXBkYXRlLmJpbiIsInZlcnNpb24iOiIxLjEyLjQyIiwidmVyc2lvbkNvZGUiOjg0fQ==",
+    "signature": "NdecR/u36Yt0r2i9FSS8KcYvDmgADg7zHPnchc38SkXIGGJ1FpFZh/YOlywSaH+Ul/qVdeS+9TRVewwoVjD5/c5i8+5W6HqcdSS0ZsvpjKKONGpwpLKieoM5veCJ7G2K1L7ymTHxVuxcmVxNaWczZvTv6zdSEa/EPglJ1vPYFsOGfD1nAzAyPq+9IVx+qzYzIJIsIGjSCINOfdQBq7ENPX/IHKBIADF+/xtbuu0E4gDcKpzSAg4cAXRArPqhJinX8oLW/cGDmQCQYwaf+fvtYfOKlmNNxbvp2urJaAm7s/Ham++JVAfz/sUhsQUp2EwGAe7gWBw7hwQwVjDErmp1zesX36zZzZxuhU81XPin5prFORCjSOf3wp30vYjvJZn+Pu7CdVB9qcw2M9Q7eDT/roWsgR70TXxjFAslPYzDJoMP0GdYFS1poD6uj7Rkfi/i6w1uVlt6cu0+Yhqh6eq6+980Sbjo++aheqwnEzssF+oD8dBfn2Nhwmo89wtBhDMC"
   }
 }
