@@ -318,16 +318,21 @@
 
   function hideTip() {
     if (tipEl) tipEl.classList.remove('show');
+    if (tipFor && tipFor.classList) tipFor.classList.remove('tip-on');
     tipFor = null;
   }
 
   /**
-   * 点徽标弹说明气泡。坐标用 getBoundingClientRect + fixed 定位，
+   * 点徽标 / 问号弹说明气泡。坐标用 getBoundingClientRect + fixed 定位，
    * 不用父级 absolute —— 预测卡有 overflow:hidden，气泡会被裁掉。
+   * text 不传时用徽标固定文案；传了则显示该元素自己的说明（「我的」页问号用）。
    */
-  function showTip(anchor) {
+  function showTip(anchor, text) {
+    if (tipFor && tipFor !== anchor && tipFor.classList) tipFor.classList.remove('tip-on');
     var el = ensureTip();
-    el.textContent = BADGE_TIP;
+    var custom = typeof text === 'string' && text;
+    el.textContent = custom ? text : BADGE_TIP;
+    el.classList.toggle('wide', !!custom);
     // 先显示才能量到实际高度
     el.style.visibility = 'hidden';
     el.classList.add('show');
@@ -337,13 +342,36 @@
     var left = Math.min(Math.max(6, r.left + r.width / 2 - 18), window.innerWidth - w - 6);
     var below = r.top < h + gap + 10;      // 上方放不下就翻到下面
     var top = below ? r.bottom + gap : r.top - h - gap;
+    // 长文案 + 按钮靠底部时，气泡可能超出屏幕：上下都夹回视口内，保证整段可读
+    top = Math.min(top, window.innerHeight - h - 6);
     el.style.left = left + 'px';
     el.style.top = Math.max(6, top) + 'px';
     el.classList.toggle('below', below);
     el.style.visibility = '';
     tipFor = anchor;
+    if (anchor && anchor.classList) anchor.classList.add('tip-on');
     clearTimeout(tipTimer);
-    tipTimer = setTimeout(hideTip, 6000);
+    tipTimer = setTimeout(hideTip, custom ? 12000 : 6000);
+  }
+
+  /**
+   * 「我的」页问号按钮：点开弹出对应说明气泡，正文来自 data-q-for 指向的元素
+   * （元素本身以 .q-text 隐藏，只用于气泡与无障碍文本）。文案是动态的
+   * （例如选区记忆 / 悬浮窗状态），所以点击时现读 textContent。
+   */
+  function bindQTexts() {
+    document.querySelectorAll('.help-q').forEach(function (btn) {
+      if (btn.dataset.qBound === '1') return;
+      btn.dataset.qBound = '1';
+      btn.addEventListener('click', function (ev) {
+        ev.stopPropagation();
+        if (tipFor === btn) { hideTip(); return; }
+        var ref = btn.dataset.qFor ? document.getElementById(btn.dataset.qFor) : null;
+        var txt = (ref ? (ref.textContent || '') : '').trim() || btn.dataset.tip;
+        if (!txt) return;
+        showTip(btn, txt);
+      });
+    });
   }
 
   function bindBadgeTip(el) {
@@ -2793,10 +2821,11 @@
   }
 
   /* ---------------- 关于预测系统 ---------------- */
-  var APP_VERSION = '1.62';
+  var APP_VERSION = '1.63';
   /** 版本更新记录（最新的在最前）。date 用于展示，desc 为该版改动摘要。 */
   var CHANGELOG = [
-    { ver: '1.62', date: '2026-12-27', tag: '当前版本', desc: '抓帧实拍模块重排：期号、蓝、红三张实拍合并为同一行三列并排（期号在第一位），并调整选框尺寸使三者刚好排成一行；未启用期号选区时蓝 / 红自动均分整行。同时移除历史页「更多导出」里的「导出当天数据」按钮（按日期导出已覆盖该场景）。' },
+    { ver: '1.63', date: '2026-12-27', tag: '当前版本', desc: '抓帧实拍标题「每帧更新」改为「每期更新」，去掉「三个选区各认一个数字」副标题；「我的」页把 12 段大段说明文字（采集链路、识别引擎、屏幕常亮、选区记忆、倒计时浮层、采集健康、备份与恢复、AI 模型、桌面显示、悬浮窗、小组件、免责声明）收进对应位置的问号按钮，点问号弹出气泡说明，页面更清爽。' },
+    { ver: '1.62', date: '2026-12-27', desc: '抓帧实拍模块重排：期号、蓝、红三张实拍合并为同一行三列并排（期号在第一位），并调整选框尺寸使三者刚好排成一行；未启用期号选区时蓝 / 红自动均分整行。同时移除历史页「更多导出」里的「导出当天数据」按钮（按日期导出已覆盖该场景）。' },
     { ver: '1.61', date: '2026-12-27', desc: '界面可访问性与历史页重构（首页视觉不变）。① 无障碍与键盘：放开双指缩放，补语义 h1、全局 :focus-visible 焦点样式、全部表单标签；5 个弹层统一声明 dialog/aria-modal/aria-labelledby，支持 Esc 关闭、Tab 焦点陷阱与关闭后焦点归位。② 历史页：8 个同权按钮收成「筛选 + 主导出备份 + 更多导出 + 导入」两行，清空移到独立危险区并加确认提示；空状态换成角色插画 +「去开始采集 / 使用方法」引导。③ 主题与触控：主题拆为「明暗模式 / 主题皮肤」两组并加色块预览，按钮与控件触控目标统一 ≥44px，主按钮改用同色系加深 token 保证白字对比度达标。' },
     { ver: '1.60', date: '2026-12-26', desc: '终极6 命中新增「金币叮咚」提示音（用户从 5 个候选试听中选定 1 号）：触发瞬间短震 180ms，0.5 秒后响三声上行清脆铃音 + 高音泛音（Web Audio 纯本地合成，不联网、不增 APK 体积），随后特效满强度保持 3 秒、3 秒后 2 秒渐隐；点「开始」或任意首次交互时解锁音频，避免后台命中被 WebView 静音。' },
     { ver: '1.59', date: '2026-12-26', desc: '终极6 命中特效放慢：开出终极6 时先短震 180ms（安装版走原生 Vibrator，浏览器回退 Vibration API），随后撒花 / 礼炮 /「终极6!」文字满强度保持 3 秒，3 秒后再用 2 秒逐渐淡出消失（此前文字 1.8 秒就结束、粒子一两秒落光，一闪而过）；礼炮在 3 秒内分批补放，纸片下落更慢并带左右摆动。' },
@@ -3601,6 +3630,7 @@
     Store.applyTheme();
     Chart.init();
     bindEvents();
+    bindQTexts();
     initOverlayA11y();
     // 首屏只做「看得见 + 点得动」的部分；最重的预测段推到下一帧（见 renderAll 注释）
     renderAll(true);

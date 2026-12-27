@@ -253,8 +253,7 @@
       </div>
       <div class="frame-live" id="frameLive">
         <div class="frame-live-head">
-          <span class="frame-live-title">抓帧实拍 · 期号 / 蓝 / 红（每帧更新）</span>
-          <span class="frame-live-note">三个选区各认一个数字</span>
+          <span class="frame-live-title">抓帧实拍 · 期号 / 蓝 / 红（每期更新）</span>
         </div>
         <div class="frame-pair">
           <div class="frame-cell" id="frameIssueCell" hidden>
@@ -492,7 +491,13 @@
     </section>
 
     <section class="panel">
-      <div class="panel-head"><h2>选区采集与识别</h2></div>
+      <div class="panel-head">
+        <div class="panel-head-title">
+          <h2>选区采集与识别</h2>
+          <button class="help-q" type="button" data-q-for="qCaptureFlow" aria-label="采集链路说明">?</button>
+        </div>
+      </div>
+      <span class="q-text" id="qCaptureFlow">链路：每周期截取一帧 → 裁剪选区 → 与内存基准图比对。画面无变化则跳过（不调用 OCR、不入内存）；检测到变化才触发离线识别，成功后更新基准图并带时间戳保存；识别失败保留原基准图，等待下次变化重试。识别引擎与训练数据均已打包进 App，本机运行、永久免费、无云端费用。</span>
       <div class="setting-row">
         <div class="setting-label">轮询间隔</div>
         <select id="captureInterval" aria-label="采集轮询间隔">
@@ -509,17 +514,17 @@
         </select>
       </div>
       <div class="setting-row">
-        <div class="setting-label">数字识别引擎</div>
-        <div class="setting-desc">真机 App 已内置离线 OCR（Tesseract）：识别选区内两个数字，左=蓝、右=红，完全离线、无需联网或电脑。浏览器预览用演示识别。</div>
+        <div class="setting-label">数字识别引擎<button class="help-q" type="button" data-q-for="qOcrNote" aria-label="数字识别引擎说明">?</button></div>
+        <span class="q-text" id="qOcrNote">真机 App 已内置离线 OCR（Tesseract）：识别选区内两个数字，左=蓝、右=红，完全离线、无需联网或电脑。浏览器预览用演示识别。</span>
       </div>
       <div class="setting-row">
-        <div class="setting-label">屏幕常亮</div>
-        <div class="setting-desc">仅采集期间生效：点「开始」后屏幕不会自动熄灭（切到目标软件同样保持常亮），点「停止」或退出应用立即恢复系统原有的自动熄屏。不改动系统「休眠时间」。</div>
+        <div class="setting-label">屏幕常亮<button class="help-q" type="button" data-q-for="qKeepAwake" aria-label="屏幕常亮说明">?</button></div>
+        <span class="q-text" id="qKeepAwake">仅采集期间生效：点「开始」后屏幕不会自动熄灭（切到目标软件同样保持常亮），点「停止」或退出应用立即恢复系统原有的自动熄屏。不改动系统「休眠时间」。</span>
       </div>
       <div class="setting-row">
-        <div class="setting-label">选区记忆</div>
+        <div class="setting-label">选区记忆<button class="help-q" type="button" data-q-for="regionSavedNote" aria-label="选区记忆说明">?</button></div>
         <div>
-          <div class="setting-desc" id="regionSavedNote">尚未保存选区</div>
+          <span class="q-text" id="regionSavedNote">尚未保存选区</span>
           <div class="region-actions">
             <button class="btn btn-ghost" id="btnReselect" type="button">重新框选</button>
             <button class="btn btn-ghost" id="btnClearRegion" type="button">清除记忆</button>
@@ -527,42 +532,59 @@
         </div>
       </div>
       <div class="setting-row">
-        <div class="setting-label">倒计时浮层</div>
+        <div class="setting-label">倒计时浮层<button class="help-q" type="button" data-q-for="overlayNote" aria-label="倒计时浮层说明">?</button></div>
         <div>
-          <div class="setting-desc" id="overlayNote">点「选区」后，切到目标软件时会在屏幕顶部显示 6 秒倒数（不挡数字、不拦截触摸）。</div>
+          <span class="q-text" id="overlayNote">点「选区」后，切到目标软件时会在屏幕顶部显示 6 秒倒数（不挡数字、不拦截触摸）。</span>
           <div class="region-actions">
             <button class="btn btn-ghost" id="btnOverlayPerm" type="button">去开启</button>
           </div>
         </div>
       </div>
-      <p class="hint small">链路：每周期截取一帧 → 裁剪选区 → 与内存基准图比对。画面无变化则跳过（不调用 OCR、不入内存）；检测到变化才触发离线识别，成功后更新基准图并带时间戳保存；识别失败保留原基准图，等待下次变化重试。识别引擎与训练数据均已打包进 App，本机运行、永久免费、无云端费用。</p>
     </section>
 
     <!-- 采集健康诊断：链路状态集中一屏，报问题时截这页即可 -->
     <section class="panel" id="captureDiagPanel">
-      <div class="panel-head"><h2>采集健康</h2><span class="engine-badge" id="captureDiagBadge">—</span></div>
+      <div class="panel-head">
+        <div class="panel-head-title">
+          <h2>采集健康</h2>
+          <button class="help-q" type="button" data-q-for="qDiagNote" aria-label="采集健康说明">?</button>
+        </div>
+        <span class="engine-badge" id="captureDiagBadge">—</span>
+      </div>
+      <span class="q-text" id="qDiagNote">投影授权 / 采集服务 / 识别引擎 / 最近原生错误 / 本次采集心跳，全部只读。采集突然没数据时先看这里：授权失效就重新点「开始」，引擎不可用会自动换备用识别引擎。</span>
       <div id="captureDiagBody"><div class="diag-line"><span>诊断</span><b>加载中…</b></div></div>
       <div class="region-actions" style="margin-top:10px">
         <button class="btn btn-ghost" id="btnRefreshDiag" type="button">刷新诊断</button>
       </div>
-      <p class="hint small">投影授权 / 采集服务 / 识别引擎 / 最近原生错误 / 本次采集心跳，全部只读。采集突然没数据时先看这里：授权失效就重新点「开始」，引擎不可用会自动换备用识别引擎。</p>
     </section>
 
     <!-- 备份与恢复：自动备份状态 + 立即备份 + 备份文件管理 -->
     <section class="panel" id="backupPanel">
-      <div class="panel-head"><h2>备份与恢复</h2><span class="engine-badge" id="backupBadge">—</span></div>
+      <div class="panel-head">
+        <div class="panel-head-title">
+          <h2>备份与恢复</h2>
+          <button class="help-q" type="button" data-q-for="qBackupNote" aria-label="备份与恢复说明">?</button>
+        </div>
+        <span class="engine-badge" id="backupBadge">—</span>
+      </div>
+      <span class="q-text" id="qBackupNote">每天首次打开会自动把全部数据备份到应用私有目录（无需任何权限），保留最近 7 份；超过 3 天没成功备份，首页会出现提醒条。私有目录只有本应用能读，卸载重装会清空——重要数据仍建议定期「导出备份」到微信/网盘。</span>
       <div id="backupStatusBody"><div class="diag-line"><span>状态</span><b>加载中…</b></div></div>
       <div class="region-actions" style="margin-top:10px">
         <button class="btn btn-ghost" id="btnBackupNow" type="button">立即备份</button>
         <button class="btn btn-ghost" id="btnRefreshBackup" type="button">刷新</button>
       </div>
       <div class="backup-file-list" id="backupFileList"></div>
-      <p class="hint small">每天首次打开会自动把全部数据备份到应用私有目录（无需任何权限），保留最近 7 份；超过 3 天没成功备份，首页会出现提醒条。私有目录只有本应用能读，卸载重装会清空——重要数据仍建议定期「导出备份」到微信/网盘。</p>
     </section>
 
     <section class="panel" id="aiModelPanel">
-      <div class="panel-head"><h2>AI 模型（XGBoost）</h2><span class="engine-badge" id="aiModelBadge">加载中…</span></div>
-      <p class="hint small">首页「AI 预测」使用内置 XGBoost 树模型，纯离线运行。默认模型已打包进 App；如需用新数据重训，可在电脑运行训练脚本后，把模型包 JSON 导入替换（无需重装 App）。<br>导入提示：微信/QQ 收到的模型包，在该 App 里打开文件 → 右上角「…」→「用其他应用打开」→ 选「预测系统」，即可直接导入。预测为统计推断，不保证命中。</p>
+      <div class="panel-head">
+        <div class="panel-head-title">
+          <h2>AI 模型（XGBoost）</h2>
+          <button class="help-q" type="button" data-q-for="qAiModelNote" aria-label="AI 模型说明">?</button>
+        </div>
+        <span class="engine-badge" id="aiModelBadge">加载中…</span>
+      </div>
+      <span class="q-text" id="qAiModelNote">首页「AI 预测」使用内置 XGBoost 树模型，纯离线运行。默认模型已打包进 App；如需用新数据重训，可在电脑运行训练脚本后，把模型包 JSON 导入替换（无需重装 App）。导入提示：微信/QQ 收到的模型包，在该 App 里打开文件 → 右上角「…」→「用其他应用打开」→ 选「预测系统」，即可直接导入。预测为统计推断，不保证命中。</span>
       <div class="ai-model-list" id="aiModelList">加载中…</div>
       <div class="region-actions" style="margin-top:10px">
         <button class="btn btn-ghost" id="btnImportModel" type="button">导入模型包</button>
@@ -572,26 +594,32 @@
     </section>
 
     <section class="panel" id="desktopPanel">
-      <div class="panel-head"><h2>桌面显示</h2><span class="engine-badge" id="desktopBadge">检查中…</span></div>
+      <div class="panel-head">
+        <div class="panel-head-title">
+          <h2>桌面显示</h2>
+          <button class="help-q" type="button" data-q-for="qDesktopNote" aria-label="桌面显示说明">?</button>
+        </div>
+        <span class="engine-badge" id="desktopBadge">检查中…</span>
+      </div>
+      <span class="q-text" id="qDesktopNote">悬浮窗与小组件展示的是首页当前 tab（算力预测 / AI 预测）的最新结果：采集运行时每来一期都会实时刷新；停止采集后保留最后一次结果。悬浮窗在本应用内会自动收起，切出去再出现。为了避免切到别的应用后本应用被系统回收（表现为悬浮窗突然消失、闪退），开启悬浮窗后通知栏会常驻一条最低优先级的「悬浮窗运行中」，它只用来保持进程优先级，不响铃不弹窗，关掉悬浮窗即消失。</span>
       <div class="setting-row">
-        <div class="setting-label">实时悬浮窗</div>
+        <div class="setting-label">实时悬浮窗<button class="help-q" type="button" data-q-for="overlayFloatNote" aria-label="实时悬浮窗说明">?</button></div>
         <div>
-          <div class="setting-desc" id="overlayFloatNote">开启后切到其他应用或桌面时，悬浮显示当前倾向与概率，并在同一行右侧带最新一期比分（左蓝右红，如 6:9），随采集实时刷新；可拖动，点一下回到本应用。</div>
+          <span class="q-text" id="overlayFloatNote">开启后切到其他应用或桌面时，悬浮显示当前倾向与概率，并在同一行右侧带最新一期比分（左蓝右红，如 6:9），随采集实时刷新；可拖动，点一下回到本应用。</span>
           <div class="region-actions">
             <button class="btn btn-ghost" id="btnFloatOverlay" type="button">开启悬浮窗</button>
           </div>
         </div>
       </div>
       <div class="setting-row">
-        <div class="setting-label">桌面小组件</div>
+        <div class="setting-label">桌面小组件<button class="help-q" type="button" data-q-for="widgetNote" aria-label="桌面小组件说明">?</button></div>
         <div>
-          <div class="setting-desc" id="widgetNote">在桌面添加后显示最近一次「倾向方向 + 概率」与最新一期比分，随采集实时刷新，点击可打开本应用。</div>
+          <span class="q-text" id="widgetNote">在桌面添加后显示最近一次「倾向方向 + 概率」与最新一期比分，随采集实时刷新，点击可打开本应用。</span>
           <div class="region-actions">
             <button class="btn btn-ghost" id="btnPinWidget" type="button">添加到桌面</button>
           </div>
         </div>
       </div>
-      <p class="hint small">悬浮窗与小组件展示的是首页当前 tab（算力预测 / AI 预测）的最新结果：采集运行时每来一期都会实时刷新；停止采集后保留最后一次结果。悬浮窗在本应用内会自动收起，切出去再出现。<br>为了避免切到别的应用后本应用被系统回收（表现为悬浮窗突然消失、闪退），开启悬浮窗后通知栏会常驻一条最低优先级的「悬浮窗运行中」，它只用来保持进程优先级，不响铃不弹窗，关掉悬浮窗即消失。</p>
     </section>
 
     <section class="panel">
@@ -600,11 +628,14 @@
     </section>
 
     <section class="panel">
-      <button class="cell-row" id="btnAbout" type="button">
-        <span class="cell-label">关于预测系统</span>
-        <span class="cell-value"><span id="aboutVersion">v1.37</span><i class="cell-arrow"></i></span>
-      </button>
-      <p class="hint small">本工具仅对已采集的历史数据做统计与复盘，不推测未来结果、不构成任何决策建议。请在合法合规范围内使用，仅采集你有权获取的数据。</p>
+      <div class="about-row">
+        <button class="cell-row" id="btnAbout" type="button">
+          <span class="cell-label">关于预测系统</span>
+          <span class="cell-value"><span id="aboutVersion">v1.37</span><i class="cell-arrow"></i></span>
+        </button>
+        <button class="help-q" type="button" data-q-for="qDisclaimer" aria-label="免责声明">?</button>
+      </div>
+      <span class="q-text" id="qDisclaimer">本工具仅对已采集的历史数据做统计与复盘，不推测未来结果、不构成任何决策建议。请在合法合规范围内使用，仅采集你有权获取的数据。</span>
     </section>
   </div>
 

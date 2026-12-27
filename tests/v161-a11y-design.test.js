@@ -135,6 +135,7 @@ function check(name, ok, detail) {
         if (!el.offsetParent) return;
         const b = el.getBoundingClientRect();
         if (el.classList.contains('help-btn')) return; // 视觉 17px，::before 命中区 45px
+        if (el.classList.contains('help-q')) return;   // 同上：我的页问号
         if (b.width < 44 || b.height < 44) bad.push((el.textContent || el.id).trim().slice(0, 16) + ':' + Math.round(b.width) + 'x' + Math.round(b.height));
       });
       return bad;
