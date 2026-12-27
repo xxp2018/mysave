@@ -42,7 +42,7 @@
    v93（v1.12.40）：自选分组 + 搜索；复盘本地模型口径统一为 看涨/看跌/震荡；复盘按个股统计 + 按 AI 置信度分层；AI 盘中时区改用北京时间。
    v94（v1.12.41）：预警新增均线（站上/跌破 MA5/10/20/60）与 N 日新高/新低条件、勿扰时段；K 线图叠加提醒位价位线与复盘预测点标记。
    v95（v1.12.42）：行情/分时/日K 数据源顺序调整为腾讯优先、东方财富殿后，避免东财不可达时首页与详情页长时间空白。 */
-var CACHE = 'sdtool-shell-v96';
+var CACHE = 'sdtool-shell-v97';
 var SHELL = [
   './', './index.html', './css/style.css',
   './js/chart.umd.min.js', './js/api.js', './js/trade-cal.js', './js/store.js', './js/stats.js',

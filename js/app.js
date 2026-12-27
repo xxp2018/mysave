@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var APP_VERSION = '1.12.43';
+  var APP_VERSION = '1.12.44';
   /* 更新清单（火山引擎 TOS softprogram/mysoft/version.json）：
      {version, versionCode, date, url, notes, force, sha256, integrity:{alg:'RS256',payload,signature}}
      integrity 为发布端对清单正文的 RS256 签名（私钥仅存发布机，不入库不入包）。
@@ -3093,7 +3093,10 @@
     toast('订阅设置已保存', '信号变化时将按新设置推送');
   }
 
-  function inQuietHours(subs) {
+  /* v1.12.44：这里是「信号订阅」的免打扰，与上方设置页的勿扰时段 inQuietHours() 不是同一套配置。
+     两者曾同名，后声明覆盖前声明，导致 notify() 无参调用时抛出 quietOn 未定义，行情刷新链路被误判为离线。 */
+  function inSignalQuietHours(subs) {
+    subs = subs || Store.getSignalSubs();
     if (!subs.quietOn) return false;
     function toMin(s) { var a = String(s || '').split(':'); return (parseInt(a[0], 10) || 0) * 60 + (parseInt(a[1], 10) || 0); }
     var now = new Date(), cur = now.getHours() * 60 + now.getMinutes();
@@ -3114,7 +3117,7 @@
   function checkSignalSubs(results) {
     var subs = Store.getSignalSubs();
     if (!subs.enabled) return;
-    if (inQuietHours(subs)) return;
+    if (inSignalQuietHours(subs)) return;
     var lastMap = Store.getLastSignals();
     var fired = [];
     Object.keys(results).forEach(function (secid) {
