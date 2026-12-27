@@ -253,31 +253,29 @@
       </div>
       <div class="frame-live" id="frameLive">
         <div class="frame-live-head">
-          <span class="frame-live-title">抓帧实拍 · 蓝 / 红（每帧更新）</span>
-          <span class="frame-live-note">左右两个选区各认一个数字</span>
+          <span class="frame-live-title">抓帧实拍 · 期号 / 蓝 / 红（每帧更新）</span>
+          <span class="frame-live-note">三个选区各认一个数字</span>
         </div>
         <div class="frame-pair">
+          <div class="frame-cell" id="frameIssueCell" hidden>
+            <div class="frame-cell-head issue"><b>期号</b><span id="frameIssueNote">等待抓帧…</span></div>
+            <div class="frame-cell-body">
+              <span class="frame-live-empty" id="frameIssueEmpty">期号选区抓帧显示在这里</span>
+              <img id="frameIssueImg" alt="期号选区抓帧" hidden>
+            </div>
+          </div>
           <div class="frame-cell">
-            <div class="frame-cell-head blue"><b>蓝 · 左选区</b><span id="frameBlueNote">等待抓帧…</span></div>
+            <div class="frame-cell-head blue"><b>蓝</b><span id="frameBlueNote">等待抓帧…</span></div>
             <div class="frame-cell-body">
               <span class="frame-live-empty" id="frameBlueEmpty">开始采集后显示左侧选区</span>
               <img id="frameBlueImg" alt="蓝色选区抓帧" hidden>
             </div>
           </div>
           <div class="frame-cell">
-            <div class="frame-cell-head red"><b>红 · 右选区</b><span id="frameRedNote">等待抓帧…</span></div>
+            <div class="frame-cell-head red"><b>红</b><span id="frameRedNote">等待抓帧…</span></div>
             <div class="frame-cell-body">
               <span class="frame-live-empty" id="frameRedEmpty">开始采集后显示右侧选区</span>
               <img id="frameRedImg" alt="红色选区抓帧" hidden>
-            </div>
-          </div>
-        </div>
-        <div class="frame-issue-row" id="frameIssueCell" hidden>
-          <div class="frame-cell">
-            <div class="frame-cell-head issue"><b>期号 · 可见文字</b><span id="frameIssueNote">等待抓帧…</span></div>
-            <div class="frame-cell-body">
-              <span class="frame-live-empty" id="frameIssueEmpty">期号选区抓帧显示在这里</span>
-              <img id="frameIssueImg" alt="期号选区抓帧" hidden>
             </div>
           </div>
         </div>
@@ -334,7 +332,6 @@
           <details class="more-menu" id="historyMoreMenu">
             <summary class="btn btn-ghost" role="button">更多导出 <i class="more-caret" aria-hidden="true"></i></summary>
             <div class="more-menu-pop">
-              <button class="btn btn-ghost" id="btnExportToday" type="button">导出当天数据</button>
               <button class="btn btn-ghost" id="btnExportDates" type="button">按日期导出</button>
               <button class="btn btn-ghost" id="btnExportWeekly" type="button">周报</button>
               <button class="btn btn-ghost" id="btnExportMonthly" type="button">月报</button>
@@ -651,7 +648,7 @@
         <h3>预测</h3>
         <p>提供六算法并行的算力预测，以及内置 XGBoost 模型的 AI 预测；每次采集到新一期都会重新推测并结算命中情况。所有概率都配同一套样本外回放实测命中率与随机基线对照，用来核对算法到底有没有跑赢瞎猜。</p>
         <h3>历史与备份</h3>
-        <p>历史明细支持筛选、导出全部备份、导出当天数据、导入恢复与清空。</p>
+        <p>历史明细支持筛选、导出全部备份、按日期导出、导入恢复与清空。</p>
       </div>
     </section>
   </div>
@@ -803,7 +800,7 @@
       <li>
         <b>3. 停止</b>
         <p>点「停止」结束采集，屏幕录制授权同时释放。数据会保留在「历史」里，可随时导出备份。</p>
-        <p class="tip">下面「采集引擎」里的两张抓帧实拍会自动刷新，并显示每次识别的依据；如果经常出现「需复核」，说明框选位置偏了或数字被遮挡，重新选区即可。</p>
+        <p class="tip">下面「采集引擎」里的三张抓帧实拍（期号 / 蓝 / 红）会自动刷新，并显示每次识别的依据；如果经常出现「需复核」，说明框选位置偏了或数字被遮挡，重新选区即可。</p>
       </li>
     </ol>
 

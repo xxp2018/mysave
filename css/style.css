@@ -827,15 +827,16 @@ html[data-theme="dark"] .acc-group { box-shadow: 0 2px 12px rgba(0,0,0,.28); }
 .frame-live-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 7px 10px; border-bottom: 1px dashed var(--line); }
 .frame-live-title { font-size: 11px; font-weight: 700; color: var(--text); }
 .frame-live-note { font-size: 10px; color: var(--text-2); font-variant-numeric: tabular-nums; }
-.frame-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 8px; }
+.frame-pair { display: flex; gap: 6px; padding: 8px; }
+.frame-pair .frame-cell { flex: 1 1 0; }
 .frame-cell { min-width: 0; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: rgba(0,0,0,.28); }
-.frame-cell-head { display: flex; align-items: center; justify-content: space-between; gap: 4px; padding: 5px 7px; font-size: 10px; border-bottom: 1px dashed var(--line); }
+.frame-cell-head { display: flex; align-items: center; justify-content: space-between; gap: 3px; padding: 4px 6px; font-size: 10px; border-bottom: 1px dashed var(--line); }
 .frame-cell-head b { font-weight: 700; white-space: nowrap; }
 .frame-cell-head.blue b { color: #5AA0FF; }
 .frame-cell-head.red b { color: #FF6B6B; }
 .frame-cell-head span { color: var(--text-2); text-align: right; font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.frame-cell-body { position: relative; min-height: 72px; display: flex; align-items: center; justify-content: center; }
-.frame-cell-body img { width: 100%; height: auto; max-height: 110px; object-fit: contain; display: block; }
+.frame-cell-body { position: relative; min-height: 64px; display: flex; align-items: center; justify-content: center; }
+.frame-cell-body img { width: 100%; height: auto; max-height: 86px; object-fit: contain; display: block; }
 .frame-live-empty { font-size: 10px; color: var(--text-2); text-align: center; padding: 16px 10px; line-height: 1.5; }
 .meta-line { display: flex; justify-content: space-between; gap: 8px; font-size: 11px; padding: 4px 0; border-bottom: 1px dashed var(--line); }
 .meta-line:last-child { border-bottom: 0; }
@@ -1382,9 +1383,7 @@ html[data-theme="glass"] .forecast-caveat { background: rgba(194,116,15,.07); bo
   html[data-theme="glass"] .btn-start.is-running { animation: none; }
 }
 
-/* ============ 期号判定与抓帧（v1.48） ============ */
-.frame-issue-row { padding: 0 8px 8px; }
-.frame-issue-row .frame-cell { background: rgba(0,0,0,.28); }
+/* ============ 期号判定与抓帧（v1.48；v1.62 期号并入同一行三列） ============ */
 .frame-cell-head.issue b { color: #fbbf24; }
 .capture-counters.issue-counters { grid-template-columns: repeat(4, 1fr); margin-top: -4px; }
 .capture-counters.issue-counters .cnt-label { font-size: 9px; line-height: 1.25; }

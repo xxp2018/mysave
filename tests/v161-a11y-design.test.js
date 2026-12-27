@@ -93,7 +93,7 @@ function check(name, ok, detail) {
       })()
     }));
     check('导出备份是唯一主按钮', hist.exportClass.includes('btn-primary'), hist.exportClass);
-    check('更多导出收纳其余 4 项导出', hist.more && hist.moreItems.length === 4, hist.moreItems.join(','));
+    check('更多导出收纳其余 3 项导出（v1.62 移除导出当天数据）', hist.more && hist.moreItems.length === 3 && !hist.moreItems.includes('btnExportToday'), hist.moreItems.join(','));
     check('清空移至独立危险区', hist.dangerZone);
     check('工具栏压缩为 2 行', hist.toolsRows === 2, String(hist.toolsRows));
     check('空状态有角色与引导按钮', hist.empty && hist.emptyAvatar && hist.emptyBtns.join(',') === 'go,help', hist.emptyBtns.join(','));

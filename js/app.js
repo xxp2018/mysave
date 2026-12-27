@@ -1341,6 +1341,8 @@
     nativeDiag.region = pair.blue;
     nativeDiag.regions = pair;
     nativeDiag.issueEnabled = !!(pair.issue && pair.issue.w > 0 && pair.issue.h > 0);
+    var fcell = $('frameIssueCell');
+    if (fcell) fcell.hidden = !nativeDiag.issueEnabled;
     nativeDiag.baselineReady = false;
     nativeDiag.baselineHash = '未建立';
     nativeDiag.regionImage = null;
@@ -1389,40 +1391,35 @@
     if (nativeDiag.timeline.length > 2) nativeDiag.timeline.length = 2;
   }
 
-  /* 抓帧实拍：蓝、红两个选区每帧各一张，左右并排显示；启用期号选区时下方多一张期号实拍 */
+  /* 抓帧实拍：期号、蓝、红三个选区每帧各一张，同一行三列并排显示（期号未启用时隐藏其格子） */
   function renderFramePreview(blueUrl, redUrl, blueCaption, redCaption, issueUrl, issueCaption) {
+    var issueCell = $('frameIssueCell');
+    var issueEnabled = !!(nativeDiag.issueEnabled || issueUrl || issueCaption);
+    if (issueCell) issueCell.hidden = !issueEnabled;
     var pairs = [
       ['frameBlueImg', 'frameBlueEmpty', 'frameBlueNote', blueUrl, blueCaption],
       ['frameRedImg', 'frameRedEmpty', 'frameRedNote', redUrl, redCaption]
     ];
+    if (issueEnabled) {
+      pairs.unshift(['frameIssueImg', 'frameIssueEmpty', 'frameIssueNote', issueUrl, issueCaption]);
+    }
     pairs.forEach(function (p) {
       var img = $(p[0]), empty = $(p[1]), note = $(p[2]);
       if (img && p[3]) { img.src = p[3]; img.hidden = false; }
       if (empty) empty.hidden = !!(img && p[3]);
       if (note) note.textContent = p[4] || '';
     });
-    var issueCell = $('frameIssueCell');
-    if (issueCell) {
-      var enabled = !!(nativeDiag.issueEnabled || issueUrl || issueCaption);
-      issueCell.hidden = !enabled;
-      if (enabled) {
-        var iimg = $('frameIssueImg'), iempty = $('frameIssueEmpty'), inote = $('frameIssueNote');
-        if (iimg && issueUrl) { iimg.src = issueUrl; iimg.hidden = false; }
-        if (iempty) iempty.hidden = !!(iimg && issueUrl);
-        if (inote) inote.textContent = issueCaption || (issueUrl ? '已抓到期号选区' : '等待抓帧…');
-      }
-    }
     nativeDiag.regionImage = blueUrl || redUrl || null;
   }
   function resetFramePreview() {
-    ['frameBlueImg', 'frameRedImg', 'frameIssueImg'].forEach(function (id) {
+    ['frameIssueImg', 'frameBlueImg', 'frameRedImg'].forEach(function (id) {
       var img = $(id);
       if (img) { img.hidden = true; img.removeAttribute('src'); }
     });
-    ['frameBlueEmpty', 'frameRedEmpty', 'frameIssueEmpty'].forEach(function (id) {
+    ['frameIssueEmpty', 'frameBlueEmpty', 'frameRedEmpty'].forEach(function (id) {
       var el = $(id); if (el) el.hidden = false;
     });
-    ['frameBlueNote', 'frameRedNote', 'frameIssueNote'].forEach(function (id) {
+    ['frameIssueNote', 'frameBlueNote', 'frameRedNote'].forEach(function (id) {
       var el = $(id); if (el) el.textContent = '等待抓帧…';
     });
     var cell = $('frameIssueCell');
@@ -2206,7 +2203,6 @@
       toast('历史数据已清空');
     });
     $('btnExport').addEventListener('click', exportBackup);
-    $('btnExportToday').addEventListener('click', exportToday);
     $('btnExportDates').addEventListener('click', exportDatesOpen);
     $('btnExportWeekly').addEventListener('click', function () { doExportReport(true); });
     $('btnExportMonthly').addEventListener('click', function () { doExportReport(false); });
@@ -2368,41 +2364,6 @@
     Native.exportFile(text, name, 'application/json').then(function (r) {
       Store.log('已导出备份 ' + state.records.length + ' 条记录');
       toast('已导出 ' + state.records.length + ' 条记录', 2500);
-    }).catch(function (err) {
-      var msg = (err && err.message) || String(err);
-      if (msg.indexOf('取消') < 0) toast('导出失败：' + msg);
-    });
-  }
-
-  /** 导出当天数据：只取本地时间今天（00:00–24:00）采集的记录 */
-  function exportToday() {
-    var state = Store.state;
-    if (!state.records.length) { toast('暂无数据可导出'); return; }
-    var d = new Date();
-    var start = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
-    var end = start + 24 * 3600 * 1000;
-    var todays = state.records.filter(function (r) {
-      var t = r && r.time;
-      return typeof t === 'number' && t >= start && t < end;
-    });
-    if (!todays.length) { toast('今天还没有采集到数据'); return; }
-    var dateStr = d.getFullYear() + '-' +
-      String(d.getMonth() + 1).padStart(2, '0') + '-' +
-      String(d.getDate()).padStart(2, '0');
-    var backup = {
-      app: '预测系统',
-      version: 1,
-      scope: 'today',
-      date: dateStr,
-      exportedAt: new Date().toISOString(),
-      records: todays
-    };
-    var text = JSON.stringify(backup, null, 2);
-    var name = '预测系统当天数据_' + dateStr + '.json';
-    toast('正在打开保存界面…', 2000);
-    Native.exportFile(text, name, 'application/json').then(function () {
-      Store.log('已导出当天数据 ' + todays.length + ' 条记录（' + dateStr + '）');
-      toast('已导出当天 ' + todays.length + ' 条记录', 2500);
     }).catch(function (err) {
       var msg = (err && err.message) || String(err);
       if (msg.indexOf('取消') < 0) toast('导出失败：' + msg);
@@ -2832,10 +2793,11 @@
   }
 
   /* ---------------- 关于预测系统 ---------------- */
-  var APP_VERSION = '1.61';
+  var APP_VERSION = '1.62';
   /** 版本更新记录（最新的在最前）。date 用于展示，desc 为该版改动摘要。 */
   var CHANGELOG = [
-    { ver: '1.61', date: '2026-12-27', tag: '当前版本', desc: '界面可访问性与历史页重构（首页视觉不变）。① 无障碍与键盘：放开双指缩放，补语义 h1、全局 :focus-visible 焦点样式、全部表单标签；5 个弹层统一声明 dialog/aria-modal/aria-labelledby，支持 Esc 关闭、Tab 焦点陷阱与关闭后焦点归位。② 历史页：8 个同权按钮收成「筛选 + 主导出备份 + 更多导出 + 导入」两行，清空移到独立危险区并加确认提示；空状态换成角色插画 +「去开始采集 / 使用方法」引导。③ 主题与触控：主题拆为「明暗模式 / 主题皮肤」两组并加色块预览，按钮与控件触控目标统一 ≥44px，主按钮改用同色系加深 token 保证白字对比度达标。' },
+    { ver: '1.62', date: '2026-12-27', tag: '当前版本', desc: '抓帧实拍模块重排：期号、蓝、红三张实拍合并为同一行三列并排（期号在第一位），并调整选框尺寸使三者刚好排成一行；未启用期号选区时蓝 / 红自动均分整行。同时移除历史页「更多导出」里的「导出当天数据」按钮（按日期导出已覆盖该场景）。' },
+    { ver: '1.61', date: '2026-12-27', desc: '界面可访问性与历史页重构（首页视觉不变）。① 无障碍与键盘：放开双指缩放，补语义 h1、全局 :focus-visible 焦点样式、全部表单标签；5 个弹层统一声明 dialog/aria-modal/aria-labelledby，支持 Esc 关闭、Tab 焦点陷阱与关闭后焦点归位。② 历史页：8 个同权按钮收成「筛选 + 主导出备份 + 更多导出 + 导入」两行，清空移到独立危险区并加确认提示；空状态换成角色插画 +「去开始采集 / 使用方法」引导。③ 主题与触控：主题拆为「明暗模式 / 主题皮肤」两组并加色块预览，按钮与控件触控目标统一 ≥44px，主按钮改用同色系加深 token 保证白字对比度达标。' },
     { ver: '1.60', date: '2026-12-26', desc: '终极6 命中新增「金币叮咚」提示音（用户从 5 个候选试听中选定 1 号）：触发瞬间短震 180ms，0.5 秒后响三声上行清脆铃音 + 高音泛音（Web Audio 纯本地合成，不联网、不增 APK 体积），随后特效满强度保持 3 秒、3 秒后 2 秒渐隐；点「开始」或任意首次交互时解锁音频，避免后台命中被 WebView 静音。' },
     { ver: '1.59', date: '2026-12-26', desc: '终极6 命中特效放慢：开出终极6 时先短震 180ms（安装版走原生 Vibrator，浏览器回退 Vibration API），随后撒花 / 礼炮 /「终极6!」文字满强度保持 3 秒，3 秒后再用 2 秒逐渐淡出消失（此前文字 1.8 秒就结束、粒子一两秒落光，一闪而过）；礼炮在 3 秒内分批补放，纸片下落更慢并带左右摆动。' },
     { ver: '1.58', date: '2026-12-26', desc: '修「采集健康」面板点「刷新诊断」无反应、无提示：刷新时按钮显示「刷新中…」并禁用，完成后显示「最近刷新」时间与徽标（正常/授权失效）、弹提示「诊断已刷新」；浏览器预览点刷新会提示「完整诊断请在安装版查看」；原生诊断桥调用失败时如实显示「读取失败」并提示错误原因，不再被误报成「授权失效」。' },
