@@ -167,6 +167,10 @@ body.native-shell .app-header { padding-top: calc(10px + max(env(safe-area-inset
 .spark-gap { width: 82px; height: 34px; flex: none; }
 .card-actions { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 11px; padding-top: 10px; border-top: 1px dashed var(--line); }
 .card-actions .mini-btn { flex: 1 1 auto; min-width: 62px; }
+/* v1.12.43：置顶按钮切文案时位置/宽度保持不变。
+   等分分配（flex-basis 0）让按钮不按内容长短抢空间，桌面固定列宽不会因为「置顶 / 取消置顶」抖动。 */
+.card-actions .mini-btn { flex: 1 1 0; white-space: nowrap; }
+.card-actions [data-action="pin"] { min-width: calc(4em + 22px); }
 .empty { text-align: center; color: var(--muted); font-size: 12px; padding: 28px 14px; background: #fff; border: 1px dashed var(--line); border-radius: var(--radius); }
 .loading { text-align: center; color: var(--muted); font-size: 12px; padding: 24px; }
 
