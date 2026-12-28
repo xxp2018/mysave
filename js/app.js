@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var APP_VERSION = '1.12.49';
+  var APP_VERSION = '1.12.50';
   /* 更新清单（火山引擎 TOS softprogram/mysoft/version.json）：
      {version, versionCode, date, url, notes, force, sha256, integrity:{alg:'RS256',payload,signature}}
      integrity 为发布端对清单正文的 RS256 签名（私钥仅存发布机，不入库不入包）。
@@ -868,7 +868,7 @@
       loadQuotesFromCache();
       net.textContent = '离线';
       net.className = 'status-chip status-soft offline';
-      net.title = '主源与备用数据源均不可用，正展示本地快照';
+      net.title = '数据源暂不可用，正展示本地快照';
       renderWatch();
       if (manual) toast('实时数据暂不可用', '主源与备源均未响应，正在展示本地已保存的行情快照：' + (err.message || '网络异常'), true);
     }).then(function () {
@@ -5263,8 +5263,8 @@
     var cfg = null;
     try { cfg = LlmJudge.getConfig(); } catch (e) {}
     var q = LlmJudge.quota(cfg && cfg.model);
-    /* v1.12.48：当前为免费模型（单价 0）→ 调用不计每日次数、也不计入月度费用估算，文案直接说明 */
-    if (q.freeModel) return '免费模型 · 不计次数、不计估算 · 本月付费估算 ¥' + q.monthCost.toFixed(2) + '/' + Math.round(q.monthBudget);
+    /* v1.12.50：免费模型不再展示「免费模型 · 不计次数、不计估算」字样，只保留月度估算金额 */
+    if (q.freeModel) return '本月估算 ¥' + q.monthCost.toFixed(2) + '/' + Math.round(q.monthBudget);
     return '今日剩余 ' + q.dayLeft + '/' + q.dayLimit + ' 次 · 本月估算 ¥' + q.monthCost.toFixed(2) + '/' + Math.round(q.monthBudget);
   }
   function llmKeyNow(st) {
@@ -5345,7 +5345,7 @@
       : '本月 token 预算（' + LlmJudge.MONTHLY_BUDGET + ' 元）已用完，下月 1 日重置；以上为已生成结果，仍可继续查看。') + '</div>';
     html += '<div class="llm-actions"><button class="ghost-btn" data-action="llm-regen" data-secid="' + esc(st.secid) + '"' + (blkRes ? ' disabled' : '') + '>重新生成</button>' +
       '<span class="llm-quota">' + esc(llmQuotaLine()) + '</span></div>';
-    html += '<div class="llm-meta">大模型 ' + esc(modelName) + (m && m.viaFallback ? '（备用数据源）' : '') + (when ? ' · 生成于 ' + esc(when) : '') +
+    html += '<div class="llm-meta">大模型 ' + esc(modelName) + (when ? ' · 生成于 ' + esc(when) : '') +
       (fromCarry ? ' · 沿用上次结果（生成于 ' + esc(fmtDateTime(m && m.ts)) + '，本交易日尚未重新生成；下一个交易日起需重新生成）'
         : (fromCache ? ' · 缓存结果（同股同日同口径不重复调用，不耗 token 与次数）' : '')) + '</div></div>';
     return html;
@@ -5867,18 +5867,18 @@
         var fq = null;
         try { fq = LlmJudge.quota(fb.model); } catch (e) {}
         if (fq && fq.blocked) {
-          return Promise.resolve({ ok: false, error: errPrimary + '；备用数据源（' + fb.label + '）' +
-            (fq.blocked === 'day' ? '今日调用次数已达上限（每设备每日 ' + LlmJudge.DAILY_LIMIT + ' 次）' : '本月 token 预算（' + LlmJudge.MONTHLY_BUDGET + ' 元）已用完') + '，未切换' });
+          return Promise.resolve({ ok: false, error: errPrimary + '；备用模型 ' + fb.label +
+            (fq.blocked === 'day' ? ' 今日调用次数已达上限（每设备每日 ' + LlmJudge.DAILY_LIMIT + ' 次）' : ' 本月 token 预算（' + LlmJudge.MONTHLY_BUDGET + ' 元）已用完') + '，未切换' });
         }
         viaFallback = true; used = fb;
         usedBody = LlmJudge.buildBody(fb.model, msgs, fb.name);
-        st.retryNote = '主数据源重试仍失败，已切换到备用数据源（' + fb.label + '）继续调用…';
+        st.retryNote = '主数据源重试仍失败，已切换到备用模型（' + fb.label + '）继续调用…';
         renderLlmCard();
         return once(fb, usedBody).then(function (r) {
           if (r && r.pending) return r;
           if (textOk(r)) return r;
           var e2 = String((r && r.error) || '大模型返回内容无法解析为结构化结论');
-          return { ok: false, error: errPrimary + '；备用数据源（' + fb.label + '）同样失败：' + e2 };
+          return { ok: false, error: errPrimary + '；' + fb.label + ' 同样失败：' + e2 };
         });
       }
 
