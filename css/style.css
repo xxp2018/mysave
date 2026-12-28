@@ -1465,19 +1465,31 @@ html[data-theme="action"] {
   --shadow:0 8px 26px rgba(0,0,0,.5); --grid-line:rgba(120,175,240,.18); --chart-bg:#101c38;
   --red:#ff2d55; --blue:#00b4ff; --green:#39e6a8; --gold:#ffd166;
 }
+/* —— 背景：深蓝底 + 双色光晕 + 放射网格。
+   v1.73 修「蜡笔小新皮肤下，新一期数据到来时顶栏/底栏闪一下」：
+   背景原来直接挂 body 且 background-attachment:fixed，每期数据重绘内容时
+   固定附件背景会连带整屏重刷（WebView 上导航栏没有独立合成层，跟着闪）。
+   改挂 body::before 独立固定层：背景自成一帧、不再随内容重绘；
+   z-index:-1 垫在所有内容（含导航栏）之下，body 本身透明让该层透出。 —— */
 html[data-theme="action"] body {
+  background: transparent;
+}
+html[data-theme="action"] body::before {
+  content:"";
+  position:fixed; inset:0; z-index:-1; pointer-events:none;
   background-color:#0b1024;
   background-image:
     radial-gradient(circle at 8% 14%,rgba(0,168,255,.40),transparent 42%),
     radial-gradient(circle at 92% 34%,rgba(255,45,85,.40),transparent 44%),
     repeating-conic-gradient(from 0deg at 50% 10%,rgba(120,175,240,.07) 0deg 5deg,transparent 5deg 13deg);
-  background-attachment:fixed;
 }
 html[data-theme="action"] .topbar,
 html[data-theme="action"] .control-bar,
 html[data-theme="action"] .bottom-nav {
   background:#13213f;
   border-color:#5fa8ff; box-shadow:0 3px 16px rgba(0,168,255,.22);
+  /* v1.73：提升为独立合成层，内容重绘/掉帧不再波及导航栏（双保险） */
+  will-change:transform;
 }
 html[data-theme="action"] .topbar { border-bottom:2px solid #5fa8ff; }
 html[data-theme="action"] .bottom-nav { border-top:2px solid #5fa8ff; }
