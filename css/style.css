@@ -452,9 +452,11 @@ html[data-theme="cyber"] .forecast-caveat { background: rgba(0,229,255,.05); bor
   from { opacity: .35; text-shadow: none; }
   to { opacity: 1; text-shadow: 0 0 12px rgba(229,72,77,.95); }
 }
-/* 终极6 概率过半：屏幕四条边闪动透明的淡淡红光（不拦截点击、不遮内容） */
+/* 终极6 概率过半：屏幕四条边闪动透明的淡淡红光（不拦截点击、不遮内容）
+   z-index 必须低于 topbar/bottom-nav 的 40：否则上下两条 34px 光带会压在导航栏上，
+   数据变化时终极6概率跨过 50% 阈值反复亮灭，导航栏看起来「突然变一下又恢复」。 */
 .u6-edge-glow {
-  position: fixed; inset: 0; z-index: 900; pointer-events: none;
+  position: fixed; inset: 0; z-index: 30; pointer-events: none;
   opacity: 0; transition: opacity .45s ease;
   background:
     linear-gradient(to bottom, rgba(229,72,77,.95), transparent) top / 100% 34px no-repeat,
