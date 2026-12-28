@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>V3 动感超人 × 小新 · 三版新配色预览</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    background: radial-gradient(circle at 12% 0%, #3d2620, transparent 42%),
+                radial-gradient(circle at 92% 20%, #163047, transparent 40%), #14161f;
+    color: #eef0f6; min-height: 100vh; padding: 28px 20px 48px;
+  }
+  .wrap { max-width: 1220px; margin: 0 auto; }
+  .head { text-align: center; margin-bottom: 26px; }
+  .head h1 { font-size: 24px; font-weight: 750; letter-spacing: .5px; }
+  .head p { margin-top: 8px; font-size: 13px; color: #a9b0c4; line-height: 1.7; }
+  .head .tip { display: inline-block; margin-top: 12px; padding: 5px 14px; border-radius: 20px;
+    background: rgba(255,255,255,.07); border: 1px solid rgba(255,255,255,.12); color: #d8dced; font-size: 12px; }
+  .grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; align-items: start; }
+  .card { background: rgba(255,255,255,.045); border: 1px solid rgba(255,255,255,.10); border-radius: 18px;
+    padding: 12px; cursor: pointer; transition: transform .18s, border-color .18s, background .18s; }
+  .card:hover { transform: translateY(-4px); border-color: rgba(255,255,255,.28); background: rgba(255,255,255,.075); }
+  .shot { border-radius: 12px; overflow: hidden; background: #0b0d13; box-shadow: 0 14px 34px rgba(0,0,0,.42); }
+  .shot img { width: 100%; display: block; }
+  .title { margin-top: 12px; font-size: 14px; font-weight: 700; display: flex; align-items: center; justify-content: space-between; }
+  .letter { width: 26px; height: 24px; border-radius: 7px; display: inline-flex; align-items: center; justify-content: center;
+    font-size: 11px; font-weight: 800; color: #fff; margin-right: 7px; }
+  .title .name { display: flex; align-items: center; }
+  .zoom { font-size: 10px; color: #a9b0c4; font-weight: 400; }
+  .desc { margin-top: 7px; font-size: 11px; color: #a9b0c4; line-height: 1.6; min-height: 66px; }
+  .casts { margin-top: 7px; font-size: 10px; color: #ffd79a; line-height: 1.6; }
+  .swatches { display: flex; gap: 5px; margin-top: 9px; }
+  .sw { width: 20px; height: 20px; border-radius: 6px; border: 1px solid rgba(255,255,255,.2); }
+  .foot { margin-top: 26px; text-align: center; font-size: 12px; color: #8d95ac; line-height: 1.8; }
+  @media (max-width: 1000px) { .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  @media (max-width: 520px) { .grid { grid-template-columns: 1fr; } .card { max-width: 390px; margin: 0 auto; width: 100%; } }
+  .lb { position: fixed; inset: 0; background: rgba(8,10,16,.90); display: none; align-items: center; justify-content: center;
+    z-index: 99; padding: 20px; cursor: zoom-out; }
+  .lb.show { display: flex; }
+  .lb img { max-height: 92vh; max-width: 100%; border-radius: 16px; box-shadow: 0 20px 60px rgba(0,0,0,.7); }
+  .lb .cap { position: absolute; bottom: 16px; left: 50%; transform: translateX(-50%); font-size: 13px; color: #e6e9f2; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="head">
+    <h1>V3 · 动感超人 × 小新 · 三版新配色</h1>
+    <p>角色布局、动感光波横幅、蓝红守护位与概率卡角标全部沿用 V3，只换整套配色与光波质感。<br>最左侧是原 V3 深空蓝作参照，三版新配色均为真实 App 首页 1:1 渲染，点击任意方案可放大。</p>
+    <div class="tip">真实角色素材 · 仅预览，未改应用源码、未打包、未上传</div>
+  </div>
+  <div class="grid">
+    <div class="card" data-src="皮肤预览-真实V3-动感超人x小新.png" data-name="原 V3 · 深空蓝">
+      <div class="shot"><img src="皮肤预览-真实V3-动感超人x小新.png" alt="原V3深空蓝"></div>
+      <div class="title"><span class="name"><span class="letter" style="background:#e60033">原</span>深空蓝（参照）</span><span class="zoom">点击放大 ↗</span></div>
+      <div class="desc">原本的深空蓝＋青蓝／赤红光波，冷色热血漫画风。</div>
+      <div class="casts">出场：动感超人 · 小新 · 小白</div>
+      <div class="swatches"><span class="sw" style="background:#0b1630"></span><span class="sw" style="background:#142447"></span><span class="sw" style="background:#e60033"></span><span class="sw" style="background:#00c2ff"></span></div>
+    </div>
+    <div class="card" data-src="皮肤预览-V3A-熔岩金.png" data-name="V3A · 熔岩金">
+      <div class="shot"><img src="皮肤预览-V3A-熔岩金.png" alt="熔岩金"></div>
+      <div class="title"><span class="name"><span class="letter" style="background:#ff3b1f">3A</span>熔岩金</span><span class="zoom">点击放大 ↗</span></div>
+      <div class="desc">炭黑剧场版底＋烈焰橙／鎏金侧边，光波换成金红光，最热血厚重。</div>
+      <div class="casts">出场：动感超人 · 小新 · 小白</div>
+      <div class="swatches"><span class="sw" style="background:#160d0b"></span><span class="sw" style="background:#281712"></span><span class="sw" style="background:#ff3b1f"></span><span class="sw" style="background:#ffc93c"></span><span class="sw" style="background:#4aa8ff"></span></div>
+    </div>
+    <div class="card" data-src="皮肤预览-V3B-薄荷白昼.png" data-name="V3B · 薄荷白昼">
+      <div class="shot"><img src="皮肤预览-V3B-薄荷白昼.png" alt="薄荷白昼"></div>
+      <div class="title"><span class="name"><span class="letter" style="background:#00bfa5">3B</span>薄荷白昼</span><span class="zoom">点击放大 ↗</span></div>
+      <div class="desc">浅薄荷白底＋青绿／天蓝／珊瑚红，白天清爽日漫感，和深色原版反差最大。</div>
+      <div class="casts">出场：动感超人 · 小新 · 小白</div>
+      <div class="swatches"><span class="sw" style="background:#eafaf6"></span><span class="sw" style="background:#ffffff"></span><span class="sw" style="background:#00bfa5"></span><span class="sw" style="background:#2f80ed"></span><span class="sw" style="background:#ff5a6e"></span></div>
+    </div>
+    <div class="card" data-src="皮肤预览-V3C-紫电霓虹.png" data-name="V3C · 紫电霓虹">
+      <div class="shot"><img src="皮肤预览-V3C-紫电霓虹.png" alt="紫电霓虹"></div>
+      <div class="title"><span class="name"><span class="letter" style="background:#9b4dff">3C</span>紫电霓虹</span><span class="zoom">点击放大 ↗</span></div>
+      <div class="desc">深紫夜幕＋电光紫／霓虹粉，光波带电感，电影海报质感。</div>
+      <div class="casts">出场：动感超人 · 小新 · 小白</div>
+      <div class="swatches"><span class="sw" style="background:#120926"></span><span class="sw" style="background:#201340"></span><span class="sw" style="background:#9b4dff"></span><span class="sw" style="background:#ff4fd8"></span><span class="sw" style="background:#4cc9f0"></span></div>
+    </div>
+  </div>
+  <div class="foot">三版均为 V3 同布局换色 · 角色素材来自公开网络图片，正式分发有版权风险，建议个人使用</div>
+</div>
+<div class="lb" id="lb"><img id="lbi" src="" alt=""><div class="cap" id="lbc"></div></div>
+<script>
+  document.querySelectorAll('.card').forEach(c => c.addEventListener('click', () => {
+    document.getElementById('lbi').src = c.dataset.src;
+    document.getElementById('lbc').textContent = c.dataset.name;
+    document.getElementById('lb').classList.add('show');
+  }));
+  document.getElementById('lb').addEventListener('click', () => document.getElementById('lb').classList.remove('show'));
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') document.getElementById('lb').classList.remove('show'); });
+</script>
+</body>
+</html>

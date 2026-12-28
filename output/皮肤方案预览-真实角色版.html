@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>蜡笔小新真实角色皮肤 · 四选一</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    background: radial-gradient(circle at 12% 0%, #3d2620, transparent 42%),
+                radial-gradient(circle at 92% 20%, #163047, transparent 40%), #14161f;
+    color: #eef0f6; min-height: 100vh; padding: 28px 20px 48px;
+  }
+  .wrap { max-width: 1220px; margin: 0 auto; }
+  .head { text-align: center; margin-bottom: 26px; }
+  .head h1 { font-size: 24px; font-weight: 750; letter-spacing: .5px; }
+  .head p { margin-top: 8px; font-size: 13px; color: #a9b0c4; line-height: 1.7; }
+  .head .tip { display: inline-block; margin-top: 12px; padding: 5px 14px; border-radius: 20px;
+    background: rgba(255,255,255,.07); border: 1px solid rgba(255,255,255,.12); color: #d8dced; font-size: 12px; }
+  .grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; align-items: start; }
+  .card { background: rgba(255,255,255,.045); border: 1px solid rgba(255,255,255,.10); border-radius: 18px;
+    padding: 12px; cursor: pointer; transition: transform .18s, border-color .18s, background .18s; }
+  .card:hover { transform: translateY(-4px); border-color: rgba(255,255,255,.28); background: rgba(255,255,255,.075); }
+  .shot { border-radius: 12px; overflow: hidden; background: #0b0d13; box-shadow: 0 14px 34px rgba(0,0,0,.42); }
+  .shot img { width: 100%; display: block; }
+  .title { margin-top: 12px; font-size: 14px; font-weight: 700; display: flex; align-items: center; justify-content: space-between; }
+  .letter { width: 24px; height: 24px; border-radius: 7px; display: inline-flex; align-items: center; justify-content: center;
+    font-size: 12px; font-weight: 800; color: #fff; margin-right: 7px; }
+  .title .name { display: flex; align-items: center; }
+  .zoom { font-size: 10px; color: #a9b0c4; font-weight: 400; }
+  .desc { margin-top: 7px; font-size: 11px; color: #a9b0c4; line-height: 1.6; min-height: 66px; }
+  .casts { margin-top: 7px; font-size: 10px; color: #ffd79a; line-height: 1.6; }
+  .swatches { display: flex; gap: 5px; margin-top: 9px; }
+  .sw { width: 20px; height: 20px; border-radius: 6px; border: 1px solid rgba(255,255,255,.2); }
+  .foot { margin-top: 26px; text-align: center; font-size: 12px; color: #8d95ac; line-height: 1.8; }
+  @media (max-width: 1000px) { .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  @media (max-width: 520px) { .grid { grid-template-columns: 1fr; } .card { max-width: 390px; margin: 0 auto; width: 100%; } }
+  .lb { position: fixed; inset: 0; background: rgba(8,10,16,.90); display: none; align-items: center; justify-content: center;
+    z-index: 99; padding: 20px; cursor: zoom-out; }
+  .lb.show { display: flex; }
+  .lb img { max-height: 92vh; max-width: 100%; border-radius: 16px; box-shadow: 0 20px 60px rgba(0,0,0,.7); }
+  .lb .cap { position: absolute; bottom: 16px; left: 50%; transform: translateX(-50%); font-size: 13px; color: #e6e9f2; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="head">
+    <h1>蜡笔小新真实角色皮肤 · 四选一</h1>
+    <p>按网上真实角色形象重新制作：小新粗眉土豆头、广志卷发、美冴大卷发、小葵橙色卷毛、小白、风间深蓝尖帽、妮妮红双马尾、阿呆、动感超人蓝盔黄眼。<br>均为真实 App 首页 1:1 渲染，点击任意方案可放大查看细节。</p>
+    <div class="tip">角色素材来自公开网络图片抠图 · 仅预览，选定后再接入正式主题</div>
+  </div>
+  <div class="grid">
+    <div class="card" data-src="皮肤预览-真实V1-野原一家.png" data-name="V1 · 野原一家客厅">
+      <div class="shot"><img src="皮肤预览-真实V1-野原一家.png" alt="野原一家"></div>
+      <div class="title"><span class="name"><span class="letter" style="background:#e63946">V1</span>野原一家客厅</span><span class="zoom">点击放大 ↗</span></div>
+      <div class="desc">野原五口全家福上墙，暖黄蜡笔手绘＋粗黑描边；广志守蓝、美冴守红。</div>
+      <div class="casts">出场：小新 · 广志 · 美冴 · 小葵 · 小白</div>
+      <div class="swatches"><span class="sw" style="background:#fff5d8"></span><span class="sw" style="background:#fffdf5"></span><span class="sw" style="background:#e63946"></span><span class="sw" style="background:#ffd23f"></span><span class="sw" style="background:#2b211c"></span></div>
+    </div>
+    <div class="card" data-src="皮肤预览-真实V2-春日部防卫队.png" data-name="V2 · 春日部防卫队">
+      <div class="shot"><img src="皮肤预览-真实V2-春日部防卫队.png" alt="春日部防卫队"></div>
+      <div class="title"><span class="name"><span class="letter" style="background:#3b82c4">V2</span>春日部防卫队</span><span class="zoom">点击放大 ↗</span></div>
+      <div class="desc">防卫队五人整队上墙，清爽天蓝贴纸风；风间守蓝、妮妮守红，右下小新探头。</div>
+      <div class="casts">出场：正男 · 风间 · 小新 · 阿呆 · 妮妮</div>
+      <div class="swatches"><span class="sw" style="background:#e9f5ff"></span><span class="sw" style="background:#ffffff"></span><span class="sw" style="background:#3b82c4"></span><span class="sw" style="background:#ff8fb8"></span><span class="sw" style="background:#ff8c1a"></span></div>
+    </div>
+    <div class="card" data-src="皮肤预览-真实V3-动感超人x小新.png" data-name="V3 · 动感超人 × 小新">
+      <div class="shot"><img src="皮肤预览-真实V3-动感超人x小新.png" alt="动感超人x小新"></div>
+      <div class="title"><span class="name"><span class="letter" style="background:#e60033">V3</span>动感超人 × 小新</span><span class="zoom">点击放大 ↗</span></div>
+      <div class="desc">官方造型动感超人＋小新同框发射「动感光波！」，深空蓝热血漫画风。</div>
+      <div class="casts">出场：动感超人（蓝盔黄眼绿衣）· 小新 · 小白</div>
+      <div class="swatches"><span class="sw" style="background:#0b1630"></span><span class="sw" style="background:#142447"></span><span class="sw" style="background:#e60033"></span><span class="sw" style="background:#00c2ff"></span><span class="sw" style="background:#d9e2ec"></span></div>
+    </div>
+    <div class="card" data-src="皮肤预览-真实V4-小白与小葵.png" data-name="V4 · 小白与小葵">
+      <div class="shot"><img src="皮肤预览-真实V4-小白与小葵.png" alt="小白与小葵"></div>
+      <div class="title"><span class="name"><span class="letter" style="background:#ff8fb1">V4</span>小白与小葵</span><span class="zoom">点击放大 ↗</span></div>
+      <div class="desc">Shinchan 全家字牌横幅，奶油粉圆角治愈系；小白守蓝、小葵守红。</div>
+      <div class="casts">出场：小白 · 小葵 · 小新 · 美冴 · 广志</div>
+      <div class="swatches"><span class="sw" style="background:#fff6f8"></span><span class="sw" style="background:#ffffff"></span><span class="sw" style="background:#ff8fb1"></span><span class="sw" style="background:#6fb7e8"></span><span class="sw" style="background:#ffd0e0"></span></div>
+    </div>
+  </div>
+  <div class="foot">预览基于 v1.51 首页真实界面与近期实际数据渲染 · 点击卡片看 1:1 大图<br>仅预览，未改应用源码、未打包、未上传 TOS；选定版本后再接入主题</div>
+</div>
+<div class="lb" id="lb"><img id="lbImg" alt="大图"><div class="cap" id="lbCap"></div></div>
+<script>
+  document.querySelectorAll('.card').forEach(c => c.addEventListener('click', () => {
+    document.getElementById('lbImg').src = c.dataset.src;
+    document.getElementById('lbCap').textContent = c.dataset.name + ' · 点击任意处关闭';
+    document.getElementById('lb').classList.add('show');
+  }));
+  document.getElementById('lb').addEventListener('click', () => document.getElementById('lb').classList.remove('show'));
+</script>
+</body>
+</html>

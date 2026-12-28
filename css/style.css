@@ -457,18 +457,19 @@ html[data-theme="cyber"] .forecast-caveat { background: rgba(0,229,255,.05); bor
   position: fixed; inset: 0; z-index: 900; pointer-events: none;
   opacity: 0; transition: opacity .45s ease;
   background:
-    linear-gradient(to bottom, rgba(229,72,77,.62), transparent) top / 100% 26px no-repeat,
-    linear-gradient(to top, rgba(229,72,77,.62), transparent) bottom / 100% 26px no-repeat,
-    linear-gradient(to right, rgba(229,72,77,.62), transparent) left / 26px 100% no-repeat,
-    linear-gradient(to left, rgba(229,72,77,.62), transparent) right / 26px 100% no-repeat;
+    linear-gradient(to bottom, rgba(229,72,77,.95), transparent) top / 100% 34px no-repeat,
+    linear-gradient(to top, rgba(229,72,77,.95), transparent) bottom / 100% 34px no-repeat,
+    linear-gradient(to right, rgba(229,72,77,.95), transparent) left / 34px 100% no-repeat,
+    linear-gradient(to left, rgba(229,72,77,.95), transparent) right / 34px 100% no-repeat;
 }
-.u6-edge-glow.on { animation: u6EdgePulse 2.2s ease-in-out infinite alternate; }
+/* 闪动频率与终极6概率数字的 u6flash 完全一致：.7s infinite alternate */
+.u6-edge-glow.on { animation: u6EdgePulse .7s ease-in-out infinite alternate; }
 @keyframes u6EdgePulse {
-  from { opacity: .12; }
-  to   { opacity: .42; }
+  from { opacity: .3; }
+  to   { opacity: .92; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .u6-edge-glow.on { animation: none; opacity: .28; }
+  .u6-edge-glow.on { animation: none; opacity: .72; }
 }
 /* 终极6 命中特效层 */
 #fxCanvas { position: fixed; inset: 0; z-index: 9998; pointer-events: none; display: none; }
