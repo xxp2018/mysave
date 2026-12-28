@@ -1617,56 +1617,14 @@ html[data-theme="action"] .cast-av.glow-red {
   0%,100% { box-shadow:0 0 7px rgba(255,45,85,.85),0 0 18px rgba(255,45,85,.55),0 0 26px rgba(255,45,85,.28); }
   50%     { box-shadow:0 0 10px rgba(255,45,85,1),0 0 24px rgba(255,45,85,.80),0 0 36px rgba(255,45,85,.48); }
 }
-/* 号码变化光波：横向扫光 + 蓝/红圆形能量环 + 数字脉冲 */
-html[data-theme="action"] .issue-row.latest::before {
-  content:""; position:absolute; inset:0; z-index:5; opacity:0; pointer-events:none;
-  clip-path:inset(0 round 10px);
-}
-html[data-theme="action"] .issue-row.latest.wave-fire::before {
-  background:linear-gradient(100deg,transparent 0%,rgba(0,180,255,.06) 26%,rgba(0,212,255,.52) 43%,rgba(255,255,255,.92) 50%,rgba(255,45,85,.52) 57%,rgba(255,45,85,.06) 74%,transparent 100%);
-  animation:cast-wave-sweep .72s ease-out forwards;
-}
-html[data-theme="action"] .value-card::after {
-  content:""; position:absolute; left:50%; top:55%; width:24px; height:24px; border-radius:50%;
-  transform:translate(-50%,-50%) scale(.3); opacity:0; pointer-events:none; z-index:3;
-}
-html[data-theme="action"] .value-blue.wave-blue::after {
-  border:2px solid #7cd4ff; box-shadow:0 0 14px #00b4ff,inset 0 0 10px rgba(0,180,255,.4);
-  animation:cast-wave-ring .7s ease-out forwards;
-}
-html[data-theme="action"] .value-red.wave-red::after {
-  border:2px solid #ff7a95; box-shadow:0 0 14px #ff2d55,inset 0 0 10px rgba(255,45,85,.4);
-  animation:cast-wave-ring .7s ease-out forwards;
-}
-html[data-theme="action"] .value-card.wave-blue .value-num,
-html[data-theme="action"] .value-card.wave-red .value-num {
-  animation:cast-num-pop .48s ease-out;
-}
-@keyframes cast-wave-sweep {
-  0%   { opacity:0; transform:translateX(-100%); }
-  18%  { opacity:1; }
-  100% { opacity:0; transform:translateX(100%); }
-}
-@keyframes cast-wave-ring {
-  0%   { opacity:.95; transform:translate(-50%,-50%) scale(.35); }
-  100% { opacity:0; transform:translate(-50%,-50%) scale(4.6); }
-}
-@keyframes cast-num-pop {
-  0%   { transform:scale(1); filter:brightness(1); }
-  35%  { transform:scale(1.18); filter:brightness(1.6) drop-shadow(0 0 12px currentColor); }
-  100% { transform:scale(1); filter:brightness(1); }
-}
+/* v1.75：实时屏幕数据换号光波特效（横向扫光 + 能量环 + 数字脉冲）已移除，
+   号码变化只做数字更新，不再播放任何动画。 */
 @media (max-width: 430px) {
   #themeSeg button { padding:5px 5px; font-size:10px; white-space:nowrap; }
 }
 @media (prefers-reduced-motion: reduce) {
   html[data-theme="action"] .cast-fig img,
   html[data-theme="action"] .cast-av { animation:none; }
-  html[data-theme="action"] .issue-row.latest.wave-fire::before,
-  html[data-theme="action"] .value-card.wave-blue::after,
-  html[data-theme="action"] .value-card.wave-red::after,
-  html[data-theme="action"] .value-card.wave-blue .value-num,
-  html[data-theme="action"] .value-card.wave-red .value-num { animation:none; }
 }
 
 /* ---- 采集健康诊断 & 备份面板 ---- */

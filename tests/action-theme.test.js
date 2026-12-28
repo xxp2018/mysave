@@ -1,4 +1,4 @@
-/* 验证 v1.52 红蓝联名主题：导航统一色、角色不遮数字、无大块横幅、号码变化光波、切回回归 */
+/* 验证 v1.52 红蓝联名主题：导航统一色、角色不遮数字、无大块横幅、换号无光波特效（v1.75 移除）、切回回归 */
 const { chromium } = require('playwright');
 const fs = require('fs');
 const http = require('http');
@@ -95,33 +95,48 @@ server.listen(PORT, '127.0.0.1', async () => {
   assert.strictEqual(on.figAlignHeight, true, '左右数值卡角色容器高度应一致');
   assert.strictEqual(on.figImgH[0], on.figImgH[1], '左右角色图像高度应一致');
   assert.strictEqual(on.ultimateBadge, 'assets/cast/himawari.png', '终极6 角标应是小葵');
-  assert.strictEqual(on.waveIdle, true, '首次加载不应误触发光波');
+  assert.strictEqual(on.waveIdle, true, '实时屏幕数据不应带任何光波类');
 
-  // 新号码到来：应触发一次光波（扫光 + 蓝红能量环）
+  // v1.75：新号码到来只更新数字，不播放扫光 / 能量环 / 数字脉冲
   await page.evaluate(() => Engine.pushRecord({ red: 7, blue: 3, issue: '期 9901', source: 'screen' }));
-  await page.waitForFunction(() => document.querySelector('.issue-row.latest').classList.contains('wave-fire'), null, { timeout: 3000 });
+  await page.waitForFunction(() => document.querySelector('#latestBlue').textContent === '3' && document.querySelector('#latestRed').textContent === '7', null, { timeout: 3000 });
+  await page.waitForTimeout(150);
   const wave = await page.evaluate(() => {
     const row = document.querySelector('.issue-row.latest');
+    const blue = document.querySelector('.value-blue');
+    const red = document.querySelector('.value-red');
     return {
       fire: row.classList.contains('wave-fire'),
-      blue: document.querySelector('.value-blue').classList.contains('wave-blue'),
-      red: document.querySelector('.value-red').classList.contains('wave-red'),
+      blue: blue.classList.contains('wave-blue'),
+      red: red.classList.contains('wave-red'),
       sweep: getComputedStyle(row, '::before').animationName,
-      ring: getComputedStyle(document.querySelector('.value-blue'), '::after').animationName
+      ringBlue: getComputedStyle(blue, '::after').animationName,
+      ringRed: getComputedStyle(red, '::after').animationName,
+      numBlue: getComputedStyle(document.querySelector('#latestBlue')).animationName,
+      numRed: getComputedStyle(document.querySelector('#latestRed')).animationName
     };
   });
-  assert.strictEqual(wave.fire, true, '号码变化应触发光波扫光');
-  assert.strictEqual(wave.blue, true, '蓝色号码变化应有蓝色能量环');
-  assert.strictEqual(wave.red, true, '红色号码变化应有红色能量环');
-  assert.strictEqual(wave.sweep, 'cast-wave-sweep');
-  assert.strictEqual(wave.ring, 'cast-wave-ring');
+  assert.strictEqual(wave.fire, false, '换号不应出现光波扫光类');
+  assert.strictEqual(wave.blue, false, '换号不应出现蓝色能量环类');
+  assert.strictEqual(wave.red, false, '换号不应出现红色能量环类');
+  assert.strictEqual(wave.sweep, 'none', '换号不应播放横向扫光动画');
+  assert.strictEqual(wave.ringBlue, 'none', '蓝色数字不应播放能量环动画');
+  assert.strictEqual(wave.ringRed, 'none', '红色数字不应播放能量环动画');
+  assert.strictEqual(wave.numBlue, 'none', '蓝色数字不应播放脉冲动画');
+  assert.strictEqual(wave.numRed, 'none', '红色数字不应播放脉冲动画');
 
-  // 光波结束后类自动清理，下一次换号可再次触发
-  await page.waitForFunction(() => !document.querySelector('.issue-row.latest.wave-fire'), null, { timeout: 3000 });
+  // 连续换号同样只更新数字，不触发任何特效
   await page.evaluate(() => Engine.pushRecord({ red: 9, blue: 2, issue: '期 9902', source: 'screen' }));
-  await page.waitForFunction(() => document.querySelector('.issue-row.latest').classList.contains('wave-fire'), null, { timeout: 3000 });
-  const wave2 = await page.evaluate(() => document.querySelector('.issue-row.latest').classList.contains('wave-fire'));
-  assert.strictEqual(wave2, true, '连续换号应可再次触发光波');
+  await page.waitForFunction(() => document.querySelector('#latestBlue').textContent === '2' && document.querySelector('#latestRed').textContent === '9', null, { timeout: 3000 });
+  await page.waitForTimeout(150);
+  const wave2 = await page.evaluate(() => ({
+    blue: document.querySelector('#latestBlue').textContent,
+    red: document.querySelector('#latestRed').textContent,
+    fire: document.querySelector('.issue-row.latest').classList.contains('wave-fire')
+  }));
+  assert.strictEqual(wave2.blue, '2');
+  assert.strictEqual(wave2.red, '9');
+  assert.strictEqual(wave2.fire, false, '连续换号也不应触发光波');
 
   // 切回浅色：角色层全部隐藏，原品牌图标恢复
   await page.evaluate(() => [...document.querySelectorAll('.nav-item')].find(b => b.dataset.view === 'settings').click());

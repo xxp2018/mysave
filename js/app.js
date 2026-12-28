@@ -79,54 +79,11 @@
     }
   }
 
-  /* ---------------- 红蓝联名主题：号码变化光波 ---------------- */
-  var lastWaveSig = null;
-  var waveTimer = null;
-  var pendingWave = null;
-  function playNumberWave(changedBlue, changedRed) {
-    if (document.documentElement.getAttribute('data-theme') !== 'action') return;
-    var row = document.querySelector('.issue-row.latest');
-    if (!row) return;
-    var blue = row.querySelector('.value-blue');
-    var red = row.querySelector('.value-red');
-    row.classList.remove('wave-fire');
-    if (blue) blue.classList.remove('wave-blue');
-    if (red) red.classList.remove('wave-red');
-    void row.offsetWidth;   // 强制回流，连续换号也能从头重播
-    row.classList.add('wave-fire');
-    if (changedBlue && blue) blue.classList.add('wave-blue');
-    if (changedRed && red) red.classList.add('wave-red');
-    clearTimeout(waveTimer);
-    waveTimer = setTimeout(function () {
-      row.classList.remove('wave-fire');
-      if (blue) blue.classList.remove('wave-blue');
-      if (red) red.classList.remove('wave-red');
-    }, 780);
-  }
-
+  /* 实时屏幕数据：只更新数字，不播放换号光波特效（v1.75 去掉） */
   function renderLatest() {
     var recs = Store.state.records;
     var rec = recs.length ? recs[recs.length - 1] : null;
-    // 仅展示实时读取到的目标软件屏幕最新数据（非本软件预测）
-    var sig = rec ? (rec.blue + '|' + rec.red) : '';
-    var prev = lastWaveSig;
-    lastWaveSig = sig;
     renderIssueRow(rec, recs.length, 'latest');
-    // 首次渲染建立基线不播放；之后只要蓝/红号码变化就发一次光波
-    // 放到下一帧播放：等 renderAll 的预测重算结束，避免主线程阻塞导致光波卡顿或一闪而过
-    if (prev !== null && sig !== prev && rec) {
-      var parts = prev.split('|');
-      pendingWave = {
-        blue: parts[0] !== String(rec.blue),
-        red: parts[1] !== String(rec.red)
-      };
-      requestAnimationFrame(function () {
-        if (!pendingWave) return;
-        var w = pendingWave;
-        pendingWave = null;
-        playNumberWave(w.blue, w.red);
-      });
-    }
   }
 
   /**
@@ -2994,10 +2951,11 @@
   }
 
   /* ---------------- 关于预测系统 ---------------- */
-  var APP_VERSION = '1.74';
+  var APP_VERSION = '1.75';
   /** 版本更新记录（最新的在最前）。date 用于展示，desc 为该版改动摘要。 */
   var CHANGELOG = [
-    { ver: '1.74', date: '2026-12-28', tag: '当前版本', desc: '继续加固「蜡笔小新皮肤下新一期数据到来时顶栏 / 底栏闪一下」（尤其是 App 缩成小窗口 / 分屏时仍会闪）。根因：小窗口下 WebView 合成层预算收紧、常降级为软件光栅化，v1.73 的 will-change 只是优化提示不足以保证独立层，且顶栏状态点的呼吸动画没有独立层持续重绘顶栏、页面与导航的 transition 在窗口变化时放大重绘。修复（纯 CSS、视觉零变化）：背景层加 translateZ(0) + will-change:transform + contain:layout paint style，缓存三层渐变（含 repeating-conic-gradient 放射网格）的光栅化结果不再每帧重算；三条导航显式 translateX(-50%) translateZ(0)（保留居中）+ backface-visibility:hidden + will-change:transform 并关闭 transition；顶栏状态点单独提升为合成层（will-change:opacity + translateZ(0)）；蜡笔小新主题的 html / body 关闭 transition。' },
+    { ver: '1.75', date: '2026-12-28', tag: '当前版本', desc: '移除「实时屏幕数据」区块更新数据时的换号特效：蜡笔小新主题下蓝/红号码变化不再播放蓝白红横向扫光、数字周围扩散的蓝/红能量环与数字脉冲，号码更新只静默刷新数字（JS 侧删掉 playNumberWave 及换号检测，CSS 侧删掉 wave-fire / wave-blue / wave-red、::before / ::after 伪元素与 cast-wave-sweep / cast-wave-ring / cast-num-pop 关键帧）。同步更新 tests/action-theme.test.js 的行为断言为「连续换号只更新数字、不出现任何光波类与动画」。' },
+    { ver: '1.74', date: '2026-12-28', desc: '继续加固「蜡笔小新皮肤下新一期数据到来时顶栏 / 底栏闪一下」（尤其是 App 缩成小窗口 / 分屏时仍会闪）。根因：小窗口下 WebView 合成层预算收紧、常降级为软件光栅化，v1.73 的 will-change 只是优化提示不足以保证独立层，且顶栏状态点的呼吸动画没有独立层持续重绘顶栏、页面与导航的 transition 在窗口变化时放大重绘。修复（纯 CSS、视觉零变化）：背景层加 translateZ(0) + will-change:transform + contain:layout paint style，缓存三层渐变（含 repeating-conic-gradient 放射网格）的光栅化结果不再每帧重算；三条导航显式 translateX(-50%) translateZ(0)（保留居中）+ backface-visibility:hidden + will-change:transform 并关闭 transition；顶栏状态点单独提升为合成层（will-change:opacity + translateZ(0)）；蜡笔小新主题的 html / body 关闭 transition。' },
     { ver: '1.73', date: '2026-12-28', desc: '修复「蜡笔小新皮肤下，新一期数据到来时顶栏 / 底栏闪一下」（非终极6、无红光场景）。两处根因：① 主题背景直接挂在 body 上并用了 background-attachment:fixed 的三层大渐变（含 repeating-conic-gradient 放射网格），每期数据到来触发内容重绘（历史表、趋势图、概率卡闪烁、换号光波）都会连带固定附件背景整屏重刷；② 顶栏 / 控制条 / 底栏只有不透明纯色、没有独立合成层，重绘光栅化时跟内容在同一批 tile 上，WebView 下就表现为导航栏「闪一下又恢复」（cyber / glass 主题导航带 backdrop-filter 自带合成层，所以不受影响）。修复：背景整体搬到 body::before 独立固定层（position:fixed + z-index:-1 垫底，body 透明，删掉 background-attachment:fixed），三层渐变图案与观感完全不变；三条导航栏加 will-change:transform 强制独立合成层双保险。' },
     { ver: '1.72', date: '2026-12-28', desc: '四处修复。① 抓帧实拍蓝/红表头重复文字：表头已有粗体「蓝」「红」，原生回传的标注又带「蓝：」「红：」前缀，界面显示前统一剥掉开头的颜色标签，不再出现「蓝 蓝：倒计时中」。② 修复「红 0 被识别成红 1」：字形分析给出「单个居中大环」结构证据（真 0 特征）时，硬否决 OCR/模板读出的 1/2/3/5/7 并纠回 0，同时阻止模板再把 0 拉回 1；真 1/6/9、假光晕环与双环 8 不受影响。③ 首页四处问号按钮（口径声明 / 实测判定 / 六路脚注 / 序列模式剔除提示）与前面文字垂直居中对齐，不再整体下沉 3px。④ 「我的 → 关于预测系统」行后面的问号已去掉，行样式恢复简洁。' },
     { ver: '1.71', date: '2026-12-28', desc: '四处改进。① 终极6 概率过半时的红光只保留屏幕左右两条全高光带，去掉上下两边（避免上下光带压在导航栏上）；左右两条从屏幕最上到最下全屏展示，宽度 34px 向内侧渐隐，仍不拦截点击。② 首页长字段收进问号气泡：预测口径声明、实测判定句、六路明细脚注、序列模式剔除提示都压成一行短摘要 + 问号按钮，点问号弹出完整说明（含免责声明、p 值与 pp 解释），首页不再被大段文字占位。③ 用新增数据重训 AI 模型：合并 715 条新记录与历史数据共 2190 条，重训大小 / 蓝单双 / 红单双 / 终极6 四个 XGBoost 模型（训练样本 1839、39 折滚动回测 1539 期），模型包已打包进 App。④ 滚动回测口径与诚实结论保持不变。' },
