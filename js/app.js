@@ -408,41 +408,49 @@
 
   /**
    * 三块预测卡（终极6 / 单双 / 大小）共用同一组算法，命中水平在这里统一说一次。
-   * 单独放在卡片上方，避免每张卡各报一个「好看的百分数」而没人管它准不准。
+   * v1.71：页面只留一行短摘要 + 问号按钮，完整口径说明（含免责声明）放进气泡，
+   * 点问号才展开，不再占掉首屏 85px 的版面。气泡正文写入 #qForecastCaveat（.q-text）。
    */
   function renderForecastCaveat(source, laneData) {
     var box = $('forecastCaveat');
     if (!box) return;
     var state = Store.state;
-    var txt;
+    var short, full;
     if (source === 'ai') {
       var wf = AIPredict ? AIPredict.walkforward(state) : null;
       if (wf && wf.n > 0) {
         var diff = (wf.rate - 0.5) * 100;
         var bd = wf.baseRate != null ? (wf.rate - wf.baseRate) * 100 : diff;
-        txt = '下面三块都用同一个 XGBoost 模型。样本外回放 <b>' + wf.n + ' 期</b>命中 <b>' +
-          (wf.rate * 100).toFixed(1) + '%</b>' + (wf.baseRate != null
-            ? '，同窗口恒猜多数侧 <b>' + (wf.baseRate * 100).toFixed(1) + '%</b>'
+        short = 'XGBoost · 样本外回放 <b>' + wf.n + ' 期</b>命中 <b>' + (wf.rate * 100).toFixed(1) + '%</b>';
+        full = '下面三块都用同一个 XGBoost 模型。样本外回放 ' + wf.n + ' 期命中 ' +
+          (wf.rate * 100).toFixed(1) + '%' + (wf.baseRate != null
+            ? '，同窗口恒猜多数侧 ' + (wf.baseRate * 100).toFixed(1) + '%'
             : '') +
           '（' + (bd >= 0 ? '+' : '') + bd.toFixed(1) + 'pp）——' +
           (bd >= 0 ? '略高于直接猜' : '低于直接猜') + '，概率只表示模型倾向，不代表中奖把握。仅供回顾统计参考，不构成任何投注建议。';
       } else {
-        txt = '下面三块都用同一个 XGBoost 模型，样本还在累积，命中水平暂无法核对；概率只表示模型倾向，不代表中奖把握。仅供回顾统计参考，不构成任何投注建议。';
+        short = 'XGBoost 模型 · 样本累积中';
+        full = '下面三块都用同一个 XGBoost 模型，样本还在累积，命中水平暂无法核对；概率只表示模型倾向，不代表中奖把握。仅供回顾统计参考，不构成任何投注建议。';
       }
     } else {
       var c = laneData && laneData.combo;
       if (c && c.n) {
         var d = (c.rate - 0.5) * 100;
         var sig = c.p < 0.05 && c.rate > 0.5;
-        txt = '下面三块都由同一组六算法加权得出。这套算法在 <b>' + c.n + ' 期</b>样本外回放里命中 <b>' +
-          (c.rate * 100).toFixed(1) + '%</b>，随机基线 <b>50.0%</b>（' + (d >= 0 ? '+' : '') + d.toFixed(1) + 'pp）——' +
-          (sig ? '已达到统计显著。' : '差值在随机波动范围内，<b>不算跑赢瞎猜</b>。') +
+        short = '六算法 · 样本外 <b>' + c.n + ' 期</b>命中 <b>' + (c.rate * 100).toFixed(1) + '%</b>';
+        full = '下面三块都由同一组六算法加权得出。这套算法在 ' + c.n + ' 期样本外回放里命中 ' +
+          (c.rate * 100).toFixed(1) + '%，随机基线 50.0%（' + (d >= 0 ? '+' : '') + d.toFixed(1) + 'pp）——' +
+          (sig ? '已达到统计显著。' : '差值在随机波动范围内，不算跑赢瞎猜。') +
           '概率只表示算法倾向，不代表中奖把握。仅供回顾统计参考，不构成任何投注建议。';
       } else {
-        txt = '下面三块都由同一组六算法加权得出。样本还在累积，命中水平暂无法核对；概率只表示算法倾向，不构成任何投注建议。';
+        short = '六算法 · 样本累积中';
+        full = '下面三块都由同一组六算法加权得出。样本还在累积，命中水平暂无法核对；概率只表示算法倾向，不构成任何投注建议。';
       }
     }
-    box.innerHTML = txt;
+    box.innerHTML = short + '<button class="help-q" type="button" data-q-for="qForecastCaveat" aria-label="预测口径说明">?</button>';
+    var q = $('qForecastCaveat');
+    if (q) q.textContent = full;
+    bindQTexts();
   }
 
   /** 渲染下一期推测、算法明细、预测准确率与命中历史。source: 'calc' 算力 / 'ai' XGBoost */
@@ -495,12 +503,18 @@
     var methodsBox = $('forecastMethods');
     if (methodsBox) methodsBox.hidden = (source === 'ai');
     if (methodsBox && !methodsBox.hidden) {
-      // 剔除说明单独成行，不能被塞进 3 列网格里占掉一个格子
+      // 剔除说明单独成行，不能被塞进 3 列网格里占掉一个格子。
+      // v1.71：长句收进问号气泡，页面只留一行短提示。
       var audit = f.patternAudit;
       var offHint = (audit && !audit.passed)
-        ? '<p class="hint small" style="margin:0 0 7px;">序列模式这一路未通过样本外验证（' +
-          escapeHtml(audit.note) + '），已从综合概率中剔除。</p>'
+        ? '<p class="hint small" style="margin:0 0 7px;">序列模式一路未通过样本外验证，已剔除' +
+          '<button class="help-q" type="button" data-q-for="qPatternAudit" aria-label="序列模式剔除说明">?</button></p>'
         : '';
+      var offHintFull = (audit && !audit.passed)
+        ? '序列模式这一路未通过样本外验证（' + audit.note + '），已从综合概率中剔除。'
+        : '';
+      var qAudit = $('qPatternAudit');
+      if (qAudit) qAudit.textContent = offHintFull;
       // 每张卡上的百分数是「它给这一类的权重」，不是准确率。旁边配上该路的样本外
       // 实测命中率，避免把 48% 这类权重读成「只有 48% 准」或「48% 会中」。
       var laneMap = {};
@@ -522,6 +536,7 @@
             (accTxt ? '<div class="fm-acc">' + accTxt + '</div>' : '') +
             '</div>';
         }).join('');
+      bindQTexts();
     }
 
     // 单双（奇偶）六算法推测：随主预测缓存，和局时一并沿用
@@ -939,8 +954,8 @@
     return Math.min(100, d * 100);
   }
 
-  /** 一句话结论：本系统比随机基线强还是弱，有没有达到统计显著 */
-  /** 实测 vs 基线的判定句。AI 页签用样本外逐期回放结果（与算力预测同口径），不用训练时的 val_acc。 */
+  /** 一句话结论：本系统比随机基线强还是弱，有没有达到统计显著。
+   *  v1.71：判定句保留一行短结论 + 问号按钮，完整解释（p 值含义、显著性口径）放进气泡。 */
   function renderAccVerdict(d, source, aiWF) {
     var box = $('accVerdict');
     if (!box) return;
@@ -951,13 +966,18 @@
       }
       var ab = aiWF.baseRate != null ? aiWF.baseRate : 0.5;
       var ad = (aiWF.rate - ab) * 100;
-      var atxt = '样本外回放命中 <b>' + (aiWF.rate * 100).toFixed(1) + '%</b>' +
-        (aiWF.baseRate != null ? '，同窗口恒猜多数侧 <b>' + (ab * 100).toFixed(1) + '%</b>' : '，随机基线 <b>50.0%</b>') +
-        '（' + (ad >= 0 ? '+' : '') + ad.toFixed(1) + 'pp）';
-      atxt += ad >= 0
-        ? '，<span class="ok">略高于直接猜</span>，但幅度极小。'
-        : '，<span class="warn">低于直接猜，等于没有学到东西</span>。';
-      box.innerHTML = atxt;
+      var aShort = '比基线 <b>' + (ad >= 0 ? '+' : '') + ad.toFixed(1) + 'pp</b> · ' +
+        (ad >= 0 ? '<span class="ok">略高于直接猜</span>' : '<span class="warn">低于直接猜</span>') +
+        '<button class="help-q" type="button" data-q-for="qAccVerdict" aria-label="判定说明">?</button>';
+      var aFull = '样本外回放命中 ' + (aiWF.rate * 100).toFixed(1) + '%' +
+        (aiWF.baseRate != null ? '，同窗口恒猜多数侧 ' + (ab * 100).toFixed(1) + '%' : '，随机基线 50.0%') +
+        '（' + (ad >= 0 ? '+' : '') + ad.toFixed(1) + 'pp）' +
+        (ad >= 0 ? '，略高于直接猜，但幅度极小。' : '，低于直接猜，等于没有学到东西。') +
+        '「pp」是百分点差：命中率减去基线，正数表示比基线高。';
+      box.innerHTML = aShort;
+      var qa = $('qAccVerdict');
+      if (qa) qa.textContent = aFull;
+      bindQTexts();
       return;
     }
     if (!d || !d.combo || !d.combo.n) {
@@ -968,18 +988,31 @@
     var diff = (c.rate - 0.5) * 100;
     var sign = diff >= 0 ? '+' : '';
     var strong = c.p < 0.05 && c.rate > 0.5;
-    var txt = '比随机基线 <b>' + sign + diff.toFixed(1) + 'pp</b>（样本外 ' + c.n + ' 期，p=' + c.p.toFixed(3) + '）';
+    var verdict;
     if (strong) {
-      txt += '，<span class="ok">已达到统计显著</span>。';
+      verdict = '<span class="ok">已达到统计显著</span>';
     } else if (c.rate > 0.5) {
-      txt += '，<span class="warn">差异在随机波动范围内，不算有本事</span>。';
+      verdict = '<span class="warn">差异在随机波动范围内</span>';
     } else {
-      txt += '，<span class="warn">没跑赢随机，等于抛硬币</span>。';
+      verdict = '<span class="warn">没跑赢随机</span>';
+    }
+    box.innerHTML = '比基线 <b>' + sign + diff.toFixed(1) + 'pp</b> · ' + verdict +
+      '<button class="help-q" type="button" data-q-for="qAccVerdict" aria-label="判定说明">?</button>';
+    var full = '比随机基线 ' + sign + diff.toFixed(1) + 'pp（样本外 ' + c.n + ' 期，p=' + c.p.toFixed(3) + '）';
+    if (strong) {
+      full += '，已达到统计显著。';
+    } else if (c.rate > 0.5) {
+      full += '，差异在随机波动范围内，不算有本事。';
+    } else {
+      full += '，没跑赢随机，等于抛硬币。';
     }
     if (d.passedCount === 0 && d.lanes.length) {
-      txt += '<br>' + d.lanes.length + ' 路算法全部未通过显著性检验。';
+      full += ' ' + d.lanes.length + ' 路算法全部未通过显著性检验。';
     }
-    box.innerHTML = txt;
+    full += ' 「pp」是百分点差：命中率减去 50% 基线，正数表示高于基线；p<0.05 才算统计显著。';
+    var qv = $('qAccVerdict');
+    if (qv) qv.textContent = full;
+    bindQTexts();
   }
 
   /** 六路算法逐条实测：命中率条 + 95% 区间 + 判定 */
@@ -1003,10 +1036,15 @@
         '<span class="lane-tag ' + tagCls + '">' + tag + '</span>' +
         '</div>';
     }).join('');
-    var foot = '<div class="lane-foot">条长表示偏离 50% 的幅度（±6pp 充满半侧），右侧是真实命中率。' +
+    var foot = '<div class="lane-foot">每路只用历史建模型、逐期预测之后那期' +
+      '<button class="help-q" type="button" data-q-for="qLaneFoot" aria-label="六路明细说明">?</button></div>';
+    var footFull = '条长表示偏离 50% 的幅度（±6pp 充满半侧），右侧是真实命中率。' +
       '每路都只用历史建模型、逐期预测之后那期；“不显著”表示差值在随机波动范围内。' +
-      (d.mode === 'live' ? '（当前为实时计算模式）' : '') + '</div>';
+      (d.mode === 'live' ? '（当前为实时计算模式）' : '');
     box.innerHTML = head + rows + foot;
+    var qf = $('qLaneFoot');
+    if (qf) qf.textContent = footFull;
+    bindQTexts();
   }
 
   /* ---------------- 渲染：设置页 ---------------- */
@@ -2951,10 +2989,11 @@
   }
 
   /* ---------------- 关于预测系统 ---------------- */
-  var APP_VERSION = '1.70';
+  var APP_VERSION = '1.71';
   /** 版本更新记录（最新的在最前）。date 用于展示，desc 为该版改动摘要。 */
   var CHANGELOG = [
-    { ver: '1.70', date: '2026-12-28', tag: '当前版本', desc: '修复两个界面问题。① 算力预测 / AI 预测页签切换无效：口径声明函数引用了未声明的 state 变量，点 AI 预测时渲染中断、页面停在原页签；已补上声明，两个页签可正常来回切换，徽章与口径声明同步更新。② 蜡笔小新皮肤实时数据变化时顶部/底部导航栏样式突然闪一下又恢复：终极6 概率过半时的全屏红光层层级过高（z-index 900），上下两条 34px 光带压在导航栏（z-index 40）上，数据变化让概率在 50% 附近反复越线、红光反复亮灭；已把红光层降到导航栏之下（z-index 30），红光仍显示但不遮挡导航。' },
+    { ver: '1.71', date: '2026-12-28', tag: '当前版本', desc: '四处改进。① 终极6 概率过半时的红光只保留屏幕左右两条全高光带，去掉上下两边（避免上下光带压在导航栏上）；左右两条从屏幕最上到最下全屏展示，宽度 34px 向内侧渐隐，仍不拦截点击。② 首页长字段收进问号气泡：预测口径声明、实测判定句、六路明细脚注、序列模式剔除提示都压成一行短摘要 + 问号按钮，点问号弹出完整说明（含免责声明、p 值与 pp 解释），首页不再被大段文字占位。③ 用新增数据重训 AI 模型：合并 715 条新记录与历史数据共 2190 条，重训大小 / 蓝单双 / 红单双 / 终极6 四个 XGBoost 模型（训练样本 1839、39 折滚动回测 1539 期），模型包已打包进 App。④ 滚动回测口径与诚实结论保持不变。' },
+    { ver: '1.70', date: '2026-12-28', desc: '修复两个界面问题。① 算力预测 / AI 预测页签切换无效：口径声明函数引用了未声明的 state 变量，点 AI 预测时渲染中断、页面停在原页签；已补上声明，两个页签可正常来回切换，徽章与口径声明同步更新。② 蜡笔小新皮肤实时数据变化时顶部/底部导航栏样式突然闪一下又恢复：终极6 概率过半时的全屏红光层层级过高（z-index 900），上下两条 34px 光带压在导航栏（z-index 40）上，数据变化让概率在 50% 附近反复越线、红光反复亮灭；已把红光层降到导航栏之下（z-index 30），红光仍显示但不遮挡导航。' },
     { ver: '1.69', date: '2026-12-28', desc: '三处改进。① AI 预测实测命中率与算力预测完全同口径：不再展示训练时的验证集准确率，改为样本外逐期回放实测（逐期回放历史、每期只用此前数据推理），同样显示「命中 X / Y 期」、同窗口恒猜多数侧的基线对照，模型未就绪或样本不足时如实降级显示本机累计准确率。② 去掉所有「滚动回测」字样，统一为「样本外回放」。③ 历史模块导入数据改为增量合并：期号相同 → 覆盖更新（修正误录），新期号 → 追加，现有数据不会被删除；JSON 备份、CSV、自动备份恢复、外部分享备份四条导入路径全部生效，导入结果提示新增/更新条数。' },
     { ver: '1.68', date: '2026-12-28', desc: '修复「倒计时读秒阶段抓帧实拍被清成占位、样式变形」与「设置轮询间隔无效」两个问题。① 倒计时读秒阶段不再每秒清空抓帧实拍：旧版每 1 秒把期号/蓝/红三格刷成「等待倒计时结束」占位文字，与旧图叠加、期号格缩成 10px 小字导致布局变形。现在倒计时阶段直接回传当前帧蓝/红选区实拍（下一期实时画面），期号格保留上一期识别数字并标注「倒计时中」，布局稳定不变形；识别阶段的单帧未读出同样保留上一期数字，不再闪「等待抓帧」。② 轮询间隔设置彻底修复：Capacitor 的 getLong() 只认 Long 类型，JS 传来的 JSON 数字会静默落回默认值 10000，导致设置 2/5 秒永远无效——改用兼容数值读取。同时新增采集中即时生效通道：正在采集时修改轮询间隔，直接下发前台服务，下一帧立即按新周期抓帧，不用停止再开始。' },
     { ver: '1.67', date: '2026-12-28', desc: '修复「期号与蓝红抓帧一直停在等待倒计时、永远不抓帧」：该软件倒计时不会出现 0（尾段走完直接跳回下一轮开头），旧版只在读到 0 或连续两帧读不出时才结束倒计时，所以会永远卡在等待状态。现在倒计时读数一旦变大（回到下一轮开头）立即判定倒计时结束并开始抓帧识别期号与红蓝；仍兼容读到 0 与连续两帧读不出；另加「读数连续 8 帧完全不变」（疑似误读/框偏）兜底，避免无限等待。' },

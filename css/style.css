@@ -322,14 +322,25 @@ svg { width: 20px; height: 20px; fill: currentColor; }
 .forecast-head { flex-wrap: wrap; row-gap: 4px; }
 .forecast-head h3 { min-width: 0; flex: 0 1 auto; }
 .forecast-head .forecast-strength { flex: 0 0 auto; margin-left: auto; }
-/* 三块预测卡共用的口径声明：统一说清「这套算法历史上到底准不准」 */
+/* 三块预测卡共用的口径声明：统一说清「这套算法历史上到底准不准」。
+   v1.71：长段说明收进问号气泡，这里只留一行短摘要 + 问号，不再占 85px 版面。 */
 .forecast-caveat {
-  margin: 9px 0 2px; padding: 8px 10px; border-radius: 8px;
+  margin: 9px 0 2px; padding: 7px 10px; border-radius: 8px;
   background: var(--bg); border: 1px solid var(--line);
   font-size: 10.5px; line-height: 1.6; color: var(--text-2);
 }
+.forecast-caveat .help-q { vertical-align: -3px; }
 .forecast-caveat:empty { display: none; }
 .forecast-caveat b { color: var(--text); font-weight: 800; font-variant-numeric: tabular-nums; }
+/* 首页长说明的问号按钮：比「我的」页略小，贴着文字基线不撑高行 */
+.forecast-caveat .help-q,
+.acc-verdict .help-q,
+.lane-foot .help-q,
+.hint .help-q { width: 15px; height: 15px; font-size: 10px; margin-left: 3px; }
+.forecast-caveat .help-q::before,
+.acc-verdict .help-q::before,
+.lane-foot .help-q::before,
+.hint .help-q::before { inset: -12px; }
 html[data-theme="cyber"] .forecast-caveat { background: rgba(0,229,255,.05); border-color: rgba(0,229,255,.22); }
 /* 算力预测 / AI预测 切换 tab */
 .forecast-tabs { display: flex; gap: 6px; margin: 10px 0 4px; padding: 3px; background: var(--bg); border-radius: 9px; border: 1px solid var(--line); }
@@ -452,15 +463,16 @@ html[data-theme="cyber"] .forecast-caveat { background: rgba(0,229,255,.05); bor
   from { opacity: .35; text-shadow: none; }
   to { opacity: 1; text-shadow: 0 0 12px rgba(229,72,77,.95); }
 }
-/* 终极6 概率过半：屏幕四条边闪动透明的淡淡红光（不拦截点击、不遮内容）
-   z-index 必须低于 topbar/bottom-nav 的 40：否则上下两条 34px 光带会压在导航栏上，
-   数据变化时终极6概率跨过 50% 阈值反复亮灭，导航栏看起来「突然变一下又恢复」。 */
+/* 终极6 概率过半：屏幕左右两条边闪动透明的淡淡红光（不拦截点击、不遮内容）
+   只保留左右两条全高光带：上下两条 34px 光带会压在顶栏/底栏上，数据变化时终极6
+   概率跨过 50% 阈值反复亮灭，导航栏看起来「突然变一下又恢复」，所以去掉上下两边。
+   左右两条从屏幕最上到最下全高显示（100% 高度），宽度 34px，向屏幕内侧渐隐。
+   z-index 必须低于 topbar/bottom-nav 的 40：光带贴屏幕左右边缘，层级再低也不会
+   影响导航栏本身（导航栏是整块不透明底），但低于导航可保证任何情况下都不压导航。 */
 .u6-edge-glow {
   position: fixed; inset: 0; z-index: 30; pointer-events: none;
   opacity: 0; transition: opacity .45s ease;
   background:
-    linear-gradient(to bottom, rgba(229,72,77,.95), transparent) top / 100% 34px no-repeat,
-    linear-gradient(to top, rgba(229,72,77,.95), transparent) bottom / 100% 34px no-repeat,
     linear-gradient(to right, rgba(229,72,77,.95), transparent) left / 34px 100% no-repeat,
     linear-gradient(to left, rgba(229,72,77,.95), transparent) right / 34px 100% no-repeat;
 }

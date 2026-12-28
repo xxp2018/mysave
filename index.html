@@ -146,8 +146,10 @@
         <div class="ai-notice" id="aiNotice" hidden></div>
 
         <!-- 统一口径声明：下面三块（终极6 / 单双 / 大小）共用同一组算法，
-             命中水平在这里说一次，避免每张卡各写一个漂亮的百分数 -->
+             命中水平在这里说一次，避免每张卡各写一个漂亮的百分数。
+             v1.71：长段说明收进问号气泡，页面只留一行短摘要 + 问号按钮。 -->
         <div class="forecast-caveat" id="forecastCaveat"></div>
+        <span class="q-text" id="qForecastCaveat"></span>
 
         <!-- 终极6：醒目横幅；概率过半时红色闪动，命中时全屏庆祝 -->
         <div class="u6-box" id="u6Box">
@@ -234,6 +236,10 @@
 
         <div class="forecast-methods" id="forecastMethods"></div>
         <div class="lane-table" id="laneTable"></div>
+        <!-- 首页长说明的气泡正文（.q-text 隐藏，仅供问号按钮读取） -->
+        <span class="q-text" id="qAccVerdict"></span>
+        <span class="q-text" id="qLaneFoot"></span>
+        <span class="q-text" id="qPatternAudit"></span>
       </div>
 
     </section>

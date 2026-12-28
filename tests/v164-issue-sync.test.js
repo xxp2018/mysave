@@ -74,7 +74,7 @@ function fakeCapacitorScript() {
   try {
     await p.goto(`http://127.0.0.1:${PORT}/index.html`, { waitUntil: 'load' });
 
-    /* ---- 问题 1：终极6 四边淡红光 ---- */
+    /* ---- 问题 1：终极6 左右全高淡红光（v1.71 起去掉上下两边，避免压导航栏） ---- */
     const glow = await p.evaluate(() => {
       const el = document.getElementById('u6EdgeGlow');
       if (!el) return null;
@@ -85,8 +85,8 @@ function fakeCapacitorScript() {
         bg: cs.backgroundImage
       };
     });
-    check('存在终极6四边红光叠层且初始未点亮', glow && glow.pos === 'fixed' && glow.pe === 'none' && !glow.on, JSON.stringify(glow && { pos: glow.pos, pe: glow.pe, on: glow.on }));
-    check('四边红光为四条线性渐变且透明', glow && (glow.bg.match(/linear-gradient/g) || []).length === 4 && glow.bg.includes('rgba(229, 72, 77'), (glow.bg.match(/linear-gradient/g) || []).length + ' 条');
+    check('存在终极6红光叠层且初始未点亮', glow && glow.pos === 'fixed' && glow.pe === 'none' && !glow.on, JSON.stringify(glow && { pos: glow.pos, pe: glow.pe, on: glow.on }));
+    check('红光只保留左右两条全高线性渐变（上下两条已去掉）', glow && (glow.bg.match(/linear-gradient/g) || []).length === 2 && glow.bg.includes('rgba(229, 72, 77') && !/to bottom|to top/.test(glow.bg), (glow.bg.match(/linear-gradient/g) || []).length + ' 条');
     check('u.hot 时点亮 .u6-edge-glow.on', /glow\.classList\.toggle\('on',\s*!!u\.hot\)/.test(fs.readFileSync(path.join(ROOT, 'js/app.js'), 'utf8')));
     check('尊重 prefers-reduced-motion', /\.u6-edge-glow\.on\s*\{\s*animation:\s*none/.test(fs.readFileSync(path.join(ROOT, 'css/style.css'), 'utf8')));
 
