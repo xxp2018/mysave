@@ -1087,7 +1087,8 @@ public final class ScreenCaptureManager {
      *
      * 启用倒计时选区时：
      *   1) COUNTDOWN 阶段每 1 秒抓帧读倒计时数字并同步给采集引擎；
-     *   2) 倒计时结束（读到 0 或连续两帧读不出）→ 进入 RECOGNIZE 阶段，抓帧识别期号和红蓝数字；
+     *   2) 倒计时结束（读到 0、连续两帧读不出、或读数回绕变大——该软件倒计时不出现 0，
+     *      走完尾段直接跳回下一轮开头）→ 进入 RECOGNIZE 阶段，抓帧识别期号和红蓝数字；
      *   3) 没识别出来 → 每 2 秒抓帧一次继续重试；识别出来 → 回到 COUNTDOWN 阶段重新读倒计时。
      * 未启用倒计时选区时完全沿用原有的期号优先判定链路。
      */
@@ -1116,13 +1117,16 @@ public final class ScreenCaptureManager {
         boolean hasIssue = regions.length >= 3 && regions[2] != null && regions[2].length >= 4;
 
         // 倒计时选区阶段：每 1 秒抓帧读倒计时数字并同步给采集引擎，不识别期号/红蓝也不写数据。
-        // 倒计时结束（读到 0 或连续两帧读不出）后，直接在当前帧继续走下面的识别链路。
+        // 倒计时结束（读到 0 / 连续两帧读不出 / 读数回绕变大）后，直接在当前帧继续走下面的识别链路。
         if (hasCountdown && countdownGate.isCountdownPhase()) {
             int sec = recognizeCountdown(frame, regions[3]);
             boolean ended = countdownGate.onCountdownRead(sec);
             if (cb != null) {
+                String why = "wrap".equals(countdownGate.endReason()) ? "倒计时回绕（进入下一轮）"
+                        : ("zero".equals(countdownGate.endReason()) ? "读到 0"
+                        : ("stale".equals(countdownGate.endReason()) ? "读数长时间不变（疑似误读）" : "倒计时数字消失"));
                 cb.onEvent("countdown", ended ? "倒计时结束 · 开始抓帧识别" : ("倒计时 " + sec + " 秒"),
-                        ended ? "倒计时已结束，开始识别期号与红蓝数字"
+                        ended ? "倒计时已结束（" + why + "），开始识别期号与红蓝数字"
                                 : (sec >= 0 ? "倒计时选区读到 " + sec + " 秒" : "倒计时选区暂未读出数字"));
                 cb.onCountdown(ended ? -1 : sec, "countdown", 0);
             }
