@@ -1477,25 +1477,44 @@
     ];
     pairs.forEach(function (p) {
       var img = $(p[0]), empty = $(p[1]), note = $(p[2]);
-      if (img && p[3]) { img.src = p[3]; img.hidden = false; }
-      if (empty) empty.hidden = !!(img && p[3]);
+      // 互斥切换：有新图 → 显示图、隐藏占位；没有新图 → 隐藏旧图（绝不残留叠加）、
+      // 只有「未开始采集」才显示占位文字，采集中没有图时保持格子稳定不塌缩。
+      if (img) {
+        if (p[3]) { img.src = p[3]; img.hidden = false; }
+        else img.hidden = true;
+      }
+      if (empty) empty.hidden = !!(p[3] || nativeDiag.running);
       if (note) note.textContent = p[4] || '';
     });
-    // 期号格：采集前「等待抓帧」，采集中直接显示本帧抓帧识别出的具体数字
+    // 期号格：采集前「等待抓帧」，采集中显示本帧识别出的数字；倒计时读秒、单帧未读出
+    // 等暂无新期号的阶段，保留上一帧识别/已写入数字（不切回 10px 小字「等待抓帧」，
+    // 避免格子塌缩变形）。recogIssue 只在采集期间被赋值，重置时已显式清空，
+    // 所以这里直接沿用它即可区分「从未采集」与「采集间隙」。
     var num = issueEnabled ? parseIssueNum(issueCaption, issueNumber) : null;
     var saved = (typeof savedIssue === 'number' && savedIssue > 0) ? savedIssue : null;
-    nativeDiag.recogIssue = num;
-    nativeDiag.savedIssue = saved;
+    if (num !== null) nativeDiag.recogIssue = num;
+    if (saved !== null) nativeDiag.savedIssue = saved;
     var numEl = $('frameIssueNum');
     if (numEl) {
-      numEl.textContent = num ? String(num) : '等待抓帧';
-      numEl.classList.toggle('waiting', !num);
+      var shown = num || nativeDiag.recogIssue || saved;
+      numEl.textContent = shown ? String(shown) : '等待抓帧';
+      numEl.classList.toggle('waiting', !shown);
     }
     var noteEl = $('frameIssueNote');
     if (noteEl) {
-      noteEl.textContent = num
-        ? (saved === num || nativeDiag.lastIssue === '期 ' + num ? '已写入' : '识别中')
-        : (issueCaption && issueCaption.indexOf('未启用') >= 0 ? '未启用选区' : '等待抓帧…');
+      var noteText;
+      if (num) {
+        noteText = (saved === num || nativeDiag.lastIssue === '期 ' + num) ? '已写入' : '识别中';
+      } else if (issueCaption && issueCaption.indexOf('未启用') >= 0) {
+        noteText = '未启用选区';
+      } else if (issueCaption && issueCaption.indexOf('等待新一期') >= 0) {
+        noteText = '倒计时中';
+      } else if (nativeDiag.recogIssue || saved) {
+        noteText = '上一期 ' + (nativeDiag.recogIssue || saved);
+      } else {
+        noteText = '等待抓帧…';
+      }
+      noteEl.textContent = noteText;
     }
     nativeDiag.regionImage = blueUrl || redUrl || null;
     renderCapture(nativeDiag);
@@ -2419,9 +2438,24 @@
     $('captureInterval').addEventListener('change', function (e) {
       Store.state.settings.captureInterval = e.target.value;
       Store.save();
-      if (Capture.isRunning()) Capture.setIntervalMs(parseInt(e.target.value, 10) * 1000);
+      var ms = (parseInt(e.target.value, 10) || 10) * 1000;
+      if (isNativeMode) {
+        // 原生采集中改间隔：立即下发到前台服务，下一帧按新周期抓帧（不用停止再开始）
+        if (nativeDiag.running) {
+          nativeDiag.intervalMs = ms;
+          Native.setCaptureInterval(ms).then(function (ok) {
+            nativeDiag.intervalMs = (parseInt(Store.state.settings.captureInterval, 10) || 10) * 1000;
+            renderCapture(nativeDiag);
+            if (!ok) toast('轮询周期下发失败，将在下次开始采集时生效', 3200);
+          });
+        } else {
+          nativeDiag.intervalMs = ms;
+          renderCapture(nativeDiag);
+        }
+      }
+      if (Capture.isRunning()) Capture.setIntervalMs(ms);
       renderCapture();
-      toast('轮询周期已更新');
+      toast('轮询周期已更新' + (isNativeMode && nativeDiag.running ? '，采集中即时生效' : ''));
     });
     $('hashAlgo').addEventListener('change', function (e) {
       Store.state.settings.hashAlgo = e.target.value;
@@ -2911,10 +2945,11 @@
   }
 
   /* ---------------- 关于预测系统 ---------------- */
-  var APP_VERSION = '1.67';
+  var APP_VERSION = '1.68';
   /** 版本更新记录（最新的在最前）。date 用于展示，desc 为该版改动摘要。 */
   var CHANGELOG = [
-    { ver: '1.67', date: '2026-12-28', tag: '当前版本', desc: '修复「期号与蓝红抓帧一直停在等待倒计时、永远不抓帧」：该软件倒计时不会出现 0（尾段走完直接跳回下一轮开头），旧版只在读到 0 或连续两帧读不出时才结束倒计时，所以会永远卡在等待状态。现在倒计时读数一旦变大（回到下一轮开头）立即判定倒计时结束并开始抓帧识别期号与红蓝；仍兼容读到 0 与连续两帧读不出；另加「读数连续 8 帧完全不变」（疑似误读/框偏）兜底，避免无限等待。' },
+    { ver: '1.68', date: '2026-12-28', tag: '当前版本', desc: '修复「倒计时读秒阶段抓帧实拍被清成占位、样式变形」与「设置轮询间隔无效」两个问题。① 倒计时读秒阶段不再每秒清空抓帧实拍：旧版每 1 秒把期号/蓝/红三格刷成「等待倒计时结束」占位文字，与旧图叠加、期号格缩成 10px 小字导致布局变形。现在倒计时阶段直接回传当前帧蓝/红选区实拍（下一期实时画面），期号格保留上一期识别数字并标注「倒计时中」，布局稳定不变形；识别阶段的单帧未读出同样保留上一期数字，不再闪「等待抓帧」。② 轮询间隔设置彻底修复：Capacitor 的 getLong() 只认 Long 类型，JS 传来的 JSON 数字会静默落回默认值 10000，导致设置 2/5 秒永远无效——改用兼容数值读取。同时新增采集中即时生效通道：正在采集时修改轮询间隔，直接下发前台服务，下一帧立即按新周期抓帧，不用停止再开始。' },
+    { ver: '1.67', date: '2026-12-28', desc: '修复「期号与蓝红抓帧一直停在等待倒计时、永远不抓帧」：该软件倒计时不会出现 0（尾段走完直接跳回下一轮开头），旧版只在读到 0 或连续两帧读不出时才结束倒计时，所以会永远卡在等待状态。现在倒计时读数一旦变大（回到下一轮开头）立即判定倒计时结束并开始抓帧识别期号与红蓝；仍兼容读到 0 与连续两帧读不出；另加「读数连续 8 帧完全不变」（疑似误读/框偏）兜底，避免无限等待。' },
     { ver: '1.66', date: '2026-12-28', desc: '终极6 概率过半的屏幕四边红光明显增强：边光宽度 26px→34px、峰值透明度大幅提高（动画幅度 0.12~0.42 → 0.30~0.92，边光底色透明度 0.62→0.95），并且闪动频率与终极6概率数字的闪动完全一致（同为 0.7 秒往返节奏），不再出现数字闪得快、边光慢悠悠的情况；减少动态效果设置下静态红光也相应加浓。' },
     { ver: '1.65', date: '2026-12-28', desc: '新增可选「倒计时选区」：框选界面增加青色倒计时框（再点一次可取消），与蓝/红/期号一起记忆，选区协议扩展为「蓝;红[;期号][;倒计时]」并保持旧版兼容。启用后采集引擎按阶段轮询：① 每 1 秒抓帧读取倒计时数字（支持补零、中文文案、mm:ss），实时同步到采集引擎面板与「倒计时中」徽标，此阶段不识别红蓝也不写数据；② 倒计时结束（读到 0 或连续两帧读不出）立即抓帧识别期号与红蓝数字；③ 没识别出来（识别失败或需复核）则每 2 秒抓帧一次重试，连续 60 秒仍未识别主动提醒；④ 识别出来后回到倒计时阶段重新读取选区倒计时。未框倒计时框时完全沿用原有采集链路。' },
     { ver: '1.64', date: '2026-12-27', desc: '四个采集与提醒问题一次修好。① 终极6 概率过半时屏幕四条边闪动透明淡淡红光（不拦截点击、不遮挡内容，尊重减少动态效果设置）。② 抓帧实拍期号格不再显示期号截图，直接显示本帧抓帧识别出的具体数字，采集前显示「等待抓帧」。③ 「期号判定」与抓帧识别期号同步：每帧把识别期号回传界面，与期号格数字始终一致并标注「判定中 / 已写入」，同时把已写入期号单独记账，避免待写入新期被误判为重复。④ 修偶发识别成功却不保存、跳过一两期才保存：原生回调补传识别期号与已写入期号、期号区画面变化时不再短路跳过；期号判定器对「期号 OCR 滞后 / 回退」暂存候选，连续两帧数字一致即按推断新期补写，并按补写后的期号回传保存。' },

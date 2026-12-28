@@ -26,6 +26,11 @@ public class CaptureService extends Service {
     public static final String EXTRA_ALGO = "algo";
     public static final String EXTRA_ENDPOINT = "endpoint";
     public static final String EXTRA_INTERVAL = "interval";
+    /** 采集中更新轮询间隔的 action（startForegroundService 重入 + START_STICKY 兼容） */
+    public static final String ACTION_UPDATE_INTERVAL = "com.example.datamonitor.UPDATE_INTERVAL";
+
+    /** 当前轮询间隔（毫秒），volatile：轮询线程与主线程都会读写 */
+    private volatile long intervalMs = 10000L;
 
     private static final int NOTIF_ID = 9101;
     private static final int ALERT_NOTIF_ID = 9102;
@@ -69,6 +74,20 @@ public class CaptureService extends Service {
         String algoIn = intent != null ? intent.getStringExtra(EXTRA_ALGO) : null;
         String endpointIn = intent != null ? intent.getStringExtra(EXTRA_ENDPOINT) : null;
         long intervalIn = intent != null ? intent.getLongExtra(EXTRA_INTERVAL, 10000L) : 10000L;
+
+        // 采集中只改轮询间隔：不重置选区、不重建投影通道，轮询线程下一轮 sleep 用新值。
+        // 旧版没有这条通道，采集中改设置完全无效（只有停止再开始才生效）。
+        if (intent != null && ACTION_UPDATE_INTERVAL.equals(intent.getAction())) {
+            intervalMs = Math.max(1000L, intervalIn);
+            try {
+                getSharedPreferences("predict_capture_args", Context.MODE_PRIVATE).edit()
+                        .putLong("interval", intervalMs).apply();
+            } catch (Throwable ignored) {}
+            ScreenCapturePlugin.emitEvent("info", "轮询周期已更新",
+                    "下一帧起每 " + (intervalMs / 1000) + " 秒抓帧一次");
+            return START_STICKY;
+        }
+
         if (intent == null) {
             // 被系统重建：把上次的采集参数取回来
             try {
@@ -139,7 +158,7 @@ public class CaptureService extends Service {
         }
         final String algo = algoIn;
         final String endpoint = endpointIn;
-        final long interval = Math.max(1000L, intervalIn);
+        intervalMs = Math.max(1000L, intervalIn);
 
         // 采集期间保持屏幕常亮：用户此时大多切到被采集的目标软件去看数据，
         // 本应用的窗口标记管不到那边，只能由服务持一把「屏幕不熄」的唤醒锁。
@@ -163,7 +182,7 @@ public class CaptureService extends Service {
                         stopSelf();
                         break;
                     }
-                    long delay = interval;
+                    long delay = intervalMs;
                     try {
                         delay = ScreenCaptureManager.get().tick(regions, algo, endpoint,
                                 new ScreenCaptureManager.Callback() {
@@ -193,7 +212,9 @@ public class CaptureService extends Service {
                                     }
                                 });
                     } catch (Throwable ignored) {}
-                    if (delay <= 0) delay = interval;
+                    // tick 返回 0 = 沿用默认周期；运行中改设置时 intervalMs 是 volatile，
+                    // 每轮都读最新值，改完设置下一帧立即生效
+                    if (delay <= 0) delay = intervalMs;
                     try { Thread.sleep(delay); } catch (InterruptedException e) { break; }
                 }
             }

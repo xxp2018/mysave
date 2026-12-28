@@ -54,6 +54,7 @@
         selectRegion: function (o) { return call('selectRegion', o || {}); },
         startCapture: function (o) { return call('startCapture', o || {}); },
         stopCapture: function () { return call('stopCapture', {}); },
+        setCaptureInterval: function (o) { return call('setCaptureInterval', o || {}); },
         getStatus: function () { return call('getStatus', {}); },
         getOverlayStatus: function () { return call('getOverlayStatus', {}); },
         openOverlaySettings: function () { return call('openOverlaySettings', {}); },
@@ -215,6 +216,15 @@
     var p = getPlugin();
     if (!p) return Promise.resolve(false);
     return p.stopCapture().then(function () { return true; }).catch(function () { return false; });
+  }
+
+  /** 采集中更新原生轮询间隔（毫秒）：服务不重启，下一帧立即按新周期抓帧 */
+  function setCaptureInterval(ms) {
+    var p = getPlugin();
+    if (!p || !p.setCaptureInterval) return Promise.resolve(false);
+    return p.setCaptureInterval({ intervalMs: ms })
+      .then(function () { return true; })
+      .catch(function () { return false; });
   }
 
   function getStatus() {
@@ -588,6 +598,7 @@
     formatRegionPair: formatRegionPair,
     startCapture: startCapture,
     stopCapture: stopCapture,
+    setCaptureInterval: setCaptureInterval,
     getStatus: getStatus,
     getOverlayStatus: getOverlayStatus,
     openOverlaySettings: openOverlaySettings

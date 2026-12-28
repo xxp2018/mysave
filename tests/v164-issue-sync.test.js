@@ -147,7 +147,8 @@ function fakeCapacitorScript() {
     check('下一期抓帧识别 1209 时「期号判定」同步为 1209', next.num === '1209' && /期\s*1209/.test(next.capIssue), JSON.stringify(next));
     check('新期未写入时标注「判定中」', next.capIssue.indexOf('判定中') >= 0 && next.note === '识别中', JSON.stringify(next));
 
-    // 期号未读出时回到「等待抓帧」，判定显示已写入期号 + 未读出
+    // 期号未读出时（v1.68 起）不再切回「等待抓帧」占位：期号格与判定行都保留
+    // 上一帧识别出的期号数字（1209 尚未写入 → 仍标「判定中」），布局不塌缩变形
     await p.evaluate(() => window.__fire('capturePreviewPair', {
       blue: '', red: '', blueCaption: '蓝：无变化', redCaption: '红：无变化',
       issue: '', issueCaption: '期号：未读出',
@@ -158,8 +159,8 @@ function fakeCapacitorScript() {
       waiting: document.getElementById('frameIssueNum').classList.contains('waiting'),
       capIssue: document.getElementById('capIssue').textContent
     }));
-    check('期号未读出时显示「等待抓帧」', unread.num === '等待抓帧' && unread.waiting, JSON.stringify(unread));
-    check('未读出时判定仍显示最后写入期号', /期\s*1208/.test(unread.capIssue) && unread.capIssue.indexOf('期号未读出') >= 0, unread.capIssue);
+    check('期号未读出时保留上一帧识别数字 1209（不占位）', unread.num === '1209' && !unread.waiting, JSON.stringify(unread));
+    check('未读出时判定行与抓帧格一致（期 1209 · 判定中）', /期\s*1209/.test(unread.capIssue) && unread.capIssue.indexOf('判定中') >= 0, unread.capIssue);
 
     /* ---- 问题 4：原生侧补写机制静态检查 ---- */
     const mgr = fs.readFileSync(path.join(ROOT, 'android/app/src/main/java/com/example/datamonitor/ScreenCaptureManager.java'), 'utf8');

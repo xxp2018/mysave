@@ -879,6 +879,7 @@ html[data-theme="dark"] .acc-group { box-shadow: 0 2px 12px rgba(0,0,0,.28); }
 .frame-cell-head span { color: var(--text-2); text-align: right; font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .frame-cell-body { position: relative; min-height: 64px; display: flex; align-items: center; justify-content: center; }
 .frame-cell-body img { width: 100%; height: auto; max-height: 86px; object-fit: contain; display: block; }
+.frame-cell-body img[hidden] { display: none; }
 .frame-live-empty { font-size: 10px; color: var(--text-2); text-align: center; padding: 16px 10px; line-height: 1.5; }
 /* 期号格直接显示抓帧识别出的数字，不再展示期号截图 */
 .frame-issue-num {
@@ -888,6 +889,7 @@ html[data-theme="dark"] .acc-group { box-shadow: 0 2px 12px rgba(0,0,0,.28); }
   padding: 12px 4px; white-space: nowrap;
 }
 .frame-issue-num.waiting { font-size: 10px; font-weight: 500; color: var(--text-2); text-shadow: none; letter-spacing: 0; }
+/* 蓝红格固定最小高度：图与占位切换时格子不塌缩、不变形 */
 .meta-line { display: flex; justify-content: space-between; gap: 8px; font-size: 11px; padding: 4px 0; border-bottom: 1px dashed var(--line); }
 .meta-line:last-child { border-bottom: 0; }
 .meta-line span { color: var(--text-2); flex-shrink: 0; }

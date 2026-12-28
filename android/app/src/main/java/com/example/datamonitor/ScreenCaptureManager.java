@@ -1131,9 +1131,19 @@ public final class ScreenCaptureManager {
                 cb.onCountdown(ended ? -1 : sec, "countdown", 0);
             }
             if (!ended) {
+                // 倒计时读秒阶段：回传当前帧蓝/红选区实拍（下一期的实时画面），期号格由 JS
+                // 保留上一期已写入数字——不发空预览清空实拍（旧版每秒清一次，占位与旧图
+                // 叠加、期号格缩成小字，布局被挤变形）。读秒状态只通过 onCountdown / onEvent 更新。
                 if (cb != null) {
-                    cb.onPreviewPair(null, null, "等待倒计时结束", "等待倒计时结束",
-                            null, "", -1, issueGate.lastSavedNumber());
+                    String pu0 = null, pu1 = null;
+                    for (int i = 0; i < 2; i++) {
+                        Bitmap exact = cropExact(frame, regions[i]);
+                        if (i == 0) pu0 = previewDataUrl(exact);
+                        else pu1 = previewDataUrl(exact);
+                        if (exact != null) { try { exact.recycle(); } catch (Throwable ignored) {} }
+                    }
+                    cb.onPreviewPair(pu0, pu1, "蓝：倒计时中", "红：倒计时中",
+                            null, hasIssue ? "期号：等待新一期" : "", -1, issueGate.lastSavedNumber());
                 }
                 try { frame.recycle(); } catch (Throwable ignored) {}
                 return CountdownGate.COUNTDOWN_DELAY_MS;

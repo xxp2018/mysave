@@ -209,7 +209,7 @@ public class ScreenCapturePlugin extends Plugin {
             call.reject("尚未获得屏幕采集权限，请先调用 requestPermission()");
             return;
         }
-        final int delayMs = Math.max(0, call.getInt("delayMs", 0));
+        final int delayMs = (int) Math.max(0L, numberArg(call, "delayMs", 0L));
         // 上次选区：JS 传 initialRect 优先，没传就用原生持久化里的那份
         String initial = call.getString("initialRect", "");
         if (initial == null || initial.isEmpty()) initial = lastRegion();
@@ -348,7 +348,7 @@ public class ScreenCapturePlugin extends Plugin {
     /** 短暂手机震动（终极6 命中提示）；Android 12+ 用 VibratorManager，旧版用 Vibrator，无震动硬件时静默跳过 */
     @PluginMethod
     public void vibrate(PluginCall call) {
-        int ms = call.getInt("ms", 180);
+        int ms = (int) numberArg(call, "ms", 180L);
         if (ms < 1) ms = 180;
         if (ms > 1000) ms = 1000;
         try {
@@ -521,7 +521,7 @@ public class ScreenCapturePlugin extends Plugin {
 
         String algo = call.getString("algo", "dhash");
         String endpoint = call.getString("ocrEndpoint", "");
-        long interval = call.getLong("intervalMs", 10000L);
+        long interval = numberArg(call, "intervalMs", 10000L);
         if (interval < 1000) interval = 1000;
 
         // 新一次采集：清空基准、上一期写入指纹与期号判定状态
@@ -554,6 +554,33 @@ public class ScreenCapturePlugin extends Plugin {
         capturing = false;
         JSObject r = new JSObject();
         r.put("ok", true);
+        call.resolve(r);
+    }
+
+    /**
+     * 采集中更新轮询间隔（毫秒）。
+     * 之前设置页改「轮询间隔」对正在进行的原生采集完全无效——只有停止再开始才生效。
+     * 这里用 ACTION_UPDATE_INTERVAL 重入前台服务：服务已在跑时不重建通道、不重置选区，
+     * 轮询线程下一轮 sleep 直接用新值，即时生效。
+     */
+    @PluginMethod
+    public void setCaptureInterval(PluginCall call) {
+        long ms = numberArg(call, "intervalMs", 10000L);
+        if (ms < 1000) ms = 1000;
+        Context ctx = getBridge().getContext();
+        Intent svc = new Intent(ctx, CaptureService.class);
+        svc.setAction(CaptureService.ACTION_UPDATE_INTERVAL);
+        svc.putExtra(CaptureService.EXTRA_INTERVAL, ms);
+        try {
+            if (Build.VERSION.SDK_INT >= 26) ctx.startForegroundService(svc);
+            else ctx.startService(svc);
+        } catch (Throwable t) {
+            call.reject("更新轮询周期失败：" + t.getMessage());
+            return;
+        }
+        JSObject r = new JSObject();
+        r.put("ok", true);
+        r.put("intervalMs", ms);
         call.resolve(r);
     }
 
@@ -600,6 +627,21 @@ public class ScreenCapturePlugin extends Plugin {
                     Double.parseDouble(p[2]), Double.parseDouble(p[3])
             };
         } catch (Throwable t) { return null; }
+    }
+
+    /**
+     * 从 PluginCall 读取数值参数（兼容 JS 传来的 JSON 数字）。
+     * 注意：Capacitor 的 getLong()/getInt() 只在值已是 Long/Integer 时才返回，
+     * JS 数字经 JSON 解析后可能是 Integer / Long / Double，直接用会静默落回默认值。
+     * 之前「轮询间隔」设置 2/5 秒无效，就是直接 getLong 读取 JSON 数字静默落回默认值导致的。
+     */
+    private static long numberArg(PluginCall call, String name, long def) {
+        try {
+            Object v = call.getData() == null ? null : call.getData().opt(name);
+            if (v instanceof Number) return ((Number) v).longValue();
+            if (v != null) return Long.parseLong(String.valueOf(v).trim());
+        } catch (Throwable ignored) {}
+        return def;
     }
 
     @Override
