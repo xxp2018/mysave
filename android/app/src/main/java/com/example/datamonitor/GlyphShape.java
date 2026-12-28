@@ -599,6 +599,26 @@ final class GlyphShape {
     /** 仅供单元测试调用：直接跑字形裁决，不依赖 pick() 的整条链路 */
     static void classifyForTest(Glyph g) { classify(g); }
 
+    /**
+     * 居中大环 = 0 的结构硬否决（修复「红 0 被识别成 1」）。
+     *
+     * 1/2/3/5/7 本身没有闭合环；当字形分析给出「单个闭合环 + 孔洞居中且够大 + 笔画占比正常」，
+     * 并且结构判读已明确给出 0（置信 ≥80）时，结构证据比 OCR/模板可靠，必须把 OCR 的
+     * 1/2/3/5/7 纠回 0。真机红 0 实测：fill≈0.33、holeRatio≈0.48、cx≈0.49、cy≈0.52。
+     *
+     * 为什么不能只靠模板推翻：OCR 与模板同时把 0 读成 1 时，per[1] 紧贴 per[0]，
+     * 差值达不到 0.10 的门槛，「整块与单字一致」分支又直接采信 OCR，0 就会被写成 1。
+     */
+    static boolean zeroRingVeto(Glyph g, int picked) {
+        if (g == null || picked < 0) return false;
+        if ("12357".indexOf((char) ('0' + picked)) < 0) return false;
+        if (g.holes != 1 || g.fill < 0.28) return false;
+        if (g.holeRatio < 0.18) return false;
+        if (Math.abs(g.holeCx - 0.5) > 0.28) return false;
+        if (g.holeCy < 0.36 || g.holeCy > 0.64) return false;
+        return g.digit == 0 && g.confidence >= 80;
+    }
+
     private static void classify(Glyph g) {
         boolean sure = g.matchDigit >= 0 && g.matchScore >= 0.58f && g.matchMargin >= 0.05f;
         // 笔画占比太低 = 反极性得到的「数字外圈光晕」，不是字

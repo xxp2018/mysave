@@ -70,6 +70,12 @@ function check(name, ok, detail) {
     return shortAssigns.length >= 2 && shortAssigns.every(s => !/投注建议|概率只表示/.test(s));
   })());
   check('首页问号按钮沿用 help-q 样式且尺寸缩小', /\.forecast-caveat \.help-q[\s\S]{0,80}width:\s*15px/.test(css));
+  check('首页问号与文字垂直居中（vertical-align:0，不再用 -3px 下沉）', (() => {
+    const rule = (css.match(/\.forecast-caveat \.help-q,[\s\S]{0,200}?\{[^}]*\}/) || [''])[0];
+    return /vertical-align:\s*0/.test(rule) && !/vertical-align:\s*-3px/.test(css);
+  })());
+  check('「我的 → 关于预测系统」行已去掉问号按钮与 qDisclaimer 节点',
+    !/class="about-row"/.test(html) && !/qDisclaimer/.test(html) && /id="btnAbout"/.test(html) && !/\.about-row/.test(css));
 
   console.log('\n---- 3. 新模型（2026-12-28 数据重训） ----');
   check('meta.trainedAt 为 2026-12-28', /^2026-12-28T/.test(meta.trainedAt || ''), meta.trainedAt);
@@ -141,6 +147,45 @@ function check(name, ok, detail) {
     check('气泡正文：判定含 p 值与 pp 解释', /p=/.test(layout.qTexts.verdict) && /百分点差/.test(layout.qTexts.verdict));
     check('气泡正文：六路脚注含 ±6pp 说明', /±6pp/.test(layout.qTexts.lane));
     check('气泡正文：序列模式剔除含样本外命中与基线', /样本外命中/.test(layout.qTexts.audit), layout.qTexts.audit.slice(0, 40));
+
+    // 问号按钮要和前面的文字垂直居中（中线对齐，误差 ≤ 1px）
+    const aligns = await p.evaluate(() => {
+      const prevTextRect = (el) => {
+        let n = el.previousSibling;
+        while (n && n.nodeType !== 3) n = n.previousSibling;
+        let target = n;
+        if (!target || !target.textContent.trim()) {
+          const par = el.parentElement;
+          const tw = document.createTreeWalker(par, NodeFilter.SHOW_TEXT);
+          let last = null, cur;
+          while ((cur = tw.nextNode())) { if (el.contains(cur)) continue; if (cur.textContent.trim()) last = cur; }
+          target = last;
+        }
+        if (!target) return null;
+        const rng = document.createRange();
+        rng.selectNodeContents(target);
+        return rng.getBoundingClientRect();
+      };
+      const res = {};
+      ['#forecastCaveat', '#accVerdict', '#forecastMethods', '.lane-foot'].forEach(sel => {
+        const box = document.querySelector(sel);
+        const btn = box && box.querySelector('.help-q');
+        if (!btn) { res[sel] = null; return; }
+        const tr = prevTextRect(btn), br = btn.getBoundingClientRect();
+        if (!tr) { res[sel] = null; return; }
+        res[sel] = +(((br.top + br.bottom) / 2) - ((tr.top + tr.bottom) / 2)).toFixed(2);
+      });
+      return res;
+    });
+    check('问号按钮与前面文字垂直居中（四处偏差均 ≤ 1px）',
+      Object.values(aligns).every(v => v !== null && Math.abs(v) <= 1), JSON.stringify(aligns));
+
+    // 「我的 → 关于预测系统」行不再有问号
+    const aboutRow = await p.evaluate(() => {
+      const row = document.getElementById('btnAbout');
+      return row ? { qCount: row.parentElement.querySelectorAll('.help-q').length, hasRow: !!document.querySelector('.about-row') } : null;
+    });
+    check('我的页「关于预测系统」行没有问号按钮', aboutRow && aboutRow.qCount === 0 && !aboutRow.hasRow, JSON.stringify(aboutRow));
 
     // 点问号弹出气泡
     await p.click('#forecastCaveat .help-q');

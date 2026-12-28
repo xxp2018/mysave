@@ -842,6 +842,16 @@ public final class ScreenCaptureManager {
             how = "居中大环推翻OCR(" + picked + "→0)";
             picked = 0;
         }
+        // ⓪b 居中大环 = 0 对 1/2/3/5/7 的硬否决（修复「红 0 被识别成红 1」）：
+        //   这几个数字本身没有任何闭合环，而字形分析给出「1 个居中大环 + 笔画占比 ≥0.28 +
+        //   孔洞占比 ≥0.20 + 质心在正中」的结构判读（digit=0、置信 ≥80）时，结构证据远比
+        //   OCR/模板可靠。真机红 0 实测：fill≈0.33、holeRatio≈0.48、cx≈0.49、cy≈0.52。
+        //   不能只靠后面的模板推翻：OCR 与模板同时读成 1（per[1] 贴近 per[0]）时模板差值不够，
+        //   「整块与单字一致」分支又直接采信 OCR，0 就会被写成 1。
+        if (picked >= 0 && GlyphShape.zeroRingVeto(glyph, picked)) {
+            how = "字形居中大环推翻OCR(" + picked + "→0)";
+            picked = 0;
+        }
         // ① 6/9 环位裁决：先于模板，且模板此后不得再翻转这两个数字。
         // 需要至少两份独立几何证据（环心位置 / 环外笔画量 / 顶底横带跨度）一致才动手 ——
         // 旧版只凭质心高度一个阈值就硬翻，环顶被抗锯齿削掉一点就把真 9 翻成 6。
@@ -858,7 +868,10 @@ public final class ScreenCaptureManager {
                 && glyph.per != null && glyph.matchScore >= 0.70f
                 && glyph.per[glyph.matchDigit] - glyph.per[picked] >= 0.10f
                 && !(centeredBigRing && picked == 0
-                        && (glyph.matchDigit == 9 || glyph.matchDigit == 6))) {
+                        && (glyph.matchDigit == 9 || glyph.matchDigit == 6))
+                // 已被居中大环否决成 0 的字，模板不得再把它拉回 1/2/3/5/7（模板把 0 读成 1
+                // 正是「红 0 被识别成红 1」的另一条路径）
+                && !(picked == 0 && GlyphShape.zeroRingVeto(glyph, glyph.matchDigit))) {
             how = "字形模板推翻OCR(" + picked + "→" + glyph.matchDigit + ")";
             picked = glyph.matchDigit;
         }

@@ -329,14 +329,14 @@ svg { width: 20px; height: 20px; fill: currentColor; }
   background: var(--bg); border: 1px solid var(--line);
   font-size: 10.5px; line-height: 1.6; color: var(--text-2);
 }
-.forecast-caveat .help-q { vertical-align: -3px; }
 .forecast-caveat:empty { display: none; }
 .forecast-caveat b { color: var(--text); font-weight: 800; font-variant-numeric: tabular-nums; }
-/* 首页长说明的问号按钮：比「我的」页略小，贴着文字基线不撑高行 */
+/* 首页长说明的问号按钮：比「我的」页略小，不撑高行；
+   vertical-align:0 让按钮中线与文字中线齐平（原先 -3px 会整体下沉 3px） */
 .forecast-caveat .help-q,
 .acc-verdict .help-q,
 .lane-foot .help-q,
-.hint .help-q { width: 15px; height: 15px; font-size: 10px; margin-left: 3px; }
+.hint .help-q { width: 15px; height: 15px; font-size: 10px; margin-left: 3px; vertical-align: 0; }
 .forecast-caveat .help-q::before,
 .acc-verdict .help-q::before,
 .lane-foot .help-q::before,
@@ -812,9 +812,6 @@ html[data-theme="dark"] .acc-group { box-shadow: 0 2px 12px rgba(0,0,0,.28); }
 }
 .cell-row:last-of-type { border-bottom: 0; }
 .cell-row:active { opacity: .6; }
-/* 「关于」行 + 右侧免责声明问号 */
-.about-row { display: flex; align-items: center; gap: 4px; }
-.about-row .cell-row { flex: 1 1 auto; min-width: 0; }
 .cell-label { font-weight: 500; }
 .cell-value { display: inline-flex; align-items: center; gap: 6px; color: var(--text-2); font-size: 13px; }
 .cell-sub { color: var(--text-2); }
