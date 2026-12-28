@@ -1466,17 +1466,23 @@ html[data-theme="action"] {
   --red:#ff2d55; --blue:#00b4ff; --green:#39e6a8; --gold:#ffd166;
 }
 /* —— 背景：深蓝底 + 双色光晕 + 放射网格。
-   v1.73 修「蜡笔小新皮肤下，新一期数据到来时顶栏/底栏闪一下」：
-   背景原来直接挂 body 且 background-attachment:fixed，每期数据重绘内容时
-   固定附件背景会连带整屏重刷（WebView 上导航栏没有独立合成层，跟着闪）。
-   改挂 body::before 独立固定层：背景自成一帧、不再随内容重绘；
-   z-index:-1 垫在所有内容（含导航栏）之下，body 本身透明让该层透出。 —— */
+   v1.73：背景从 body（background-attachment:fixed）搬到 body::before 独立固定层；
+   v1.74：小窗口 / 分屏模式下 WebView 合成层预算收紧、常走软件光栅化，单靠
+   will-change 提示不足以保证导航与背景自成合成层，每期数据重绘仍会波及顶栏/底栏。
+   加固：背景层 translateZ(0) 缓存三层渐变（含昂贵的 repeating-conic-gradient）
+   的光栅化结果；三条导航显式 translateX(-50%) translateZ(0)（保留居中）
+   + backface-visibility:hidden + will-change:transform，并关闭 transition；
+   顶栏状态点的 pulse 动画单独提升为合成层，避免顶栏被持续重绘。 —— */
+html[data-theme="action"] { transition: none; }
 html[data-theme="action"] body {
   background: transparent;
+  transition: none;
 }
 html[data-theme="action"] body::before {
   content:"";
   position:fixed; inset:0; z-index:-1; pointer-events:none;
+  transform:translateZ(0); will-change:transform;
+  contain:layout paint style;
   background-color:#0b1024;
   background-image:
     radial-gradient(circle at 8% 14%,rgba(0,168,255,.40),transparent 42%),
@@ -1488,8 +1494,14 @@ html[data-theme="action"] .control-bar,
 html[data-theme="action"] .bottom-nav {
   background:#13213f;
   border-color:#5fa8ff; box-shadow:0 3px 16px rgba(0,168,255,.22);
-  /* v1.73：提升为独立合成层，内容重绘/掉帧不再波及导航栏（双保险） */
+  transform:translateX(-50%) translateZ(0);
   will-change:transform;
+  backface-visibility:hidden; -webkit-backface-visibility:hidden;
+  transition:none;
+}
+/* 顶栏状态点的呼吸动画只改 opacity，单独提升后由合成器完成，不再持续重绘顶栏 */
+html[data-theme="action"] .status-pill.running .status-dot {
+  will-change:opacity; transform:translateZ(0);
 }
 html[data-theme="action"] .topbar { border-bottom:2px solid #5fa8ff; }
 html[data-theme="action"] .bottom-nav { border-top:2px solid #5fa8ff; }
