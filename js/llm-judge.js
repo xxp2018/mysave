@@ -12,17 +12,10 @@
   var FALLBACK_MODEL = 'deepseek-flash';
   var FALLBACK_API_BASE = 'https://api.deepseek.com';
 
-  function builtin() {
-    var provs = BUILTIN.providers || null;
-    var chosen = '';
-    try { chosen = String(global.localStorage.getItem('sdtool_llm_provider') || '').trim(); } catch (e) {}
-    var name = chosen || String(BUILTIN.active || '').trim();
-    var p = (provs && name) ? provs[name] : null;
-    if (!p && provs) {
-      var keys = Object.keys(provs);
-      if (keys.length) { name = keys[0]; p = provs[name]; }
-    }
-    if (!p) { name = name || 'default'; p = BUILTIN; }
+  function providerCfg(name) {
+    var provs = BUILTIN.providers || {};
+    var p = name ? provs[name] : null;
+    if (!p) return null;
     return {
       name: name,
       apiKey: String(p.apiKey || '').trim(),
@@ -30,9 +23,35 @@
       apiBase: String(p.apiBase || '').trim(),
       maxTokens: Number(p.maxTokens) || 400,
       thinkingMode: String(p.thinkingMode || '').trim(),
+      retries: p.retries == null ? 0 : Math.max(0, Math.min(4, Number(p.retries) || 0)),
+      fallback: String(p.fallback || '').trim(),
       price: p.price || null,
       switchable: !!provs
     };
+  }
+  function builtin() {
+    var provs = BUILTIN.providers || null;
+    var chosen = '';
+    try { chosen = String(global.localStorage.getItem('sdtool_llm_provider') || '').trim(); } catch (e) {}
+    var name = chosen || String(BUILTIN.active || '').trim();
+    var p = (provs && name) ? providerCfg(name) : null;
+    if (!p && provs) {
+      var keys = Object.keys(provs);
+      if (keys.length) { name = keys[0]; p = providerCfg(name); }
+    }
+    if (!p) {
+      /* 兼容旧版顶层单服务方结构 */
+      p = {
+        name: name || 'default',
+        apiKey: String(BUILTIN.apiKey || '').trim(),
+        model: String(BUILTIN.model || '').trim(),
+        apiBase: String(BUILTIN.apiBase || '').trim(),
+        maxTokens: Number(BUILTIN.maxTokens) || 400,
+        thinkingMode: String(BUILTIN.thinkingMode || '').trim(),
+        retries: 0, fallback: '', price: BUILTIN.price || null, switchable: !!provs
+      };
+    }
+    return p;
   }
   function listProviders() {
     var provs = BUILTIN.providers || {};
@@ -67,19 +86,21 @@
   var PROMPT_VERSION = 'llm-judge-v5';
   var DEFAULT_MODEL = BUILTIN_MODEL || FALLBACK_MODEL;
   var API_BASE = BUILTIN_API_BASE || FALLBACK_API_BASE;
-  var DAILY_LIMIT = 50;          // 每设备每日调用次数上限（缓存命中不计；重新生成计 1 次）
-  var MONTHLY_BUDGET = 100;      // 每月 token 预算（元人民币，按 token 估算累加，超限停止调用）
+  var DAILY_LIMIT = 50;          // 每设备每日付费调用次数上限（缓存命中、免费模型不计；重新生成计 1 次）
+  var MONTHLY_BUDGET = 100;      // 每月 token 预算（元人民币，按 token 估算累加，免费模型不计；超限停止付费调用）
   var CACHE_KEEP_DAYS = 90;      // 缓存保留天数
   var CACHE_MAX = 200;           // 缓存条数上限
   var CARRYOVER_DAYS = 1;        // 结果跨交易日沿用：生成当天 + 之后 1 个交易日仍展示，再下一个交易日需重新生成
-  var REQ_TIMEOUT_MS = 45000;
+  var REQ_TIMEOUT_MS = 60000;
 
   /* 保守按峰时价估算（元 / 百万 tokens），仅用于月度预算硬上限；当前服务方可在内置配置中覆盖 price */
   var PRICES = {
     'deepseek-flash': { in: 2.2, out: 8.8 },
     'deepseek-v4-pro': { in: 7.3, out: 29.0 },
     'deepseek-v4-1-flash-261214': { in: 2.2, out: 8.8 },
-    'qwen4-max': { in: 20, out: 80 }
+    'qwen4-max': { in: 20, out: 80 },
+    /* v1.12.45：Numes 网关免费模型；v1.12.48 起免费模型（单价 0）调用不计次数、不计入月度估算 */
+    'deepseek/deepseek-v4.1-flash:free': { in: 0, out: 0 }
   };
   var FALLBACK_PRICE = PRICES['deepseek-v4-pro'];
 
@@ -100,8 +121,10 @@
 
   /* ---------- 配置：打包内置（页面无设置入口；localStorage 仅作测试/调试覆盖，不进入 exportAll） ---------- */
   function getConfig() {
-    var c = read('llm_cfg', {}) || {};
     var b = builtin();
+    var c = read('llm_cfg', {}) || {};
+    /* 本机调试覆盖若属于旧服务方（如内置默认已切换到新服务方），视为过期忽略，避免拿旧 base/key/model 串台 */
+    if (c.provider && String(c.provider) !== String(b.name)) c = {};
     var key = String(c.apiKey || '').trim() || b.apiKey;
     var model = String(c.model || '').trim() || b.model || DEFAULT_MODEL;
     var base = String(c.apiBase || '').trim() || b.apiBase || API_BASE;
@@ -124,8 +147,19 @@
     var p = priceOf(model);
     return (Number(inTok) || 0) / 1e6 * p.in + (Number(outTok) || 0) / 1e6 * p.out;
   }
+  /* v1.12.48：免费模型判定（单价 in/out 均为 0）——免费模型调用「不算次数、不计入估算」，也不受次数/预算上限阻断。
+     判定来源优先级：PRICES 价格表 → 当前服务方内置 price（仅同名模型）→ 模型名以 :free 结尾（网关免费档命名约定）。 */
+  function isFreeModel(model) {
+    var m = String(model || getConfig().model || '').trim();
+    if (!m) return false;
+    var p = PRICES[m];
+    if (p) return !(Number(p.in) > 0) && !(Number(p.out) > 0);
+    var b = builtin();
+    if (b && b.model && m === b.model && b.price) return !(Number(b.price.in) > 0) && !(Number(b.price.out) > 0);
+    return /:free$/i.test(m);
+  }
 
-  /* ---------- 每日次数 / 月度预算 ---------- */
+  /* ---------- 每日次数 / 月度预算（仅对付费模型生效） ---------- */
   function usage() {
     var u = read('llm_usage', {}) || {};
     var today = dayStr(), mon = monthStr();
@@ -140,44 +174,61 @@
   }
   function saveUsage(u) { write('llm_usage', u); return u; }
 
-  function quota() {
+  function quota(model) {
     var u = usage();
+    var free = isFreeModel(model);
     var dayBlocked = u.dayUsed >= DAILY_LIMIT;
     var budgetBlocked = u.monthCost >= MONTHLY_BUDGET;
     return {
       day: u.day, dayUsed: u.dayUsed, dayLimit: DAILY_LIMIT, dayLeft: Math.max(0, DAILY_LIMIT - u.dayUsed),
       month: u.month, monthIn: u.monthIn, monthOut: u.monthOut, monthCost: u.monthCost, monthBudget: MONTHLY_BUDGET,
       monthLeft: Math.max(0, MONTHLY_BUDGET - u.monthCost), calls: u.calls,
-      blocked: dayBlocked ? 'day' : (budgetBlocked ? 'budget' : '')
+      freeModel: free, blocked: free ? '' : (dayBlocked ? 'day' : (budgetBlocked ? 'budget' : ''))
     };
   }
-  function reserve() {
-    var q = quota();
-    if (q.blocked) return { ok: false, reason: q.blocked, quota: q };
-    var u = usage();
-    u.dayUsed += 1;
-    u.calls += 1;
-    saveUsage(u);
-    return { ok: true, quota: quota() };
+  /* 预占：免费模型不占次数（counted=false，也不受上限阻断）；付费模型按旧规则占 1 次 */
+  function reserve(model) {
+    var m = String(model || getConfig().model || '').trim();
+    var free = isFreeModel(m);
+    var q = quota(m);
+    if (q.blocked) return { ok: false, reason: q.blocked, free: free, counted: false, quota: q };
+    if (!free) {
+      var u = usage();
+      u.dayUsed += 1;
+      u.calls += 1;
+      saveUsage(u);
+    }
+    return { ok: true, free: free, counted: !free, quota: quota(m) };
   }
-  function refund() {
+  /* 退回：仅当本次确实预占过付费次数（counted !== false）才扣回 */
+  function refund(counted) {
+    if (counted === false) return quota();
     var u = usage();
     u.dayUsed = Math.max(0, u.dayUsed - 1);
     u.calls = Math.max(0, u.calls - 1);
     saveUsage(u);
     return quota();
   }
-  function settle(model, usageObj) {
-    if (!usageObj) return 0;
-    var inTok = Number(usageObj.prompt_tokens || usageObj.input_tokens || 0) || 0;
-    var outTok = Number(usageObj.completion_tokens || usageObj.output_tokens || 0) || 0;
-    if (!inTok && !outTok) return 0;
-    var cost = estimateCost(model, inTok, outTok);
+  /* 结算：免费模型直接跳过（不计次数、不计 token 估算）。
+     付费模型：alreadyCounted=true 表示 reserve 时已占 1 次（只累加 token 与估算）；否则补扣 1 次（如免费主源失败切到付费备用源成功）。 */
+  function settle(model, usageObj, alreadyCounted) {
+    if (isFreeModel(model)) return 0;
     var u = usage();
-    u.monthIn += inTok;
-    u.monthOut += outTok;
-    u.monthCost = Number((u.monthCost + cost).toFixed(6));
-    saveUsage(u);
+    var changed = false;
+    if (!alreadyCounted) { u.dayUsed += 1; u.calls += 1; changed = true; }
+    var cost = 0;
+    if (usageObj) {
+      var inTok = Number(usageObj.prompt_tokens || usageObj.input_tokens || 0) || 0;
+      var outTok = Number(usageObj.completion_tokens || usageObj.output_tokens || 0) || 0;
+      if (inTok || outTok) {
+        cost = estimateCost(model, inTok, outTok);
+        u.monthIn += inTok;
+        u.monthOut += outTok;
+        u.monthCost = Number((u.monthCost + cost).toFixed(6));
+        changed = true;
+      }
+    }
+    if (changed) saveUsage(u);
     return cost;
   }
 
@@ -353,9 +404,9 @@
       { role: 'user', content: '请基于以下结构化摘要（JSON），按系统提示中的端侧模型口径与大盘字段边界，给出下一个交易日的三分类复盘判断，并按要求只输出 JSON：\n' + JSON.stringify(summary) }
     ];
   }
-  function buildBody(model, messages) {
-    var m = String(model || getConfig().model || DEFAULT_MODEL);
-    var b = builtin();
+  function buildBody(model, messages, providerName) {
+    var b = providerName ? (providerCfg(providerName) || builtin()) : builtin();
+    var m = String(model || b.model || getConfig().model || DEFAULT_MODEL);
     var body = {
       model: m,
       messages: messages,
@@ -364,8 +415,11 @@
       response_format: { type: 'json_object' },
       stream: false
     };
-    /* 推理模型默认输出 reasoning_content 会占用正文额度，按当前服务方配置关闭思考 */
+    /* 推理模型默认输出 reasoning_content 会占用正文额度，按当前服务方配置关闭思考。
+       v1.12.46：Numes 网关免费 DeepSeek 只认 reasoning:{enabled:false}（实测 thinking:{type:'disabled'}
+       与不传参数都会继续思考 900+ tokens，正文被挤空 → 网关 502 provider response invalid）。 */
     if (b.thinkingMode === 'thinking_disabled') body.thinking = { type: 'disabled' };
+    else if (b.thinkingMode === 'reasoning_off') body.reasoning = { enabled: false };
     else if (b.thinkingMode === 'enable_thinking') body.enable_thinking = false;
     else if (/^deepseek/i.test(m)) body.thinking = { type: 'disabled' }; // 兼容旧单服务方配置
     return body;
@@ -475,11 +529,12 @@
     BUILTIN_CONFIGURED: !!(BUILTIN_API_KEY && BUILTIN_MODEL && BUILTIN_API_BASE),
     BUILTIN_MODEL: BUILTIN_MODEL,
     ACTIVE_PROVIDER: function () { return builtin().name; },
-    PROVIDERS: listProviders, builtinConfig: builtin,
+    PROVIDERS: listProviders, builtinConfig: builtin, providerCfg: providerCfg,
     setActiveProvider: setActiveProvider, resetProvider: resetProvider,
     DAILY_LIMIT: DAILY_LIMIT, MONTHLY_BUDGET: MONTHLY_BUDGET, CARRYOVER_DAYS: CARRYOVER_DAYS,
+    REQ_TIMEOUT_MS: REQ_TIMEOUT_MS,
     getConfig: getConfig, setConfig: setConfig, resetConfig: resetConfig,
-    priceOf: priceOf, estimateCost: estimateCost,
+    priceOf: priceOf, estimateCost: estimateCost, isFreeModel: isFreeModel,
     usage: usage, quota: quota, reserve: reserve, refund: refund, settle: settle,
     cacheKey: cacheKey, getCache: getCache, setCache: setCache, clearCache: clearCache,
     carryCache: carryCache, daysBetween: daysBetween, tradingDaysBetween: tradingDaysBetween,

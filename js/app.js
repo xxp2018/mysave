@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var APP_VERSION = '1.12.44';
+  var APP_VERSION = '1.12.49';
   /* 更新清单（火山引擎 TOS softprogram/mysoft/version.json）：
      {version, versionCode, date, url, notes, force, sha256, integrity:{alg:'RS256',payload,signature}}
      integrity 为发布端对清单正文的 RS256 签名（私钥仅存发布机，不入库不入包）。
@@ -5260,7 +5260,11 @@
   }
   function llmQuotaLine() {
     if (!window.LlmJudge) return '';
-    var q = LlmJudge.quota();
+    var cfg = null;
+    try { cfg = LlmJudge.getConfig(); } catch (e) {}
+    var q = LlmJudge.quota(cfg && cfg.model);
+    /* v1.12.48：当前为免费模型（单价 0）→ 调用不计每日次数、也不计入月度费用估算，文案直接说明 */
+    if (q.freeModel) return '免费模型 · 不计次数、不计估算 · 本月付费估算 ¥' + q.monthCost.toFixed(2) + '/' + Math.round(q.monthBudget);
     return '今日剩余 ' + q.dayLeft + '/' + q.dayLimit + ' 次 · 本月估算 ¥' + q.monthCost.toFixed(2) + '/' + Math.round(q.monthBudget);
   }
   function llmKeyNow(st) {
@@ -5334,14 +5338,14 @@
         r.risks.map(function (b) { return '<li>' + esc(b) + '</li>'; }).join('') + '</ul></div>';
     }
     if (st.lastErr) html += '<div class="llm-err">重新生成失败：' + esc(st.lastErr) + '（当前展示的仍是上一次结果）</div>';
-    var qres = window.LlmJudge ? LlmJudge.quota() : { blocked: '' };
+    var qres = window.LlmJudge ? LlmJudge.quota(cfg.model) : { blocked: '' };
     var blkRes = st.blocked || qres.blocked;
     if (blkRes) html += '<div class="llm-err">' + (blkRes === 'day'
       ? '今日调用次数已用完（每设备每日 ' + LlmJudge.DAILY_LIMIT + ' 次），明日 0 点重置；以上为已生成结果，仍可继续查看。'
       : '本月 token 预算（' + LlmJudge.MONTHLY_BUDGET + ' 元）已用完，下月 1 日重置；以上为已生成结果，仍可继续查看。') + '</div>';
     html += '<div class="llm-actions"><button class="ghost-btn" data-action="llm-regen" data-secid="' + esc(st.secid) + '"' + (blkRes ? ' disabled' : '') + '>重新生成</button>' +
       '<span class="llm-quota">' + esc(llmQuotaLine()) + '</span></div>';
-    html += '<div class="llm-meta">大模型 ' + esc(modelName) + (when ? ' · 生成于 ' + esc(when) : '') +
+    html += '<div class="llm-meta">大模型 ' + esc(modelName) + (m && m.viaFallback ? '（备用数据源）' : '') + (when ? ' · 生成于 ' + esc(when) : '') +
       (fromCarry ? ' · 沿用上次结果（生成于 ' + esc(fmtDateTime(m && m.ts)) + '，本交易日尚未重新生成；下一个交易日起需重新生成）'
         : (fromCache ? ' · 缓存结果（同股同日同口径不重复调用，不耗 token 与次数）' : '')) + '</div></div>';
     return html;
@@ -5356,15 +5360,17 @@
     if (st.phase === 'result' && st.result) return llmResultHtml(st);
     var body = '';
     if (st.phase === 'running') {
-      body = '<div class="llm-running"><span class="llm-spin"></span><span>生成中… ' +
-        (llmNative() ? '可离开本页或切到后台，完成后会通过系统通知提示；' : '') + '请稍候（约 5~20 秒）</span></div>' + llmBaseBrief(st);
+      /* v1.12.49：调用中只显示「生成中…」，不再展示重试/切换数据源的中间进度提示 */
+      body = '<div class="llm-running"><span class="llm-spin"></span><span>' + ('生成中… ' +
+        (llmNative() ? '可离开本页或切到后台，完成后会通过系统通知提示；' : '') + '请稍候（约 5~20 秒）') + '</span></div>' + llmBaseBrief(st);
     } else if (st.phase === 'error') {
-      body = '<div class="llm-err">生成失败：' + esc(st.err || '未知错误') + '</div>' +
+      body = '<div class="llm-err">调用失败：' + esc(st.err || '未知错误') + '</div>' +
+        '<div class="llm-err-hint">请检查网络后点「重试」；失败不会消耗调用次数。</div>' +
         '<div class="llm-actions"><button class="primary-btn small" data-action="llm-run" data-secid="' + esc(st.secid) + '">重试</button>' +
         '<span class="llm-quota">' + esc(llmQuotaLine()) + '</span></div>' + llmBaseBrief(st);
     } else {
       var main;
-      var blk = st.blocked || LlmJudge.quota().blocked;
+      var blk = st.blocked || LlmJudge.quota(cfg.model).blocked;
       if (!hasKey) {
         main = '<div class="llm-err">大模型服务尚未配置（内置密钥缺失），暂不可调用。</div>';
       } else if (!st.baseReady) {
@@ -5409,7 +5415,8 @@
       var res = LlmJudge.parseResult(r.entry.content);
       if (!res) return;
       var cfg = LlmJudge.getConfig();
-      LlmJudge.settle(cfg.model, r.entry.usage || null);
+      /* 该结果由原生层后台任务产生（预留次数在当时已完成），这里只补记 token 估算，不重复计次数 */
+      LlmJudge.settle(cfg.model, r.entry.usage || null, true);
       var e = { key: key, result: res, ts: r.entry.ts || Date.now(), model: cfg.model, date: st.date, intraday: st.intraday,
         secid: st.secid, name: r.entry.name || st.name, code: r.entry.code || st.code, usage: r.entry.usage || null };
       LlmJudge.setCache(key, e);
@@ -5702,18 +5709,25 @@
     delete pend[key];
     if (!r || !r.ok) {
       var msg = String((r && r.error) || '请求失败');
-      LlmJudge.refund();
+      LlmJudge.refund(ctx.counted);
       llmFailCurrent(ctx.secid, key, msg);
       return;
     }
-    LlmJudge.settle(ctx.model, r.usage || null);
     var res = LlmJudge.parseResult(r.content);
     if (!res) {
+      LlmJudge.refund(ctx.counted);
       llmFailCurrent(ctx.secid, key, '大模型返回内容无法解析为结构化结论');
       return;
     }
+    /* v1.12.48 计费口径：
+       - 实际成功的是免费模型（单价 0）：不计次数、不计估算；
+       - 预占时为付费模型却实际用免费模型成功（理论上不出现）：把预占的次数退回；
+       - 预占时为免费/付费，实际成功为付费模型（如免费主源失败 → 备用源付费成功）：按付费模型记 1 次并累计估算。 */
+    if (ctx.counted && LlmJudge.isFreeModel && LlmJudge.isFreeModel(ctx.model)) LlmJudge.refund(true);
+    LlmJudge.settle(ctx.model, r.usage || null, ctx.counted);
     var entry = {
-      key: key, result: res, ts: Date.now(), model: ctx.model, date: ctx.date || '', intraday: ctx.intraday,
+      key: key, result: res, ts: Date.now(), model: ctx.model, provider: ctx.provider || '', viaFallback: !!ctx.viaFallback,
+      date: ctx.date || '', intraday: ctx.intraday,
       secid: ctx.secid, name: ctx.name || '', code: ctx.code || '', usage: r.usage || null
     };
     LlmJudge.setCache(key, entry);
@@ -5728,7 +5742,29 @@
     }
     llmApplyFresh(ctx.secid, entry);
   }
-  function onLlmNativeDone(ev) { llmFinish(ev.key, ev); }
+  /* v1.12.47：原生调用按 key 触发 llmDone；重试/切备用源期间由调用链集中收口，忽略中间事件（否则提前判失败并退回次数） */
+  function onLlmNativeDone(ev) {
+    var key = ev && ev.key;
+    var ctx = S.llmPending && S.llmPending[key];
+    if (ctx && ctx.chainActive) return;
+    llmFinish(key, ev);
+  }
+
+  /* v1.12.47：调用链 = 主数据源失败自动重试 1 次 → 仍失败则切换到「上一个 DeepSeek 数据源」（内置配置 fallback，如火山方舟）继续调用。
+     两种情况都算「本次点击的一次调用」：只预扣 1 次配额，最终成功才结算、全部失败才退回。 */
+  function llmLiveCfg() {
+    var cfg = LlmJudge.getConfig();
+    var b = {};
+    try { b = LlmJudge.builtinConfig() || {}; } catch (e) {}
+    return { cfg: cfg, retries: Math.max(0, Number(b.retries) || 0), fallback: String(b.fallback || '').trim() };
+  }
+  function llmProviderLabel(name) {
+    try {
+      var list = LlmJudge.PROVIDERS() || [];
+      for (var i = 0; i < list.length; i++) if (list[i].name === name) return list[i].label || name;
+    } catch (e) {}
+    return name;
+  }
 
   function llmRun(secid, force) {
     var st = S.llmState;
@@ -5747,7 +5783,8 @@
       var carry = llmCarryHit(st);
       if (carry) { llmApplyEntry(carry, st, 'carry'); return; }
     }
-    var rv = LlmJudge.reserve();
+    /* v1.12.48：按主数据源模型预占配额——免费模型（单价 0）不计次数、不受每日 50 次/月预算阻断 */
+    var rv = LlmJudge.reserve(cfg.model);
     if (!rv.ok) {
       st.blocked = rv.reason; renderLlmCard();
       toast(rv.reason === 'day' ? '今日调用次数已达上限' : '本月 token 预算已用完',
@@ -5755,31 +5792,118 @@
           : ('本月估算费用已达 ' + LlmJudge.MONTHLY_BUDGET + ' 元上限，下月 1 日重置'), true);
       return;
     }
-    st.blocked = ''; st.phase = 'running'; st.err = ''; st.lastErr = ''; st.from = 'fresh'; st.runningKey = key;
+    st.blocked = ''; st.phase = 'running'; st.err = ''; st.lastErr = ''; st.from = 'fresh'; st.runningKey = key; st.retryNote = '';
+    /* v1.12.44 看门狗：无论浏览器还是 APK 原生回调丢失，超时后都要落到错误态并给出「重试」，
+       不把卡片永久停在「生成中」。成功/失败路径都会清空 runningKey，定时器到点自然空跑。 */
+    setTimeout(function () {
+      var cur = S.llmState;
+      if (cur && cur.secid === secid && cur.runningKey === key && cur.phase === 'running') {
+        var secs = Math.round(((window.LlmJudge && LlmJudge.REQ_TIMEOUT_MS) || 60000) / 1000);
+        llmFailCurrent(secid, key, '调用超时（' + secs + ' 秒内未收到大模型返回）');
+      }
+    }, ((window.LlmJudge && LlmJudge.REQ_TIMEOUT_MS) || 60000) + 15000);
     renderLlmCard();
-    var model = cfg.model;
+    var live = llmLiveCfg();
     var pend = llmPendingMap();
-    pend[key] = { secid: secid, model: model, date: st.date, intraday: st.intraday, name: st.name, code: st.code, ts: Date.now() };
+    pend[key] = { secid: secid, model: cfg.model, provider: cfg.provider, viaFallback: false, chainActive: true, counted: !!rv.counted, date: st.date, intraday: st.intraday, name: st.name, code: st.code, ts: Date.now() };
     buildLlmSummary(st).then(function (summary) {
-      var body = LlmJudge.buildBody(model, LlmJudge.buildMessages(summary));
-      if (llmNative()) {
-        ensureLlmNativeListener();
-        llmNativeCall('run', {
-          key: key, secid: secid, code: st.code, name: st.name, apiKey: cfg.apiKey, apiBase: cfg.apiBase, model: model,
-          body: JSON.stringify(body), notify: true, tab: st.period === 'trend' ? 'trend' : 'kline'
-        }).then(function (r) {
-          if (r && r.pending) return;
-          llmFinish(key, r || {});
-        }).catch(function (e) {
-          llmFinish(key, { ok: false, error: String((e && e.message) || e || '后台任务启动失败') });
-        });
-      } else {
-        LlmJudge.httpChat(cfg, body).then(function (r) {
-          llmFinish(key, { ok: true, content: r.content, usage: r.usage });
-        }).catch(function (e) {
-          llmFinish(key, { ok: false, error: String((e && e.message) || e || '请求失败') });
+      var msgs = LlmJudge.buildMessages(summary);
+      /* 备用源：内置配置里 fallback 指定的服务方（默认 ark = 火山方舟 DeepSeek），必须配了 key 才启用 */
+      var fb = null;
+      if (live.fallback && live.fallback !== cfg.provider) {
+        try {
+          var fc = LlmJudge.providerCfg(live.fallback);
+          if (fc && fc.apiKey && fc.apiBase && fc.model) { fc.label = llmProviderLabel(live.fallback); fb = fc; }
+        } catch (e) {}
+      }
+      function once(useCfg, useBody) {
+        var p;
+        if (llmNative()) {
+          ensureLlmNativeListener();
+          p = llmNativeCall('run', {
+            key: key, secid: secid, code: st.code, name: st.name, apiKey: useCfg.apiKey, apiBase: useCfg.apiBase, model: useCfg.model,
+            body: JSON.stringify(useBody), notify: true, tab: st.period === 'trend' ? 'trend' : 'kline',
+            timeoutMs: (window.LlmJudge && LlmJudge.REQ_TIMEOUT_MS) || 60000
+          }).then(function (r) {
+            if (r && r.pending) return { ok: true, pending: true };
+            return r || {};
+          }, function (e) {
+            return { ok: false, error: String((e && e.message) || e || '后台任务启动失败') };
+          });
+        } else {
+          p = LlmJudge.httpChat(useCfg, useBody).then(function (r) {
+            return { ok: true, content: r.content, usage: r.usage };
+          }, function (e) {
+            return { ok: false, error: String((e && e.message) || e || '请求失败') };
+          });
+        }
+        return p;
+      }
+      function textOk(r) { return r && r.ok && LlmJudge.parseResult(r.content); }
+      var primaryBody = LlmJudge.buildBody(cfg.model, msgs, cfg.provider);
+      var sleep = function (ms) { return new Promise(function (res) { setTimeout(res, ms); }); };
+      var left = live.retries;
+      var errPrimary = '';
+      var used = cfg, usedBody = primaryBody, viaFallback = false;
+
+      function tryPrimary() {
+        return once(cfg, primaryBody).then(function (r) {
+          if (r && r.pending) return r;
+          if (textOk(r)) return r;
+          errPrimary = String((r && r.error) || '大模型返回内容无法解析为结构化结论');
+          if (left > 0) {
+            left--;
+            st.retryNote = '主数据源调用失败（' + errPrimary.slice(0, 50) + '），1.5 秒后自动重试…';
+            renderLlmCard();
+            return sleep(1500).then(tryPrimary);
+          }
+          return { ok: false, error: errPrimary };
         });
       }
+
+      function startFallback() {
+        if (!fb) return Promise.resolve({ ok: false, error: errPrimary });
+        /* v1.12.48：备用源若为付费模型，且每日次数/月度预算已达上限 → 不切付费源，直接回报失败（免费主源不受限，但付费备用源仍受限） */
+        var fq = null;
+        try { fq = LlmJudge.quota(fb.model); } catch (e) {}
+        if (fq && fq.blocked) {
+          return Promise.resolve({ ok: false, error: errPrimary + '；备用数据源（' + fb.label + '）' +
+            (fq.blocked === 'day' ? '今日调用次数已达上限（每设备每日 ' + LlmJudge.DAILY_LIMIT + ' 次）' : '本月 token 预算（' + LlmJudge.MONTHLY_BUDGET + ' 元）已用完') + '，未切换' });
+        }
+        viaFallback = true; used = fb;
+        usedBody = LlmJudge.buildBody(fb.model, msgs, fb.name);
+        st.retryNote = '主数据源重试仍失败，已切换到备用数据源（' + fb.label + '）继续调用…';
+        renderLlmCard();
+        return once(fb, usedBody).then(function (r) {
+          if (r && r.pending) return r;
+          if (textOk(r)) return r;
+          var e2 = String((r && r.error) || '大模型返回内容无法解析为结构化结论');
+          return { ok: false, error: errPrimary + '；备用数据源（' + fb.label + '）同样失败：' + e2 };
+        });
+      }
+
+      /* 原生事件回传 / 浏览器 fetch 都会走 llmFinish(key, r)，这里把本次实际使用的模型与是否备用源写进上下文 */
+      function bindUsed() {
+        var c = pend[key];
+        if (c) { c.model = used.model; c.provider = used.provider || used.name; c.viaFallback = viaFallback; }
+      }
+
+      return tryPrimary().then(function (r1) {
+        if (r1 && r1.pending) { bindUsed(); return r1; }
+        if (r1 && r1.ok) { bindUsed(); return r1; }
+        return startFallback();
+      }).then(function (r) {
+        if (r && r.pending) {
+          /* 原生层已有同键后台任务在跑：交回 llmDone 事件收口，此时不能再拦截事件 */
+          bindUsed();
+          var pc = pend[key];
+          if (pc) pc.chainActive = false;
+          return;
+        }
+        bindUsed();
+        st.retryNote = '';
+        llmFinish(key, r || {});
+      });
     }).catch(function (e) {
       llmFinish(key, { ok: false, error: '摘要准备失败：' + String((e && e.message) || e) });
     });
@@ -5792,7 +5916,7 @@
     var key = keyEl ? String(keyEl.value || '').trim() : '';
     var model = modelEl ? String(modelEl.value || '').trim() : '';
     if (!model) model = LlmJudge.DEFAULT_MODEL;
-    if (!/^[\w.\-:]{1,60}$/.test(model)) { toast('模型名称格式有误', '仅支持字母、数字、点、横线、下划线', true); return; }
+    if (!/^[\w.\-:/]{1,80}$/.test(model)) { toast('模型名称格式有误', '仅支持字母、数字、点、横线、下划线、冒号、斜杠', true); return; }
     if (key && !/^[\x21-\x7e]+$/.test(key)) { toast('API Key 格式有误', '请检查是否包含空格或中文', true); return; }
     LlmJudge.setConfig({ apiKey: key, model: model });
     renderSettings();

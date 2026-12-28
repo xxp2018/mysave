@@ -1,18 +1,18 @@
 {
-  "version": "1.12.44",
-  "versionCode": 86,
-  "date": "2026-12-27",
+  "version": "1.12.49",
+  "versionCode": 91,
+  "date": "2026-12-28",
   "url": "https://softprogram.tos-cn-beijing.volces.com/mysoft/stockpan-update.bin",
   "notes": [
-    "修复首页行情刷新被误判为离线、显示「等待行情」的问题：设置页勿扰时段与信号订阅免打扰函数同名冲突，预警触发时报错中断了行情更新链路",
-    "勿扰时段与信号订阅免打扰现在各自独立生效，预警日志仍正常记录",
+    "AI 综合预测调用中只显示「生成中…」，不再展示主源重试或切换备用数据源的中间进度提示",
+    "调用失败时的错误原因与「重试」按钮保持不变",
     "以上为历史统计与行情信息展示，不构成投资建议"
   ],
   "force": false,
-  "sha256": "5a4043bb336bdc44af227ef221b180a7482cf77d43de6e00cb4c23c7d8ecd99f",
+  "sha256": "46a85a554e492b3d54ab8ca5ea62987d28033aaf352144ee7f9c84cf6238d80b",
   "integrity": {
     "alg": "RS256",
-    "payload": "eyJkYXRlIjoiMjAyNi0xMi0yNyIsImZvcmNlIjpmYWxzZSwibm90ZXMiOlsi5L+u5aSN6aaW6aG16KGM5oOF5Yi35paw6KKr6K+v5Yik5Li656a757q/44CB5pi+56S644CM562J5b6F6KGM5oOF44CN55qE6Zeu6aKY77ya6K6+572u6aG15Yu/5omw5pe25q615LiO5L+h5Y+36K6i6ZiF5YWN5omT5omw5Ye95pWw5ZCM5ZCN5Yay56qB77yM6aKE6K2m6Kem5Y+R5pe25oql6ZSZ5Lit5pat5LqG6KGM5oOF5pu05paw6ZO+6LevIiwi5Yu/5omw5pe25q615LiO5L+h5Y+36K6i6ZiF5YWN5omT5omw546w5Zyo5ZCE6Ieq54us56uL55Sf5pWI77yM6aKE6K2m5pel5b+X5LuN5q2j5bi46K6w5b2VIiwi5Lul5LiK5Li65Y6G5Y+y57uf6K6h5LiO6KGM5oOF5L+h5oGv5bGV56S677yM5LiN5p6E5oiQ5oqV6LWE5bu66K6uIl0sInNoYTI1NiI6IjVhNDA0M2JiMzM2YmRjNDRhZjIyN2VmMjIxYjE4MGE3NDgyY2Y3N2Q0M2RlNmUwMGNiNGMyM2M3ZDhlY2Q5OWYiLCJ1cmwiOiJodHRwczovL3NvZnRwcm9ncmFtLnRvcy1jbi1iZWlqaW5nLnZvbGNlcy5jb20vbXlzb2Z0L3N0b2NrcGFuLXVwZGF0ZS5iaW4iLCJ2ZXJzaW9uIjoiMS4xMi40NCIsInZlcnNpb25Db2RlIjo4Nn0=",
-    "signature": "bqN1Vd2V+gPOa1AycHT6yWCtf7NmXo8un5y844DZFuTNzg3gvCqk0CSkgATWvrJbmbFrkLR3Hj0L3+tBWkPP7A0ZcDEsfSsIZo72uoNoDrd/dOlsVkk0Wbm9ii741cW0uOrXVtroVRO5tJp3Nbb2CyWB1FfCegRvA52thtJfYxMWqVgvCyljVPmcOBDsBlFIIxnf5XGp7bghUZM/BHsQYLwNwmG6oQu/7tT1SAjZk2EEogruFRboqK/ykRb+ovHDEv8TE5v4iFOQDU747FzSPw0cc7ZiV2Ujy6ikYdKb5DVBivEZhutOCLRl+u9VHJO/DdJJ3LxV2WmvmYc95WPvAW/L6ZI/JhLW2yN/Jz5d7VWn+pcX8JACDHd4aXzCCk07mBGlRaevy7PMXubcDZXpGLZt5b8Ca5IEioq1U1o2DNOkIAHaW1IvNWyH3eKF/sEueNibiOozEi5LU6TFr4WQlDm4ZukefjG+6pq+6gD5I8FglkDb6LsZf9Oyuz+qNug8"
+    "payload": "eyJkYXRlIjoiMjAyNi0xMi0yOCIsImZvcmNlIjpmYWxzZSwibm90ZXMiOlsiQUkg57u85ZCI6aKE5rWL6LCD55So5Lit5Y+q5pi+56S644CM55Sf5oiQ5Lit4oCm44CN77yM5LiN5YaN5bGV56S65Li75rqQ6YeN6K+V5oiW5YiH5o2i5aSH55So5pWw5o2u5rqQ55qE5Lit6Ze06L+b5bqm5o+Q56S6Iiwi6LCD55So5aSx6LSl5pe255qE6ZSZ6K+v5Y6f5Zug5LiO44CM6YeN6K+V44CN5oyJ6ZKu5L+d5oyB5LiN5Y+YIiwi5Lul5LiK5Li65Y6G5Y+y57uf6K6h5LiO6KGM5oOF5L+h5oGv5bGV56S677yM5LiN5p6E5oiQ5oqV6LWE5bu66K6uIl0sInNoYTI1NiI6IjQ2YTg1YTU1NGU0OTJiM2Q1NGFiOGNhNWVhNjI5ODdkMjgwMzNhYWYzNTIxNDRlZTdmOWM4NGNmNjIzOGQ4MGIiLCJ1cmwiOiJodHRwczovL3NvZnRwcm9ncmFtLnRvcy1jbi1iZWlqaW5nLnZvbGNlcy5jb20vbXlzb2Z0L3N0b2NrcGFuLXVwZGF0ZS5iaW4iLCJ2ZXJzaW9uIjoiMS4xMi40OSIsInZlcnNpb25Db2RlIjo5MX0=",
+    "signature": "jBlyZZdjTeRwNEs+tkfTcEuzQvQoPlaRpYBWZ2orVBIggF0L2Ol/AdW/NgM6lTmBpIKDT+GSv/w5u1+OWq/MFBo5ox3IfEkDwVz0MCX67Rrvd946GeH7BTprd3xy0v9596i0NWJ+OikD1o9ISQM3Ssbb9xZKyceejUtqrzzfNGvYW6YULHakGBpOdGsi4mFz6BZ0nsmvuqhg7KIhBYoUpktlqZ1RqDrfM29zltpLdObj1mf2Euikzo37aP6tirgtZMmr5s6Lec7NB/7spICxGMCBrAvDYfDWujY3LS00LQbR3GbYXP7kc1s4upR6YhbSD50mCn+G27qaXfgfaTTCDh8MqdnYI3X3IWi748V53JtBmiS45ure1CuEPqutvC4pZm6XIattlaqrmkyEB3KnGkx4Tb7uJ9/Eh0tYjCN6gut3/Oca0sfcPq79DJDU2qYFhON9w6MVneqxlvINFty7+GFtS7eoUlGHeCd6XAxokuGDOCWfr/+nw1xVDCNnxPlv"
   }
 }
