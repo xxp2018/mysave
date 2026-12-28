@@ -347,6 +347,208 @@
     return { total: p.total || 0, correct: p.correct || 0, rate: p.total ? p.correct / p.total : 0 };
   }
 
+  /* ---------------- 样本外逐期实测（与算力预测 Lanes 同口径展示） ----------------
+   * 与算力预测「样本外回放」同一套展示逻辑：逐期回放历史，每期只用此前数据预测
+   * 之后那一期，与实际比对，得到「命中 X / Y 期」的真实命中率（不是训练时的 val_acc）。
+   * 快照持久化：只回放上次末期之后的新增期，代价与新增期数成正比。
+   */
+  var AI_WALK_MIN = 100;      // 首折最少历史期数（与 Lanes.MIN_HISTORY 一致）
+  var AI_SNAP_KEY = 'datamonitor.aiWalkSnap.v1';
+
+  function aiSnapLoad() {
+    try {
+      var raw = global.localStorage && global.localStorage.getItem(AI_SNAP_KEY);
+      if (!raw) return null;
+      var s = JSON.parse(raw);
+      if (!s || typeof s.hit !== 'number' || typeof s.n !== 'number' ||
+          typeof s.baseHit !== 'number' || typeof s.baseN !== 'number' ||
+          typeof s.throughCount !== 'number' || !s.throughTime || !s.fingerprint) return null;
+      return s;
+    } catch (e) { return null; }
+  }
+
+  function aiSnapSave(hit, n, baseHit, baseN, throughTime, throughCount, fingerprint) {
+    try {
+      if (!global.localStorage) return;
+      global.localStorage.setItem(AI_SNAP_KEY, JSON.stringify({
+        hit: hit, n: n, baseHit: baseHit, baseN: baseN,
+        throughTime: throughTime, throughCount: throughCount, fingerprint: fingerprint, at: Date.now()
+      }));
+    } catch (e) { /* 配额满就算了 */ }
+  }
+
+  function aiFingerprint(recs) {
+    var n = recs.length;
+    if (!n) return '0';
+    var a = recs[n - 1] || {}, b = recs[n - 2] || {};
+    return n + '|' + (a.time || 0) + '|' + (a.red) + '_' + (a.blue) + '|' + (b.time || 0);
+  }
+
+  /** 单条记录 → 过滤序列项（与 buildFeatureRow 的 seq 完全同口径） */
+  function toSeqItem(r) {
+    var red = Number(r.red), blue = Number(r.blue);
+    return {
+      red: red, blue: blue,
+      diff: red - blue, sum: red + blue,
+      red_gt: red > blue ? 1 : 0, blue_gt: blue > red ? 1 : 0,
+      tie: red === blue ? 1 : 0,
+      result_code: r.result === 'redBig' ? 1 : 0,
+      last_side: red > blue ? 1 : (blue > red ? 0 : 2)
+    };
+  }
+
+  /**
+   * 样本外逐期回放「大小」模型（代表整个 AI 页签的实测命中率）：
+   * 每期只用此前数据（过滤序列）构造特征行 → P(红大)，倾向侧与实际比对；
+   * 和局/异常期不参与统计；基线是同窗口「恒猜多数侧」（与算力预测的对照一致）。
+   * 返回 { hit, n, rate, baseHit, baseN, baseRate, through, mode }；样本不足返回 n=0。
+   */
+  function walkforward(state) {
+    if (!ready || !models.size || !meta || !meta.feature_cols) {
+      return { hit: 0, n: 0, rate: 0, baseHit: 0, baseN: 0, baseRate: null, through: 0, mode: 'unready' };
+    }
+    var recs = (state.records || []).filter(function (r) {
+      return r && !r.abnormal && typeof r.red === 'number' && typeof r.blue === 'number' &&
+        r.red >= 0 && r.red <= 9 && r.blue >= 0 && r.blue <= 9;
+    }).slice().sort(function (a, b) { return (a.time || 0) - (b.time || 0); });
+    var through = recs.length;
+    if (through <= AI_WALK_MIN) {
+      return { hit: 0, n: 0, rate: 0, baseHit: 0, baseN: 0, baseRate: null, through: through, mode: 'insufficient' };
+    }
+
+    var fp = aiFingerprint(recs);
+    var snap = aiSnapLoad();
+    var hit = 0, n = 0, baseHit = 0, baseN = 0;
+    var startIdx;               // 从第几期开始回放（该期之前只做统计不做预测）
+    var validSide = 0, redSide = 0;   // 「恒猜多数侧」基线的累计
+    var resumeIdx = -1;         // 快照末期在 recs 的下标（校验通过时）
+
+    if (snap && snap.fingerprint === fp) {
+      // 指纹完全一致：直接用快照
+      return {
+        hit: snap.hit, n: snap.n, rate: snap.n ? snap.hit / snap.n : 0,
+        baseHit: snap.baseHit, baseN: snap.baseN,
+        baseRate: snap.baseN ? snap.baseHit / snap.baseN : null,
+        through: through, mode: 'snapshot'
+      };
+    }
+    if (snap && snap.throughCount <= through - 1) {
+      // 快照是当前数据的前缀（按期数+末期时间戳校验）：从快照之后增量回放
+      var lastT = (recs[snap.throughCount - 1] || {}).time || 0;
+      if (lastT === snap.throughTime) {
+        hit = snap.hit; n = snap.n; baseHit = snap.baseHit; baseN = snap.baseN;
+        resumeIdx = snap.throughCount;
+      }
+    }
+
+    var cols = meta.feature_cols;
+    var fseq = [];              // 过滤序列（仅 redBig/blueBig，增量 push）
+    var seqConsumed = 0;        // fseq 已消费到 recs 的下标
+
+    function consumeTo(t) {
+      // 把 recs[seqConsumed, t) 的有效期喂进过滤序列
+      while (seqConsumed < t) {
+        var r = recs[seqConsumed];
+        seqConsumed++;
+        if (r.result !== 'redBig' && r.result !== 'blueBig') continue;
+        if (!(r.red >= 0 && r.red <= 9 && r.blue >= 0 && r.blue <= 9)) continue;
+        fseq.push(toSeqItem(r));
+      }
+    }
+
+    // 模拟一次特征行构造 + 推理（从 fseq 尾部取锚点）
+    function predictAt() {
+      var k = fseq.length - 1;
+      if (k < 0) return null;
+      // 与 buildFeatureRow 完全同口径的 lag / rolling 构造
+      var feat = {};
+      var j, s, arr;
+      for (var li = 0; li < LAGS.length; li++) {
+        var lag = LAGS[li];
+        s = k - lag >= 0 ? fseq[k - lag] : null;
+        feat['red_lag_' + lag] = s ? s.red : NaN;
+        feat['blue_lag_' + lag] = s ? s.blue : NaN;
+        feat['diff_lag_' + lag] = s ? s.diff : NaN;
+        feat['sum_lag_' + lag] = s ? s.sum : NaN;
+        feat['red_gt_lag_' + lag] = s ? s.red_gt : NaN;
+        feat['blue_gt_lag_' + lag] = s ? s.blue_gt : NaN;
+        feat['tie_lag_' + lag] = s ? s.tie : NaN;
+      }
+      for (var ri = 0; ri < ROLLS.length; ri++) {
+        var w = ROLLS[ri];
+        arr = [];
+        for (j = Math.max(0, k - w); j < k; j++) arr.push(fseq[j]);
+        var full = (k - w >= 0) && (arr.length === w);
+        var vR = [], vB = [], vD = [], vRG = [], vBG = [], vT = [];
+        if (full) {
+          for (j = 0; j < arr.length; j++) {
+            vR.push(arr[j].red); vB.push(arr[j].blue); vD.push(arr[j].diff);
+            vRG.push(arr[j].red_gt); vBG.push(arr[j].blue_gt); vT.push(arr[j].tie);
+          }
+        }
+        feat['red_mean_' + w] = full ? mean(vR) : NaN;
+        feat['blue_mean_' + w] = full ? mean(vB) : NaN;
+        feat['diff_mean_' + w] = full ? mean(vD) : NaN;
+        feat['red_std_' + w] = full ? stdSample(vR) : NaN;
+        feat['blue_std_' + w] = full ? stdSample(vB) : NaN;
+        feat['red_big_rate_' + w] = full ? mean(vRG) : NaN;
+        feat['blue_big_rate_' + w] = full ? mean(vBG) : NaN;
+        feat['tie_rate_' + w] = full ? mean(vT) : NaN;
+      }
+      [1, 2, 3, 5].forEach(function (lag) {
+        s = k - lag >= 0 ? fseq[k - lag] : null;
+        feat['result_code_lag_' + lag] = s ? s.result_code : NaN;
+      });
+      feat['last_side_lag_1'] = k - 1 >= 0 ? fseq[k - 1].last_side : NaN;
+      feat['last_side_lag_2'] = k - 2 >= 0 ? fseq[k - 2].last_side : NaN;
+
+      var row = cols.map(function (c) {
+        var v = feat[c];
+        return (v == null || isNaN(v)) ? 0 : v;
+      });
+      var pRed = global.XGB.predictProba(models.size, row);
+      return pRed >= 0.5 ? 'red' : 'blue';
+    }
+
+    // 回放：前 AI_WALK_MIN 期只喂序列和基线统计；resumeIdx 有效时从快照后继续
+    startIdx = resumeIdx >= 0 ? Math.max(resumeIdx, AI_WALK_MIN) : AI_WALK_MIN;
+    for (var t = 0; t < through; t++) {
+      var cur = recs[t];
+      var actual = cur.result === 'blueBig' ? 'blue'
+        : (cur.result === 'redBig' ? 'red' : null);   // 和局（tie）不参与
+      if (t < startIdx) {
+        if (actual) {
+          validSide++;
+          if (actual === 'red') redSide++;
+        }
+        consumeTo(t + 1);
+        continue;
+      }
+      // 预测第 t 期（只用 t 之前的数据），再喂入第 t 期
+      consumeTo(t);
+      var pick = predictAt();
+      if (actual) {
+        // 恒猜多数侧基线：用「第 t 期之前」的红蓝占比
+        var majSide = validSide > 0 ? (redSide / validSide >= 0.5 ? 'red' : 'blue') : 'red';
+        baseN++;
+        if (majSide === actual) baseHit++;
+        n++;
+        if (pick === actual) hit++;
+        validSide++;
+        if (actual === 'red') redSide++;
+      }
+      consumeTo(t + 1);
+    }
+    var lastT2 = (recs[through - 1] || {}).time || 0;
+    aiSnapSave(hit, n, baseHit, baseN, lastT2, through, fp);
+    return {
+      hit: hit, n: n, rate: n ? hit / n : 0,
+      baseHit: baseHit, baseN: baseN, baseRate: baseN ? baseHit / baseN : null,
+      through: through,
+      mode: resumeIdx >= 0 ? 'snapshot+incremental' : 'full'
+    };
+  }
+
   /** 导入备份后重建预测，避免校验错位（与导入六算法时的处理一致） */
   function resetPending(state) {
     if (state && state.aiPrediction) state.aiPrediction.pending = null;
@@ -360,6 +562,7 @@
     settle: settle,
     currentForecast: currentForecast,
     accuracy: accuracy,
+    walkforward: walkforward,
     resetPending: resetPending,
     modelInfo: modelInfo,
     importBundle: importBundle,

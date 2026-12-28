@@ -166,7 +166,7 @@
     return { ok: true };
   }
 
-  /** 用备份数据整体替换当前状态（导入用），逐字段合并默认值以避免缺字段 */
+  /** 用备份数据整体替换当前状态（恢复出厂场景用），逐字段合并默认值以避免缺字段 */
   function replaceState(data) {
     if (!data || typeof data !== 'object') throw new Error('备份格式错误');
     var check = validateBackup(data);
@@ -183,6 +183,53 @@
     syncNextIssue();
     save();
     return next.records.length;
+  }
+
+  /**
+   * 增量导入：把备份/文件里的记录合并进现有数据，不删除已有记录。
+   * 去重键优先级：期号数字相同视为同一期（同号 → 以导入数据覆盖更新，修正误录）；
+   * 无期号的按 id。返回 { added, updated, skipped }。
+   */
+  function mergeRecords(incoming) {
+    if (!Array.isArray(incoming)) throw new Error('没有可合并的记录');
+    // 现有记录索引：期号数字 → 记录；id → 记录
+    var byIssue = {}, byId = {};
+    (state.records || []).forEach(function (r) {
+      var n = issueNumber(r && r.issue);
+      if (n > 0 && byIssue[n] === undefined) byIssue[n] = r;   // 同号多条时取第一条
+      if (r && r.id) byId[r.id] = r;
+    });
+    var added = 0, updated = 0, skipped = 0;
+    incoming.forEach(function (rec) {
+      if (!rec || typeof rec !== 'object') { skipped++; return; }
+      if (typeof rec.red !== 'number' || !isFinite(rec.red) || rec.red < 0 || rec.red > 9 ||
+          typeof rec.blue !== 'number' || !isFinite(rec.blue) || rec.blue < 0 || rec.blue > 9) {
+        skipped++; return;
+      }
+      var n = issueNumber(rec.issue);
+      if (n > 0 && byIssue[n] !== undefined) {
+        // 同期号已存在：用导入数据更新该期（红蓝/结果/备注），修正误录；不新增行
+        var old = byIssue[n];
+        old.red = rec.red; old.blue = rec.blue;
+        if (rec.result) old.result = rec.result;
+        if (rec.note !== undefined) old.note = rec.note || '';
+        if (rec.time) old.time = rec.time;
+        if (rec.abnormal !== undefined) old.abnormal = !!rec.abnormal;
+        updated++;
+        return;
+      }
+      // 新期：补 id 后追加，并登记索引
+      var copy = JSON.parse(JSON.stringify(rec));
+      copy.id = copy.id || ('m' + Date.now() + Math.random().toString(36).slice(2, 6));
+      // 复制对象也要登记，避免同一批里重复期号被加两次
+      state.records.push(copy);
+      if (n > 0 && byIssue[n] === undefined) byIssue[n] = copy;
+      if (copy.id) byId[copy.id] = copy;
+      added++;
+    });
+    syncNextIssue();
+    save();
+    return { added: added, updated: updated, skipped: skipped };
   }
 
   function nextIssueNo() {
@@ -240,6 +287,7 @@
     addRecord: addRecord,
     clearRecords: clearRecords,
     replaceState: replaceState,
+    mergeRecords: mergeRecords,
     validateBackup: validateBackup,
     nextIssueNo: nextIssueNo,
     syncNextIssue: syncNextIssue,

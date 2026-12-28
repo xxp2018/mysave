@@ -415,20 +415,18 @@
     if (!box) return;
     var txt;
     if (source === 'ai') {
-      var mi = AIPredict ? AIPredict.modelInfo() : null;
-      var main = null;
-      if (mi && mi.items && mi.items.length) {
-        main = mi.items.filter(function (it) { return it.key === 'size'; })[0] || mi.items[0];
-      }
-      if (main && main.acc != null) {
-        var base = main.baseline != null ? main.baseline : 0.5;
-        var diff = (main.acc - base) * 100;
-        txt = '下面三块都用同一个 XGBoost 模型。滚动回测里「大小」命中 <b>' +
-          (main.acc * 100).toFixed(1) + '%</b>，全猜多数侧基线 <b>' + (base * 100).toFixed(1) + '%</b>（' +
-          (diff >= 0 ? '+' : '') + diff.toFixed(1) + 'pp）——' +
-          (diff >= 0 ? '略高于直接猜' : '低于直接猜') + '，概率只表示模型倾向，不代表中奖把握。仅供回顾统计参考，不构成任何投注建议。';
+      var wf = AIPredict ? AIPredict.walkforward(state) : null;
+      if (wf && wf.n > 0) {
+        var diff = (wf.rate - 0.5) * 100;
+        var bd = wf.baseRate != null ? (wf.rate - wf.baseRate) * 100 : diff;
+        txt = '下面三块都用同一个 XGBoost 模型。样本外回放 <b>' + wf.n + ' 期</b>命中 <b>' +
+          (wf.rate * 100).toFixed(1) + '%</b>' + (wf.baseRate != null
+            ? '，同窗口恒猜多数侧 <b>' + (wf.baseRate * 100).toFixed(1) + '%</b>'
+            : '') +
+          '（' + (bd >= 0 ? '+' : '') + bd.toFixed(1) + 'pp）——' +
+          (bd >= 0 ? '略高于直接猜' : '低于直接猜') + '，概率只表示模型倾向，不代表中奖把握。仅供回顾统计参考，不构成任何投注建议。';
       } else {
-        txt = '下面三块都用同一个 XGBoost 模型，概率只表示模型倾向，不代表中奖把握。仅供回顾统计参考，不构成任何投注建议。';
+        txt = '下面三块都用同一个 XGBoost 模型，样本还在累积，命中水平暂无法核对；概率只表示模型倾向，不代表中奖把握。仅供回顾统计参考，不构成任何投注建议。';
       }
     } else {
       var c = laneData && laneData.combo;
@@ -472,17 +470,15 @@
     var strengthEl = $('forecastStrength');
     if (strengthEl) {
       if (source === 'ai') {
-        var mi = AIPredict ? AIPredict.modelInfo() : null;
-        // modelInfo 返回的是每个模型一条的 items，取「大小」这一项作代表
-        var main = null;
-        if (mi && mi.items && mi.items.length) {
-          main = mi.items.filter(function (it) { return it.key === 'size'; })[0] || mi.items[0];
-        }
-        if (main && main.acc != null) {
-          strengthEl.textContent = '回测 ' + (main.acc * 100).toFixed(1) + '% · 基线 ' +
-            (main.baseline != null ? (main.baseline * 100).toFixed(1) + '%' : '—');
+        // 样本外逐期实测（与算力预测同口径）；模型未就绪时才显示就绪状态
+        var wfS = AIPredict ? AIPredict.walkforward(state) : null;
+        if (wfS && wfS.n > 0) {
+          strengthEl.textContent = '实测 ' + (wfS.rate * 100).toFixed(1) + '% · 基线 ' +
+            (wfS.baseRate != null ? (wfS.baseRate * 100).toFixed(1) + '%' : '50.0%') +
+            ' · ' + wfS.n + ' 期';
         } else {
-          strengthEl.textContent = (mi && mi.ready) ? '模型已就绪' : '模型未就绪';
+          var mi = AIPredict ? AIPredict.modelInfo() : null;
+          strengthEl.textContent = (mi && mi.ready) ? '样本累计中' : '模型未就绪';
         }
       } else {
         strengthEl.textContent = (laneData && laneData.combo && laneData.combo.n)
@@ -532,52 +528,60 @@
     // 终极6：概率过半时红色闪动
     if (f.ultimate) renderUltimate(f.ultimate);
 
-    // 实测命中率 vs 基线：左侧是这套算法样本外/滚动回测的真实水平，右侧是对照基线。
+    // 实测命中率 vs 基线：左侧是这套算法样本外/逐期回测的真实水平，右侧是对照基线。
     // 这个对照是诚实的核心——两个数字并排，用户一眼能看出「有没有真本事」。
     var acc = source === 'ai' ? (AIPredict ? AIPredict.accuracy(state) : { rate: 0, correct: 0, total: 0 })
                               : Predict.accuracy(state);
-    // AI 页签用模型自己的滚动回测指标（模型包 meta 里存的是 walk-forward 结果），
-    // 不能拿六算法的 997 期数字充数，否则标题和卡片会给出两个互相矛盾的命中率。
-    var aiMain = null;
+    // AI 页签与算力预测同口径：样本外逐期回放（每期只用此前数据预测之后那期），
+    // 显示「命中 X / Y 期」；基线是同窗口恒猜多数侧（与算力预测的对照一致）。
+    var aiWF = null;
     if (source === 'ai' && AIPredict) {
-      var mi0 = AIPredict.modelInfo();
-      if (mi0 && mi0.items && mi0.items.length) {
-        aiMain = mi0.items.filter(function (it) { return it.key === 'size'; })[0] || mi0.items[0];
-      }
+      aiWF = AIPredict.walkforward(state);
     }
 
     var live = (source === 'ai')
-      ? (aiMain && aiMain.acc != null
-          ? { rate: aiMain.acc, hit: null, n: aiMain.samples || 0, lo: null, hi: null,
-              base: aiMain.baseline, p: null, verdict: '' }
+      ? (aiWF && aiWF.n > 0
+          ? { rate: aiWF.rate, hit: aiWF.hit, n: aiWF.n, lo: null, hi: null,
+              base: aiWF.baseRate != null ? aiWF.baseRate : 0.5, p: null, verdict: '' }
           : null)
       : (laneData && laneData.combo && laneData.combo.n > 0 ? laneData.combo : null);
     if (live) {
       $('forecastAcc').textContent = (live.rate * 100).toFixed(1) + '%';
-      $('forecastAccCount').textContent = (source === 'ai')
-        ? '滚动回测 ' + live.n + ' 期'
-        : '命中 ' + live.hit + ' / ' + live.n + ' 期';
+      $('forecastAccCount').textContent = '命中 ' + live.hit + ' / ' + live.n + ' 期';
       var accBar = $('forecastAccBar');
       // 条长 = 真实比例（50% 刻度线就画在轨道中间，肉眼可对位）
       if (accBar) accBar.style.width = (live.rate * 100).toFixed(1) + '%';
       var note = $('forecastAccNote');
-      // 文案压到一行内（栏宽只有半张卡）：期数 + 95% 区间，「样本外」交给 title 与下方判定句说明
+      // 文案压到一行内（栏宽只有半张卡）：口径 + 窗口说明
       if (note) {
         note.textContent = (source === 'ai')
-          ? '滚动时间回测，每折只用历史'
+          ? 'AI 样本外逐期回放'
           : live.n + ' 期 · 95% 区间 ' + (live.lo * 100).toFixed(1) + '–' + (live.hi * 100).toFixed(1) + '%';
       }
       var baseBar0 = $('baselineAccBar');
-      if (baseBar0) baseBar0.style.width = ((source === 'ai' && live.base != null ? live.base : 0.5) * 100) + '%';
+      if (baseBar0) baseBar0.style.width = ((live.base != null ? live.base : 0.5) * 100) + '%';
       var baseVal = $('baselineAcc');
-      if (baseVal) baseVal.textContent = (source === 'ai' && live.base != null
-        ? (live.base * 100).toFixed(1) : '50.0') + '%';
+      if (baseVal) baseVal.textContent = (live.base != null ? (live.base * 100).toFixed(1) : '50.0') + '%';
       var baseNote0 = $('baselineAccNote');
       if (baseNote0) {
-        baseNote0.textContent = (source === 'ai') ? '全猜多数类'
+        baseNote0.textContent = (source === 'ai') ? '同窗口恒猜多数侧'
           : (laneData && laneData.prior && laneData.prior.rate
               ? '猜多数侧 ' + (laneData.prior.rate * 100).toFixed(1) + '%' : '两侧等概率即 50%');
       }
+    } else if (source === 'ai') {
+      // AI 样本不足：显示本机逐期校验累计（与算力预测的 fallback 一致）
+      $('forecastAcc').textContent = (acc.rate * 100).toFixed(1) + '%';
+      $('forecastAccCount').textContent = '命中 ' + acc.correct + ' / ' + acc.total + ' 期';
+      var abAI = $('forecastAccBar');
+      if (abAI) abAI.style.width = (acc.rate * 100).toFixed(1) + '%';
+      var nAI = $('forecastAccNote');
+      if (nAI) nAI.textContent = '样本不足，暂用本机校验';
+      var baseValAI = $('baselineAcc');
+      if (baseValAI) baseValAI.textContent = '50.0%';
+      var baseNoteAI = $('baselineAccNote');
+      if (baseNoteAI) baseNoteAI.textContent = '两侧等概率即 50%';
+      var baseBarAI = $('baselineAccBar');
+      if (baseBarAI) baseBarAI.style.width = '50%';
     } else {
       $('forecastAcc').textContent = (acc.rate * 100).toFixed(1) + '%';
       $('forecastAccCount').textContent = '命中 ' + acc.correct + ' / ' + acc.total + ' 期';
@@ -593,7 +597,7 @@
       if (baseBar2) baseBar2.style.width = '50%';
     }
 
-    renderAccVerdict(laneData, source, aiMain);
+    renderAccVerdict(laneData, source, aiWF);
     // 六路明细只在算力预测下有意义；AI 页签显示六算法表会让人以为是模型的分项结果
     renderLaneTable(source === 'ai' ? null : laneData);
 
@@ -935,23 +939,24 @@
   }
 
   /** 一句话结论：本系统比随机基线强还是弱，有没有达到统计显著 */
-  /** 实测 vs 基线的判定句。AI 页签用模型自己的滚动回测指标，不用六算法的结论。 */
-  function renderAccVerdict(d, source, aiMain) {
+  /** 实测 vs 基线的判定句。AI 页签用样本外逐期回放结果（与算力预测同口径），不用训练时的 val_acc。 */
+  function renderAccVerdict(d, source, aiWF) {
     var box = $('accVerdict');
     if (!box) return;
     if (source === 'ai') {
-      if (!aiMain || aiMain.acc == null) {
-        box.innerHTML = '模型指标尚未读取，暂无法核对。';
+      if (!aiWF || !aiWF.n) {
+        box.innerHTML = '样本还在累积，暂无法核对 AI 预测的实测水平。';
         return;
       }
-      var ab = aiMain.baseline != null ? aiMain.baseline : 0.5;
-      var ad = (aiMain.acc - ab) * 100;
-      var atxt = '滚动回测命中 <b>' + (aiMain.acc * 100).toFixed(1) + '%</b>，全猜多数类 <b>' +
-        (ab * 100).toFixed(1) + '%</b>（' + (ad >= 0 ? '+' : '') + ad.toFixed(1) + 'pp）';
+      var ab = aiWF.baseRate != null ? aiWF.baseRate : 0.5;
+      var ad = (aiWF.rate - ab) * 100;
+      var atxt = '样本外回放命中 <b>' + (aiWF.rate * 100).toFixed(1) + '%</b>' +
+        (aiWF.baseRate != null ? '，同窗口恒猜多数侧 <b>' + (ab * 100).toFixed(1) + '%</b>' : '，随机基线 <b>50.0%</b>') +
+        '（' + (ad >= 0 ? '+' : '') + ad.toFixed(1) + 'pp）';
       atxt += ad >= 0
         ? '，<span class="ok">略高于直接猜</span>，但幅度极小。'
         : '，<span class="warn">低于直接猜，等于没有学到东西</span>。';
-      box.innerHTML = atxt + '<br>四个模型在历史数据上均未表现出可用于预测的稳定信号。';
+      box.innerHTML = atxt;
       return;
     }
     if (!d || !d.combo || !d.combo.n) {
@@ -2679,7 +2684,7 @@
       catch (e) { toast('备份文件损坏，无法读取', 3200); return; }
       var n = obj && Array.isArray(obj.records) ? obj.records.length : 0;
       if (!n) { toast('备份里没有记录', 2800); return; }
-      if (!confirm('备份「' + name + '」共 ' + n + ' 条记录。\n\n导入会与现有数据合并（同 id 覆盖）。继续吗？')) return;
+      if (!confirm('备份「' + name + '」共 ' + n + ' 条记录。\n\n增量导入：期号相同 → 覆盖更新，新期号 → 追加，现有数据不删除。继续吗？')) return;
       applyBackupResult({ content: r.content, name: name });
     }).catch(function (e) {
       toast('读取备份失败：' + ((e && e.message) || e), 3200);
@@ -2945,10 +2950,11 @@
   }
 
   /* ---------------- 关于预测系统 ---------------- */
-  var APP_VERSION = '1.68';
+  var APP_VERSION = '1.69';
   /** 版本更新记录（最新的在最前）。date 用于展示，desc 为该版改动摘要。 */
   var CHANGELOG = [
-    { ver: '1.68', date: '2026-12-28', tag: '当前版本', desc: '修复「倒计时读秒阶段抓帧实拍被清成占位、样式变形」与「设置轮询间隔无效」两个问题。① 倒计时读秒阶段不再每秒清空抓帧实拍：旧版每 1 秒把期号/蓝/红三格刷成「等待倒计时结束」占位文字，与旧图叠加、期号格缩成 10px 小字导致布局变形。现在倒计时阶段直接回传当前帧蓝/红选区实拍（下一期实时画面），期号格保留上一期识别数字并标注「倒计时中」，布局稳定不变形；识别阶段的单帧未读出同样保留上一期数字，不再闪「等待抓帧」。② 轮询间隔设置彻底修复：Capacitor 的 getLong() 只认 Long 类型，JS 传来的 JSON 数字会静默落回默认值 10000，导致设置 2/5 秒永远无效——改用兼容数值读取。同时新增采集中即时生效通道：正在采集时修改轮询间隔，直接下发前台服务，下一帧立即按新周期抓帧，不用停止再开始。' },
+    { ver: '1.69', date: '2026-12-28', tag: '当前版本', desc: '三处改进。① AI 预测实测命中率与算力预测完全同口径：不再展示训练时的验证集准确率，改为样本外逐期回放实测（逐期回放历史、每期只用此前数据推理），同样显示「命中 X / Y 期」、同窗口恒猜多数侧的基线对照，模型未就绪或样本不足时如实降级显示本机累计准确率。② 去掉所有「滚动回测」字样，统一为「样本外回放」。③ 历史模块导入数据改为增量合并：期号相同 → 覆盖更新（修正误录），新期号 → 追加，现有数据不会被删除；JSON 备份、CSV、自动备份恢复、外部分享备份四条导入路径全部生效，导入结果提示新增/更新条数。' },
+    { ver: '1.68', date: '2026-12-28', desc: '修复「倒计时读秒阶段抓帧实拍被清成占位、样式变形」与「设置轮询间隔无效」两个问题。① 倒计时读秒阶段不再每秒清空抓帧实拍：旧版每 1 秒把期号/蓝/红三格刷成「等待倒计时结束」占位文字，与旧图叠加、期号格缩成 10px 小字导致布局变形。现在倒计时阶段直接回传当前帧蓝/红选区实拍（下一期实时画面），期号格保留上一期识别数字并标注「倒计时中」，布局稳定不变形；识别阶段的单帧未读出同样保留上一期数字，不再闪「等待抓帧」。② 轮询间隔设置彻底修复：Capacitor 的 getLong() 只认 Long 类型，JS 传来的 JSON 数字会静默落回默认值 10000，导致设置 2/5 秒永远无效——改用兼容数值读取。同时新增采集中即时生效通道：正在采集时修改轮询间隔，直接下发前台服务，下一帧立即按新周期抓帧，不用停止再开始。' },
     { ver: '1.67', date: '2026-12-28', desc: '修复「期号与蓝红抓帧一直停在等待倒计时、永远不抓帧」：该软件倒计时不会出现 0（尾段走完直接跳回下一轮开头），旧版只在读到 0 或连续两帧读不出时才结束倒计时，所以会永远卡在等待状态。现在倒计时读数一旦变大（回到下一轮开头）立即判定倒计时结束并开始抓帧识别期号与红蓝；仍兼容读到 0 与连续两帧读不出；另加「读数连续 8 帧完全不变」（疑似误读/框偏）兜底，避免无限等待。' },
     { ver: '1.66', date: '2026-12-28', desc: '终极6 概率过半的屏幕四边红光明显增强：边光宽度 26px→34px、峰值透明度大幅提高（动画幅度 0.12~0.42 → 0.30~0.92，边光底色透明度 0.62→0.95），并且闪动频率与终极6概率数字的闪动完全一致（同为 0.7 秒往返节奏），不再出现数字闪得快、边光慢悠悠的情况；减少动态效果设置下静态红光也相应加浓。' },
     { ver: '1.65', date: '2026-12-28', desc: '新增可选「倒计时选区」：框选界面增加青色倒计时框（再点一次可取消），与蓝/红/期号一起记忆，选区协议扩展为「蓝;红[;期号][;倒计时]」并保持旧版兼容。启用后采集引擎按阶段轮询：① 每 1 秒抓帧读取倒计时数字（支持补零、中文文案、mm:ss），实时同步到采集引擎面板与「倒计时中」徽标，此阶段不识别红蓝也不写数据；② 倒计时结束（读到 0 或连续两帧读不出）立即抓帧识别期号与红蓝数字；③ 没识别出来（识别失败或需复核）则每 2 秒抓帧一次重试，连续 60 秒仍未识别主动提醒；④ 识别出来后回到倒计时阶段重新读取选区倒计时。未框倒计时框时完全沿用原有采集链路。' },
@@ -3426,18 +3432,24 @@
   function applyBackupResult(r) {
       var text = r && r.content;
       if (!text) { toast('文件内容为空'); return; }
-      var added = 0, mode = '';
+      var added = 0, updatedMsg = 0, mode = '';
       var trimmed = text.replace(/^\uFEFF/, '').trim();
       if (trimmed.charAt(0) === '{') {
-        // JSON 全量备份
+        // JSON 全量备份 → 增量合并：期号相同的覆盖更新，新期号追加，已有数据不删除
         var data;
         try { data = JSON.parse(trimmed); }
         catch (e) { toast('备份文件解析失败，格式不是有效 JSON'); return; }
         var check = Store.validateBackup(data);
         if (!check.ok) { toast('备份文件无效：' + check.error, 4000); return; }
-        if (!confirm('将用备份中的 ' + data.records.length + ' 条记录替换当前数据，确定继续？')) return;
-        added = Store.replaceState(data);
-        mode = 'JSON 备份';
+        if (!confirm('将把备份中的 ' + data.records.length + ' 条记录增量导入：\n\n' +
+            '· 期号与现有数据相同的 → 覆盖更新该期\n' +
+            '· 新期号 → 追加到现有数据后面\n' +
+            '· 现有数据不会被删除\n\n确定继续？')) return;
+        var mr = Store.mergeRecords(data.records);
+        added = mr.added;
+        updatedMsg = mr.updated;
+        mode = 'JSON 备份（增量：新增 ' + mr.added + ' · 更新 ' + mr.updated +
+          (mr.skipped ? ' · 跳过无效 ' + mr.skipped : '') + '）';
       } else if (trimmed.indexOf(',') >= 0) {
         // CSV 兼容：表头 期号,时间戳,时间,蓝,红,结果,来源,异常,备注（也兼容旧版 红,蓝 顺序）
         var lines = trimmed.split(/\r?\n/).filter(function (l) { return l.trim(); });
@@ -3471,10 +3483,15 @@
           });
         }
         if (!recs.length) { toast('CSV 中没有可导入的有效数据'); return; }
-        if (!confirm('将从 CSV 导入 ' + recs.length + ' 条记录并追加到现有数据，确定继续？')) return;
-        recs.forEach(function (rec) { Store.addRecord(rec); });
-        added = recs.length;
-        mode = 'CSV';
+        if (!confirm('将把 CSV 中的 ' + recs.length + ' 条记录增量导入：\n\n' +
+            '· 期号与现有数据相同的 → 覆盖更新该期\n' +
+            '· 新期号 → 追加到现有数据后面\n' +
+            '· 现有数据不会被删除\n\n确定继续？')) return;
+        var mrc = Store.mergeRecords(recs);
+        added = mrc.added;
+        updatedMsg = mrc.updated;
+        mode = 'CSV（增量：新增 ' + mrc.added + ' · 更新 ' + mrc.updated +
+          (mrc.skipped ? ' · 跳过无效 ' + mrc.skipped : '') + '）';
       } else {
         toast('不支持的文件格式，请选择 JSON 备份或 CSV');
         return;
@@ -3482,9 +3499,10 @@
       Store.state.prediction.pending = null;   // 导入后重新建立预测，避免校验错位
       if (AIPredict) AIPredict.resetPending(Store.state);
       Store.save();
-      Store.log('导入' + mode + ' ' + added + ' 条记录');
+      Store.log('导入' + mode);
       renderAll(); renderHistory(); renderSettings(); restoreRegions();
-      toast('已导入 ' + added + ' 条记录', 2500);
+      toast(added > 0 ? '已增量导入：新增 ' + added + ' 条' + (updatedMsg ? '，更新 ' + updatedMsg + ' 条' : '')
+        : '没有新增记录' + (updatedMsg ? '（更新 ' + updatedMsg + ' 条）' : ''), 2800);
   }
 
   /** 导入备份：应用内文件列表 / 系统选择器 / 外部分享（统一结果处理走 applyBackupResult） */
