@@ -85,6 +85,8 @@ public final class ScreenCaptureManager {
     private final String[] detectNote = new String[]{"", "", ""};
     /** 期号优先判定器：跨采集会话保留（resetBaseline 不清空，重新框选时才重置） */
     private final IssueGate issueGate = new IssueGate();
+    /** 倒计时选区阶段状态机：读秒 → 结束后识别期号/红蓝 → 识别出来后重新读秒 */
+    private final CountdownGate countdownGate = new CountdownGate();
     /** 两个选区最后一次成功识别出的数字；只有两边都有值才写入一条记录 */
     private final int[] lastValue = new int[]{-1, -1};
     /** 上一期真正写入时两个选区的画面指纹（0=蓝,1=红），用于防重复保存的最终兜底。
@@ -107,6 +109,8 @@ public final class ScreenCaptureManager {
          *  issueNumber 为本帧识别出的期号（-1=未读出/未启用），savedIssue 为已写入期号（-1=尚无）。 */
         void onPreviewPair(String blueUrl, String redUrl, String blueCaption, String redCaption,
                            String issueUrl, String issueCaption, int issueNumber, int savedIssue);
+        /** 倒计时选区读秒与阶段同步：phase 为 countdown / recognize，seconds 为读到的秒数（-1=未读出或识别阶段） */
+        void onCountdown(int seconds, String phase, int retryStreak);
     }
 
     /** Android 14 起授权 Intent（token）一次性有效，暂存后由前台服务在 startForeground 之后消费。 */
@@ -540,6 +544,7 @@ public final class ScreenCaptureManager {
         lastSavedHash[0] = null;
         lastSavedHash[1] = null;
         issueGate.reset();
+        countdownGate.reset();
         resetBaseline();
     }
 
@@ -987,28 +992,114 @@ public final class ScreenCaptureManager {
     }
 
 
+    /** 是否启用了第 4 段倒计时选区 */
+    private static boolean hasCountdownRegion(double[][] regions) {
+        return regions != null && regions.length >= 4 && regions[3] != null && regions[3].length >= 4;
+    }
+
     /**
-     * 单个采集周期（在服务线程调用）。
-     *
-     * 选区约定：regions[0]=蓝（左框）、regions[1]=红（右框）、regions[2]=期号（可选第三框，可为 null）。
-     *
-     * 判定顺序（以可见期号为主、画面变化为辅）：
-     *   1) 抓一帧 → 各选区裁剪 + 变化检测（期号区若存在也参与「是否有变化」）；
-     *   2) 期号区可读时，先识别期号，用期号判定是否需要继续识别红蓝：
-     *        - 与已写入期号相同 → 跳过（重复帧）；
-     *        - 期号回退 / 期号区画面未变但期号变化 → 需复核，本帧不写入；
-     *        - 新期号 → 必须识别红蓝并写入（即使数字与上一期相同）；
-     *   3) 期号不可读 / 未启用期号区 → 回退到「任一边画面变化才识别」；
-     *   4) 识别出红蓝后交给 IssueGate 最终判定：save / skip / review。
+     * 倒计时选区读秒：多预处理变体 + 多数票，读出秒数（0..600）；读不出返回 -1。
+     * 与期号识别共用 ML Kit / Tesseract 离线引擎，不联网。
      */
-    public void tick(double[][] regions, String algo, String endpoint, Callback cb) {
+    private int recognizeCountdown(Bitmap frame, double[] region) {
+        Bitmap wide = cropForRecognize(frame, region);
+        Rect exact = exactRectInWide(region, frame.getWidth(), frame.getHeight());
+        try {
+            if (wide == null) return -1;
+            int[] nums = new int[]{-1, -1, -1, -1};
+            int n = 0;
+            if (MlKitDigitRecognizer.available()) {
+                MlKitDigitRecognizer.Variant[] vs = new MlKitDigitRecognizer.Variant[]{
+                        MlKitDigitRecognizer.original(wide, exact),
+                        MlKitDigitRecognizer.contrast(wide, exact),
+                        MlKitDigitRecognizer.binarized(wide, exact, 1.8f, 8),
+                        MlKitDigitRecognizer.upscaled(wide, exact, 1.6f)
+                };
+                for (int i = 0; i < vs.length && n < nums.length; i++) {
+                    try {
+                        String txt = MlKitDigitRecognizer.readText(vs[i]);
+                        int v = CountdownGate.parseSeconds(txt);
+                        if (v >= 0) nums[n++] = v;
+                    } catch (Throwable ignored) {
+                    } finally {
+                        if (vs[i] != null && vs[i].bmp != null && vs[i].bmp != wide) {
+                            try { vs[i].bmp.recycle(); } catch (Throwable ignored) {}
+                        }
+                    }
+                }
+            }
+            if (n == 0 && appCtx != null) {
+                TessBaseAPI api = getTess(appCtx);
+                if (api != null) {
+                    try {
+                        api.setPageSegMode(TessBaseAPI.PageSegMode.PSM_SINGLE_LINE);
+                        api.setVariable("tessedit_char_whitelist", "0123456789:");
+                        api.setImage(wide);
+                        int v = CountdownGate.parseSeconds(api.getUTF8Text());
+                        if (v >= 0) nums[n++] = v;
+                    } catch (Throwable ignored) {
+                    } finally {
+                        try { api.clear(); } catch (Throwable ignored) {}
+                    }
+                }
+            }
+            if (n == 0) return -1;
+            int best = -1, bestN = 0, distinct = 0, only = -1;
+            for (int i = 0; i < n; i++) {
+                int c = 0;
+                for (int j = 0; j < n; j++) if (nums[j] == nums[i]) c++;
+                if (c > bestN) { bestN = c; best = nums[i]; }
+                boolean seen = false;
+                for (int j = 0; j < i; j++) if (nums[j] == nums[i]) seen = true;
+                if (!seen) { distinct++; only = nums[i]; }
+            }
+            return distinct == 1 ? only : (bestN >= 2 ? best : -1);
+        } catch (Throwable t) {
+            return -1;
+        } finally {
+            if (wide != null) try { wide.recycle(); } catch (Throwable ignored) {}
+        }
+    }
+
+    /** 识别阶段收尾：按是否识别出来决定「2 秒重试」或「回到倒计时阶段」，并同步给界面 */
+    private long finishRecognizePhase(boolean recognized, boolean hasCountdown, Callback cb) {
+        if (!hasCountdown) return 0;
+        long delay = countdownGate.onRecognizeResult(recognized);
+        if (cb != null) {
+            cb.onCountdown(-1, countdownGate.phase().name().toLowerCase(java.util.Locale.ROOT),
+                    countdownGate.retryStreak());
+        }
+        if (recognized && countdownGate.isCountdownPhase()) {
+            resetBaseline();
+            if (cb != null) cb.onEvent("countdown", "识别完成 · 重新读取倒计时", "回到倒计时选区");
+        } else if (countdownGate.shouldAlertRetry()) {
+            if (cb != null) cb.onEvent("fail", "倒计时结束后连续 60 秒未识别出来",
+                    "仍每 2 秒抓帧重试，请检查期号 / 蓝 / 红选区是否对准");
+        }
+        return delay;
+    }
+
+    /**
+     * 单个采集周期（在服务线程调用），返回距离下一次抓帧的建议间隔（毫秒）；0 表示沿用默认周期。
+     *
+     * 选区约定：regions[0]=蓝（左框）、regions[1]=红（右框）、regions[2]=期号（可选，可为 null）、
+     *          regions[3]=倒计时（可选，可为 null）。
+     *
+     * 启用倒计时选区时：
+     *   1) COUNTDOWN 阶段每 1 秒抓帧读倒计时数字并同步给采集引擎；
+     *   2) 倒计时结束（读到 0 或连续两帧读不出）→ 进入 RECOGNIZE 阶段，抓帧识别期号和红蓝数字；
+     *   3) 没识别出来 → 每 2 秒抓帧一次继续重试；识别出来 → 回到 COUNTDOWN 阶段重新读倒计时。
+     * 未启用倒计时选区时完全沿用原有的期号优先判定链路。
+     */
+    public long tick(double[][] regions, String algo, String endpoint, Callback cb) {
         // 投影失效（被系统停止 / 尚未授权）：静默返回会让界面一直显示「采集中」却永远没数据，
         // 这里每轮都上报一次，让 JS 能复位状态并提示重新授权。
         if (!isReady()) {
             ScreenCapturePlugin.notifyCaptureStopped("屏幕采集已停止", "请回到应用重新点击「开始」或「选区」重新授权");
-            return;
+            return 0;
         }
-        if (regions == null || regions.length < 2) return;
+        if (regions == null || regions.length < 2) return 0;
+        boolean hasCountdown = hasCountdownRegion(regions);
         Bitmap frame = grabFrame();
         if (frame == null) {
             // 抓不到帧：单次失败可能是切屏动画/瞬间黑屏，连续失败才上报，避免刷屏
@@ -1017,12 +1108,36 @@ public final class ScreenCaptureManager {
                 String why = (lastError == null || lastError.isEmpty()) ? "屏幕帧为空" : lastError;
                 if (cb != null) cb.onEvent("fail", "连续抓不到画面 · 本帧未写入", why);
             }
-            return;
+            return hasCountdown ? countdownGate.nextDelayMs() : 0;
         }
         noFrameStreak = 0;
         if (cb != null) cb.onEvent("frame", "抓帧成功", frame.getWidth() + "×" + frame.getHeight());
 
         boolean hasIssue = regions.length >= 3 && regions[2] != null && regions[2].length >= 4;
+
+        // 倒计时选区阶段：每 1 秒抓帧读倒计时数字并同步给采集引擎，不识别期号/红蓝也不写数据。
+        // 倒计时结束（读到 0 或连续两帧读不出）后，直接在当前帧继续走下面的识别链路。
+        if (hasCountdown && countdownGate.isCountdownPhase()) {
+            int sec = recognizeCountdown(frame, regions[3]);
+            boolean ended = countdownGate.onCountdownRead(sec);
+            if (cb != null) {
+                cb.onEvent("countdown", ended ? "倒计时结束 · 开始抓帧识别" : ("倒计时 " + sec + " 秒"),
+                        ended ? "倒计时已结束，开始识别期号与红蓝数字"
+                                : (sec >= 0 ? "倒计时选区读到 " + sec + " 秒" : "倒计时选区暂未读出数字"));
+                cb.onCountdown(ended ? -1 : sec, "countdown", 0);
+            }
+            if (!ended) {
+                if (cb != null) {
+                    cb.onPreviewPair(null, null, "等待倒计时结束", "等待倒计时结束",
+                            null, "", -1, issueGate.lastSavedNumber());
+                }
+                try { frame.recycle(); } catch (Throwable ignored) {}
+                return CountdownGate.COUNTDOWN_DELAY_MS;
+            }
+            // 倒计时刚结束：清空变化基准，让识别阶段首帧按新画面识别
+            resetBaseline();
+            if (cb != null) cb.onCountdown(-1, "recognize", 0);
+        }
         detectNote[0] = "";
         detectNote[1] = "";
         if (hasIssue) detectNote[2] = "";
@@ -1081,7 +1196,7 @@ public final class ScreenCaptureManager {
             cleanup(narrows, frame);
             if (cb != null) cb.onPreviewPair(urls[0], urls[1], captions[0], captions[1], urls[2], captions[2],
                     issueNumber, issueGate.lastSavedNumber());
-            return;
+            return finishRecognizePhase(true, hasCountdown, cb);
         }
         // 同号但画面变了：进入识别，由 IssueGate 判为「重复（数字相同）」或「需复核（数字不一致）」
         boolean needRecognize = issueNumber > 0 || anyChanged;
@@ -1094,7 +1209,7 @@ public final class ScreenCaptureManager {
             cleanup(narrows, frame);
             if (cb != null) cb.onPreviewPair(urls[0], urls[1], captions[0], captions[1], urls[2], captions[2],
                     issueNumber, issueGate.lastSavedNumber());
-            return;
+            return finishRecognizePhase(false, hasCountdown, cb);
         }
 
         // 第三步：识别红蓝（任一边变化或期号更新 → 两边都从同一帧重新识别，保证配对）
@@ -1138,7 +1253,7 @@ public final class ScreenCaptureManager {
             cleanup(narrows, frame);
             if (cb != null) cb.onPreviewPair(urls[0], urls[1], captions[0], captions[1], urls[2], captions[2],
                     issueNumber, issueGate.lastSavedNumber());
-            return;
+            return finishRecognizePhase(false, hasCountdown, cb);
         }
         failStreak = 0;
 
@@ -1176,6 +1291,7 @@ public final class ScreenCaptureManager {
         cleanup(narrows, frame);
         if (cb != null) cb.onPreviewPair(urls[0], urls[1], captions[0], captions[1], urls[2], captions[2],
                     issueNumber, issueGate.lastSavedNumber());
+        return finishRecognizePhase("save".equals(d.action) || "skip".equals(d.action), hasCountdown, cb);
     }
 
     private void cleanup(Bitmap[] narrows, Bitmap frame) {

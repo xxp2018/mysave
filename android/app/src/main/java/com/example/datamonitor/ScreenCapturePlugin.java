@@ -20,15 +20,17 @@ import com.getcapacitor.annotation.CapacitorPlugin;
  *
  * JS 接口：
  *   requestPermission()          -> { granted:boolean }   请求 MediaProjection 屏幕采集授权
- *   selectRegion(options)        -> { region:"x,y,w,h;x,y,w,h" }  一次框两个区（蓝;红）
+ *   selectRegion(options)        -> { region:"蓝;红[;期号][;倒计时]" }  一次框多个区
  *                                  options.initialRect 可传上次坐标作为默认框；结果写入 SharedPreferences
- *   startCapture(options)        -> 启动前台服务轮询采集（blueRegion, redRegion, intervalMs, algo）
+ *   startCapture(options)        -> 启动前台服务轮询采集（blueRegion, redRegion, intervalMs, algo,
+ *                                  可选 issueRegion / countdownRegion）
  *   stopCapture()                -> 停止采集服务
- *   getStatus()                  -> { ready, running, region:"x,y,w,h;x,y,w,h" }
+ *   getStatus()                  -> { ready, running, region }
  *
  * 事件（addListener）：
  *   captureEvent { type, text, detail }  帧/跳过/失败/成功诊断
- *   captureData  { red, blue, time }     识别成功的数据（JS 侧写入历史）
+ *   captureData  { red, blue, time, issue }  识别成功的数据（JS 侧写入历史）
+ *   captureCountdown { seconds, phase, retryStreak }  倒计时选区读秒与阶段同步
  */
 @CapacitorPlugin(name = "ScreenCapture", requestCodes = {7001, 7002})
 public class ScreenCapturePlugin extends Plugin {
@@ -171,6 +173,15 @@ public class ScreenCapturePlugin extends Plugin {
         o.put("issueNumber", issueNumber);
         o.put("savedIssue", savedIssue);
         safeNotify("capturePreviewPair", o);
+    }
+
+    /** 倒计时选区读秒与阶段同步（后台也发，让通知栏/恢复前台时状态仍准确） */
+    public static void emitCountdown(int seconds, String phase, int retryStreak) {
+        JSObject o = new JSObject();
+        o.put("seconds", seconds);
+        o.put("phase", phase == null ? "" : phase);
+        o.put("retryStreak", retryStreak);
+        safeNotify("captureCountdown", o);
     }
 
     @PluginMethod
@@ -495,8 +506,18 @@ public class ScreenCapturePlugin extends Plugin {
             call.reject("期号选区参数格式错误");
             return;
         }
+        String countdownRegion = call.getString("countdownRegion", "");
+        if (countdownRegion != null && !countdownRegion.trim().isEmpty() && parseRegion(countdownRegion) == null) {
+            call.reject("倒计时选区参数格式错误");
+            return;
+        }
         String rs = blue + ";" + red;
         if (issueRegion != null && !issueRegion.trim().isEmpty()) rs = rs + ";" + issueRegion;
+        // 只框倒计时不框期号时，第三段留空占位，保证倒计时始终在第四段
+        if (countdownRegion != null && !countdownRegion.trim().isEmpty()) {
+            if (issueRegion == null || issueRegion.trim().isEmpty()) rs = rs + ";;" + countdownRegion;
+            else rs = rs + ";" + countdownRegion;
+        }
 
         String algo = call.getString("algo", "dhash");
         String endpoint = call.getString("ocrEndpoint", "");

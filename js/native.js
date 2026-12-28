@@ -5,10 +5,10 @@
  *
  * 原生插件 ScreenCapture 暴露：
  *   requestPermission()          {granted}
- *   selectRegion({delayMs, initialRect})  —— 一次框两个区，initialRect 为上次选区默认框
- *   startCapture({blueRegion, redRegion, intervalMs, algo})
+ *   selectRegion({delayMs, initialRect})  —— 一次框多个区，initialRect 为上次选区默认框
+ *   startCapture({blueRegion, redRegion, intervalMs, algo, issueRegion?, countdownRegion?})
  *   stopCapture()
- *   getStatus()                  {ready, running, region:"x,y,w,h;x,y,w,h"}
+ *   getStatus()                  {ready, running, region:"蓝;红[;期号][;倒计时]"}
  *   getOverlayStatus()           {granted}  —— 是否有「显示在其他应用上层」权限（倒计时浮层）
  *   openOverlaySettings()        —— 跳系统设置页开启该权限
  * 事件：
@@ -16,6 +16,7 @@
  *   captureData  {red,blue,time,issue}   issue 为可见期号（"期 1203"），未读出时为空
  *   capturePreviewPair {blue,red,blueCaption,redCaption,issue,issueCaption,issueNumber,savedIssue}
  *                issueNumber 为本帧识别期号（-1=未读出），savedIssue 为已写入期号（-1=尚无）
+ *   captureCountdown {seconds,phase,retryStreak}  倒计时选区读秒与阶段同步
  */
 (function (global) {
   'use strict';
@@ -30,7 +31,8 @@
   var onEvent = null;         // function(type,text,detail)
   var onData = null;          // function(red,blue,time,issue)
   var onPreview = null;       // function(dataUrl,caption)
-  var onPreviewPair = null;   // function(blueUrl,redUrl,blueCaption,redCaption)
+  var onPreviewPair = null;   // function(blueUrl,redUrl,blueCaption,redCaption,issueUrl,issueCaption,issueNumber,savedIssue)
+  var onCountdown = null;     // function(seconds,phase,retryStreak)
 
   // Capacitor 6 原生桥只注入 window.Capacitor.isNativePlatform/nativePromise/addListener 等底层方法，
   // registerPlugin() 由 @capacitor/core 这个 JS 包提供，本项目是纯 <script> 标签未加载该包，
@@ -74,6 +76,7 @@
     onData = opts.onData || null;
     onPreview = opts.onPreview || null;
     onPreviewPair = opts.onPreviewPair || null;
+    onCountdown = opts.onCountdown || null;
     if (!isNative) return;
     var p = getPlugin();
     if (!p) return;
@@ -94,6 +97,12 @@
           d.issue || '', d.issueCaption || '',
           typeof d.issueNumber === 'number' ? d.issueNumber : -1,
           typeof d.savedIssue === 'number' ? d.savedIssue : -1);
+      });
+      p.addListener('captureCountdown', function (d) {
+        if (onCountdown) onCountdown(
+          typeof d.seconds === 'number' ? d.seconds : -1,
+          d.phase || 'countdown',
+          typeof d.retryStreak === 'number' ? d.retryStreak : 0);
       });
     } catch (e) {}
   }
@@ -123,8 +132,8 @@
   }
 
   /**
-   * 解析 "x,y,w,h;x,y,w,h[;x,y,w,h]" 为 {blue, red[, issue]}；
-   * 第三段期号选区可选（旧协议只有两段）；坐标不合法返回 null。
+   * 解析 "蓝;红[;期号][;倒计时]" 为 {blue, red[, issue][, countdown]}；
+   * 第三/四段可选，空段表示未启用（如 "蓝;红;;倒计时"）；坐标不合法返回 null。
    */
   function parseRegionPair(s) {
     var parts = String(s || '').split(';');
@@ -132,20 +141,27 @@
     var blue = parseRect(parts[0]), red = parseRect(parts[1]);
     if (!blue || !red || blue.w <= 0 || blue.h <= 0 || red.w <= 0 || red.h <= 0) return null;
     var out = { blue: blue, red: red };
-    if (parts.length >= 3) {
+    if (parts.length >= 3 && parts[2] && parts[2].trim()) {
       var issue = parseRect(parts[2]);
       if (issue && issue.w > 0 && issue.h > 0) out.issue = issue;
+    }
+    if (parts.length >= 4 && parts[3] && parts[3].trim()) {
+      var cd = parseRect(parts[3]);
+      if (cd && cd.w > 0 && cd.h > 0) out.countdown = cd;
     }
     return out;
   }
 
-  /** 把选区对象拼回 "x,y,w,h;x,y,w,h[;x,y,w,h]"（供 initialRect 回传） */
+  /** 把选区对象拼回 "蓝;红[;期号][;倒计时]"（供 initialRect 回传） */
   function formatRegionPair(pair) {
     if (!pair || !pair.blue || !pair.red) return '';
     function f(r) { return [r.x, r.y, r.w, r.h].join(','); }
     var s = f(pair.blue) + ';' + f(pair.red);
-    if (pair.issue && pair.issue.w > 0 && pair.issue.h > 0) s += ';' + f(pair.issue);
-    return s;
+    var issue = pair.issue && pair.issue.w > 0 && pair.issue.h > 0 ? f(pair.issue) : '';
+    var cd = pair.countdown && pair.countdown.w > 0 && pair.countdown.h > 0 ? f(pair.countdown) : '';
+    if (!issue && !cd) return s;
+    if (!cd) return s + ';' + issue;
+    return s + ';' + issue + ';' + cd;
   }
 
   /** 抓取真实屏幕并打开系统级双选区界面，返回 {blue, red} 两个归一化矩形。
@@ -183,6 +199,10 @@
     // 期号选区可选：只有真正框了才传，旧版原生不认这个字段时也能照常工作
     if (opts.issueRegion && opts.issueRegion.w > 0 && opts.issueRegion.h > 0) {
       payload.issueRegion = fmt(opts.issueRegion);
+    }
+    // 倒计时选区可选：启用后先读秒，倒计时结束再抓期号/红蓝，识别出来后重新读秒
+    if (opts.countdownRegion && opts.countdownRegion.w > 0 && opts.countdownRegion.h > 0) {
+      payload.countdownRegion = fmt(opts.countdownRegion);
     }
     return p.startCapture(payload).then(function () {
       capturing = true;

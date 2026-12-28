@@ -25,19 +25,22 @@ import android.widget.TextView;
  * 系统级选区界面。
  *
  * 显示由 MediaProjection 抓取的「当前整屏真实画面」Bitmap，用户在其上拖出矩形：
- *   蓝框 = 蓝色数字，红框 = 红色数字，期号框（可选）= 屏幕上可见的期号文字。
- * 点确认后返回归一化坐标："x,y,w,h;x,y,w,h"（蓝;红）；启用期号框时追加 ";x,y,w,h"。
- * 旧的两段协议保持兼容：未框期号时不输出第三段。
+ *   蓝框 = 蓝色数字，红框 = 红色数字，期号框（可选）= 屏幕上可见的期号文字，
+ *   倒计时框（可选）= 屏幕上可见的倒计时数字。
+ * 点确认后返回归一化坐标："x,y,w,h;x,y,w,h"（蓝;红）；启用期号框时追加第三段，
+ * 启用倒计时框时追加第四段；只框倒计时不框期号时第三段留空（"蓝;红;;倒计时"）。
+ * 旧的两段协议保持兼容：未框期号/倒计时时不输出额外段。
  */
 public class RegionSelectActivity extends Activity {
 
     public static final String EXTRA_FRAME_PATH = "framePath";
-    public static final String EXTRA_RESULT_RECT = "rect"; // "x,y,w,h;x,y,w,h" 蓝;红
+    public static final String EXTRA_RESULT_RECT = "rect"; // "x,y,w,h;x,y,w,h[;期号][;倒计时]"
     public static final String EXTRA_INITIAL_RECT = "initialRect"; // 上次选区，作为默认两个框
 
     private static final int BLUE = 0;
     private static final int RED = 1;
     private static final int ISSUE = 2;
+    private static final int COUNTDOWN = 3;
 
     private Bitmap frameBitmap;
     private SelectionView selectionView;
@@ -89,26 +92,36 @@ public class RegionSelectActivity extends Activity {
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT));
 
         LinearLayout bar = new LinearLayout(this);
-        bar.setOrientation(LinearLayout.HORIZONTAL);
-        bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setOrientation(LinearLayout.VERTICAL);
         bar.setBackgroundColor(Color.parseColor("#111827"));
-        bar.setPadding(12, 20, 12, 20);
+        bar.setPadding(12, 12, 12, 16);
+
+        LinearLayout row1 = new LinearLayout(this);
+        row1.setOrientation(LinearLayout.HORIZONTAL);
+        row1.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout row2 = new LinearLayout(this);
+        row2.setOrientation(LinearLayout.HORIZONTAL);
+        row2.setGravity(Gravity.CENTER_VERTICAL);
+        row2.setPadding(0, 6, 0, 0);
 
         Button cancel = button("取消", Color.parseColor("#374151"));
         Button pickBlue = button("蓝框", Color.parseColor("#1D4ED8"));
         Button pickRed = button("红框", Color.parseColor("#B91C1C"));
         Button pickIssue = button("期号框", Color.parseColor("#B45309"));
+        Button pickCountdown = button("倒计时框", Color.parseColor("#0E7490"));
         Button confirm = button("确认选区", Color.parseColor("#2F7EF7"));
 
-        bar.addView(cancel, new LinearLayout.LayoutParams(0,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 0.7f));
-        bar.addView(pickBlue, new LinearLayout.LayoutParams(0,
+        row1.addView(cancel, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 0.9f));
-        bar.addView(pickRed, new LinearLayout.LayoutParams(0,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 0.9f));
-        bar.addView(pickIssue, new LinearLayout.LayoutParams(0,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 1.05f));
-        bar.addView(confirm, new LinearLayout.LayoutParams(0,
+        row1.addView(pickBlue, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        row1.addView(pickRed, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        row1.addView(confirm, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1.35f));
+        row2.addView(pickIssue, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        row2.addView(pickCountdown, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1.2f));
 
         cancel.setOnClickListener(new View.OnClickListener() {
@@ -123,9 +136,17 @@ public class RegionSelectActivity extends Activity {
         pickIssue.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { selectionView.setActive(ISSUE); }
         });
+        pickCountdown.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { selectionView.setActive(COUNTDOWN); }
+        });
         confirm.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { confirm(); }
         });
+
+        bar.addView(row1, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        bar.addView(row2, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         bottom.addView(bar, new LinearLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT));
@@ -149,13 +170,15 @@ public class RegionSelectActivity extends Activity {
     private void updateHint() {
         if (hint == null || selectionView == null) return;
         String active = selectionView.active == BLUE ? "蓝（左）"
-                : (selectionView.active == RED ? "红（右）" : "期号（可选）");
+                : (selectionView.active == RED ? "红（右）"
+                : (selectionView.active == ISSUE ? "期号（可选）" : "倒计时（可选）"));
         String first = loadedFromMemory
                 ? "已载入上次选区，直接确认即可；位置偏了拖动框微调\n"
                 : "";
         hint.setText(first + "正在编辑：" + active + " · 在空白处拖拽可重画该框，点框内可移动、拖四角可缩放\n"
-                + "蓝框/红框识别两个数字；期号框框住屏幕上显示的期号文字（如「第 1203 期」），"
-                + "框住后可更准地判断换期；不框则仍按画面变化判断");
+                + "蓝框/红框识别两个数字；期号框框住期号文字（如「第 1203 期」）；"
+                + "倒计时框框住开奖前的倒计时数字（如「08」），读秒结束后才开始抓期号与红蓝，"
+                + "识别不出则每 2 秒重试，识别出来后重新读倒计时；再点一次对应按钮可取消该可选框");
     }
 
     private Bitmap decodeFrame(String path) {
@@ -169,16 +192,17 @@ public class RegionSelectActivity extends Activity {
         }
     }
 
-    /** 覆盖层：多选区暗化 + 可拖拽方框 + 四角控制点（蓝 / 红 / 可选期号） */
+    /** 覆盖层：多选区暗化 + 可拖拽方框 + 四角控制点（蓝 / 红 / 可选期号 / 可选倒计时） */
     private class SelectionView extends View {
         private final Paint dim = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint bluePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint redPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint issuePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint cdPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint corner = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint label = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final RectF imgRect = new RectF();
-        private final RectF[] sel = new RectF[]{new RectF(), new RectF(), new RectF()};
+        private final RectF[] sel = new RectF[]{new RectF(), new RectF(), new RectF(), new RectF()};
         private RectF downSel;
         private int active = BLUE;
         private int mode = 0; // 0 none 1 move 2 lt 3 rt 4 lb 5 rb
@@ -195,6 +219,8 @@ public class RegionSelectActivity extends Activity {
             redPaint.setColor(Color.parseColor("#FF6B6B"));
             issuePaint.setStyle(Paint.Style.STROKE);
             issuePaint.setColor(Color.parseColor("#FBBF24"));
+            cdPaint.setStyle(Paint.Style.STROKE);
+            cdPaint.setColor(Color.parseColor("#22D3EE"));
             corner.setStyle(Paint.Style.FILL);
             corner.setColor(Color.WHITE);
             label.setColor(Color.WHITE);
@@ -202,11 +228,12 @@ public class RegionSelectActivity extends Activity {
         }
 
         boolean hasIssueBox() { return !sel[ISSUE].isEmpty(); }
+        boolean hasCountdownBox() { return !sel[COUNTDOWN].isEmpty(); }
 
         void setActive(int v) {
-            // 再点一次「期号框」且框已存在 → 取消期号选区（恢复两选区模式）
-            if (v == ISSUE && active == ISSUE && !sel[ISSUE].isEmpty()) {
-                sel[ISSUE].setEmpty();
+            // 再点一次可选框按钮且框已存在 → 取消该选区
+            if ((v == ISSUE || v == COUNTDOWN) && active == v && !sel[v].isEmpty()) {
+                sel[v].setEmpty();
                 active = BLUE;
                 updateHint();
                 invalidate();
@@ -221,6 +248,15 @@ public class RegionSelectActivity extends Activity {
                 float top = imgRect.top + imgRect.height() * 0.08f;
                 sel[ISSUE].set(cx - w / 2f, top, cx + w / 2f, top + h);
                 clamp(sel[ISSUE]);
+            }
+            if (v == COUNTDOWN && sel[COUNTDOWN].isEmpty()) {
+                // 默认摆一个右上角的小框，用户拖动/缩放对准倒计时数字即可
+                float w = imgRect.width() * 0.18f;
+                float h = Math.max(48f, imgRect.height() * 0.055f);
+                float right = imgRect.right - imgRect.width() * 0.05f;
+                float top = imgRect.top + imgRect.height() * 0.08f;
+                sel[COUNTDOWN].set(right - w, top, right, top + h);
+                clamp(sel[COUNTDOWN]);
             }
             updateHint();
             invalidate();
@@ -263,18 +299,21 @@ public class RegionSelectActivity extends Activity {
             p.addRect(sel[BLUE], Path.Direction.CW);
             p.addRect(sel[RED], Path.Direction.CW);
             if (hasIssueBox()) p.addRect(sel[ISSUE], Path.Direction.CW);
+            if (hasCountdownBox()) p.addRect(sel[COUNTDOWN], Path.Direction.CW);
             p.setFillType(Path.FillType.EVEN_ODD);
             c.drawPath(p, dim);
 
             drawBox(c, sel[BLUE], bluePaint, "蓝");
             drawBox(c, sel[RED], redPaint, "红");
             if (hasIssueBox()) drawBox(c, sel[ISSUE], issuePaint, "期号");
+            if (hasCountdownBox()) drawBox(c, sel[COUNTDOWN], cdPaint, "倒计时");
         }
 
         private void drawBox(Canvas c, RectF r, Paint paint, String name) {
             boolean isActive = (active == BLUE && paint == bluePaint)
                     || (active == RED && paint == redPaint)
-                    || (active == ISSUE && paint == issuePaint);
+                    || (active == ISSUE && paint == issuePaint)
+                    || (active == COUNTDOWN && paint == cdPaint);
             paint.setStrokeWidth(isActive ? 8f : 4f);
             c.drawRect(r, paint);
             float hw = HANDLE / 2f;
@@ -288,9 +327,10 @@ public class RegionSelectActivity extends Activity {
 
         private int hit(float x, float y) {
             // 先判当前编辑框，多框重叠时才不会被别的抢走
-            int[] order = active == BLUE ? new int[]{BLUE, RED, ISSUE}
-                    : (active == RED ? new int[]{RED, BLUE, ISSUE}
-                    : new int[]{ISSUE, BLUE, RED});
+            int[] order = active == BLUE ? new int[]{BLUE, RED, ISSUE, COUNTDOWN}
+                    : (active == RED ? new int[]{RED, BLUE, ISSUE, COUNTDOWN}
+                    : (active == ISSUE ? new int[]{ISSUE, COUNTDOWN, BLUE, RED}
+                    : new int[]{COUNTDOWN, ISSUE, BLUE, RED}));
             for (int i : order) {
                 RectF r = sel[i];
                 if (r.isEmpty()) continue;
@@ -342,18 +382,19 @@ public class RegionSelectActivity extends Activity {
             return true;
         }
 
-        /** 把 "x,y,w,h;x,y,w,h[;x,y,w,h]" 的归一化坐标还原成屏幕上的框（第三段期号可选） */
+        /** 把 "蓝;红[;期号][;倒计时]" 的归一化坐标还原成屏幕上的框（空段表示该可选框未启用） */
         private boolean loadInitialRect(String s) {
             if (s == null || s.isEmpty()) return false;
             try {
-                String[] parts = s.split(";");
+                String[] parts = s.split(";", -1);
                 if (parts.length < 2) return false;
-                int n = Math.min(parts.length, 3);
+                int n = Math.min(parts.length, 4);
                 RectF[] boxes = new RectF[n];
                 for (int i = 0; i < n; i++) {
+                    if (i >= 2 && parts[i].trim().isEmpty()) continue;
                     String[] a = parts[i].split(",");
                     if (a.length < 4) {
-                        if (i == 2) continue;   // 第三段坏了就当没有期号框，不影响蓝红
+                        if (i >= 2) continue;   // 可选段坏了不影响蓝红
                         return false;
                     }
                     float x = Float.parseFloat(a[0]);
@@ -364,7 +405,7 @@ public class RegionSelectActivity extends Activity {
                             || Float.isInfinite(x) || Float.isInfinite(y)
                             || Float.isInfinite(w) || Float.isInfinite(h)
                             || w <= 0 || h <= 0) {
-                        if (i == 2) { boxes[i] = null; continue; }
+                        if (i >= 2) continue;
                         return false;
                     }
                     boxes[i] = new RectF(
@@ -376,8 +417,8 @@ public class RegionSelectActivity extends Activity {
                 }
                 sel[BLUE].set(boxes[0]);
                 sel[RED].set(boxes[1]);
-                if (boxes.length > 2 && boxes[2] != null) sel[ISSUE].set(boxes[2]);
-                else sel[ISSUE].setEmpty();
+                sel[ISSUE].set(boxes.length > 2 && boxes[2] != null ? boxes[2] : new RectF());
+                sel[COUNTDOWN].set(boxes.length > 3 && boxes[3] != null ? boxes[3] : new RectF());
                 return true;
             } catch (Throwable t) {
                 return false;
@@ -393,10 +434,13 @@ public class RegionSelectActivity extends Activity {
 
         String normalized() {
             String base = norm(sel[BLUE]) + ";" + norm(sel[RED]);
-            if (hasIssueBox() && sel[ISSUE].width() > 4 && sel[ISSUE].height() > 4) {
-                base = base + ";" + norm(sel[ISSUE]);
-            }
-            return base;
+            String issue = (hasIssueBox() && sel[ISSUE].width() > 4 && sel[ISSUE].height() > 4)
+                    ? norm(sel[ISSUE]) : "";
+            String cd = (hasCountdownBox() && sel[COUNTDOWN].width() > 4 && sel[COUNTDOWN].height() > 4)
+                    ? norm(sel[COUNTDOWN]) : "";
+            if (issue.isEmpty() && cd.isEmpty()) return base;
+            if (cd.isEmpty()) return base + ";" + issue;
+            return base + ";" + issue + ";" + cd;
         }
 
         private String norm(RectF r) {

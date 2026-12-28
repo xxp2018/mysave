@@ -891,6 +891,9 @@ html[data-theme="dark"] .acc-group { box-shadow: 0 2px 12px rgba(0,0,0,.28); }
 .meta-line:last-child { border-bottom: 0; }
 .meta-line span { color: var(--text-2); flex-shrink: 0; }
 .meta-line b { color: var(--text); font-weight: 700; text-align: right; font-variant-numeric: tabular-nums; }
+.meta-line b.cd-live { color: #0E7490; text-shadow: 0 0 8px rgba(14, 116, 144, .25); }
+html[data-theme="dark"] .meta-line b.cd-live,
+html[data-theme="cyber"] .meta-line b.cd-live { color: #22D3EE; }
 .capture-counters { display: grid; grid-template-columns: repeat(4, 1fr); gap: 7px; margin: 12px 0; }
 .cnt { background: var(--panel-2); border: 1px solid var(--line); border-radius: 9px; padding: 8px 2px; text-align: center; }
 .cnt-num { display: block; font-size: 18px; font-weight: 800; line-height: 1.1; }

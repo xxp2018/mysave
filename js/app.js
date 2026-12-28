@@ -1262,10 +1262,28 @@
     if (!d) return;
     var badge = $('engineBadge');
     badge.className = 'engine-badge' + (d.running ? ' running' : (d.hasRegion ? ' ready' : ''));
-    badge.textContent = d.running ? '采集中' : (d.hasRegion ? '已就绪' : '未就绪');
+    badge.textContent = d.running
+      ? (d.countdownEnabled && d.capturePhase === 'countdown' ? '倒计时中' : '采集中')
+      : (d.hasRegion ? '已就绪' : '未就绪');
 
     $('capBaseline').textContent = d.baselineReady ? d.baselineHash : '未建立';
     $('capInterval').textContent = ((d.intervalMs || 10000) / 1000) + ' 秒/帧';
+    if ($('capCountdown')) {
+      var cdEl = $('capCountdown');
+      cdEl.classList.toggle('cd-live', !!(d.running && d.countdownEnabled && d.capturePhase === 'countdown'));
+      if (!d.countdownEnabled) {
+        cdEl.textContent = '未启用';
+      } else if (d.capturePhase === 'recognize') {
+        cdEl.textContent = '识别中 · 2 秒/帧'
+          + (d.cdRetryStreak ? '（重试 ' + d.cdRetryStreak + ' 次）' : '');
+      } else if (!d.running) {
+        cdEl.textContent = '已框选 · 待开始';
+      } else if (d.countdownSec !== null && d.countdownSec !== undefined) {
+        cdEl.textContent = '倒计时 ' + d.countdownSec + ' 秒 · 等待结束';
+      } else {
+        cdEl.textContent = '等待读秒…';
+      }
+    }
     if ($('capIssue')) {
       var issueOn = d.issueEnabled || d.recogIssue || d.lastIssue || d.issueSaves || d.issueDuplicates || d.fallbackSaves;
       var issueMain;
@@ -1333,13 +1351,16 @@
     // lastIssue 只记「已写入」期号，供 onData 二次去重；recogIssue 记「本帧抓帧识别」期号，
     // 两者分开存，保证「期号判定」与抓帧格数字同步，又不会把待写入的新期误判成重复。
     issueEnabled: false, lastIssue: null, recogIssue: null, savedIssue: null, lastIssueFrame: null,
-    issueSaves: 0, issueDuplicates: 0, issueReview: 0, fallbackSaves: 0, missedIssues: 0
+    issueSaves: 0, issueDuplicates: 0, issueReview: 0, fallbackSaves: 0, missedIssues: 0,
+    // 倒计时选区：enabled 表示已框倒计时框，phase 由原生同步（countdown / recognize），
+    // countdownSec 为当前读到的秒数，cdRetryStreak 为识别阶段 2 秒重试次数
+    countdownEnabled: false, countdownSec: null, capturePhase: null, cdRetryStreak: 0
   };
   var isNativeMode = !!(Native && Native.isNative);
   /** 悬浮倒计时权限的缓存（未知时按已开启处理，避免误报） */
   var overlayGranted = true;
 
-  /* ---- 选区记忆：把蓝/红（以及可选的期号）归一化矩形存进 settings.regions，重启后仍沿用 ---- */
+  /* ---- 选区记忆：把蓝/红（以及可选的期号、倒计时）归一化矩形存进 settings.regions，重启后仍沿用 ---- */
   function savedRegions() {
     var r = Store.state.settings.regions;
     if (!r || !r.blue || !r.red) return null;
@@ -1349,6 +1370,7 @@
     if (!ok(r.blue) || !ok(r.red)) return null;
     var out = { blue: r.blue, red: r.red };
     if (r.issue && ok(r.issue)) out.issue = r.issue;
+    if (r.countdown && ok(r.countdown)) out.countdown = r.countdown;
     return out;
   }
   function rememberRegions(pair) {
@@ -1361,6 +1383,9 @@
       if (pair.issue && pair.issue.w > 0 && pair.issue.h > 0) {
         rec.issue = { x: pair.issue.x, y: pair.issue.y, w: pair.issue.w, h: pair.issue.h };
       }
+      if (pair.countdown && pair.countdown.w > 0 && pair.countdown.h > 0) {
+        rec.countdown = { x: pair.countdown.x, y: pair.countdown.y, w: pair.countdown.w, h: pair.countdown.h };
+      }
       Store.state.settings.regions = rec;
     }
     Store.save();
@@ -1371,6 +1396,7 @@
     if (!pair) return '';
     var s = '蓝 ' + fmt(pair.blue) + ' · 红 ' + fmt(pair.red);
     if (pair.issue) s += ' · 期号 ' + fmt(pair.issue);
+    if (pair.countdown) s += ' · 倒计时 ' + fmt(pair.countdown);
     return s;
   }
   /** 把选区装进诊断镜像，让「开始」和状态栏立刻可用 */
@@ -1381,6 +1407,10 @@
     nativeDiag.region = pair.blue;
     nativeDiag.regions = pair;
     nativeDiag.issueEnabled = !!(pair.issue && pair.issue.w > 0 && pair.issue.h > 0);
+    nativeDiag.countdownEnabled = !!(pair.countdown && pair.countdown.w > 0 && pair.countdown.h > 0);
+    nativeDiag.countdownSec = null;
+    nativeDiag.capturePhase = nativeDiag.countdownEnabled ? 'countdown' : null;
+    nativeDiag.cdRetryStreak = 0;
     var fcell = $('frameIssueCell');
     if (fcell) fcell.hidden = !nativeDiag.issueEnabled;
     nativeDiag.baselineReady = false;
@@ -1496,6 +1526,9 @@
     if (!nativeDiag.running && !Native.isCapturing()) return;
     nativeDiag.running = false;
     nativeDiag.lastEventAt = 0;
+    nativeDiag.countdownSec = null;
+    nativeDiag.capturePhase = null;
+    nativeDiag.cdRetryStreak = 0;
     Native.setCapturing(false);
     var t = text || '屏幕采集已停止';
     nativePushTimeline('fail', t, detail || '');
@@ -1578,6 +1611,14 @@
       },
       onPreviewPair: function (blueUrl, redUrl, blueCaption, redCaption, issueUrl, issueCaption, issueNumber, savedIssue) {
         renderFramePreview(blueUrl, redUrl, blueCaption, redCaption, issueUrl, issueCaption, issueNumber, savedIssue);
+      },
+      onCountdown: function (seconds, phase, retryStreak) {
+        nativeDiag.countdownEnabled = true;
+        nativeDiag.countdownSec = phase === 'countdown' && seconds >= 0 ? seconds : null;
+        nativeDiag.capturePhase = phase === 'recognize' ? 'recognize' : 'countdown';
+        nativeDiag.cdRetryStreak = retryStreak || 0;
+        nativeDiag.lastEventAt = Date.now();
+        renderCapture(nativeDiag);
       }
     });
   }
@@ -1931,9 +1972,9 @@
       applyRegions(pair);
       resetNativeCounters();
       renderCapture(nativeDiag);
-      toast(pair.issue
-        ? '蓝、红、期号三个选区已框好并记住；点「开始」可直接采集'
-        : '蓝、红两个选区已框好并记住（未框期号框，仍按画面变化判断）；点「开始」可直接采集', 3200);
+      toast('蓝、红' + (pair.issue ? '、期号' : '') + (pair.countdown ? '、倒计时' : '')
+        + '选区已框好并记住；点「开始」可直接采集'
+        + (pair.countdown ? '（先读倒计时，结束后再抓期号和红蓝）' : ''), 3200);
       Store.log('系统选区完成 · ' + regionPairText(pair));
       renderLog();
     }).catch(function (err) {
@@ -1965,6 +2006,9 @@
     nativeDiag.lastIssueFrame = null;
     nativeDiag.issueSaves = 0; nativeDiag.issueDuplicates = 0;
     nativeDiag.issueReview = 0; nativeDiag.fallbackSaves = 0; nativeDiag.missedIssues = 0;
+    nativeDiag.countdownSec = null;
+    nativeDiag.capturePhase = nativeDiag.countdownEnabled ? 'countdown' : null;
+    nativeDiag.cdRetryStreak = 0;
     nativeDiag.lastEventAt = 0;
   }
 
@@ -2024,8 +2068,10 @@
     Native.setCapturing(true);
     renderStatus(); renderCapture(nativeDiag);
     var hasIssue = !!(nativeDiag.regions && nativeDiag.regions.issue);
+    var hasCountdown = !!(nativeDiag.regions && nativeDiag.regions.countdown);
     Store.log('开始系统级采集（每 ' + (nativeDiag.intervalMs / 1000) + ' 秒一帧，蓝/红分别识别'
-      + (hasIssue ? '，以期号为主判断换期' : '，按画面变化判断换期') + '）');
+      + (hasIssue ? '，以期号为主判断换期' : '，按画面变化判断换期')
+      + (hasCountdown ? '，启用倒计时选区（读秒结束才抓期号/红蓝，识别不出每 2 秒重试）' : '') + '）');
     renderLog();
     var opts = {
       blueRegion: nativeDiag.regions.blue,
@@ -2034,6 +2080,7 @@
       algo: s.hashAlgo || 'dhash'
     };
     if (hasIssue) opts.issueRegion = nativeDiag.regions.issue;
+    if (hasCountdown) opts.countdownRegion = nativeDiag.regions.countdown;
     Native.startCapture(opts).catch(function (err) {
       nativeDiag.running = false; Native.setCapturing(false);
       renderStatus(); renderCapture(nativeDiag);
@@ -2044,6 +2091,7 @@
   function nativeStop() {
     Native.stopCapture().then(function () {
       nativeDiag.running = false; Native.setCapturing(false);
+      nativeDiag.countdownSec = null; nativeDiag.capturePhase = null; nativeDiag.cdRetryStreak = 0;
       renderStatus(); renderCapture(nativeDiag);
       Store.log('停止系统级屏幕采集');
       renderLog();
@@ -2863,10 +2911,11 @@
   }
 
   /* ---------------- 关于预测系统 ---------------- */
-  var APP_VERSION = '1.64';
+  var APP_VERSION = '1.65';
   /** 版本更新记录（最新的在最前）。date 用于展示，desc 为该版改动摘要。 */
   var CHANGELOG = [
-    { ver: '1.64', date: '2026-12-27', tag: '当前版本', desc: '四个采集与提醒问题一次修好。① 终极6 概率过半时屏幕四条边闪动透明淡淡红光（不拦截点击、不遮挡内容，尊重减少动态效果设置）。② 抓帧实拍期号格不再显示期号截图，直接显示本帧抓帧识别出的具体数字，采集前显示「等待抓帧」。③ 「期号判定」与抓帧识别期号同步：每帧把识别期号回传界面，与期号格数字始终一致并标注「判定中 / 已写入」，同时把已写入期号单独记账，避免待写入新期被误判为重复。④ 修偶发识别成功却不保存、跳过一两期才保存：原生回调补传识别期号与已写入期号、期号区画面变化时不再短路跳过；期号判定器对「期号 OCR 滞后 / 回退」暂存候选，连续两帧数字一致即按推断新期补写，并按补写后的期号回传保存。' },
+    { ver: '1.65', date: '2026-12-28', tag: '当前版本', desc: '新增可选「倒计时选区」：框选界面增加青色倒计时框（再点一次可取消），与蓝/红/期号一起记忆，选区协议扩展为「蓝;红[;期号][;倒计时]」并保持旧版兼容。启用后采集引擎按阶段轮询：① 每 1 秒抓帧读取倒计时数字（支持补零、中文文案、mm:ss），实时同步到采集引擎面板与「倒计时中」徽标，此阶段不识别红蓝也不写数据；② 倒计时结束（读到 0 或连续两帧读不出）立即抓帧识别期号与红蓝数字；③ 没识别出来（识别失败或需复核）则每 2 秒抓帧一次重试，连续 60 秒仍未识别主动提醒；④ 识别出来后回到倒计时阶段重新读取选区倒计时。未框倒计时框时完全沿用原有采集链路。' },
+    { ver: '1.64', date: '2026-12-27', desc: '四个采集与提醒问题一次修好。① 终极6 概率过半时屏幕四条边闪动透明淡淡红光（不拦截点击、不遮挡内容，尊重减少动态效果设置）。② 抓帧实拍期号格不再显示期号截图，直接显示本帧抓帧识别出的具体数字，采集前显示「等待抓帧」。③ 「期号判定」与抓帧识别期号同步：每帧把识别期号回传界面，与期号格数字始终一致并标注「判定中 / 已写入」，同时把已写入期号单独记账，避免待写入新期被误判为重复。④ 修偶发识别成功却不保存、跳过一两期才保存：原生回调补传识别期号与已写入期号、期号区画面变化时不再短路跳过；期号判定器对「期号 OCR 滞后 / 回退」暂存候选，连续两帧数字一致即按推断新期补写，并按补写后的期号回传保存。' },
     { ver: '1.63', date: '2026-12-27', desc: '抓帧实拍标题「每帧更新」改为「每期更新」，去掉「三个选区各认一个数字」副标题；「我的」页把 12 段大段说明文字（采集链路、识别引擎、屏幕常亮、选区记忆、倒计时浮层、采集健康、备份与恢复、AI 模型、桌面显示、悬浮窗、小组件、免责声明）收进对应位置的问号按钮，点问号弹出气泡说明，页面更清爽。' },
     { ver: '1.62', date: '2026-12-27', desc: '抓帧实拍模块重排：期号、蓝、红三张实拍合并为同一行三列并排（期号在第一位），并调整选框尺寸使三者刚好排成一行；未启用期号选区时蓝 / 红自动均分整行。同时移除历史页「更多导出」里的「导出当天数据」按钮（按日期导出已覆盖该场景）。' },
     { ver: '1.61', date: '2026-12-27', desc: '界面可访问性与历史页重构（首页视觉不变）。① 无障碍与键盘：放开双指缩放，补语义 h1、全局 :focus-visible 焦点样式、全部表单标签；5 个弹层统一声明 dialog/aria-modal/aria-labelledby，支持 Esc 关闭、Tab 焦点陷阱与关闭后焦点归位。② 历史页：8 个同权按钮收成「筛选 + 主导出备份 + 更多导出 + 导入」两行，清空移到独立危险区并加确认提示；空状态换成角色插画 +「去开始采集 / 使用方法」引导。③ 主题与触控：主题拆为「明暗模式 / 主题皮肤」两组并加色块预览，按钮与控件触控目标统一 ≥44px，主按钮改用同色系加深 token 保证白字对比度达标。' },

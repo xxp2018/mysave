@@ -89,8 +89,8 @@ public class CaptureService extends Service {
                         .apply();
             } catch (Throwable ignored) {}
         }
-        // 选区："x,y,w,h;x,y,w,h"（蓝;红），可选第三段 "x,y,w,h" 为期号选区
-        final String[] segs = regionStr != null ? regionStr.split(";") : new String[0];
+        // 选区："蓝;红[;期号][;倒计时]"，可选段留空表示为 null（如 "蓝;红;;倒计时"）
+        final String[] segs = regionStr != null ? regionStr.split(";", -1) : new String[0];
         if (segs.length < 2) {
             // 无 region：授权后启动的「保活模式」，仅持有前台通知维持 MediaProjection，
             // 不启动轮询。点「开始」时会带 region 再启动本服务进入采集模式。
@@ -118,18 +118,20 @@ public class CaptureService extends Service {
             try { pollThread.interrupt(); } catch (Throwable ignored) {}
             pollThread = null;
         }
-        // 蓝、红必填；第三段期号选区可选（旧协议两段时 regions 长度为 2）
-        int areaCount = 2;
-        if (segs.length >= 3 && segs[2] != null && !segs[2].trim().isEmpty()) areaCount = 3;
-        final double[][] regions = new double[areaCount][4];
+        // 蓝、红必填；第三段期号、第四段倒计时可选（旧协议两段时 regions 长度为 2）
+        int areaCount = Math.min(segs.length, 4);
+        final double[][] regions = new double[areaCount][];
         for (int s2 = 0; s2 < areaCount; s2++) {
-            String[] parts = segs[s2].split(",");
+            String seg = segs[s2] == null ? "" : segs[s2].trim();
+            if (s2 >= 2 && seg.isEmpty()) { regions[s2] = null; continue; }
+            String[] parts = seg.split(",");
             if (parts.length < 4) {
                 ScreenCapturePlugin.emitEvent("fail", "选区参数不完整",
-                        s2 < 2 ? "需要蓝、红两个选区各 4 个数字" : "期号选区参数格式错误");
+                        s2 < 2 ? "需要蓝、红两个选区各 4 个数字" : "可选选区参数格式错误");
                 releaseScreenOn();
                 return START_NOT_STICKY;
             }
+            regions[s2] = new double[4];
             for (int i = 0; i < 4; i++) {
                 try { regions[s2][i] = Double.parseDouble(parts[i]); }
                 catch (Throwable t) { regions[s2][i] = 0; }
@@ -161,8 +163,9 @@ public class CaptureService extends Service {
                         stopSelf();
                         break;
                     }
+                    long delay = interval;
                     try {
-                        ScreenCaptureManager.get().tick(regions, algo, endpoint,
+                        delay = ScreenCaptureManager.get().tick(regions, algo, endpoint,
                                 new ScreenCaptureManager.Callback() {
                                     @Override
                                     public void onEvent(String type, String text, String detail) {
@@ -184,9 +187,14 @@ public class CaptureService extends Service {
                                         ScreenCapturePlugin.emitPreviewPair(blueUrl, redUrl, blueCaption, redCaption,
                                                 issueUrl, issueCaption, issueNumber, savedIssue);
                                     }
+                                    @Override
+                                    public void onCountdown(int seconds, String phase, int retryStreak) {
+                                        ScreenCapturePlugin.emitCountdown(seconds, phase, retryStreak);
+                                    }
                                 });
                     } catch (Throwable ignored) {}
-                    try { Thread.sleep(interval); } catch (InterruptedException e) { break; }
+                    if (delay <= 0) delay = interval;
+                    try { Thread.sleep(delay); } catch (InterruptedException e) { break; }
                 }
             }
         }, "capture-service-poll");
