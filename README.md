@@ -137,7 +137,9 @@ Web 环境**无法真实读取屏幕内容或绕过目标应用的 FLAG_SECURE �
 
 ## 四、Android APK（已打包）
 
-> **v1.76 当前版本**。新增第 4 套主题皮肤「漫画波点」（`comic-pop`）：奶油白底 + 黑色小圆点波点背景、粗黑 3.5px 描边 + 6px 硬投影、猩红斜切标题条与贴纸期号徽章、斜切激活页签、硬朗压缩字体，黑白波点 + 强漫画风。同时移除顶部「屏幕采集 / 未采集」整条控制条（`--ctrl-h` 归零，采集状态改由开始按钮的「采集中」态表达），顶栏右侧保留选区 / 开始 / 停止按钮。同步更新 `tests/action-theme.test.js`（主题按钮 6→7）、`tests/glass-theme.test.js`（btnCount 6→7）、`tests/v161-a11y-design.test.js`（皮肤 3→4、首页结构断言改为控制条已移除）、`tests/capture-recovery.test.js`（改用按钮态断言）、`tests/v172-nav-flash.test.js`（导航选择器去掉控制条），`npm test` 28/28。
+> **v1.77 当前版本**。修复设置页「主题皮肤」4 个按钮在窄屏（320/360px）把整页撑出横向滚动（scrollWidth 371 > 视口），横向滚动又让 fixed 顶栏 / 底栏相对内容错位，表现为「底栏消失、顶栏与其他页不一样」。修复：`.theme-seg` 列宽改 `minmax(0,1fr)`、按钮 `min-width:0` 且色块与内边距在窄屏收紧；`<390px` 时皮肤组改 2×2 排布。新增 `tests/v176-settings-overflow.test.js`（320/360/390 各 5 项：无溢出、4 按钮不裁切、触控 ≥44、顶栏底栏在视口内、0 报错），`npm test` 29/29。
+>
+> **v1.76 已发布**。新增第 4 套主题皮肤「漫画波点」（`comic-pop`）：奶油白底 + 黑色小圆点波点背景、粗黑 3.5px 描边 + 6px 硬投影、猩红斜切标题条与贴纸期号徽章、斜切激活页签、硬朗压缩字体，黑白波点 + 强漫画风。同时移除顶部「屏幕采集 / 未采集」整条控制条（`--ctrl-h` 归零，采集状态改由开始按钮的「采集中」态表达），顶栏右侧保留选区 / 开始 / 停止按钮。同步更新 `tests/action-theme.test.js`（主题按钮 6→7）、`tests/glass-theme.test.js`（btnCount 6→7）、`tests/v161-a11y-design.test.js`（皮肤 3→4、首页结构断言改为控制条已移除）、`tests/capture-recovery.test.js`（改用按钮态断言）、`tests/v172-nav-flash.test.js`（导航选择器去掉控制条），`npm test` 28/28。
 >
 > **v1.75 已发布**。移除「实时屏幕数据」区块更新数据时的换号特效：蜡笔小新主题下蓝 / 红号码变化不再播放蓝白红横向扫光、数字周围扩散的蓝 / 红能量环与数字脉冲，号码更新只静默刷新数字（JS 删掉 `playNumberWave` 及换号检测，CSS 删掉 `wave-fire` / `wave-blue` / `wave-red`、对应 `::before` / `::after` 伪元素与 `cast-wave-sweep` / `cast-wave-ring` / `cast-num-pop` 关键帧）。`tests/action-theme.test.js` 同步改为断言「连续换号只更新数字、不出现任何光波类与动画」。
 >

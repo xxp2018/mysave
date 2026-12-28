@@ -2949,10 +2949,11 @@
   }
 
   /* ---------------- 关于预测系统 ---------------- */
-  var APP_VERSION = '1.76';
+  var APP_VERSION = '1.77';
   /** 版本更新记录（最新的在最前）。date 用于展示，desc 为该版改动摘要。 */
   var CHANGELOG = [
-    { ver: '1.76', date: '2026-12-29', tag: '当前版本', desc: '新增第 4 套主题皮肤「漫画波点」：奶油白底 + 黑色小圆点波点背景、粗黑描边与硬投影、猩红斜切标题条与贴纸期号徽章、斜切激活页签，黑白波点 + 强漫画风。同时移除顶部「屏幕采集 / 未采集」整条控制条（采集状态改由开始按钮的采集中态表达，顶栏副标题保留采集方式），顶栏右侧保留选区 / 开始 / 停止按钮，首页首屏上移一条控制条高度。' },
+    { ver: '1.77', date: '2026-12-29', tag: '当前版本', desc: '修复设置页「主题皮肤」4 个按钮在窄屏把整页撑出横向滚动（进而让 fixed 顶栏 / 底栏错位、看起来像底栏消失）：主题网格列宽改用 minmax(0,1fr) 允许收缩、按钮 min-width:0 并收缩色块与内边距；宽度 <390px 时皮肤组改 2×2 排布，320/360/390 三档实测无溢出、文字不裁切、按钮仍 ≥44px。' },
+    { ver: '1.76', date: '2026-12-29', desc: '新增第 4 套主题皮肤「漫画波点」：奶油白底 + 黑色小圆点波点背景、粗黑描边与硬投影、猩红斜切标题条与贴纸期号徽章、斜切激活页签，黑白波点 + 强漫画风。同时移除顶部「屏幕采集 / 未采集」整条控制条（采集状态改由开始按钮的采集中态表达，顶栏副标题保留采集方式），顶栏右侧保留选区 / 开始 / 停止按钮，首页首屏上移一条控制条高度。' },
     { ver: '1.75', date: '2026-12-28', desc: '移除「实时屏幕数据」区块更新数据时的换号特效：蜡笔小新主题下蓝/红号码变化不再播放蓝白红横向扫光、数字周围扩散的蓝/红能量环与数字脉冲，号码更新只静默刷新数字（JS 侧删掉 playNumberWave 及换号检测，CSS 侧删掉 wave-fire / wave-blue / wave-red、::before / ::after 伪元素与 cast-wave-sweep / cast-wave-ring / cast-num-pop 关键帧）。同步更新 tests/action-theme.test.js 的行为断言为「连续换号只更新数字、不出现任何光波类与动画」。' },
     { ver: '1.74', date: '2026-12-28', desc: '继续加固「蜡笔小新皮肤下新一期数据到来时顶栏 / 底栏闪一下」（尤其是 App 缩成小窗口 / 分屏时仍会闪）。根因：小窗口下 WebView 合成层预算收紧、常降级为软件光栅化，v1.73 的 will-change 只是优化提示不足以保证独立层，且顶栏状态点的呼吸动画没有独立层持续重绘顶栏、页面与导航的 transition 在窗口变化时放大重绘。修复（纯 CSS、视觉零变化）：背景层加 translateZ(0) + will-change:transform + contain:layout paint style，缓存三层渐变（含 repeating-conic-gradient 放射网格）的光栅化结果不再每帧重算；三条导航显式 translateX(-50%) translateZ(0)（保留居中）+ backface-visibility:hidden + will-change:transform 并关闭 transition；顶栏状态点单独提升为合成层（will-change:opacity + translateZ(0)）；蜡笔小新主题的 html / body 关闭 transition。' },
     { ver: '1.73', date: '2026-12-28', desc: '修复「蜡笔小新皮肤下，新一期数据到来时顶栏 / 底栏闪一下」（非终极6、无红光场景）。两处根因：① 主题背景直接挂在 body 上并用了 background-attachment:fixed 的三层大渐变（含 repeating-conic-gradient 放射网格），每期数据到来触发内容重绘（历史表、趋势图、概率卡闪烁、换号光波）都会连带固定附件背景整屏重刷；② 顶栏 / 控制条 / 底栏只有不透明纯色、没有独立合成层，重绘光栅化时跟内容在同一批 tile 上，WebView 下就表现为导航栏「闪一下又恢复」（cyber / glass 主题导航带 backdrop-filter 自带合成层，所以不受影响）。修复：背景整体搬到 body::before 独立固定层（position:fixed + z-index:-1 垫底，body 透明，删掉 background-attachment:fixed），三层渐变图案与观感完全不变；三条导航栏加 will-change:transform 强制独立合成层双保险。' },
