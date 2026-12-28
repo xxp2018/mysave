@@ -713,10 +713,12 @@
     });
   }
 
-  /** 渲染终极6横幅：概率、红号规律、是否触发红色闪动 */
+  /** 渲染终极6横幅：概率、红号规律、是否触发红色闪动 + 四边淡淡红光 */
   function renderUltimate(u) {
     var box = $('u6Box');
     if (!box || !u) return;
+    var glow = $('u6EdgeGlow');
+    if (glow) glow.classList.toggle('on', !!u.hot);
     var val = $('u6Val'), state = $('u6State'), pats = $('u6Patterns');
     if (u.hot) {
       val.textContent = '终极6 ' + (u.prob * 100).toFixed(1) + '%';
@@ -1265,12 +1267,20 @@
     $('capBaseline').textContent = d.baselineReady ? d.baselineHash : '未建立';
     $('capInterval').textContent = ((d.intervalMs || 10000) / 1000) + ' 秒/帧';
     if ($('capIssue')) {
-      var issueOn = d.issueEnabled || d.lastIssue || d.issueSaves || d.issueDuplicates || d.fallbackSaves;
-      $('capIssue').textContent = !issueOn
-        ? '未启用（仅画面变化）'
-        : (d.lastIssue || '等待读出')
-          + (d.issueDuplicates ? ' · 跳过重复 ' + d.issueDuplicates : '')
-          + (d.fallbackSaves ? ' · 期号回退 ' + d.fallbackSaves : '');
+      var issueOn = d.issueEnabled || d.recogIssue || d.lastIssue || d.issueSaves || d.issueDuplicates || d.fallbackSaves;
+      var issueMain;
+      if (!issueOn) {
+        issueMain = '未启用（仅画面变化）';
+      } else if (d.recogIssue !== null && d.recogIssue !== undefined) {
+        // 与抓帧实拍里的期号数字始终一致；并标注是否已写入，避免「识别出却没判定」的错觉
+        var saved = d.savedIssue !== null && d.savedIssue !== undefined ? d.savedIssue : null;
+        issueMain = '期 ' + d.recogIssue + (saved === d.recogIssue ? ' · 已写入' : ' · 判定中');
+      } else {
+        issueMain = (d.lastIssue || '等待读出') + ' · 期号未读出';
+      }
+      $('capIssue').textContent = issueMain
+        + (d.issueDuplicates ? ' · 跳过重复 ' + d.issueDuplicates : '')
+        + (d.fallbackSaves ? ' · 期号回退 ' + d.fallbackSaves : '');
     }
     if ($('capIssueCounters')) {
       var box = $('capIssueCounters');
@@ -1320,7 +1330,9 @@
     // 采集心跳：最近一次收到原生事件的时间、本次采集开始时间（看门狗据此判断链路是否还活着）
     startedAt: 0, lastEventAt: 0,
     // 期号优先判定相关统计（界面展示 + 核对）
-    issueEnabled: false, lastIssue: null, lastIssueFrame: null,
+    // lastIssue 只记「已写入」期号，供 onData 二次去重；recogIssue 记「本帧抓帧识别」期号，
+    // 两者分开存，保证「期号判定」与抓帧格数字同步，又不会把待写入的新期误判成重复。
+    issueEnabled: false, lastIssue: null, recogIssue: null, savedIssue: null, lastIssueFrame: null,
     issueSaves: 0, issueDuplicates: 0, issueReview: 0, fallbackSaves: 0, missedIssues: 0
   };
   var isNativeMode = !!(Native && Native.isNative);
@@ -1419,8 +1431,13 @@
     if (nativeDiag.timeline.length > 2) nativeDiag.timeline.length = 2;
   }
 
-  /* 抓帧实拍：期号、蓝、红三个选区每帧各一张，同一行三列并排显示（期号未启用时隐藏其格子） */
-  function renderFramePreview(blueUrl, redUrl, blueCaption, redCaption, issueUrl, issueCaption) {
+  /* 抓帧实拍：期号格直接显示识别数字，蓝/红格显示选区截图，同一行三列并排（期号未启用时隐藏其格子） */
+  function parseIssueNum(caption, num) {
+    if (typeof num === 'number' && num > 0) return num;
+    var m = typeof caption === 'string' && caption.match(/期号\s*(\d{2,8})/);
+    return m ? parseInt(m[1], 10) : null;
+  }
+  function renderFramePreview(blueUrl, redUrl, blueCaption, redCaption, issueUrl, issueCaption, issueNumber, savedIssue) {
     var issueCell = $('frameIssueCell');
     var issueEnabled = !!(nativeDiag.issueEnabled || issueUrl || issueCaption);
     if (issueCell) issueCell.hidden = !issueEnabled;
@@ -1428,30 +1445,48 @@
       ['frameBlueImg', 'frameBlueEmpty', 'frameBlueNote', blueUrl, blueCaption],
       ['frameRedImg', 'frameRedEmpty', 'frameRedNote', redUrl, redCaption]
     ];
-    if (issueEnabled) {
-      pairs.unshift(['frameIssueImg', 'frameIssueEmpty', 'frameIssueNote', issueUrl, issueCaption]);
-    }
     pairs.forEach(function (p) {
       var img = $(p[0]), empty = $(p[1]), note = $(p[2]);
       if (img && p[3]) { img.src = p[3]; img.hidden = false; }
       if (empty) empty.hidden = !!(img && p[3]);
       if (note) note.textContent = p[4] || '';
     });
+    // 期号格：采集前「等待抓帧」，采集中直接显示本帧抓帧识别出的具体数字
+    var num = issueEnabled ? parseIssueNum(issueCaption, issueNumber) : null;
+    var saved = (typeof savedIssue === 'number' && savedIssue > 0) ? savedIssue : null;
+    nativeDiag.recogIssue = num;
+    nativeDiag.savedIssue = saved;
+    var numEl = $('frameIssueNum');
+    if (numEl) {
+      numEl.textContent = num ? String(num) : '等待抓帧';
+      numEl.classList.toggle('waiting', !num);
+    }
+    var noteEl = $('frameIssueNote');
+    if (noteEl) {
+      noteEl.textContent = num
+        ? (saved === num || nativeDiag.lastIssue === '期 ' + num ? '已写入' : '识别中')
+        : (issueCaption && issueCaption.indexOf('未启用') >= 0 ? '未启用选区' : '等待抓帧…');
+    }
     nativeDiag.regionImage = blueUrl || redUrl || null;
+    renderCapture(nativeDiag);
   }
   function resetFramePreview() {
-    ['frameIssueImg', 'frameBlueImg', 'frameRedImg'].forEach(function (id) {
+    ['frameBlueImg', 'frameRedImg'].forEach(function (id) {
       var img = $(id);
       if (img) { img.hidden = true; img.removeAttribute('src'); }
     });
-    ['frameIssueEmpty', 'frameBlueEmpty', 'frameRedEmpty'].forEach(function (id) {
+    ['frameBlueEmpty', 'frameRedEmpty'].forEach(function (id) {
       var el = $(id); if (el) el.hidden = false;
     });
     ['frameIssueNote', 'frameBlueNote', 'frameRedNote'].forEach(function (id) {
       var el = $(id); if (el) el.textContent = '等待抓帧…';
     });
+    nativeDiag.recogIssue = null;
+    var numEl = $('frameIssueNum');
+    if (numEl) { numEl.textContent = '等待抓帧'; numEl.classList.add('waiting'); }
     var cell = $('frameIssueCell');
     if (cell) cell.hidden = !nativeDiag.issueEnabled;
+    renderCapture(nativeDiag);
   }
   /**
    * 采集被系统停止 / 链路失效时的统一收尾：复位界面状态、写日志、提示重新授权。
@@ -1523,7 +1558,12 @@
             nativeDiag.missedIssues += (num - lastNum - 1);
           }
           nativeDiag.lastIssue = '期 ' + (num !== null ? num : issueText.replace(/[^0-9]/g, ''));
+          nativeDiag.savedIssue = num;
           nativeDiag.issueSaves++;
+          if (num !== null && nativeDiag.recogIssue === num) {
+            var fn = $('frameIssueNote');
+            if (fn) fn.textContent = '已写入';
+          }
         } else {
           nativeDiag.fallbackSaves++;
         }
@@ -1534,9 +1574,10 @@
           source: 'screen',
           note: issueText ? ('系统选区 · 离线识别 · ' + issueText) : '系统选区 · 离线识别（期号未读出）'
         });
+        renderCapture(nativeDiag);
       },
-      onPreviewPair: function (blueUrl, redUrl, blueCaption, redCaption, issueUrl, issueCaption) {
-        renderFramePreview(blueUrl, redUrl, blueCaption, redCaption, issueUrl, issueCaption);
+      onPreviewPair: function (blueUrl, redUrl, blueCaption, redCaption, issueUrl, issueCaption, issueNumber, savedIssue) {
+        renderFramePreview(blueUrl, redUrl, blueCaption, redCaption, issueUrl, issueCaption, issueNumber, savedIssue);
       }
     });
   }
@@ -1920,7 +1961,8 @@
   function resetNativeCounters() {
     nativeDiag.frames = 0; nativeDiag.skipped = 0;
     nativeDiag.recognized = 0; nativeDiag.failed = 0; nativeDiag.timeline = [];
-    nativeDiag.lastIssue = null; nativeDiag.lastIssueFrame = null;
+    nativeDiag.lastIssue = null; nativeDiag.recogIssue = null; nativeDiag.savedIssue = null;
+    nativeDiag.lastIssueFrame = null;
     nativeDiag.issueSaves = 0; nativeDiag.issueDuplicates = 0;
     nativeDiag.issueReview = 0; nativeDiag.fallbackSaves = 0; nativeDiag.missedIssues = 0;
     nativeDiag.lastEventAt = 0;
@@ -2821,10 +2863,11 @@
   }
 
   /* ---------------- 关于预测系统 ---------------- */
-  var APP_VERSION = '1.63';
+  var APP_VERSION = '1.64';
   /** 版本更新记录（最新的在最前）。date 用于展示，desc 为该版改动摘要。 */
   var CHANGELOG = [
-    { ver: '1.63', date: '2026-12-27', tag: '当前版本', desc: '抓帧实拍标题「每帧更新」改为「每期更新」，去掉「三个选区各认一个数字」副标题；「我的」页把 12 段大段说明文字（采集链路、识别引擎、屏幕常亮、选区记忆、倒计时浮层、采集健康、备份与恢复、AI 模型、桌面显示、悬浮窗、小组件、免责声明）收进对应位置的问号按钮，点问号弹出气泡说明，页面更清爽。' },
+    { ver: '1.64', date: '2026-12-27', tag: '当前版本', desc: '四个采集与提醒问题一次修好。① 终极6 概率过半时屏幕四条边闪动透明淡淡红光（不拦截点击、不遮挡内容，尊重减少动态效果设置）。② 抓帧实拍期号格不再显示期号截图，直接显示本帧抓帧识别出的具体数字，采集前显示「等待抓帧」。③ 「期号判定」与抓帧识别期号同步：每帧把识别期号回传界面，与期号格数字始终一致并标注「判定中 / 已写入」，同时把已写入期号单独记账，避免待写入新期被误判为重复。④ 修偶发识别成功却不保存、跳过一两期才保存：原生回调补传识别期号与已写入期号、期号区画面变化时不再短路跳过；期号判定器对「期号 OCR 滞后 / 回退」暂存候选，连续两帧数字一致即按推断新期补写，并按补写后的期号回传保存。' },
+    { ver: '1.63', date: '2026-12-27', desc: '抓帧实拍标题「每帧更新」改为「每期更新」，去掉「三个选区各认一个数字」副标题；「我的」页把 12 段大段说明文字（采集链路、识别引擎、屏幕常亮、选区记忆、倒计时浮层、采集健康、备份与恢复、AI 模型、桌面显示、悬浮窗、小组件、免责声明）收进对应位置的问号按钮，点问号弹出气泡说明，页面更清爽。' },
     { ver: '1.62', date: '2026-12-27', desc: '抓帧实拍模块重排：期号、蓝、红三张实拍合并为同一行三列并排（期号在第一位），并调整选框尺寸使三者刚好排成一行；未启用期号选区时蓝 / 红自动均分整行。同时移除历史页「更多导出」里的「导出当天数据」按钮（按日期导出已覆盖该场景）。' },
     { ver: '1.61', date: '2026-12-27', desc: '界面可访问性与历史页重构（首页视觉不变）。① 无障碍与键盘：放开双指缩放，补语义 h1、全局 :focus-visible 焦点样式、全部表单标签；5 个弹层统一声明 dialog/aria-modal/aria-labelledby，支持 Esc 关闭、Tab 焦点陷阱与关闭后焦点归位。② 历史页：8 个同权按钮收成「筛选 + 主导出备份 + 更多导出 + 导入」两行，清空移到独立危险区并加确认提示；空状态换成角色插画 +「去开始采集 / 使用方法」引导。③ 主题与触控：主题拆为「明暗模式 / 主题皮肤」两组并加色块预览，按钮与控件触控目标统一 ≥44px，主按钮改用同色系加深 token 保证白字对比度达标。' },
     { ver: '1.60', date: '2026-12-26', desc: '终极6 命中新增「金币叮咚」提示音（用户从 5 个候选试听中选定 1 号）：触发瞬间短震 180ms，0.5 秒后响三声上行清脆铃音 + 高音泛音（Web Audio 纯本地合成，不联网、不增 APK 体积），随后特效满强度保持 3 秒、3 秒后 2 秒渐隐；点「开始」或任意首次交互时解锁音频，避免后台命中被 WebView 静音。' },

@@ -103,9 +103,10 @@ public final class ScreenCaptureManager {
         void onData(int red, int blue, long timeMs, String issue);
         /** 每帧裁剪出的识别区域实拍（data:image/jpeg;base64,...），用于界面实时预览 */
         void onPreview(String dataUrl, String caption);
-        /** 每帧实拍：蓝框、红框各一张，可选期号框第三张；界面并排显示 */
+        /** 每帧实拍：蓝框、红框各一张，可选期号框第三张；界面并排显示。
+         *  issueNumber 为本帧识别出的期号（-1=未读出/未启用），savedIssue 为已写入期号（-1=尚无）。 */
         void onPreviewPair(String blueUrl, String redUrl, String blueCaption, String redCaption,
-                           String issueUrl, String issueCaption);
+                           String issueUrl, String issueCaption, int issueNumber, int savedIssue);
     }
 
     /** Android 14 起授权 Intent（token）一次性有效，暂存后由前台服务在 startForeground 之后消费。 */
@@ -1070,13 +1071,16 @@ public final class ScreenCaptureManager {
             captions[2] = "期号：裁剪失败";
         }
 
-        // 期号已知且与上一期相同、红蓝画面也没变 → 直接跳过，不做红蓝识别（省 OCR，也避免误读）
+        // 期号已知且与上一期相同、红蓝画面也没变、期号区也没换画面 → 直接跳过，不做红蓝识别（省 OCR，也避免误读）
+        // 注意：期号区画面已换（changed[2]）但 OCR 仍滞后读出旧期号时，绝不能短路，
+        // 否则 IssueGate 的「连续两帧一致补写」根本没机会执行，就会偶发漏掉整期。
         boolean sameIssue = hasIssue && issueNumber > 0 && !issueGate.isNewOrUnknown(issueNumber);
-        if (sameIssue && !changed[0] && !changed[1]) {
+        if (sameIssue && !changed[0] && !changed[1] && !(hasIssue && changed[2])) {
             if (cb != null) cb.onEvent("skip", "期号未变 · 跳过重复保存",
                     "期号 " + issueNumber + "：仍是上一期");
             cleanup(narrows, frame);
-            if (cb != null) cb.onPreviewPair(urls[0], urls[1], captions[0], captions[1], urls[2], captions[2]);
+            if (cb != null) cb.onPreviewPair(urls[0], urls[1], captions[0], captions[1], urls[2], captions[2],
+                    issueNumber, issueGate.lastSavedNumber());
             return;
         }
         // 同号但画面变了：进入识别，由 IssueGate 判为「重复（数字相同）」或「需复核（数字不一致）」
@@ -1088,7 +1092,8 @@ public final class ScreenCaptureManager {
             if (narrows[1] != null) captions[1] = "红：无变化";
             if (cb != null) cb.onEvent("skip", "两个选区均无变化 · 跳过", "等下一个周期");
             cleanup(narrows, frame);
-            if (cb != null) cb.onPreviewPair(urls[0], urls[1], captions[0], captions[1], urls[2], captions[2]);
+            if (cb != null) cb.onPreviewPair(urls[0], urls[1], captions[0], captions[1], urls[2], captions[2],
+                    issueNumber, issueGate.lastSavedNumber());
             return;
         }
 
@@ -1131,7 +1136,8 @@ public final class ScreenCaptureManager {
                         "已连续 " + failStreak + " 帧识别不出数字：" + detectNote[0] + " | " + detectNote[1]);
             }
             cleanup(narrows, frame);
-            if (cb != null) cb.onPreviewPair(urls[0], urls[1], captions[0], captions[1], urls[2], captions[2]);
+            if (cb != null) cb.onPreviewPair(urls[0], urls[1], captions[0], captions[1], urls[2], captions[2],
+                    issueNumber, issueGate.lastSavedNumber());
             return;
         }
         failStreak = 0;
@@ -1148,7 +1154,9 @@ public final class ScreenCaptureManager {
         if ("save".equals(d.action)) {
             lastSavedHash[0] = frameHash[0];
             lastSavedHash[1] = frameHash[1];
-            String issueLabel = IssueGate.label(issueNumber);
+            // 用判定器给出的期号：连续两帧一致补写时 d.issueNumber 是推断出的新期号，
+            // 比本帧 OCR 读出的旧号更准确，必须回传给 JS，否则抓帧期号与判定期号会错位。
+            String issueLabel = IssueGate.label(d.issueNumber);
             if (cb != null) {
                 cb.onEvent("ok", d.missed > 0 ? "识别成功 · 已保存（跳过 " + d.missed + " 期）" : "识别成功 · 已保存",
                         "蓝 " + cycleValue[0] + " / 红 " + cycleValue[1]
@@ -1166,7 +1174,8 @@ public final class ScreenCaptureManager {
         }
 
         cleanup(narrows, frame);
-        if (cb != null) cb.onPreviewPair(urls[0], urls[1], captions[0], captions[1], urls[2], captions[2]);
+        if (cb != null) cb.onPreviewPair(urls[0], urls[1], captions[0], captions[1], urls[2], captions[2],
+                    issueNumber, issueGate.lastSavedNumber());
     }
 
     private void cleanup(Bitmap[] narrows, Bitmap frame) {

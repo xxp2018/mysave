@@ -38,6 +38,13 @@ final class IssueGate {
     private String lastBlueHash = null;
     private String lastRedHash = null;
 
+    /** 待确认候选：单帧「需复核」时先暂存，连续两帧读到同一对新数字再补写，
+     *  避免期号 OCR 偶发滞后/回退把整期数据漏掉（跳一期或两期才保存）。 */
+    private int pendingBlue = -1;
+    private int pendingRed = -1;
+    private String pendingIssueHash = null;
+    private int pendingStreak = 0;
+
     void reset() {
         hasLast = false;
         lastNumber = -1;
@@ -46,6 +53,44 @@ final class IssueGate {
         lastIssueHash = null;
         lastBlueHash = null;
         lastRedHash = null;
+        clearPending();
+    }
+
+    private void clearPending() {
+        pendingBlue = -1;
+        pendingRed = -1;
+        pendingIssueHash = null;
+        pendingStreak = 0;
+    }
+
+    static int hamming(String a, String b) {
+        if (a == null || b == null) return Integer.MAX_VALUE;
+        int n = 0, len = Math.min(a.length(), b.length());
+        for (int i = 0; i < len; i++) if (a.charAt(i) != b.charAt(i)) n++;
+        return n;
+    }
+
+    /** 候选是否和上一帧「需复核」的是同一张画面 + 同一对数字 */
+    private boolean samePending(int blue, int red, String issueHash) {
+        return pendingStreak > 0 && pendingBlue == blue && pendingRed == red
+                && pendingIssueHash != null && issueHash != null
+                && hamming(pendingIssueHash, issueHash) <= 2;
+    }
+
+    /** 确认候选并补写：期号 OCR 滞后时用「已写入期号 + 1」推断新期 */
+    private Decision confirmPending(String issueHash, int recognizedIssue, int blue, int red,
+                                    String blueHash, String redHash) {
+        int inferred = recognizedIssue > lastNumber ? recognizedIssue : lastNumber + 1;
+        if (inferred <= 0) inferred = recognizedIssue;
+        remember(inferred, issueHash, blue, red, blueHash, redHash);
+        clearPending();
+        return new Decision("save", "save-confirmed",
+                "连续两帧一致，按期号 " + inferred + " 补写（此前一帧期号判定滞后）", inferred, 0);
+    }
+
+    /** 上次写入的期号（-1 表示尚无写入记录），供界面「期号判定」与抓帧期号同步显示 */
+    int lastSavedNumber() {
+        return hasLast ? lastNumber : -1;
     }
 
     /** 这个期号是否与上次写入的相同（相同就不必再做红蓝识别，直接跳过） */
@@ -157,31 +202,48 @@ final class IssueGate {
         // ---------- 期号可读：以期号为主 ----------
         if (!hasLast) {
             remember(issueNumber, issueHash, blue, red, blueHash, redHash);
+            clearPending();
             return new Decision("save", "save", "首期写入", issueNumber, 0);
         }
 
         if (issueNumber == lastNumber) {
             if (blue == lastBlue && red == lastRed) {
+                clearPending();
                 return new Decision("skip", "duplicate-issue", "期号未变且数字一致，跳过重复保存", issueNumber, 0);
             }
-            return new Decision("review", "conflict", "期号未变但红蓝数字与已写入不一致，需复核", issueNumber, 0);
+            // 期号区画面已换到下一期，但这一帧 OCR 还读出上一期号码：先暂存，连续两帧一致再补写
+            if (samePending(blue, red, issueHash)) {
+                return confirmPending(issueHash, lastNumber + 1, blue, red, blueHash, redHash);
+            }
+            pendingBlue = blue; pendingRed = red; pendingIssueHash = issueHash; pendingStreak = 1;
+            return new Decision("review", "conflict", "期号未变但红蓝数字与已写入不一致，待下一帧确认", issueNumber, 0);
         }
 
         if (issueNumber > lastNumber) {
             if (issueHash != null && lastIssueHash != null && issueHash.equals(lastIssueHash)) {
+                if (samePending(blue, red, issueHash)) {
+                    return confirmPending(issueHash, issueNumber, blue, red, blueHash, redHash);
+                }
+                pendingBlue = blue; pendingRed = red; pendingIssueHash = issueHash; pendingStreak = 1;
                 return new Decision("review", "issue-conflict",
-                        "期号区画面未变但期号识读结果变化，疑误识别", issueNumber, 0);
+                        "期号区画面未变但期号识读结果变化，待下一帧确认", issueNumber, 0);
             }
             int missed = lastNumber > 0 ? issueNumber - lastNumber - 1 : 0;
             remember(issueNumber, issueHash, blue, red, blueHash, redHash);
+            clearPending();
             String why = missed > 0
                     ? ("新期号写入（跳过 " + missed + " 期，已记入漏采）")
                     : "新期号写入";
             return new Decision("save", "save", why, issueNumber, Math.max(0, missed));
         }
 
+        // 期号回退：多数是 OCR 偶发读错；连续两帧一致的同一对新数字才按新期补写
+        if (samePending(blue, red, issueHash)) {
+            return confirmPending(issueHash, lastNumber + 1, blue, red, blueHash, redHash);
+        }
+        pendingBlue = blue; pendingRed = red; pendingIssueHash = issueHash; pendingStreak = 1;
         return new Decision("review", "rewind",
-                "期号回退：读到 " + issueNumber + "，已写入 " + lastNumber + "，本帧不写入", issueNumber, 0);
+                "期号回退：读到 " + issueNumber + "，已写入 " + lastNumber + "，待下一帧确认", issueNumber, 0);
     }
 
     private void remember(int number, String issueHash, int blue, int red, String blueHash, String redHash) {

@@ -258,9 +258,8 @@
         <div class="frame-pair">
           <div class="frame-cell" id="frameIssueCell" hidden>
             <div class="frame-cell-head issue"><b>期号</b><span id="frameIssueNote">等待抓帧…</span></div>
-            <div class="frame-cell-body">
-              <span class="frame-live-empty" id="frameIssueEmpty">期号选区抓帧显示在这里</span>
-              <img id="frameIssueImg" alt="期号选区抓帧" hidden>
+            <div class="frame-cell-body issue-num-body">
+              <span class="frame-issue-num waiting" id="frameIssueNum">等待抓帧</span>
             </div>
           </div>
           <div class="frame-cell">
@@ -864,6 +863,9 @@
     </div>
   </div>
 </div>
+
+<!-- ============ 终极6 概率过半：屏幕四边淡淡红光提醒 ============ -->
+<div class="u6-edge-glow" id="u6EdgeGlow" aria-hidden="true"></div>
 
 <!-- ============ 提示 ============ -->
 <div class="toast" id="toast"></div>

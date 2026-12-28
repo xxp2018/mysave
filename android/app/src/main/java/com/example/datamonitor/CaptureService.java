@@ -179,9 +179,10 @@ public class CaptureService extends Service {
                                     @Override
                                     public void onPreviewPair(String blueUrl, String redUrl,
                                                               String blueCaption, String redCaption,
-                                                              String issueUrl, String issueCaption) {
+                                                              String issueUrl, String issueCaption,
+                                                              int issueNumber, int savedIssue) {
                                         ScreenCapturePlugin.emitPreviewPair(blueUrl, redUrl, blueCaption, redCaption,
-                                                issueUrl, issueCaption);
+                                                issueUrl, issueCaption, issueNumber, savedIssue);
                                     }
                                 });
                     } catch (Throwable ignored) {}

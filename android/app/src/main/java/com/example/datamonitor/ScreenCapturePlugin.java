@@ -152,6 +152,13 @@ public class ScreenCapturePlugin extends Plugin {
     public static void emitPreviewPair(String blueUrl, String redUrl,
                                        String blueCaption, String redCaption,
                                        String issueUrl, String issueCaption) {
+        emitPreviewPair(blueUrl, redUrl, blueCaption, redCaption, issueUrl, issueCaption, -1, -1);
+    }
+
+    public static void emitPreviewPair(String blueUrl, String redUrl,
+                                       String blueCaption, String redCaption,
+                                       String issueUrl, String issueCaption,
+                                       int issueNumber, int savedIssue) {
         // 后台不发：几张 base64 JPEG 每帧几 MB，是后台被 OOM 杀掉的主因
         if (!appVisible) return;
         JSObject o = new JSObject();
@@ -161,6 +168,8 @@ public class ScreenCapturePlugin extends Plugin {
         o.put("redCaption", redCaption == null ? "" : redCaption);
         o.put("issue", issueUrl == null ? "" : issueUrl);
         o.put("issueCaption", issueCaption == null ? "" : issueCaption);
+        o.put("issueNumber", issueNumber);
+        o.put("savedIssue", savedIssue);
         safeNotify("capturePreviewPair", o);
     }
 

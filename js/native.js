@@ -14,6 +14,8 @@
  * 事件：
  *   captureEvent {type,text,detail}
  *   captureData  {red,blue,time,issue}   issue 为可见期号（"期 1203"），未读出时为空
+ *   capturePreviewPair {blue,red,blueCaption,redCaption,issue,issueCaption,issueNumber,savedIssue}
+ *                issueNumber 为本帧识别期号（-1=未读出），savedIssue 为已写入期号（-1=尚无）
  */
 (function (global) {
   'use strict';
@@ -89,7 +91,9 @@
       });
       p.addListener('capturePreviewPair', function (d) {
         if (onPreviewPair) onPreviewPair(d.blue, d.red, d.blueCaption, d.redCaption,
-          d.issue || '', d.issueCaption || '');
+          d.issue || '', d.issueCaption || '',
+          typeof d.issueNumber === 'number' ? d.issueNumber : -1,
+          typeof d.savedIssue === 'number' ? d.savedIssue : -1);
       });
     } catch (e) {}
   }

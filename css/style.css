@@ -452,6 +452,24 @@ html[data-theme="cyber"] .forecast-caveat { background: rgba(0,229,255,.05); bor
   from { opacity: .35; text-shadow: none; }
   to { opacity: 1; text-shadow: 0 0 12px rgba(229,72,77,.95); }
 }
+/* 终极6 概率过半：屏幕四条边闪动透明的淡淡红光（不拦截点击、不遮内容） */
+.u6-edge-glow {
+  position: fixed; inset: 0; z-index: 900; pointer-events: none;
+  opacity: 0; transition: opacity .45s ease;
+  background:
+    linear-gradient(to bottom, rgba(229,72,77,.62), transparent) top / 100% 26px no-repeat,
+    linear-gradient(to top, rgba(229,72,77,.62), transparent) bottom / 100% 26px no-repeat,
+    linear-gradient(to right, rgba(229,72,77,.62), transparent) left / 26px 100% no-repeat,
+    linear-gradient(to left, rgba(229,72,77,.62), transparent) right / 26px 100% no-repeat;
+}
+.u6-edge-glow.on { animation: u6EdgePulse 2.2s ease-in-out infinite alternate; }
+@keyframes u6EdgePulse {
+  from { opacity: .12; }
+  to   { opacity: .42; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .u6-edge-glow.on { animation: none; opacity: .28; }
+}
 /* 终极6 命中特效层 */
 #fxCanvas { position: fixed; inset: 0; z-index: 9998; pointer-events: none; display: none; }
 /* 「命中」文字火焰层：纯光效叠加，不占布局、不遮挡文字、不拦截点击 */
@@ -856,10 +874,19 @@ html[data-theme="dark"] .acc-group { box-shadow: 0 2px 12px rgba(0,0,0,.28); }
 .frame-cell-head b { font-weight: 700; white-space: nowrap; }
 .frame-cell-head.blue b { color: #5AA0FF; }
 .frame-cell-head.red b { color: #FF6B6B; }
+.frame-cell-head.issue b { color: var(--gold); }
 .frame-cell-head span { color: var(--text-2); text-align: right; font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .frame-cell-body { position: relative; min-height: 64px; display: flex; align-items: center; justify-content: center; }
 .frame-cell-body img { width: 100%; height: auto; max-height: 86px; object-fit: contain; display: block; }
 .frame-live-empty { font-size: 10px; color: var(--text-2); text-align: center; padding: 16px 10px; line-height: 1.5; }
+/* 期号格直接显示抓帧识别出的数字，不再展示期号截图 */
+.frame-issue-num {
+  font-size: 25px; font-weight: 800; line-height: 1.1; letter-spacing: .5px;
+  color: var(--gold); font-variant-numeric: tabular-nums;
+  text-shadow: 0 0 12px rgba(212, 160, 23, .28);
+  padding: 12px 4px; white-space: nowrap;
+}
+.frame-issue-num.waiting { font-size: 10px; font-weight: 500; color: var(--text-2); text-shadow: none; letter-spacing: 0; }
 .meta-line { display: flex; justify-content: space-between; gap: 8px; font-size: 11px; padding: 4px 0; border-bottom: 1px dashed var(--line); }
 .meta-line:last-child { border-bottom: 0; }
 .meta-line span { color: var(--text-2); flex-shrink: 0; }
