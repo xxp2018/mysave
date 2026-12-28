@@ -16,7 +16,7 @@
   --grid-line: #eef1f6;
   --chart-bg: #fbfcfe;
   --topbar-h: 60px;
-  --ctrl-h: 58px;
+  --ctrl-h: 0px;
   --nav-h: 62px;
 }
 
@@ -68,11 +68,14 @@ svg { width: 20px; height: 20px; fill: currentColor; }
   background: var(--panel);
   border-bottom: 1px solid var(--line);
 }
-.topbar-title { display: flex; align-items: center; gap: 10px; }
+.topbar-title { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.topbar-text { min-width: 0; }
 .logo-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 4px var(--accent-soft); }
 /* 标题前的财神图标（替代原来的小红点） */
 .brand-icon { width: 32px; height: 32px; border-radius: 10px; display: block; object-fit: cover; flex-shrink: 0; box-shadow: 0 2px 6px rgba(20,30,60,.14); }
-.app-name { font-weight: 700; font-size: 16px; letter-spacing: .3px; }
+.app-name { font-weight: 700; font-size: 16px; letter-spacing: .3px; display: flex; align-items: center; gap: 4px; white-space: nowrap; }
+/* v1.76：「屏幕采集」旁的使用方法问号移到顶部「预测系统」旁 */
+.app-name .help-btn { margin-left: 0; }
 .app-sub { font-size: 11px; color: var(--text-2); margin-top: 1px; }
 .status-pill {
   display: flex; align-items: center; gap: 6px;
@@ -86,19 +89,8 @@ svg { width: 20px; height: 20px; fill: currentColor; }
 .status-pill.running .status-dot { animation: pulse 1.2s infinite; }
 @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.35} }
 
-/* ============ 采集控制条 ============ */
-.control-bar {
-  position: fixed; top: var(--topbar-h); left: 50%; transform: translateX(-50%);
-  width: 100%; max-width: 520px; height: var(--ctrl-h);
-  display: flex; align-items: center; justify-content: space-between;
-  padding: 0 16px; z-index: 39;
-  background: var(--panel);
-  border-bottom: 1px solid var(--line);
-}
-.collect-label { display: inline-flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 600; color: var(--text); white-space: nowrap; flex-shrink: 0; }
-.collect-label .status-dot { background: var(--accent); flex-shrink: 0; }
-.collect-label .cl-text { white-space: nowrap; }
-/* 「屏幕采集」后面的问号：点开显示使用方法 */
+/* v1.76：整条「屏幕采集 / 未采集」控制条已移除，状态改由顶栏按钮与副标题体现 */
+/* 顶栏「预测系统」旁的问号：点开显示使用方法 */
 .help-btn {
   width: 17px; height: 17px; border-radius: 50%; padding: 0; flex-shrink: 0;
   border: 1.2px solid var(--text-2); background: transparent; color: var(--text-2);
@@ -120,8 +112,10 @@ svg { width: 20px; height: 20px; fill: currentColor; }
 .help-q:active, .help-q.tip-on { background: var(--accent-soft); color: var(--accent); border-color: var(--accent); }
 .panel-head-title { display: flex; align-items: center; gap: 2px; min-width: 0; }
 .panel-head-title .help-q { margin-left: 2px; }
-.control-actions { display: flex; gap: 8px; flex-shrink: 0; }
-.control-actions .btn { flex: 0 0 auto; padding: 9px 12px; }
+/* v1.76：选区 / 开始 / 停止 从采集控制条移到顶栏右侧（原「未采集」状态位置） */
+.control-actions { display: flex; gap: 6px; flex-shrink: 0; }
+.control-actions .btn { flex: 0 0 auto; padding: 8px 10px; font-size: 12px; gap: 4px; }
+.control-actions .btn svg { width: 14px; height: 14px; }
 .btn {
   display: inline-flex; align-items: center; justify-content: center; gap: 5px;
   border: 0; border-radius: 9px; padding: 9px 15px;
@@ -1029,14 +1023,17 @@ html[data-theme="cyber"] .meta-line b.cd-live { color: #22D3EE; }
   transition: width .2s linear;
 }
 
-/* 窄屏：三个按钮压紧，但绝不竖排 */
+/* 窄屏：顶栏三按钮 + 标题 + 问号全部压紧，但绝不竖排、不重叠 */
 @media (max-width: 380px) {
-  .control-bar { padding: 0 10px; }
-  .collect-label { font-size: 12px; gap: 5px; }
-  .control-actions { gap: 5px; }
-  .control-actions .btn { padding: 8px 9px; font-size: 12px; gap: 3px; }
-  .control-actions .btn svg { width: 13px; height: 13px; }
+  .topbar { padding: 0 10px; }
+  .topbar-title { gap: 6px; }
+  .app-name { font-size: 14px; gap: 2px; }
+  .app-sub { font-size: 10px; }
+  .control-actions { gap: 4px; }
+  .control-actions .btn { padding: 7px 7px; font-size: 11px; gap: 3px; }
+  .control-actions .btn svg { width: 12px; height: 12px; }
   .brand-icon { width: 28px; height: 28px; border-radius: 9px; }
+  .app-name .help-btn { width: 15px; height: 15px; font-size: 10px; }
 }
 
 @media (min-width: 560px) {
@@ -1076,9 +1073,8 @@ html[data-theme="cyber"] body {
   background-attachment: fixed;
 }
 
-/* —— 顶栏 / 控制条 / 底部导航：半透明深色玻璃 + 霓虹描边 —— */
+/* —— 顶栏 / 底部导航：半透明深色玻璃 + 霓虹描边 —— */
 html[data-theme="cyber"] .topbar,
-html[data-theme="cyber"] .control-bar,
 html[data-theme="cyber"] .bottom-nav {
   background: rgba(8,14,28,.90);
   -webkit-backdrop-filter: blur(10px);
@@ -1122,8 +1118,7 @@ html[data-theme="cyber"] .frame-cell {
 html[data-theme="cyber"] .issue-row,
 html[data-theme="cyber"] .select-box { border-color: var(--accent); }
 html[data-theme="cyber"] .panel-head h2,
-html[data-theme="cyber"] .setting-label,
-html[data-theme="cyber"] .collect-label { color: var(--text); }
+html[data-theme="cyber"] .setting-label { color: var(--text); }
 html[data-theme="cyber"] .panel-head h2::before,
 html[data-theme="cyber"] .prob-head h2::before,
 html[data-theme="cyber"] .pat-group h4::before { background: var(--accent); box-shadow: 0 0 8px var(--accent); }
@@ -1280,9 +1275,8 @@ html[data-theme="glass"] body {
   100% { background-position: 30% 8%, 66% 30%, 24% 66%, 70% 76%; }
 }
 
-/* —— 顶栏 / 控制条 / 底部导航：磨砂玻璃 + 顶部高光 —— */
+/* —— 顶栏 / 底部导航：磨砂玻璃 + 顶部高光 —— */
 html[data-theme="glass"] .topbar,
-html[data-theme="glass"] .control-bar,
 html[data-theme="glass"] .bottom-nav {
   background: rgba(255, 252, 247, .64);
   -webkit-backdrop-filter: blur(18px) saturate(185%);
@@ -1349,7 +1343,6 @@ html[data-theme="glass"] .history-table {
 /* —— 标题与文字：深棕主字、暖灰次字；关键数字轻微暖色辉光 —— */
 html[data-theme="glass"] .panel-head h2,
 html[data-theme="glass"] .setting-label,
-html[data-theme="glass"] .collect-label,
 html[data-theme="glass"] .prob-head h2 { color: var(--text); }
 html[data-theme="glass"] .panel-head h2::before,
 html[data-theme="glass"] .prob-head h2::before,
@@ -1490,7 +1483,6 @@ html[data-theme="action"] body::before {
     repeating-conic-gradient(from 0deg at 50% 10%,rgba(120,175,240,.07) 0deg 5deg,transparent 5deg 13deg);
 }
 html[data-theme="action"] .topbar,
-html[data-theme="action"] .control-bar,
 html[data-theme="action"] .bottom-nav {
   background:#13213f;
   border-color:#5fa8ff; box-shadow:0 3px 16px rgba(0,168,255,.22);
@@ -1627,6 +1619,80 @@ html[data-theme="action"] .cast-av.glow-red {
   html[data-theme="action"] .cast-av { animation:none; }
 }
 
+/* ============================================================
+   v1.76 主题皮肤「漫画波点」（comic-pop）
+   奶油白底 + 黑色小圆点波点、粗黑描边 + 硬投影、猩红斜切标题条、
+   斜角贴纸期号徽章、斜切激活页签 —— 黑白波点 + 强漫画风
+   ============================================================ */
+html[data-theme="comic-pop"] {
+  --accent:#b8102c!important; --accent-soft:rgba(184,16,44,.14)!important; --accent-strong:#b8102c!important;
+  --bg:#fffdf0; --panel:#fffdf0; --panel-2:#fff4c2;
+  --text:#101010; --text-2:#4a4230; --line:#101010;
+  --shadow:6px 6px 0 #101010;
+  --grid-line:#efe2bd; --chart-bg:#fffdf0;
+  --red:#b8102c; --blue:#0e3bb8; --green:#0a7d4a; --gold:#8a5200;
+}
+html[data-theme="comic-pop"] body {
+  background-color:#fffdf0;
+  background-image:
+    radial-gradient(circle at center, #101010 2.1px, transparent 2.4px),
+    radial-gradient(circle at center, #101010 2.1px, transparent 2.4px);
+  background-size:18px 18px; background-position:0 0, 9px 9px;
+  background-attachment:fixed;
+  font-family:"Bahnschrift","DIN Alternate","Microsoft YaHei","PingFang SC",sans-serif;
+}
+html[data-theme="comic-pop"] .topbar,
+html[data-theme="comic-pop"] .bottom-nav { background:#101010; border-color:#101010; box-shadow:none; }
+html[data-theme="comic-pop"] .topbar { border-bottom:5px solid #b8102c; }
+html[data-theme="comic-pop"] .bottom-nav { border-top:5px solid #b8102c; }
+html[data-theme="comic-pop"] .app-name { color:#fff; font-weight:900; letter-spacing:.5px; font-style:italic; }
+html[data-theme="comic-pop"] .app-sub { color:#ffe94a; font-weight:700; }
+html[data-theme="comic-pop"] .help-btn { border-color:#ffe94a; color:#ffe94a; }
+html[data-theme="comic-pop"] .brand-icon { border:2px solid #fff; border-radius:4px; box-shadow:3px 3px 0 #b8102c; }
+html[data-theme="comic-pop"] .control-actions .btn-select { color:#101010; background:#ffe94a; border:2.5px solid #101010; font-weight:900; border-radius:4px; box-shadow:3px 3px 0 #b8102c; }
+html[data-theme="comic-pop"] .control-actions .btn-ghost,
+html[data-theme="comic-pop"] .control-actions .btn-stop { background:#fffdf0; color:#101010; border:2.5px solid #fff; font-weight:900; border-radius:4px; box-shadow:3px 3px 0 #b8102c; }
+html[data-theme="comic-pop"] .control-actions .btn-start { background:#b8102c; color:#fff; font-weight:900; border:2.5px solid #fff; border-radius:4px; box-shadow:3px 3px 0 #ffe94a; }
+html[data-theme="comic-pop"] .control-actions .btn-start.is-running { background:#ffe94a; color:#101010; animation:none; box-shadow:3px 3px 0 #b8102c; }
+html[data-theme="comic-pop"] .panel,
+html[data-theme="comic-pop"] .duel-card,
+html[data-theme="comic-pop"] .acc-card,
+html[data-theme="comic-pop"] .acc-group,
+html[data-theme="comic-pop"] .parity-box,
+html[data-theme="comic-pop"] .u6-box,
+html[data-theme="comic-pop"] .forecast-box { background:#fffdf0; border:3.5px solid #101010; border-radius:2px; box-shadow:6px 6px 0 #101010; }
+html[data-theme="comic-pop"] .panel-head h2 { font-weight:900; letter-spacing:.5px; color:#101010; }
+html[data-theme="comic-pop"] .panel-head h2::before {
+  content:''; width:10px; height:20px; background:#b8102c; border:2px solid #101010; border-radius:0;
+  margin-right:8px; transform:skewX(-18deg); vertical-align:-4px; box-shadow:2px 2px 0 #101010;
+}
+html[data-theme="comic-pop"] .issue-row { border:3px solid #101010; border-radius:2px; background:#fffdf0; box-shadow:4px 4px 0 #101010; }
+html[data-theme="comic-pop"] .issue-badge {
+  background:#b8102c; color:#fff; border:2px solid #101010; border-radius:0;
+  font-weight:900; letter-spacing:1.5px; box-shadow:2px 2px 0 #101010;
+  clip-path:polygon(0 0,100% 0,96% 50%,100% 100%,0 100%,4% 50%);
+  padding-left:12px; padding-right:12px;
+}
+html[data-theme="comic-pop"] .value-card,
+html[data-theme="comic-pop"] .duel-side,
+html[data-theme="comic-pop"] .parity-side,
+html[data-theme="comic-pop"] .prob-card,
+html[data-theme="comic-pop"] .forecast-tabs { background:#fffdf0; border:3px solid #101010; border-radius:2px; box-shadow:4px 4px 0 #101010; }
+html[data-theme="comic-pop"] .value-blue { background:linear-gradient(155deg,rgba(14,59,184,.16),transparent 72%); }
+html[data-theme="comic-pop"] .value-red { background:linear-gradient(155deg,rgba(184,16,44,.16),transparent 72%); }
+html[data-theme="comic-pop"] .value-num,
+html[data-theme="comic-pop"] .prob-val,
+html[data-theme="comic-pop"] .duel-pct b,
+html[data-theme="comic-pop"] .u6-val,
+html[data-theme="comic-pop"] .acc-val { font-weight:900; letter-spacing:-1.5px; text-shadow:3px 3px 0 rgba(16,16,16,.22); }
+html[data-theme="comic-pop"] .segmented button.active,
+html[data-theme="comic-pop"] .forecast-tabs .ftab.active { background:#b8102c; color:#fff; font-weight:900; box-shadow:2px 2px 0 #101010; transform:skewX(-8deg); }
+html[data-theme="comic-pop"] .forecast-tabs .ftab:not(.active) { color:#4a4230; }
+html[data-theme="comic-pop"] .range-badge { border:2px solid #101010; border-radius:2px; font-weight:900; color:#101010; background:#ffe94a; }
+html[data-theme="comic-pop"] .forecast-box.sheen-on::after { background:linear-gradient(100deg,rgba(255,233,74,0) 0%,rgba(255,255,255,.5) 50%,rgba(255,233,74,0) 100%); }
+html[data-theme="comic-pop"] .nav-item { color:#c9c3b4; font-weight:700; }
+html[data-theme="comic-pop"] .nav-item.active { color:#ffe94a; font-weight:900; }
+
 /* ---- 采集健康诊断 & 备份面板 ---- */
 .diag-line { display:flex; justify-content:space-between; align-items:baseline; gap:10px; padding:6px 0; border-bottom:1px dashed var(--line, rgba(0,0,0,.08)); font-size:12px; }
 .diag-line:last-child { border-bottom:none; }
@@ -1716,6 +1782,7 @@ html[data-theme="action"] .cast-av.glow-red {
 .theme-groups { display: flex; flex-direction: column; gap: 10px; }
 .theme-group-title { font-size: 11px; font-weight: 700; color: var(--text-2); margin-bottom: 5px; letter-spacing: .5px; }
 .theme-seg { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
+.theme-seg.theme-seg-skins { grid-template-columns: repeat(4, 1fr); }
 .theme-seg button {
   display: inline-flex; align-items: center; justify-content: center; gap: 5px;
   min-height: 44px; padding: 6px 8px; font-size: 12px;
@@ -1731,6 +1798,7 @@ html[data-theme="action"] .cast-av.glow-red {
 .sw-cyber { background: linear-gradient(135deg, #06121f, #00e5ff 55%, #ff2d95); box-shadow: 0 0 6px rgba(0,229,255,.6); }
 .sw-glass { background: linear-gradient(135deg, #fff5e2, #f3c76b 60%, #e59b45); }
 .sw-action { background: linear-gradient(135deg, #ff8a3d, #e5484d 55%, #2f7ef7); box-shadow: 0 0 6px rgba(229,72,77,.5); }
+.sw-comic { background: radial-gradient(circle at 30% 30%, #101010 2px, transparent 2.4px) 0 0/6px 6px, #fffdf0; border-color: #101010; box-shadow: 0 0 0 1px #101010; }
 .theme-seg button:hover .sw, .theme-seg button.active .sw { transform: scale(1.15) rotate(12deg); }
 
 /* 触控目标 ≥44px（视觉尺寸尽量保持不变，用命中区扩展） */
@@ -1738,7 +1806,7 @@ html[data-theme="action"] .cast-av.glow-red {
   min-height: 44px;
 }
 .control-bar { height: calc(var(--ctrl-h) + 6px); }
-body { padding-top: calc(var(--topbar-h) + var(--ctrl-h) + 16px); }
+body { padding-top: calc(var(--topbar-h) + var(--ctrl-h) + 12px); }
 .help-btn { position: relative; }
 .help-btn::before { content: ''; position: absolute; inset: -14px; }
 .select-close { min-width: 44px; min-height: 44px; }

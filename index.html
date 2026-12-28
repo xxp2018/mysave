@@ -19,21 +19,10 @@
   <div class="topbar-title">
     <img class="brand-icon" src="icons/icon-192.png" alt="预测系统图标" id="brandIcon">
     <img class="cast-brand-ico" src="assets/cast/action.png" alt="">
-    <div>
-      <div class="app-name">预测系统</div>
+    <div class="topbar-text">
+      <div class="app-name"><span>预测系统</span><button class="help-btn" id="btnHelp" type="button" aria-label="使用方法">?</button></div>
       <div class="app-sub" id="headerSub">概率教学 · 独立随机试验演示</div>
     </div>
-  </div>
-  <div class="status-pill" id="statusPill">
-    <span class="status-dot"></span><span id="statusText">未采集</span>
-  </div>
-</header>
-
-<!-- ============ 采集控制条 ============ -->
-<section class="control-bar" id="controlBar">
-  <div class="collect-label">
-    <span class="status-dot"></span><span class="cl-text">屏幕采集</span>
-    <button class="help-btn" id="btnHelp" type="button" aria-label="使用方法">?</button>
   </div>
   <div class="control-actions">
     <button class="btn btn-select" id="btnSelect">
@@ -59,7 +48,7 @@
       <svg viewBox="0 0 24 24"><path d="M6 6h12v12H6z"/></svg><span>停止</span>
     </button>
   </div>
-</section>
+</header>
 
 <!-- ============ 主内容区 ============ -->
 <main class="main">
@@ -430,10 +419,11 @@
           </div>
           <div class="theme-group">
             <div class="theme-group-title">主题皮肤</div>
-            <div class="segmented theme-seg">
+            <div class="segmented theme-seg theme-seg-skins">
               <button type="button" data-theme="cyber"><span class="sw sw-cyber" aria-hidden="true"></span>赛博</button>
               <button type="button" data-theme="glass"><span class="sw sw-glass" aria-hidden="true"></span>液态玻璃</button>
               <button type="button" data-theme="action"><span class="sw sw-action" aria-hidden="true"></span>蜡笔小新</button>
+              <button type="button" data-theme="comic-pop"><span class="sw sw-comic" aria-hidden="true"></span>漫画波点</button>
             </div>
           </div>
         </div>

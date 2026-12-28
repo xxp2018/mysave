@@ -32,7 +32,7 @@ server.listen(PORT, '127.0.0.1', async () => {
   await page.waitForTimeout(150);
 
   const count = await page.locator('#themeSeg button').count();
-  assert.strictEqual(count, 6, '主题按钮应为 6 个');
+  assert.strictEqual(count, 7, '主题按钮应为 7 个（明暗 3 + 皮肤 4）');
   await page.locator('#themeSeg button[data-theme="action"]').click();
   await page.waitForTimeout(300);
   await page.evaluate(() => [...document.querySelectorAll('.nav-item')].find(b => b.dataset.view === 'monitor').click());
@@ -50,7 +50,7 @@ server.listen(PORT, '127.0.0.1', async () => {
     const numR = textRect(document.querySelector('#latestRed'));
     const rectB = figB.getBoundingClientRect();
     const rectR = figR.getBoundingClientRect();
-    const nav = ['.topbar', '.control-bar', '.bottom-nav'].map(s => getComputedStyle(document.querySelector(s)));
+    const nav = ['.topbar', '.bottom-nav'].map(s => getComputedStyle(document.querySelector(s)));
     return {
       theme: document.documentElement.getAttribute('data-theme'),
       meta: document.querySelector('meta[name="theme-color"]').getAttribute('content'),

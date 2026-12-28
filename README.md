@@ -137,7 +137,9 @@ Web 环境**无法真实读取屏幕内容或绕过目标应用的 FLAG_SECURE �
 
 ## 四、Android APK（已打包）
 
-> **v1.75 当前版本**。移除「实时屏幕数据」区块更新数据时的换号特效：蜡笔小新主题下蓝 / 红号码变化不再播放蓝白红横向扫光、数字周围扩散的蓝 / 红能量环与数字脉冲，号码更新只静默刷新数字（JS 删掉 `playNumberWave` 及换号检测，CSS 删掉 `wave-fire` / `wave-blue` / `wave-red`、对应 `::before` / `::after` 伪元素与 `cast-wave-sweep` / `cast-wave-ring` / `cast-num-pop` 关键帧）。`tests/action-theme.test.js` 同步改为断言「连续换号只更新数字、不出现任何光波类与动画」。
+> **v1.76 当前版本**。新增第 4 套主题皮肤「漫画波点」（`comic-pop`）：奶油白底 + 黑色小圆点波点背景、粗黑 3.5px 描边 + 6px 硬投影、猩红斜切标题条与贴纸期号徽章、斜切激活页签、硬朗压缩字体，黑白波点 + 强漫画风。同时移除顶部「屏幕采集 / 未采集」整条控制条（`--ctrl-h` 归零，采集状态改由开始按钮的「采集中」态表达），顶栏右侧保留选区 / 开始 / 停止按钮。同步更新 `tests/action-theme.test.js`（主题按钮 6→7）、`tests/glass-theme.test.js`（btnCount 6→7）、`tests/v161-a11y-design.test.js`（皮肤 3→4、首页结构断言改为控制条已移除）、`tests/capture-recovery.test.js`（改用按钮态断言）、`tests/v172-nav-flash.test.js`（导航选择器去掉控制条），`npm test` 28/28。
+>
+> **v1.75 已发布**。移除「实时屏幕数据」区块更新数据时的换号特效：蜡笔小新主题下蓝 / 红号码变化不再播放蓝白红横向扫光、数字周围扩散的蓝 / 红能量环与数字脉冲，号码更新只静默刷新数字（JS 删掉 `playNumberWave` 及换号检测，CSS 删掉 `wave-fire` / `wave-blue` / `wave-red`、对应 `::before` / `::after` 伪元素与 `cast-wave-sweep` / `cast-wave-ring` / `cast-num-pop` 关键帧）。`tests/action-theme.test.js` 同步改为断言「连续换号只更新数字、不出现任何光波类与动画」。
 >
 > **v1.74 已发布**。继续加固「蜡笔小新皮肤下，新一期数据到来时顶栏 / 底栏闪一下」（重点是 App 缩成小窗口 / 分屏时仍会闪）。根因：小窗口下 WebView 合成层预算收紧、常降级为软件光栅化，v1.73 的 `will-change` 只是优化提示不足以保证独立层；同时顶栏状态点的呼吸动画（`pulse 1.2s infinite`）没有独立层持续重绘顶栏，页面与导航的 `transition: background .2s` 在窗口尺寸变化时放大重绘。修复（纯 CSS、视觉零变化）：背景层 `body::before` 加 `translateZ(0)` + `will-change:transform` + `contain:layout paint style`，缓存三层渐变（含 `repeating-conic-gradient` 放射网格）的光栅化结果不再每帧重算；三条导航显式 `translateX(-50%) translateZ(0)`（保留居中）+ `backface-visibility:hidden` + `will-change:transform` 并关闭 `transition`；顶栏状态点单独提升为合成层（`will-change:opacity` + `translateZ(0)`）；蜡笔小新主题的 `html` / `body` 关闭 `transition`。`tests/v172-nav-flash.test.js` 扩到静态 20 项 + 3 个视口（320×480 / 360×640 / 390×844）各 6 帧顶 / 底栏 PNG 逐字节一致、几何不变，`npm test` 28/28。
 >

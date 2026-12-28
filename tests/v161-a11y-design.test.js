@@ -116,7 +116,7 @@ function check(name, ok, detail) {
       themeSegRole: document.getElementById('themeSeg').getAttribute('role')
     }));
     check('主题拆为明暗模式与主题皮肤两组', th.groups === 2 && th.labels.join('/') === '明暗模式/主题皮肤', th.labels.join('/'));
-    check('模式 3 项 + 皮肤 3 项 + 色块预览', th.modes.length === 3 && th.skins.length === 3 && th.swatches === 3,
+    check('模式 3 项 + 皮肤 4 项 + 色块预览', th.modes.length === 3 && th.skins.length === 4 && th.swatches === 4,
       th.modes.join(',') + ' | ' + th.skins.join(','));
     check('主题组有 ARIA role', th.themeSegRole === 'group');
     check('主按钮加深色 token 已生成', /^#[0-9a-f]{6}$/.test(th.accentStrong), th.accentStrong);
@@ -144,14 +144,14 @@ function check(name, ok, detail) {
 
     /* ---- 首页核心结构保持不变 ---- */
     const home = await p.evaluate(() => ({
-      control: !!document.getElementById('controlBar'),
+      controlBarGone: !document.getElementById('controlBar'),
       probGrid: document.querySelectorAll('#probGrid .prob-card').length,
       u6: !!document.getElementById('u6Box'),
       chart: !!document.getElementById('trendCanvas'),
       startBtn: document.getElementById('btnStart').className
     }));
-    check('首页结构完整（控制条 / 4 概率卡 / 终极6 / 趋势图）',
-      home.control && home.probGrid === 4 && home.u6 && home.chart, JSON.stringify(home));
+    check('首页结构完整（控制条已移除 / 4 概率卡 / 终极6 / 趋势图）',
+      home.controlBarGone && home.probGrid === 4 && home.u6 && home.chart, JSON.stringify(home));
 
     check('页面无 JS 错误', errs.length === 0, errs.join('|'));
   } catch (e) {

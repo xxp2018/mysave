@@ -109,11 +109,11 @@ async function startNativeCapture(p) {
     let { p, errs } = await newPage(b);
     await startNativeCapture(p);
     const started = await p.evaluate(() => ({
-      status: document.getElementById('statusText').textContent,
       startDisabled: document.getElementById('btnStart').disabled,
-      stopDisabled: document.getElementById('btnStop').disabled
+      stopDisabled: document.getElementById('btnStop').disabled,
+      runningClass: document.getElementById('btnStart').classList.contains('is-running')
     }));
-    check('模拟原生开始采集后显示采集中', started.status === '采集中' && started.startDisabled && !started.stopDisabled,
+    check('模拟原生开始采集后按钮进入采集中态', started.runningClass && started.startDisabled && !started.stopDisabled,
       JSON.stringify(started));
 
     await p.evaluate(() => window.__fire('captureEvent', {
@@ -121,15 +121,15 @@ async function startNativeCapture(p) {
     }));
     await p.waitForTimeout(200);
     const afterStop = await p.evaluate(() => ({
-      status: document.getElementById('statusText').textContent,
       startDisabled: document.getElementById('btnStart').disabled,
       stopDisabled: document.getElementById('btnStop').disabled,
+      runningClass: document.getElementById('btnStart').classList.contains('is-running'),
       toast: document.getElementById('toast').textContent,
       timeline: document.getElementById('captureTimeline').textContent,
       logs: window.Store.state.logs.filter(l => l.text.indexOf('系统已停止屏幕采集') >= 0).length
     }));
-    check('stop 事件后界面复位为未采集', afterStop.status === '未采集' && !afterStop.startDisabled && afterStop.stopDisabled,
-      JSON.stringify({ status: afterStop.status, startDisabled: afterStop.startDisabled, stopDisabled: afterStop.stopDisabled }));
+    check('stop 事件后界面复位为未采集', !afterStop.runningClass && !afterStop.startDisabled && afterStop.stopDisabled,
+      JSON.stringify({ runningClass: afterStop.runningClass, startDisabled: afterStop.startDisabled, stopDisabled: afterStop.stopDisabled }));
     check('stop 事件给出重新授权提示', /重新/.test(afterStop.toast), afterStop.toast);
     check('stop 事件写入日志与时间线', afterStop.logs === 1 && /系统已停止屏幕采集/.test(afterStop.timeline),
       JSON.stringify({ logs: afterStop.logs, timeline: afterStop.timeline.slice(0, 60) }));
@@ -155,11 +155,12 @@ async function startNativeCapture(p) {
     });
     await p.waitForTimeout(300);
     const wd = await p.evaluate(() => ({
-      status: document.getElementById('statusText').textContent,
+      runningClass: document.getElementById('btnStart').classList.contains('is-running'),
+      startDisabled: document.getElementById('btnStart').disabled,
       toast: document.getElementById('toast').textContent,
       logs: window.Store.state.logs.map(l => l.text)
     }));
-    check('看门狗发现投影失效后复位状态', wd.status === '未采集', wd.status);
+    check('看门狗发现投影失效后复位状态', !wd.runningClass && !wd.startDisabled, JSON.stringify({ runningClass: wd.runningClass, startDisabled: wd.startDisabled }));
     check('看门狗提示重新授权', /失效|重新/.test(wd.toast), wd.toast);
     check('看门狗记录日志', wd.logs.some(t => t.indexOf('屏幕采集已失效') >= 0), JSON.stringify(wd.logs.slice(0, 3)));
     check('场景 3 无报错', errs.length === 0, errs.slice(0, 3).join(' | '));
@@ -174,11 +175,11 @@ async function startNativeCapture(p) {
     const failUi = await p.evaluate(() => ({
       toast: document.getElementById('toast').textContent,
       logs: window.Store.state.logs.map(l => l.text),
-      status: document.getElementById('statusText').textContent
+      runningClass: document.getElementById('btnStart').classList.contains('is-running')
     }));
     check('连续失败事件弹出可见提示', /连续多帧识别失败/.test(failUi.toast), failUi.toast);
     check('连续失败写入日志', failUi.logs.some(t => t.indexOf('连续多帧识别失败') >= 0), JSON.stringify(failUi.logs.slice(0, 3)));
-    check('连续失败不误判为停止采集', failUi.status === '采集中', failUi.status);
+    check('连续失败不误判为停止采集', failUi.runningClass, String(failUi.runningClass));
     check('场景 4 无报错', errs.length === 0, errs.slice(0, 3).join(' | '));
 
     const pass = results.filter(x => x.ok).length;

@@ -89,7 +89,7 @@ server.listen(PORT, '127.0.0.1', async () => {
       // 结构验证：::before 生效、body 透明、无 fixed 附件、导航独立层提示、无 transition
       const struct = await page.evaluate(() => {
         const bs = getComputedStyle(document.body, '::before');
-        const nav = ['.topbar', '.control-bar', '.bottom-nav'].map(s => getComputedStyle(document.querySelector(s)));
+        const nav = ['.topbar', '.bottom-nav'].map(s => getComputedStyle(document.querySelector(s)));
         return {
           beforeContent: bs.content !== 'none',
           beforeZ: bs.zIndex,
