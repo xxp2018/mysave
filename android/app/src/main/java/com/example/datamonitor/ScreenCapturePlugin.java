@@ -42,6 +42,15 @@ public class ScreenCapturePlugin extends Plugin {
 
     private static volatile ScreenCapturePlugin current;
 
+    /**
+     * Activity/WebView 被系统回收期间（用户切到目标 App 看数据时常见）采集仍在跑，
+     * 但此时没有 Web 层可接收 captureData。先把这些「已识别的小数据」暂存下来，
+     * 等新 Activity 建好、JS 注册监听后一次性补发，避免记录出现空档。
+     * 上限 100 条，防止长时间无桥导致内存涨；预览大图不进队列。
+     */
+    private static final int MAX_PENDING_DATA = 100;
+    private static final java.util.ArrayList<JSObject> PENDING_DATA = new java.util.ArrayList<>();
+
     private ScreenCaptureManager mgr = ScreenCaptureManager.get();
     private PluginCall pendingPermission;
     private PluginCall pendingSelect;
@@ -51,6 +60,31 @@ public class ScreenCapturePlugin extends Plugin {
     public void load() {
         super.load();
         current = this;
+        flushPendingData(this);
+    }
+
+    @Override
+    protected void handleOnDestroy() {
+        // 静态 current 会经 Plugin -> Bridge -> AppCompatActivity 把已销毁的 Activity
+        // 连同 WebView 一起拖住（LeakCanary 会报 Activity 泄漏）。这里主动断开；
+        // 断开期间采集事件由 PENDING_DATA 暂存，下一个 Activity 起来后补发。
+        if (current == this) current = null;
+        pendingPermission = null;
+        pendingSelect = null;
+        super.handleOnDestroy();
+    }
+
+    /** 把无桥期间暂存的识别数据按顺序补发给新插件（JS 监听注册后 Capacitor 会再冲刷 retained 参数） */
+    private static void flushPendingData(ScreenCapturePlugin p) {
+        if (p == null || PENDING_DATA.isEmpty()) return;
+        java.util.ArrayList<JSObject> copy;
+        synchronized (PENDING_DATA) {
+            copy = new java.util.ArrayList<>(PENDING_DATA);
+            PENDING_DATA.clear();
+        }
+        for (JSObject d : copy) {
+            try { p.notifyListeners("captureData", d, true); } catch (Throwable ignored) {}
+        }
     }
 
     /**
@@ -74,13 +108,14 @@ public class ScreenCapturePlugin extends Plugin {
      * 或 Activity 重建中），此时 notifyListeners 会抛异常。这类异常发生在
      * 采集线程，没有人 catch 就会直接把整个进程带崩（表现为「闪退」）。
      */
-    private static void safeNotify(String event, JSObject data) {
+    private static boolean safeNotify(String event, JSObject data) {
         ScreenCapturePlugin p = current;
-        if (p == null || data == null) return;
+        if (p == null || data == null) return false;
         try {
-            if (p.getBridge() == null) return;
+            if (p.getBridge() == null) return false;
             p.notifyListeners(event, data, true);
-        } catch (Throwable ignored) {}
+            return true;
+        } catch (Throwable ignored) { return false; }
     }
 
     /**
@@ -128,7 +163,12 @@ public class ScreenCapturePlugin extends Plugin {
         d.put("blue", blue);
         d.put("time", timeMs);
         d.put("issue", issue == null ? "" : issue);
-        safeNotify("captureData", d);
+        if (safeNotify("captureData", d)) return;
+        // 没有可用 WebView（Activity 被回收/重建中）：暂存，等新页面起来补发
+        synchronized (PENDING_DATA) {
+            if (PENDING_DATA.size() >= MAX_PENDING_DATA) PENDING_DATA.remove(0);
+            PENDING_DATA.add(d);
+        }
     }
 
     /** 兼容旧调用（两选区、无期号） */
@@ -457,6 +497,25 @@ public class ScreenCapturePlugin extends Plugin {
                     lastResult, lastActual, lastBlue, lastRed, lastIssue, recentHits);
             PredictOverlay.refresh(ctx);
         }
+        JSObject r = new JSObject();
+        r.put("ok", true);
+        call.resolve(r);
+    }
+
+    /**
+     * 界面底色同步：JS 切皮肤时把当前页面背景色（#rrggbb）传下来。
+     * 原生存进 prefs 并立即同步当前窗口/WebView 底色；下次冷启动、Activity 重建
+     * 或从悬浮窗切回时先用同色底铺上，避免先闪一帧白屏。
+     */
+    @PluginMethod
+    public void setUiBackground(PluginCall call) {
+        String color = call.getString("color", "");
+        try {
+            Context ctx = getBridge() != null ? getBridge().getContext() : null;
+            if (ctx != null && MainActivity.isValidBgColor(color)) {
+                MainActivity.saveUiBg(ctx, color);
+            }
+        } catch (Throwable ignored) {}
         JSObject r = new JSObject();
         r.put("ok", true);
         call.resolve(r);

@@ -13,11 +13,19 @@
         <item name="windowActionBar">false</item>
         <item name="windowNoTitle">true</item>
         <item name="android:background">@null</item>
+        <!-- 窗口底色 = 页面背景色：WebView 尚未画出第一帧时也不会露出白底 -->
+        <item name="android:windowBackground">@color/app_window_bg</item>
+        <item name="android:colorBackground">@color/app_window_bg</item>
     </style>
 
-
+    <!-- 启动主题：接入系统 SplashScreen（Android 12+ 系统启动画面 / 低版本兼容实现），
+         底色与页面一致；postSplashScreenTheme 交给 MainActivity 正常界面主题。
+         注意：不要再用 android:background 放整张白底 splash.png（那样冷启动必闪白）。 -->
     <style name="AppTheme.NoActionBarLaunch" parent="Theme.SplashScreen">
-        <item name="android:background">@drawable/splash</item>
+        <item name="windowSplashScreenBackground">@color/app_window_bg</item>
+        <item name="windowSplashScreenAnimatedIcon">@mipmap/ic_launcher</item>
+        <item name="postSplashScreenTheme">@style/AppTheme.NoActionBar</item>
+        <item name="android:windowBackground">@color/app_window_bg</item>
     </style>
 
     <!-- 系统级选区界面：全屏、无标题、深色 -->

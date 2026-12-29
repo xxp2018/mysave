@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 启动画面 / 窗口底色：与首页默认浅色皮肤背景色 (#f2f4f8) 对齐，
+         避免冷启动、Activity 重建或从悬浮窗切回时先闪一帧系统白底。
+         运行中 JS 会把当前皮肤的背景色写进 predict_ui prefs（见 MainActivity.saveUiBg），
+         下次启动/重建直接用该颜色，暗色 / 赛博等皮肤同样不会闪白。 -->
+    <color name="app_window_bg">#f2f4f8</color>
+</resources>

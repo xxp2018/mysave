@@ -272,14 +272,23 @@
       return ('0' + Math.round(((n >> sh) & 255) * 0.72).toString(16)).slice(-2);
     }).join('');
     root.style.setProperty('--accent-strong', '#' + ch);
-    var meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) meta.setAttribute('content',
-      actual === 'cyber' ? '#060a16' :
+    var bgColor = actual === 'cyber' ? '#060a16' :
       actual === 'action' ? '#0b1024' :
       actual === 'glass' ? '#f3ece2' :
       actual === 'comic-pop' ? '#fffdf0' :
-      actual === 'dark'  ? '#0f1219' : '#f2f4f8');
+      actual === 'dark'  ? '#0f1219' : '#f2f4f8';
+    var meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.setAttribute('content', bgColor);
+    // 把当前皮肤底色告诉原生：启动窗口 / WebView 底色跟着皮肤走，
+    // 冷启动、Activity 重建或从悬浮窗切回时不会再先闪一帧白底。
+    try {
+      if (global.NativeCapture && global.NativeCapture.setUiBackground && lastUiBg !== bgColor) {
+        lastUiBg = bgColor;
+        global.NativeCapture.setUiBackground(bgColor);
+      }
+    } catch (e) {}
   }
+  var lastUiBg = '';
 
   global.Store = {
     get state() { return state; },

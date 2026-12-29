@@ -61,6 +61,7 @@
         getDesktopStatus: function () { return call('getDesktopStatus', {}); },
         setOverlayEnabled: function (o) { return call('setOverlayEnabled', o || {}); },
         updateDesktopForecast: function (o) { return call('updateDesktopForecast', o || {}); },
+        setUiBackground: function (o) { return call('setUiBackground', o || {}); },
         addListener: function (eventName, cb) {
           if (!C || typeof C.addListener !== 'function') return null;
           return C.addListener(PLUGIN, eventName, cb);
@@ -87,7 +88,11 @@
         if (onEvent) onEvent(e.type, e.text, e.detail);
       });
       p.addListener('captureData', function (d) {
-        if (onData) onData(d.red, d.blue, d.time, d.issue || '');
+        if (!onData) return;
+        // 兜一层：业务渲染出错（某个视图取不到节点等）不能把异常抛回原生回调链，
+        // 否则后续每一帧的 captureData 都可能停在同一个异常上，表现为悬浮窗/界面不再更新
+        try { onData(d.red, d.blue, d.time, d.issue || ''); }
+        catch (e) { if (global.console) console.warn('captureData handler failed', e); }
       });
       p.addListener('capturePreview', function (d) {
         if (onPreview) onPreview(d.image, d.caption);
@@ -557,11 +562,19 @@
     return p.updateDesktopForecast(data || {}).catch(function () { return { ok: false }; });
   }
 
+  /** 把当前皮肤页面背景色同步给原生，供冷启动 / Activity 重建 / 切回时铺同色底，避免白屏闪烁 */
+  function setUiBackground(color) {
+    var p = getPlugin();
+    if (!p || !p.setUiBackground) return Promise.resolve({ ok: false });
+    return p.setUiBackground({ color: color || '' }).catch(function () { return { ok: false }; });
+  }
+
   global.NativeCapture = {
     isNative: isNative,
     getDesktopStatus: getDesktopStatus,
     setOverlayEnabled: setOverlayEnabled,
     updateDesktopForecast: updateDesktopForecast,
+    setUiBackground: setUiBackground,
     exportFile: exportFile,
     importFile: importFile,
     hasAllFilesAccess: hasAllFilesAccess,

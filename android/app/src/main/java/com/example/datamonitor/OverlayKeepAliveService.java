@@ -27,7 +27,8 @@ import android.os.IBinder;
  */
 public class OverlayKeepAliveService extends Service {
 
-    private static final int NOTIF_ID = 9102;
+    // 注意：CaptureService 的采集异常提醒也用 9102，两个服务同进程会互相顶掉通知，这里单独用 9104
+    private static final int NOTIF_ID = 9104;
     private static final String CHANNEL_ID = "overlay_keepalive";
 
     /** 是否需要这个服务：悬浮窗开着且采集服务没在跑时才有意义 */
@@ -55,6 +56,10 @@ public class OverlayKeepAliveService extends Service {
             createChannel();
             startForeground(NOTIF_ID, buildNotification());
         } catch (Throwable ignored) {}
+        // 悬浮窗窗口用 Application Context 创建（不持有任何 Activity），
+        // 由本前台服务托管：服务在，窗口/进程优先级就在；Activity 被系统回收重建
+        // 也不会影响悬浮窗，服务重启后这里再按最新状态挂一次窗口。
+        try { PredictOverlay.refresh(getApplicationContext()); } catch (Throwable ignored) {}
         // 被系统回收后自动重来：这个服务没有任何一次性资源（不像 MediaProjection
         // 需要用户重新授权），重启是安全且高效的。
         return START_STICKY;

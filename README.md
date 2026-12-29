@@ -135,7 +135,13 @@ Web 环境**无法真实读取屏幕内容或绕过目标应用的 FLAG_SECURE �
 
 ## 四、Android APK（已打包）
 
-> **v1.82 当前版本**。「我的」页主题皮肤 4 个按钮固定一行展示（≤430px 收紧字号与内边距并把「界面主题」标签改为上下排，320/360/390 三档实测同一行、无裁切、无横向溢出）；移除桌面小组件（设置页入口、`PredictWidgetProvider` / 布局 / 清单声明 / `pinWidget` 原生方法全部删除），桌面显示只保留实时悬浮窗；悬浮窗标题改为「算力预测 / AI预测 · 最新期号」，副行只显示另一侧概率，底部列出前五期命中记录（期号 · 比分 · 是否命中，命中红 / 未中绿）；首页刷新改用预置基线与分帧异步回放；倒计时读秒阶段抓帧实拍三格表头不再显示「倒计时中」，蓝/红表头直接显示识别出的数字（本帧 caption 或 onData 写入值，无数字时用「—」占位），期号表头保留上一期状态（已写入 / 识别中 / 上一期 N）；采集引擎面板隐藏「基准图」行（#capBaseline 移除，meta-line 只剩轮询周期 / 期号判定 / 倒计时选区 3 行）。新增 `tests/v182-countdown-num.test.js`。
+> **v1.85 当前版本**。修复「悬浮窗跑几分钟后点悬浮窗切回 App 会白屏闪一下」：① 悬浮窗继续由带常驻通知的 `specialUse` 前台服务 `OverlayKeepAliveService` 托管（`startForegroundService`），通知 ID 由 9102 改为 **9104**（原先与 `CaptureService` 的告警通知 9102 撞号，会互相覆盖导致前台服务掉级），服务被系统重启时在 `onStartCommand` 里用 Application Context 重新 `PredictOverlay.refresh()` 挂回悬浮窗；② 接入系统 SplashScreen API：`MainActivity.onCreate` 先 `SplashScreen.installSplashScreen(this)`，启动主题 `AppTheme.NoActionBarLaunch` 去掉原来整张白底 `@drawable/splash`，改为 `windowSplashScreenBackground` / `android:windowBackground` / `colorBackground` = `@color/app_window_bg`（`#f2f4f8`，与浅色皮肤一致），`postSplashScreenTheme` 指回 `AppTheme.NoActionBar`；③ 换肤时 `Store.applyTheme()` 把背景色经 `NativeCapture.setUiBackground` → `ScreenCapturePlugin.setUiBackground` → `MainActivity.saveUiBg` 落盘到 `predict_ui.window_bg` 并立刻改当前 window 与 WebView 底色，`onCreate` 优先用 `onSaveInstanceState` 存下的 `dm_ui_bg`、否则读 prefs，所以冷启动和 Activity 重建都用当前皮肤的底色；④ 状态恢复：`onSaveInstanceState` 存 `dm_ui_bg`，业务数据本来在 WebView `localStorage`，重建后 `init()` 自动回读；⑤ 切回/重建期间没有桥时，`ScreenCapturePlugin` 把 `captureData` 先存进静态队列（上限 100 条），新插件 `load()` 时补发；⑥ 泄漏：`ScreenCapturePlugin.handleOnDestroy` 清掉静态 `current` 与待决 `PluginCall`（原先静态单例把 Plugin → Bridge → Activity / WebView 一直拖住），`PredictOverlay.detach` 先移除 `reapply` 回调再清 `wm` / `lp` / 各视图引用。另：`captureData` 的 JS 回调加了 try/catch，单帧渲染异常不会中断后续帧。离线环境无 LeakCanary 依赖缓存，泄漏改为静态审计（逐条核对静态字段持有链）。
+>
+> **v1.84 已发布**。实时悬浮窗第二行改为只显示概率大的一侧；新增每秒自动重读最新数据并重绘的兜底，避免运行几期后偶尔停在旧画面。
+>
+> **v1.83 已发布**。实时悬浮窗第二行同时显示两侧概率（倾向侧在前、红蓝各自上色），去掉原来的第三行副行，下面直接接前五期命中记录。
+>
+> **v1.82 已发布**。「我的」页主题皮肤 4 个按钮固定一行展示（≤430px 收紧字号与内边距并把「界面主题」标签改为上下排，320/360/390 三档实测同一行、无裁切、无横向溢出）；移除桌面小组件（设置页入口、`PredictWidgetProvider` / 布局 / 清单声明 / `pinWidget` 原生方法全部删除），桌面显示只保留实时悬浮窗；悬浮窗标题改为「算力预测 / AI预测 · 最新期号」，副行只显示另一侧概率，底部列出前五期命中记录（期号 · 比分 · 是否命中，命中红 / 未中绿）；首页刷新改用预置基线与分帧异步回放；倒计时读秒阶段抓帧实拍三格表头不再显示「倒计时中」，蓝/红表头直接显示识别出的数字（本帧 caption 或 onData 写入值，无数字时用「—」占位），期号表头保留上一期状态（已写入 / 识别中 / 上一期 N）；采集引擎面板隐藏「基准图」行（#capBaseline 移除，meta-line 只剩轮询周期 / 期号判定 / 倒计时选区 3 行）。新增 `tests/v182-countdown-num.test.js`。
 >
 > **v1.81 已发布**。全部 6 个皮肤下顶栏「停止」按钮改成醒目的红色实底 + 白字 + 实心方块图标（原来和「选区」同为 `--panel-2` 灰底细边，混在顶栏里看不出来）：浅色 / 深色 `#c9302c`、赛博霓虹粉 `#ff3d81` 深字发光、液态玻璃半透红玻璃、蜡笔小新 `#c8102e` 白描边硬投影、漫画波点 `#b8102c` 白描边黄硬投影；字/底对比全部 ≥ 4.5（5.33–6.67），禁用态仍保持 45% 压暗。新增 `tests/v181-stop-btn.test.js`（6 皮肤 × 320/360/390 × 6 项 = 108/108），`npm test` 32/32。
 >

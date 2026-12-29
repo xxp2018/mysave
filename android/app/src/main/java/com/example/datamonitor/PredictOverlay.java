@@ -61,7 +61,6 @@ public final class PredictOverlay {
     private LinearLayout root;
     private TextView titleView;
     private TextView mainView;
-    private TextView subView;
     private TextView lastView;
     private GradientDrawable bg;
     private WindowManager.LayoutParams lp;
@@ -69,9 +68,21 @@ public final class PredictOverlay {
     private boolean positioned;   // 首次挂载后按宽度/记忆坐标校正过位置
 
     private PredictOverlay(Context c) {
+        // 一律使用 Application Context 创建 WindowManager 视图：悬浮窗的宿主是
+        // 前台服务/进程，而不是 Activity —— Activity 被系统回收重建时窗口仍然存活，
+        // 也避免窗口/静态实例反过来持有 Activity 造成泄漏。
         Context app = c.getApplicationContext();
         this.ctx = app != null ? app : c;
     }
+
+    /** 定时把最新 prefs 重新写进悬浮窗：兜底防止某次刷新丢失导致内容停在旧值 */
+    private final Runnable reapply = new Runnable() {
+        @Override public void run() {
+            if (!attached) return;
+            try { applyFromPrefs(); } catch (Throwable ignored) {}
+            handler.postDelayed(this, 1000);
+        }
+    };
 
     /* ---------------- 静态入口（任意线程可调） ---------------- */
 
@@ -183,13 +194,6 @@ public final class PredictOverlay {
             mainView.setPadding(0, dp(1), dp(4), 0);
             root.addView(mainView);
 
-            subView = new TextView(ctx);
-            subView.setTextColor(0xCCFFFFFF);
-            subView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
-            subView.setSingleLine(true);
-            subView.setPadding(0, 0, dp(4), 0);
-            root.addView(subView);
-
             // 前五期命中记录：每行「期号 · 比分 · 是否命中」，命中红色 / 未中绿色；无记录时隐藏
             lastView = new TextView(ctx);
             lastView.setTextColor(0xCCFFFFFF);
@@ -274,12 +278,15 @@ public final class PredictOverlay {
                 root = null;
                 titleView = null;
                 mainView = null;
-                subView = null;
                 lastView = null;
                 bg = null;
+                wm = null;
+                lp = null;
                 return;
             }
             attached = true;
+            handler.removeCallbacks(reapply);
+            handler.postDelayed(reapply, 1000);
 
             // 首次布局后校正位置：有记忆坐标就用记忆（并夹在屏内），否则靠右上角默认位
             root.post(new Runnable() {
@@ -307,6 +314,8 @@ public final class PredictOverlay {
         } catch (Throwable t) {
             attached = false;
             root = null;
+            wm = null;
+            lp = null;
         }
     }
 
@@ -323,7 +332,6 @@ public final class PredictOverlay {
                 titleView.setText(source + " · 等待数据");
                 mainView.setText("尚未预测");
                 mainView.setTextColor(0xFFFFFFFF);
-                subView.setText("打开 App 开始采集");
                 if (lastView != null) lastView.setVisibility(View.GONE);
                 if (bg != null) bg.setStroke(Math.max(1, dp(1)), COLOR_GOLD);
                 return;
@@ -335,10 +343,9 @@ public final class PredictOverlay {
             float otherProb = sp.getFloat(DesktopState.K_OTHER_PROB, 0f);
             int color = red ? COLOR_RED : COLOR_BLUE;
             titleView.setText(source + (issue.isEmpty() ? "" : " · " + issue));
+            // 第二行只显示概率大的一侧（倾向侧）
             mainView.setText(pickLabel + " " + pct(pickProb));
             mainView.setTextColor(color);
-            // 白色小字这一行 = 另一侧概率（不再带比分）
-            subView.setText(otherLabel + " " + pct(otherProb));
             applyRecentHits(sp.getString(DesktopState.K_RECENT, ""));
             if (bg != null) bg.setStroke(Math.max(1, dp(1)), color);
         } catch (Throwable ignored) {}
@@ -388,7 +395,19 @@ public final class PredictOverlay {
     }
 
     private void detach() {
-        if (!attached || root == null || wm == null) { attached = false; root = null; return; }
+        // 无论走哪条分支都先摘掉定时重绘回调，避免提前返回时回调留在主线程 Handler 上反复空跑
+        handler.removeCallbacks(reapply);
+        if (!attached || root == null || wm == null) {
+            attached = false;
+            root = null;
+            titleView = null;
+            mainView = null;
+            lastView = null;
+            bg = null;
+            wm = null;
+            lp = null;
+            return;
+        }
         attached = false;
         try { wm.removeViewImmediate(root); } catch (Throwable ignored) {
             try { wm.removeView(root); } catch (Throwable ignored2) {}
@@ -396,9 +415,10 @@ public final class PredictOverlay {
         root = null;
         titleView = null;
         mainView = null;
-        subView = null;
         lastView = null;
         bg = null;
+        wm = null;
+        lp = null;
     }
 
     private void openApp() {
