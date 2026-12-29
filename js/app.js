@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var APP_VERSION = '1.15.8';
+  var APP_VERSION = '1.15.9';
   /* 更新清单（火山引擎 TOS softprogram/mysoft/version.json）：
      {version, versionCode, date, url, notes, force, sha256, integrity:{alg:'RS256',payload,signature}}
      integrity 为发布端对清单正文的 RS256 签名（私钥仅存发布机，不入库不入包）。
@@ -1146,7 +1146,9 @@
     var groups = watchGroupNames(allWatch);
     if (S.watchGroup && groups.indexOf(S.watchGroup) < 0) S.watchGroup = '';
     renderWatchGroupBar(groups);
+    var wc = $('#watchCount');
     if (!allWatch.length) {
+      if (wc) wc.textContent = '共 0 只';
       box.innerHTML = '<div class="empty">自选列表为空。<br>点击右上角"添加股票"开始建立学习清单。</div>';
       return;
     }
@@ -1159,6 +1161,9 @@
       }
       return true;
     });
+    if (wc) wc.textContent = watch.length === allWatch.length
+      ? '共 ' + allWatch.length + ' 只'
+      : '共 ' + allWatch.length + ' 只 · 当前 ' + watch.length + ' 只';
     if (!watch.length) {
       box.innerHTML = '<div class="empty">没有匹配的自选股。<br>换个关键词，或切回「全部」分组试试。</div>';
       return;

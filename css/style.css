@@ -2489,6 +2489,9 @@ button:focus-visible, a:focus-visible, [role="button"]:focus-visible {
 .quant-bt-modal .chart-note { margin-bottom: 8px; }
 .q2-report-modal .q2-report-foot { flex-wrap: wrap; }
 
+/* v1.15.9 首页自选股总数标签 */
+.watch-count { display: inline-block; margin-left: 6px; padding: 1px 8px; border-radius: 999px; background: var(--primary-soft); color: var(--primary); font-size: 11px; font-weight: 700; vertical-align: middle; }
+
 /* v1.15.8 强势三连筛：成交额前 N 的筛选明细 */
 .strong-all { margin: 0 0 10px; padding: 8px 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--card); }
 .strong-all summary { cursor: pointer; font-size: 12px; font-weight: 600; }
