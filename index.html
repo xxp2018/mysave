@@ -239,7 +239,6 @@
       </div>
       <div class="capture-top">
         <div class="capture-meta">
-          <div class="meta-line"><span>基准图</span><b id="capBaseline">未建立</b></div>
           <div class="meta-line"><span>轮询周期</span><b id="capInterval">10 秒/帧</b></div>
           <div class="meta-line"><span>期号判定</span><b id="capIssue">未启用（不读期号）</b></div>
           <div class="meta-line"><span>倒计时选区</span><b id="capCountdown">未启用</b></div>
@@ -591,22 +590,13 @@
         </div>
         <span class="engine-badge" id="desktopBadge">检查中…</span>
       </div>
-      <span class="q-text" id="qDesktopNote">悬浮窗与小组件展示的是首页当前 tab（算力预测 / AI 预测）的最新结果：采集运行时每来一期都会实时刷新；停止采集后保留最后一次结果。悬浮窗在本应用内会自动收起，切出去再出现。为了避免切到别的应用后本应用被系统回收（表现为悬浮窗突然消失、闪退），开启悬浮窗后通知栏会常驻一条最低优先级的「悬浮窗运行中」，它只用来保持进程优先级，不响铃不弹窗，关掉悬浮窗即消失。</span>
+      <span class="q-text" id="qDesktopNote">悬浮窗展示的是首页当前 tab（算力预测 / AI 预测）的最新结果：采集运行时每来一期都会实时刷新；停止采集后保留最后一次结果。悬浮窗在本应用内会自动收起，切出去再出现。为了避免切到别的应用后本应用被系统回收（表现为悬浮窗突然消失、闪退），开启悬浮窗后通知栏会常驻一条最低优先级的「悬浮窗运行中」，它只用来保持进程优先级，不响铃不弹窗，关掉悬浮窗即消失。</span>
       <div class="setting-row">
         <div class="setting-label">实时悬浮窗<button class="help-q" type="button" data-q-for="overlayFloatNote" aria-label="实时悬浮窗说明">?</button></div>
         <div>
-          <span class="q-text" id="overlayFloatNote">开启后切到其他应用或桌面时，悬浮显示当前倾向与概率，并在同一行右侧带最新一期比分（左蓝右红，如 6:9），随采集实时刷新；可拖动，点一下回到本应用。</span>
+          <span class="q-text" id="overlayFloatNote">开启后切到其他应用或桌面时，悬浮显示当前倾向与概率及前五期命中记录，随采集实时刷新；可拖动，点一下回到本应用。</span>
           <div class="region-actions">
             <button class="btn btn-ghost" id="btnFloatOverlay" type="button">开启悬浮窗</button>
-          </div>
-        </div>
-      </div>
-      <div class="setting-row">
-        <div class="setting-label">桌面小组件<button class="help-q" type="button" data-q-for="widgetNote" aria-label="桌面小组件说明">?</button></div>
-        <div>
-          <span class="q-text" id="widgetNote">在桌面添加后显示最近一次「倾向方向 + 概率」与最新一期比分，随采集实时刷新，点击可打开本应用。</span>
-          <div class="region-actions">
-            <button class="btn btn-ghost" id="btnPinWidget" type="button">添加到桌面</button>
           </div>
         </div>
       </div>

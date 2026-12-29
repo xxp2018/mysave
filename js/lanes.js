@@ -128,6 +128,10 @@
 
   // 结果缓存：数据指纹变化才重算
   var cache = { key: '', result: null };
+  var job = null;   // 进行中的分帧回放 { key, cbs, timer }
+
+  var SLICE_BUDGET_MS = 12;   // 分帧回放：每片最多占用主线程的时长
+  var SYNC_LIMIT = 3;         // 待回放 ≤ 3 期时同步算出结果，不多走一轮事件循环
 
   function fingerprint(records) {
     var n = records.length;
@@ -144,85 +148,8 @@
     return fallbackCount;
   }
 
-  /**
-   * 计算各路实测命中率。
-   * 返回 { lanes:[{name,hit,n,rate,lo,hi,p,verdict}], combo:{...}, prior:{...}, mode, replayN }
-   */
-  function compute(records) {
-    var recs = (records || []).filter(valid).slice()
-      .sort(function (a, b) { return (a.time || 0) - (b.time || 0); });
-    var key = fingerprint(recs);
-    if (cache.key === key && cache.result) return cache.result;
-
-    var base = global.LANE_BASELINE;
-    var acc, mode, replayN = 0;
-
-    if (base && recs.length >= base.records) {
-      // 用预置结果做起点，只补预置末期之后的新增期
-      acc = emptyAcc(base.redSide, base.validSide);
-      (base.lanes || []).forEach(function (L) {
-        acc.lanes[L.name] = { hit: L.hit, n: L.n };
-      });
-      acc.combo = { hit: base.combo.hit, n: base.combo.n };
-      // prior 不必逐期存明细：「恒猜多数侧」的命中率等于 max(红, 蓝) / 有效期数，
-      // 由 redSide / validSide 直接推出，预置模式下也能给出这个对照。
-      acc.prior = { hit: 0, n: 0, unavailable: true };
-
-      // 找到预置末期在数组里的位置（按 time 对齐，防止期号跳变）
-      var baseStart = findStart(recs, base.throughTime, base.records);
-      var baseFrom = Math.max(baseStart, MIN_HISTORY);
-      mode = 'baseline+incremental';
-      // 增量必须覆盖到最新一期（旧版在这里截断到 120 期，超出就丢掉，命中率因此冻结）。
-      // 从持久快照接着算：只回放快照末期之后的新增期，代价 O(新增)，与历史总长无关。
-      var snap = snapLoad();
-      var resumeFrom = baseFrom;   // 默认从预置末期开始
-      if (snap && snap.throughCount >= baseFrom && snap.throughCount <= recs.length) {
-        var ok = (recs[snap.throughCount - 1] || {}).time === snap.throughTime;
-        if (ok) {
-          // 快照可用：用它替换掉预置基线，避免重复累加
-          acc = JSON.parse(JSON.stringify(snap.acc));
-          resumeFrom = snap.throughCount;
-          mode = 'snapshot+incremental';
-        }
-      }
-      if (resumeFrom < recs.length) {
-        // 一次性把新增期全部算完（旧版在这里截断到 120 期，超出直接丢，命中率因此冻结）。
-        // 代价与「新增期数」成正比、与历史总长无关：日常每期只新增 1 期，
-        // 攒到 SNAP_SAVE_EVERY 期才落一次盘，所以单次最多回放 SNAP_SAVE_EVERY 期。
-        replay(recs, resumeFrom, recs.length, acc);
-        replayN = recs.length - resumeFrom;
-        var lastT = (recs[recs.length - 1] || {}).time || 0;
-        if (replayN >= SNAP_SAVE_EVERY || snap == null) {
-          snapSave(acc, lastT, recs.length);
-        }
-      }
-      // 先验计数（红/蓝占比）由 replay 内部同步维护，这里不再重复累加
-    } else {
-      // 没有预置或数据对不上：现算最后 N 期
-      mode = 'live';
-      if (recs.length <= MIN_HISTORY) {
-        // 数据太少，无可验证期：返回空统计，界面显示「样本不足」
-        var emptyRes = {
-          lanes: [], combo: { hit: 0, n: 0, rate: 0, lo: 0, hi: 0, p: 1, verdict: '样本不足' },
-          prior: { hit: 0, n: 0, rate: null }, randomBase: 0.5,
-          mode: 'live', replayN: 0, through: recs.length, passedCount: 0
-        };
-        cache.key = key; cache.result = emptyRes;
-        return emptyRes;
-      }
-      var take = Math.min(recs.length, 260);
-      var from = Math.max(MIN_HISTORY, recs.length - take);
-      acc = emptyAcc(0, 0);
-      for (var k = 0; k < from; k++) {
-        if (recs[k].result === 'tie') continue;
-        acc.validSide++;
-        if (recs[k].result === 'redBig' || recs[k].result === 'ultimate6') acc.redSide++;
-      }
-      replay(recs, from, recs.length, acc);
-      replayN = recs.length - from;
-    }
-
-    // 汇总成对外结构
+  /** 把累加器汇总成对外结果并写入缓存 */
+  function summarize(acc, mode, replayN, recs, key) {
     var lanes = Object.keys(acc.lanes).map(function (name) {
       var L = acc.lanes[name];
       var rate = L.n ? L.hit / L.n : 0;
@@ -260,6 +187,121 @@
     cache.key = key;
     cache.result = result;
     return result;
+  }
+
+  /**
+   * 计算各路实测命中率。
+   * 需要回放的期数在 SYNC_LIMIT 以内时直接返回结果；
+   * 需要大量回放（冷启动没快照、或数据与预置基线对不上）时返回 null，
+   * 回放会分片在后台进行，算完后调用 cb(result)，期间不阻塞主线程。
+   * 返回 { lanes:[{name,hit,n,rate,lo,hi,p,verdict}], combo:{...}, prior:{...}, mode, replayN }
+   */
+  function compute(records, cb) {
+    var recs = (records || []).filter(valid).slice()
+      .sort(function (a, b) { return (a.time || 0) - (b.time || 0); });
+    var key = fingerprint(recs);
+    if (cache.key === key && cache.result) return cache.result;
+
+    if (job && job.key === key) {
+      if (typeof cb === 'function') job.cbs.push(cb);
+      return null;
+    }
+    if (job) { clearTimeout(job.timer); job = null; }
+
+    var base = global.LANE_BASELINE;
+    var acc, mode, replayFrom, replayTo = recs.length, replayN = 0;
+    var snap = null, useSnap = false;
+
+    if (base && recs.length >= base.records) {
+      // 用预置结果做起点，只补预置末期之后的新增期
+      acc = emptyAcc(base.redSide, base.validSide);
+      (base.lanes || []).forEach(function (L) {
+        acc.lanes[L.name] = { hit: L.hit, n: L.n };
+      });
+      acc.combo = { hit: base.combo.hit, n: base.combo.n };
+      // prior 不必逐期存明细：「恒猜多数侧」的命中率等于 max(红, 蓝) / 有效期数，
+      // 由 redSide / validSide 直接推出，预置模式下也能给出这个对照。
+      acc.prior = { hit: 0, n: 0, unavailable: true };
+
+      // 找到预置末期在数组里的位置（按 time 对齐，防止期号跳变）
+      var baseStart = findStart(recs, base.throughTime, base.records);
+      var baseFrom = Math.max(baseStart, MIN_HISTORY);
+      mode = 'baseline+incremental';
+      // 增量必须覆盖到最新一期（旧版在这里截断到 120 期，超出就丢掉，命中率因此冻结）。
+      // 从持久快照接着算：只回放快照末期之后的新增期，代价 O(新增)，与历史总长无关。
+      snap = snapLoad();
+      replayFrom = baseFrom;   // 默认从预置末期开始
+      if (snap && snap.throughCount >= baseFrom && snap.throughCount <= recs.length) {
+        var ok = (recs[snap.throughCount - 1] || {}).time === snap.throughTime;
+        if (ok) {
+          // 快照可用：用它替换掉预置基线，避免重复累加
+          acc = JSON.parse(JSON.stringify(snap.acc));
+          replayFrom = snap.throughCount;
+          mode = 'snapshot+incremental';
+        }
+      }
+      useSnap = true;
+    } else {
+      // 没有预置或数据对不上：现算最后 N 期
+      mode = 'live';
+      if (recs.length <= MIN_HISTORY) {
+        // 数据太少，无可验证期：返回空统计，界面显示「样本不足」
+        var emptyRes = {
+          lanes: [], combo: { hit: 0, n: 0, rate: 0, lo: 0, hi: 0, p: 1, verdict: '样本不足' },
+          prior: { hit: 0, n: 0, rate: null }, randomBase: 0.5,
+          mode: 'live', replayN: 0, through: recs.length, passedCount: 0
+        };
+        cache.key = key; cache.result = emptyRes;
+        return emptyRes;
+      }
+      var take = Math.min(recs.length, 260);
+      replayFrom = Math.max(MIN_HISTORY, recs.length - take);
+      acc = emptyAcc(0, 0);
+      for (var k = 0; k < replayFrom; k++) {
+        if (recs[k].result === 'tie') continue;
+        acc.validSide++;
+        if (recs[k].result === 'redBig' || recs[k].result === 'ultimate6') acc.redSide++;
+      }
+    }
+    replayN = Math.max(0, replayTo - replayFrom);
+
+    function finish() {
+      if (useSnap && replayN > 0) {
+        var lastT = (recs[recs.length - 1] || {}).time || 0;
+        if (replayN >= SNAP_SAVE_EVERY || snap == null) snapSave(acc, lastT, recs.length);
+      }
+      return summarize(acc, mode, replayN, recs, key);
+    }
+
+    if (replayN <= SYNC_LIMIT) {
+      if (replayN > 0) replay(recs, replayFrom, replayTo, acc);
+      return finish();
+    }
+
+    // 待回放期数较多：分片回放，每片之间让出主线程，避免长时间卡住界面
+    job = { key: key, cbs: [], timer: 0 };
+    if (typeof cb === 'function') job.cbs.push(cb);
+    var cursor = replayFrom;
+    function step() {
+      if (!job || job.key !== key) return;
+      var start = Date.now();
+      do {
+        replay(recs, cursor, cursor + 1, acc);
+        cursor++;
+      } while (cursor < replayTo && Date.now() - start < SLICE_BUDGET_MS);
+      if (cursor < replayTo) {
+        job.timer = setTimeout(step, 0);
+        return;
+      }
+      var result = finish();
+      var cbs = job.cbs;
+      job = null;
+      for (var i = 0; i < cbs.length; i++) {
+        try { cbs[i](result); } catch (e) { /* 渲染回调失败不影响计算 */ }
+      }
+    }
+    job.timer = setTimeout(step, 0);
+    return null;
   }
 
   global.Lanes = {

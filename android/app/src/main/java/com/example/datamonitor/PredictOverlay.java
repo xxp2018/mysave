@@ -149,7 +149,7 @@ public final class PredictOverlay {
             titleView = new TextView(ctx);
             titleView.setTextColor(0xB3FFFFFF);
             titleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
-            titleView.setText("预测系统");
+            titleView.setText("算力预测");
             titleView.setSingleLine(true);
             LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(0,
                     LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
@@ -190,12 +190,13 @@ public final class PredictOverlay {
             subView.setPadding(0, 0, dp(4), 0);
             root.addView(subView);
 
-            // 上一期命中结果：命中红色 / 未中绿色 / 和局金色；无记录时隐藏
+            // 前五期命中记录：每行「期号 · 比分 · 是否命中」，命中红色 / 未中绿色；无记录时隐藏
             lastView = new TextView(ctx);
             lastView.setTextColor(0xCCFFFFFF);
             lastView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
             lastView.setTypeface(Typeface.DEFAULT_BOLD);
-            lastView.setSingleLine(true);
+            lastView.setSingleLine(false);
+            lastView.setMaxLines(5);
             lastView.setPadding(0, dp(2), dp(4), 0);
             lastView.setVisibility(View.GONE);
             root.addView(lastView);
@@ -316,8 +317,10 @@ public final class PredictOverlay {
             String pick = sp.getString(DesktopState.K_PICK, "");
             String source = sp.getString(DesktopState.K_SOURCE, "算力预测");
             if (source == null || source.isEmpty()) source = "算力预测";
+            String issue = sp.getString(DesktopState.K_LAST_ISSUE, "");
+            if (issue == null) issue = "";
             if (pick == null || pick.isEmpty()) {
-                titleView.setText("预测系统 · 等待数据");
+                titleView.setText(source + " · 等待数据");
                 mainView.setText("尚未预测");
                 mainView.setTextColor(0xFFFFFFFF);
                 subView.setText("打开 App 开始采集");
@@ -331,65 +334,55 @@ public final class PredictOverlay {
             float pickProb = sp.getFloat(DesktopState.K_PICK_PROB, 0f);
             float otherProb = sp.getFloat(DesktopState.K_OTHER_PROB, 0f);
             int color = red ? COLOR_RED : COLOR_BLUE;
-            titleView.setText("预测系统 · " + source);
+            titleView.setText(source + (issue.isEmpty() ? "" : " · " + issue));
             mainView.setText(pickLabel + " " + pct(pickProb));
             mainView.setTextColor(color);
-            // 白色小字这一行 = 另一侧概率 + 最新一期比分（左蓝右红），并排在同一行
-            applySubLine(otherLabel + " " + pct(otherProb),
-                    sp.getInt(DesktopState.K_LAST_BLUE, -1),
-                    sp.getInt(DesktopState.K_LAST_RED, -1));
-            applyLastResult(sp.getString(DesktopState.K_LAST_RESULT, ""),
-                    sp.getString(DesktopState.K_LAST_ACTUAL, ""));
+            // 白色小字这一行 = 另一侧概率（不再带比分）
+            subView.setText(otherLabel + " " + pct(otherProb));
+            applyRecentHits(sp.getString(DesktopState.K_RECENT, ""));
             if (bg != null) bg.setStroke(Math.max(1, dp(1)), color);
         } catch (Throwable ignored) {}
     }
 
-    /**
-     * 白色小字那一行：左侧另一侧概率，右侧最新一期比分「6:9」。
-     * 比分里左边数字是蓝、右边数字是红，各自上色（用 Spannable 分段，不必拆成两个控件）。
-     * 没有比分时只显示概率，不留空档。
-     */
-    private void applySubLine(String probText, int blue, int red) {
-        if (subView == null) return;
-        String head = probText == null ? "" : probText;
-        if (blue < 0 || red < 0) {
-            subView.setText(head);
+    /** 底部前五期命中记录：每行「期号 · 比分(蓝:红) · 命中/未中/和」；无记录时隐藏 */
+    private void applyRecentHits(String raw) {
+        if (lastView == null) return;
+        if (raw == null || raw.isEmpty()) {
+            lastView.setVisibility(View.GONE);
             return;
         }
-        String b = String.valueOf(blue), r = String.valueOf(red);
-        String tail = "  " + b + ":" + r;          // 两个空格做视觉分隔，不额外加分隔符
-        String text = head + tail;
-        android.text.SpannableString ss = new android.text.SpannableString(text);
-        int bs = head.length() + 2, be = bs + b.length();
-        int rs = be + 1, re = rs + r.length();
-        // 左蓝右红，与用户约定一致；概率文字保持原来的半透明白
-        ss.setSpan(new android.text.style.ForegroundColorSpan(COLOR_BLUE), bs, be,
-                android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-        ss.setSpan(new android.text.style.ForegroundColorSpan(COLOR_RED), rs, re,
-                android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-        ss.setSpan(new android.text.style.StyleSpan(Typeface.BOLD), bs, re,
-                android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-        subView.setText(ss);
-    }
-
-    /** 上一期命中行：命中红色、未中绿色、和局同样用绿色；无结果显示时隐藏 */
-    private void applyLastResult(String result, String actual) {
-        if (lastView == null) return;
-        String suffix = (actual != null && !actual.isEmpty() && !"tie".equals(result))
-                ? " · 实际" + actual : "";
-        if ("hit".equals(result)) {
-            lastView.setText("上期命中" + suffix);
-            lastView.setTextColor(COLOR_HIT);
+        try {
+            org.json.JSONArray arr = new org.json.JSONArray(raw);
+            StringBuilder sb = new StringBuilder();
+            java.util.List<int[]> colorRanges = new java.util.ArrayList<>();
+            for (int i = 0; i < arr.length() && i < 5; i++) {
+                org.json.JSONObject o = arr.optJSONObject(i);
+                if (o == null) continue;
+                String issue = o.optString("issue", "");
+                int blue = o.optInt("blue", -1);
+                int red = o.optInt("red", -1);
+                String hit = o.optString("hit", "");
+                String status = "hit".equals(hit) ? "命中" : ("tie".equals(hit) ? "和" : "未中");
+                String line = (issue == null || issue.isEmpty() ? "--" : issue)
+                        + " · " + blue + ":" + red + " · " + status;
+                if (sb.length() > 0) sb.append('\n');
+                int start = sb.length();
+                sb.append(line);
+                colorRanges.add(new int[]{start, sb.length(), "hit".equals(hit) ? COLOR_HIT : COLOR_MISS});
+            }
+            if (sb.length() == 0) {
+                lastView.setVisibility(View.GONE);
+                return;
+            }
+            android.text.SpannableString ss = new android.text.SpannableString(sb.toString());
+            for (int i = 0; i < colorRanges.size(); i++) {
+                int[] r = colorRanges.get(i);
+                ss.setSpan(new android.text.style.ForegroundColorSpan(r[2]), r[0], r[1],
+                        android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            }
+            lastView.setText(ss);
             lastView.setVisibility(View.VISIBLE);
-        } else if ("miss".equals(result)) {
-            lastView.setText("上期未中" + suffix);
-            lastView.setTextColor(COLOR_MISS);
-            lastView.setVisibility(View.VISIBLE);
-        } else if ("tie".equals(result)) {
-            lastView.setText("上期和局");
-            lastView.setTextColor(COLOR_MISS);
-            lastView.setVisibility(View.VISIBLE);
-        } else {
+        } catch (Throwable t) {
             lastView.setVisibility(View.GONE);
         }
     }

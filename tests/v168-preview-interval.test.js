@@ -161,12 +161,18 @@ const IMG = 'data:image/jpeg;base64,/9j/4AAQSkZJRg==';
       blueEmpty: document.getElementById('frameBlueEmpty').hidden,
       num: document.getElementById('frameIssueNum').textContent,
       waiting: document.getElementById('frameIssueNum').classList.contains('waiting'),
-      note: document.getElementById('frameIssueNote').textContent
+      note: document.getElementById('frameIssueNote').textContent,
+      blueNote: document.getElementById('frameBlueNote').textContent,
+      redNote: document.getElementById('frameRedNote').textContent
     }));
     check('倒计时阶段蓝红继续显示新实拍（下一期画面）', !cd.blueHidden && cd.blueEmpty, JSON.stringify(cd));
     check('倒计时阶段期号格保留上一期数字 1208（不切 10px 占位）',
       cd.num === '1208' && !cd.waiting, JSON.stringify(cd));
-    check('倒计时阶段期号标注「倒计时中」', cd.note === '倒计时中', cd.note);
+    // v1.82：倒计时阶段三格表头不再出现「倒计时中」，直接显示识别出的数字 / 上一期状态
+    check('倒计时阶段期号标注不再显示「倒计时中」（保留上一期已写入状态）',
+      cd.note !== '倒计时中' && cd.note === '已写入', cd.note);
+    check('倒计时阶段蓝/红表头不再显示「倒计时中」', cd.blueNote !== '倒计时中' && cd.redNote !== '倒计时中',
+      cd.blueNote + ' / ' + cd.redNote);
 
     // 空 url（如后台模式下不发图）也不残留旧图、不显示占位叠加
     await p.evaluate(() => window.__fire('capturePreviewPair', {

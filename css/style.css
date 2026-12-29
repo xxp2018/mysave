@@ -889,6 +889,8 @@ html[data-theme="dark"] .acc-group { box-shadow: 0 2px 12px rgba(0,0,0,.28); }
 .frame-cell-head.red b { color: #FF6B6B; }
 .frame-cell-head.issue b { color: var(--gold); }
 .frame-cell-head span { color: var(--text-2); text-align: right; font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* v1.82：蓝/红格表头直接显示识别出的数字（不再显示「倒计时中」）；行高与 10px 文案保持一致，三格表头虚线不错位 */
+.frame-cell-head span.side-num { color: var(--text); font-size: 14px; font-weight: 800; line-height: 12px; letter-spacing: .5px; }
 .frame-cell-body { position: relative; min-height: 64px; display: flex; align-items: center; justify-content: center; }
 .frame-cell-body img { width: 100%; height: auto; max-height: 86px; object-fit: contain; display: block; }
 .frame-cell-body img[hidden] { display: none; }
@@ -1654,13 +1656,12 @@ html[data-theme="action"] .cast-av.glow-red {
 @media (max-width: 430px) {
   #themeSeg button { padding:5px 5px; font-size:10px; white-space:nowrap; }
 }
-/* v1.76.1：窄屏下皮肤组改 2×2（4 列在 <390px 会把文字挤到裁切），色块缩小，按钮可收缩 */
-@media (max-width: 389px) {
-  #themeSeg .theme-seg.theme-seg-skins { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-}
+/* 主题皮肤固定一行 4 列（窄屏收紧字号与内边距，避免换行或裁切） */
 @media (max-width: 430px) {
   #themeSeg .sw { width: 11px; height: 11px; }
   #themeSeg .theme-seg button { gap: 3px; padding: 5px 3px; }
+  #themeSeg .theme-seg.theme-seg-skins button { font-size: 10px; padding: 5px 2px; }
+  .setting-row.theme-setting { flex-direction: column; align-items: stretch; gap: 8px; }
 }
 @media (prefers-reduced-motion: reduce) {
   html[data-theme="action"] .cast-fig img,

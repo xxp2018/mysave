@@ -378,7 +378,7 @@ public class ScreenCapturePlugin extends Plugin {
         call.resolve();
     }
 
-    /** 桌面显示状态：{ overlayGranted, overlayEnabled, overlayShowing, widgetPinned } */
+    /** 桌面显示状态：{ overlayGranted, overlayEnabled, overlayShowing } */
     @PluginMethod
     public void getDesktopStatus(PluginCall call) {
         Context ctx = getBridge().getContext();
@@ -386,7 +386,6 @@ public class ScreenCapturePlugin extends Plugin {
         r.put("overlayGranted", CountdownOverlay.canShow(ctx));
         r.put("overlayEnabled", DesktopState.isOverlayEnabled(ctx));
         r.put("overlayShowing", PredictOverlay.isShowing());
-        r.put("widgetPinned", PredictWidgetProvider.isPinned(ctx));
         call.resolve(r);
     }
 
@@ -420,10 +419,10 @@ public class ScreenCapturePlugin extends Plugin {
     }
 
     /**
-     * 更新桌面显示内容（悬浮窗 + 小组件共用）：
+     * 更新桌面显示内容（实时悬浮窗）：
      * { pick:'red'|'blue', pickLabel:'红大', pickProb:0-100, otherLabel:'蓝大', otherProb:0-100,
      *   sourceLabel, time, lastResult:'hit'|'miss'|'tie'|'', lastActual:'红大'|'蓝大',
-     *   lastBlue, lastRed（最新一期比分，左蓝右红）, lastIssue }
+     *   lastBlue, lastRed（最新一期比分，左蓝右红）, lastIssue, recentHits（前五期命中记录 JSON 串） }
      */
     @PluginMethod
     public void updateDesktopForecast(PluginCall call) {
@@ -452,39 +451,14 @@ public class ScreenCapturePlugin extends Plugin {
             if (lastBlue < 0 || lastRed < 0) { lastBlue = -1; lastRed = -1; }
             String lastIssue = d.optString("lastIssue", "");
             if (lastIssue == null) lastIssue = "";
+            String recentHits = d.optString("recentHits", "");
+            if (recentHits == null) recentHits = "";
             DesktopState.saveForecast(ctx, pick, pickLabel, pickProb, otherLabel, otherProb, source, time,
-                    lastResult, lastActual, lastBlue, lastRed, lastIssue);
+                    lastResult, lastActual, lastBlue, lastRed, lastIssue, recentHits);
             PredictOverlay.refresh(ctx);
-            PredictWidgetProvider.push(ctx);
         }
         JSObject r = new JSObject();
         r.put("ok", true);
-        call.resolve(r);
-    }
-
-    /** 请求把桌面小组件固定到桌面：{ ok, supported } */
-    @PluginMethod
-    public void pinWidget(PluginCall call) {
-        JSObject r = new JSObject();
-        try {
-            Activity act = getBridge() != null ? getBridge().getActivity() : null;
-            Context ctx = act != null ? act : getBridge().getContext();
-            if (Build.VERSION.SDK_INT >= 26) {
-                android.appwidget.AppWidgetManager awm = android.appwidget.AppWidgetManager.getInstance(ctx);
-                if (awm != null && awm.isRequestPinAppWidgetSupported()) {
-                    android.content.ComponentName cn = new android.content.ComponentName(ctx, PredictWidgetProvider.class);
-                    boolean started = awm.requestPinAppWidget(cn, null, null);
-                    r.put("ok", started);
-                    r.put("supported", true);
-                    call.resolve(r);
-                    return;
-                }
-            }
-        } catch (Throwable t) {
-            r.put("error", t.getMessage() == null ? t.getClass().getSimpleName() : t.getMessage());
-        }
-        r.put("ok", false);
-        r.put("supported", false);
         call.resolve(r);
     }
 

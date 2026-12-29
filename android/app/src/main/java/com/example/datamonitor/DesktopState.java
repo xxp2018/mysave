@@ -4,11 +4,10 @@ import android.content.Context;
 import android.content.SharedPreferences;
 
 /**
- * 桌面能力（实时悬浮窗 / 桌面小组件）共享的数据存储。
+ * 桌面能力（实时悬浮窗）共享的数据存储。
  *
  * 预测结果在 JS 侧算完后，由插件方法 updateDesktopForecast 写入这里：
- * 悬浮窗进程内直接刷新；小组件由 PredictWidgetProvider 读取这里渲染 RemoteViews，
- * 因此 App 在后台采集时两边都能拿到同一份「最新倾向 + 概率」。
+ * 悬浮窗进程内直接刷新，因此 App 在后台采集时也能拿到同一份「最新倾向 + 概率」。
  */
 final class DesktopState {
 
@@ -32,6 +31,8 @@ final class DesktopState {
     static final String K_LAST_BLUE = "last_blue";
     static final String K_LAST_RED = "last_red";
     static final String K_LAST_ISSUE = "last_issue";
+    /** 前五期命中记录（JSON 数组：[{issue,blue,red,hit}]，悬浮窗底部展示） */
+    static final String K_RECENT = "recent_hits";
 
     private DesktopState() {}
 
@@ -51,13 +52,13 @@ final class DesktopState {
                              String otherLabel, float otherProb, String source, long time,
                              String lastResult, String lastActual) {
         saveForecast(c, pick, pickLabel, pickProb, otherLabel, otherProb, source, time,
-                lastResult, lastActual, -1, -1, "");
+                lastResult, lastActual, -1, -1, "", "");
     }
 
     static void saveForecast(Context c, String pick, String pickLabel, float pickProb,
                              String otherLabel, float otherProb, String source, long time,
                              String lastResult, String lastActual,
-                             int lastBlue, int lastRed, String lastIssue) {
+                             int lastBlue, int lastRed, String lastIssue, String recentHits) {
         try {
             prefs(c).edit()
                     .putString(K_PICK, pick == null ? "" : pick)
@@ -72,6 +73,7 @@ final class DesktopState {
                     .putInt(K_LAST_BLUE, lastBlue)
                     .putInt(K_LAST_RED, lastRed)
                     .putString(K_LAST_ISSUE, lastIssue == null ? "" : lastIssue)
+                    .putString(K_RECENT, recentHits == null ? "" : recentHits)
                     .apply();
         } catch (Throwable ignored) {}
     }

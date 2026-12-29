@@ -119,6 +119,11 @@ function check(name, ok, detail) {
   try {
     await p.goto(`http://127.0.0.1:${PORT}/index.html`, { waitUntil: 'load' });
     await p.waitForTimeout(1300);
+    // 六路实测在数据与预置基线对不上时是分帧异步计算的，等它算完再断言
+    await p.waitForFunction(() => {
+      const s = document.getElementById('forecastStrength');
+      return s && /实测/.test(s.textContent);
+    }, null, { timeout: 60000 });
 
     console.log('\n---- 前端：长字段问号 ----');
     const layout = await p.evaluate(() => {

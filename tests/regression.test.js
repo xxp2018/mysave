@@ -28,7 +28,7 @@ function serve() {
   });
 }
 
-const raw = JSON.parse(fs.readFileSync(path.join(ROOT, 'tools/data/预测系统合计_2026-12-21.json'), 'utf8'));
+const raw = JSON.parse(fs.readFileSync(path.join(ROOT, 'tools/data/预测系统合计_2026-12-28.json'), 'utf8'));
 const recsAll = raw.records;
 const results = [];
 function check(name, ok, detail) {
@@ -46,6 +46,9 @@ function check(name, ok, detail) {
 
   try {
     await p.goto(`http://127.0.0.1:${PORT}/index.html`, { waitUntil: 'load' });
+    // 等初始页的异步初始化（AI 模型就绪后写日志会 Store.save）落定再写 localStorage，
+    // 否则页面内存里的空记录会把刚写入的数据覆盖掉。
+    await p.waitForTimeout(800);
     await p.evaluate((r) => {
       const st = JSON.parse(localStorage.getItem('datamonitor.v1') || '{}');
       st.records = r;
@@ -84,7 +87,7 @@ function check(name, ok, detail) {
     const abnormalCount = recsAll.filter(r => r.abnormal).length;
     check('预测样本数排除异常期', calc.samples === recsAll.length - abnormalCount,
       `samples=${calc.samples}/${recsAll.length}，异常 ${abnormalCount}`);
-    check('组合统计结论稳定', calc.comboN === 997 && calc.comboHit === 506,
+    check('组合统计结论稳定', calc.comboN === 1889 && calc.comboHit === 960,
       `comboN=${calc.comboN}, comboHit=${calc.comboHit}`);
 
     const incr = await p.evaluate(() => {

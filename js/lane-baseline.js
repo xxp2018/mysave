@@ -1,49 +1,49 @@
 /* 自动生成，请勿手改。源：build-temp/gen-lane-baseline.js
- * 6 路算法样本外逐期回放统计，截至期 期 2207（1200 期）。
+ * 6 路算法样本外逐期回放统计，截至期 期 81914（2189 期）。
  * App 以此为起点做增量回放；数据变化超过预置末期时会自动补齐。
  */
 window.LANE_BASELINE = {
-  "throughTime": 1797806497679,
-  "throughIssue": "期 2207",
-  "records": 1200,
+  "throughTime": 1798444631405,
+  "throughIssue": "期 81914",
+  "records": 2189,
   "minHistory": 100,
-  "redSide": 542,
-  "validSide": 1085,
+  "redSide": 964,
+  "validSide": 1977,
   "lanes": [
     {
       "name": "N-gram",
-      "hit": 495,
-      "n": 990
+      "hit": 960,
+      "n": 1882
     },
     {
       "name": "马尔可夫",
-      "hit": 514,
-      "n": 997
+      "hit": 971,
+      "n": 1889
     },
     {
       "name": "序列挖掘",
-      "hit": 502,
-      "n": 985
+      "hit": 945,
+      "n": 1874
     },
     {
       "name": "贝叶斯",
-      "hit": 506,
-      "n": 997
+      "hit": 967,
+      "n": 1889
     },
     {
       "name": "LSTM",
-      "hit": 497,
-      "n": 997
+      "hit": 948,
+      "n": 1889
     },
     {
       "name": "滑动窗口",
-      "hit": 505,
-      "n": 992
+      "hit": 963,
+      "n": 1879
     }
   ],
   "combo": {
-    "hit": 506,
-    "n": 997
+    "hit": 960,
+    "n": 1889
   },
-  "generatedAt": "2026-12-21T00:47:30.353Z"
+  "generatedAt": "2026-12-29T03:36:41.418Z"
 };

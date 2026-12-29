@@ -33,7 +33,7 @@ server.listen(PORT, '127.0.0.1', async () => {
           const rr = x.getBoundingClientRect();
           const range = document.createRange(); range.selectNodeContents(x);
           const tw = range.getBoundingClientRect().width;
-          return { w: Math.round(rr.width), h: Math.round(rr.height), clip: x.scrollWidth > x.clientWidth + 1, tw: Math.round(tw), cw: x.clientWidth };
+          return { w: Math.round(rr.width), h: Math.round(rr.height), top: Math.round(rr.top), clip: x.scrollWidth > x.clientWidth + 1, tw: Math.round(tw), cw: x.clientWidth };
         });
         const nav = document.querySelector('.bottom-nav').getBoundingClientRect();
         const top = document.querySelector('.topbar').getBoundingClientRect();
@@ -42,6 +42,7 @@ server.listen(PORT, '127.0.0.1', async () => {
           scrollW: de.scrollWidth, vw: window.innerWidth,
           btnCount: btns.length,
           anyClip: info.some(i => i.clip),
+          singleRow: new Set(info.map(i => i.top)).size === 1,
           minH: Math.min(...info.map(i => i.h)),
           navInView: nav.bottom <= window.innerHeight + 1 && nav.top >= 0 && Math.round(nav.width) === window.innerWidth,
           topInView: Math.round(top.top) === 0 && Math.round(top.width) === window.innerWidth
@@ -49,6 +50,7 @@ server.listen(PORT, '127.0.0.1', async () => {
       });
       check(w + 'px 设置页无横向溢出', !r.overflow, 'scrollW=' + r.scrollW + ' vw=' + r.vw);
       check(w + 'px 皮肤按钮 4 个且文字不裁切', r.btnCount === 4 && !r.anyClip, JSON.stringify({ btnCount: r.btnCount, anyClip: r.anyClip }));
+      check(w + 'px 皮肤按钮一行展示', r.singleRow, 'singleRow=' + r.singleRow);
       check(w + 'px 按钮触控高度 ≥44', r.minH >= 44, 'minH=' + r.minH);
       check(w + 'px 顶栏与底栏都在视口内', r.navInView && r.topInView, JSON.stringify({ navInView: r.navInView, topInView: r.topInView }));
       check(w + 'px 无 JS 报错', errs.length === 0, errs.slice(0, 2).join(' | '));

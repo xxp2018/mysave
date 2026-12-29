@@ -430,7 +430,11 @@
     renderSize(f);
     // 六路样本外实测只算一次，标题右侧 / 口径声明 / 准确率卡共用同一份结果
     var laneData = null;
-    try { laneData = global.Lanes ? global.Lanes.compute(state.records) : null; } catch (e) { laneData = null; }
+    try {
+      laneData = global.Lanes ? global.Lanes.compute(state.records, function () {
+        try { renderForecast(f, settled, source); } catch (e) { console.warn('lanes ready render failed', e); }
+      }) : null;
+    } catch (e) { laneData = null; }
     // 「规律强度」是各算法分布集中度与首位一致度的合成值，容易被读成「预测有多准」，
     // 但它跟命中率无关。改为显示真正有验证含义的数字（第二步统一口径）。
     var strengthEl = $('forecastStrength');
@@ -573,7 +577,7 @@
     renderAccVerdict(laneData, source, aiWF);
 
     var hist = (pv && pv.history) || [];
-    // 桌面实时悬浮窗 / 小组件：把当前倾向、概率与上一期命中结果推给原生，后台采集时同步刷新
+    // 桌面实时悬浮窗：把当前倾向、概率与命中记录推给原生，后台采集时同步刷新
     pushDesktopForecast(f, source, hist);
     $('forecastHistory').innerHTML = hist.length
       ? hist.slice(0, 8).map(function (h) {
@@ -998,7 +1002,7 @@
   }
 
   /**
-   * 桌面实时悬浮窗 / 小组件数据推送：
+   * 桌面实时悬浮窗数据推送：
    * 当前倾向方向 + 概率 + 上一期命中结果 + 最新一期实际比分（左蓝右红）
    */
   function pushDesktopForecast(f, source, hist) {
@@ -1027,6 +1031,23 @@
         lastActual = last.actual === 'red' ? '红大' : (last.actual === 'blue' ? '蓝大' : '');
       }
     }
+    // 悬浮窗标题上的「最新一期期号」：优先取最新一条记录的实际期号
+    var recsNow = Store.state.records || [];
+    var latestRec = recsNow.length ? recsNow[recsNow.length - 1] : null;
+    var latestIssue = (latestRec && latestRec.issue) ? String(latestRec.issue) : lastIssue;
+    // 悬浮窗底部「前五期命中记录」：期号 / 比分（蓝:红）/ 是否命中
+    var recentHits = [];
+    for (var hi = 0; hi < (hist || []).length && recentHits.length < 5; hi++) {
+      var hh = hist[hi];
+      if (!hh) continue;
+      var hhTie = hh.isTie === true || hh.actual === 'tie' || hh.actualLabel === 'tie' || hh.hit === null;
+      recentHits.push({
+        issue: hh.issue || '',
+        blue: hh.blue,
+        red: hh.red,
+        hit: hhTie ? 'tie' : (hh.hit ? 'hit' : 'miss')
+      });
+    }
     try {
       Native.updateDesktopForecast({
         pick: pick,
@@ -1034,65 +1055,53 @@
         pickProb: +(clamp(sp[pick]) * 100).toFixed(1),
         otherLabel: other === 'red' ? '红大' : '蓝大',
         otherProb: +(clamp(sp[other]) * 100).toFixed(1),
-        sourceLabel: source === 'ai' ? 'AI 预测' : '算力预测',
+        sourceLabel: source === 'ai' ? 'AI预测' : '算力预测',
         lastResult: lastResult,
         lastActual: lastActual,
         lastBlue: lastBlue,
         lastRed: lastRed,
-        lastIssue: lastIssue,
+        lastIssue: latestIssue,
+        recentHits: JSON.stringify(recentHits),
         time: Date.now()
       }).catch(function () {});
     } catch (e) {}
   }
 
-  /* ---------------- 桌面显示（实时悬浮窗 / 桌面小组件） ---------------- */
-  var desktopState = { overlayGranted: false, overlayEnabled: false, overlayShowing: false, widgetPinned: false };
+  /* ---------------- 桌面显示（实时悬浮窗） ---------------- */
+  var desktopState = { overlayGranted: false, overlayEnabled: false, overlayShowing: false };
 
   function renderDesktop() {
     var badge = $('desktopBadge');
     var note = $('overlayFloatNote'), btn = $('btnFloatOverlay');
-    var wnote = $('widgetNote'), pinBtn = $('btnPinWidget');
     if (!note || !btn) return;
     if (!isNativeMode || !Native || !Native.getDesktopStatus) {
       note.textContent = '仅安装 Android 版可用：开启后在其他应用上层实时显示当前倾向和概率，可拖动、点一下回到本应用。';
       btn.hidden = true;
-      if (pinBtn) pinBtn.hidden = true;
-      if (wnote) wnote.textContent = '仅安装 Android 版可在桌面添加小组件。';
       if (badge) badge.textContent = '仅安装版';
       return;
     }
     btn.hidden = false;
     if (badge) badge.textContent = desktopState.overlayEnabled ? '悬浮窗已开启' : '未开启';
     if (desktopState.overlayEnabled && desktopState.overlayGranted) {
-      note.textContent = '已开启：切到其他应用或桌面时，悬浮显示当前倾向与概率（如 红大 62.3%），白色小字那一行右侧带最新一期比分（如 37.7% 6:9，左边数字是蓝、右边是红），下方显示上一期是否命中（命中红色、未中绿色），随采集实时刷新；可拖动，点一下回到本应用。通知栏会有一条最低优先级的「悬浮窗运行中」，用来让系统不把本应用当普通后台清掉，关掉悬浮窗即消失。';
+      note.textContent = '已开启：切到其他应用或桌面时，悬浮显示当前倾向与概率（如 红大 62.3%），第一行是「算力预测 / AI预测 · 最新一期期号」，白色小字是另一侧概率，底部显示前五期命中记录（期号 · 比分 · 是否命中，命中红色、未中绿色），随采集实时刷新；可拖动，点一下回到本应用。通知栏会有一条最低优先级的「悬浮窗运行中」，用来让系统不把本应用当普通后台清掉，关掉悬浮窗即消失。';
       btn.textContent = '关闭悬浮窗';
     } else if (!desktopState.overlayGranted) {
-      note.textContent = '开启后切到其他应用（或桌面）会悬浮显示当前倾向与概率及上一期命中结果（命中红色、未中绿色），随采集实时刷新。需先允许系统「显示在其他应用上层」权限。';
+      note.textContent = '开启后切到其他应用（或桌面）会悬浮显示当前倾向与概率及前五期命中记录，随采集实时刷新。需先允许系统「显示在其他应用上层」权限。';
       btn.textContent = '开启悬浮窗（需授权）';
     } else {
-      note.textContent = '开启后切到其他应用（或桌面）会悬浮显示当前倾向与概率及上一期命中结果（命中红色、未中绿色），随采集实时刷新；可拖动，点一下回到本应用。';
+      note.textContent = '开启后切到其他应用（或桌面）会悬浮显示当前倾向与概率及前五期命中记录，随采集实时刷新；可拖动，点一下回到本应用。';
       btn.textContent = '开启悬浮窗';
-    }
-    if (wnote) {
-      wnote.textContent = desktopState.widgetPinned
-        ? '已添加到桌面：显示最近一次「倾向方向 + 概率」，随采集实时刷新，点击可打开本应用。'
-        : '在桌面添加后显示最近一次「倾向方向 + 概率」，随采集实时刷新，点击可打开本应用。';
-    }
-    if (pinBtn) {
-      pinBtn.hidden = false;
-      pinBtn.textContent = desktopState.widgetPinned ? '已添加（再添加一个）' : '添加到桌面';
     }
   }
 
-  /** 向原生查询悬浮窗权限/开关与小组件状态，刷新设置页显示 */
+  /** 向原生查询悬浮窗权限/开关，刷新设置页显示 */
   function refreshDesktopStatus() {
     if (!isNativeMode || !Native || !Native.getDesktopStatus) { renderDesktop(); return; }
     Native.getDesktopStatus().then(function (r) {
       desktopState = {
         overlayGranted: !!(r && r.overlayGranted),
         overlayEnabled: !!(r && r.overlayEnabled),
-        overlayShowing: !!(r && r.overlayShowing),
-        widgetPinned: !!(r && r.widgetPinned)
+        overlayShowing: !!(r && r.overlayShowing)
       };
       renderDesktop();
     }).catch(function () { renderDesktop(); });
@@ -1219,7 +1228,8 @@
       ? (d.countdownEnabled && d.capturePhase === 'countdown' ? '倒计时中' : '采集中')
       : (d.hasRegion ? '已就绪' : '未就绪');
 
-    $('capBaseline').textContent = d.baselineReady ? d.baselineHash : '未建立';
+    // v1.82：「基准图」行已从界面隐藏（诊断信息不再展示），有该节点时才更新
+    if ($('capBaseline')) $('capBaseline').textContent = d.baselineReady ? d.baselineHash : '未建立';
     $('capInterval').textContent = ((d.intervalMs || 10000) / 1000) + ' 秒/帧';
     if ($('capCountdown')) {
       var cdEl = $('capCountdown');
@@ -1302,6 +1312,9 @@
     // lastIssue 记「已写入」期号；recogIssue 记「本帧抓帧识别」期号，
     // 两者分开存，保证「期号判定」与抓帧格数字同步。
     issueEnabled: false, lastIssue: null, recogIssue: null, savedIssue: null, lastIssueFrame: null,
+    // 最近一次识别/写入的蓝、红数字：倒计时读秒阶段抓帧实拍表头直接显示这两个数字，
+    // 不再显示「倒计时中」（v1.82）
+    lastBlue: null, lastRed: null,
     issueSaves: 0, issueReview: 0,
     // 倒计时选区：enabled 表示已框倒计时框，phase 由原生同步（countdown / recognize），
     // countdownSec 为当前读到的秒数，cdRetryStreak 为识别阶段 2 秒重试次数
@@ -1423,6 +1436,27 @@
   function stripSideLabel(text) {
     return String(text || '').replace(/^\s*(?:蓝|红)(?:[：:]\s*|\s+)/, '');
   }
+  /** 从原生 caption（如「蓝 6 · 单字直读+字形一致 三次结果 6/6/6」）里取出识别出的数字；
+      倒计时阶段的「蓝：倒计时中」、失败帧「蓝：三次结果 ?/?/? · 需复核」等无数字 → null */
+  function parseSideDigit(text) {
+    var s = stripSideLabel(text);
+    var m = s.match(/^\s*([0-9])(?:\s|$|[·：:，,])/);
+    return m ? m[1] : null;
+  }
+  /** 把原生回传的蓝/红值规整成 0-9 的字符串，无效值返回 null */
+  function normSideDigit(v) {
+    if (typeof v === 'number' && v >= 0 && v <= 9 && Math.floor(v) === v) return String(v);
+    if (typeof v === 'string' && /^[0-9]$/.test(v.trim())) return v.trim();
+    return null;
+  }
+  /** 蓝/红格表头统一写数字（v1.82：不再显示「倒计时中」等过程文案；无数字时用占位「—」） */
+  function setSideNote(id, digit) {
+    var el = $(id);
+    if (!el) return;
+    var has = digit !== null && digit !== undefined && digit !== '';
+    el.textContent = has ? String(digit) : '—';
+    el.classList.toggle('side-num', has);
+  }
   function renderFramePreview(blueUrl, redUrl, blueCaption, redCaption, issueUrl, issueCaption, issueNumber, savedIssue) {
     var issueCell = $('frameIssueCell');
     var issueEnabled = !!(nativeDiag.issueEnabled || issueUrl || issueCaption);
@@ -1431,7 +1465,7 @@
       ['frameBlueImg', 'frameBlueEmpty', 'frameBlueNote', blueUrl, blueCaption],
       ['frameRedImg', 'frameRedEmpty', 'frameRedNote', redUrl, redCaption]
     ];
-    pairs.forEach(function (p) {
+    pairs.forEach(function (p, idx) {
       var img = $(p[0]), empty = $(p[1]), note = $(p[2]);
       // 互斥切换：有新图 → 显示图、隐藏占位；没有新图 → 隐藏旧图（绝不残留叠加）、
       // 只有「未开始采集」才显示占位文字，采集中没有图时保持格子稳定不塌缩。
@@ -1440,7 +1474,28 @@
         else img.hidden = true;
       }
       if (empty) empty.hidden = !!(p[3] || nativeDiag.running);
-      if (note) note.textContent = stripSideLabel(p[4]);
+      // v1.82：蓝/红格表头直接显示识别出来的数字，不再显示「倒计时中」；
+      // 倒计时读秒阶段原生只回「倒计时中」（无数字），沿用上一期识别/写入的数字。
+      var digit = parseSideDigit(p[4]);
+      if (digit !== null) {
+        if (idx === 0) nativeDiag.lastBlue = digit; else nativeDiag.lastRed = digit;
+      }
+      var sideDigit = idx === 0 ? nativeDiag.lastBlue : nativeDiag.lastRed;
+      if (note) {
+        note.textContent = stripSideLabel(p[4]);
+        note.classList.remove('side-num');
+        // 只显示数字：本帧识别出的 → 缓存的上一次识别/写入数字 → 都没有时用「—」占位；
+        // 「倒计时中」这类过程文案一律不出现在表头
+        if (digit !== null) {
+          note.textContent = digit;
+          note.classList.add('side-num');
+        } else if (sideDigit !== null && sideDigit !== undefined) {
+          note.textContent = String(sideDigit);
+          note.classList.add('side-num');
+        } else {
+          note.textContent = '—';
+        }
+      }
     });
     // 期号格：采集前「等待抓帧」，采集中显示本帧识别出的数字；倒计时读秒、单帧未读出
     // 等暂无新期号的阶段，保留上一帧识别/已写入数字（不切回 10px 小字「等待抓帧」，
@@ -1464,7 +1519,13 @@
       } else if (issueCaption && issueCaption.indexOf('未启用') >= 0) {
         noteText = '未启用选区';
       } else if (issueCaption && issueCaption.indexOf('等待新一期') >= 0) {
-        noteText = '倒计时中';
+        // v1.82：倒计时读秒阶段不再写「倒计时中」，直接沿用上一期识别/已写入的期号状态
+        var prevIssue = nativeDiag.recogIssue || saved;
+        if (prevIssue) {
+          if (saved === prevIssue || nativeDiag.lastIssue === '期 ' + prevIssue) noteText = '已写入';
+          else if (nativeDiag.recogIssue === prevIssue) noteText = '识别中';
+          else noteText = '上一期 ' + prevIssue;
+        } else noteText = '等待抓帧…';
       } else if (nativeDiag.recogIssue || saved) {
         noteText = '上一期 ' + (nativeDiag.recogIssue || saved);
       } else {
@@ -1486,7 +1547,11 @@
     ['frameIssueNote', 'frameBlueNote', 'frameRedNote'].forEach(function (id) {
       var el = $(id); if (el) el.textContent = '等待抓帧…';
     });
+    ['frameBlueNote', 'frameRedNote'].forEach(function (id) {
+      var el = $(id); if (el) el.classList.remove('side-num');
+    });
     nativeDiag.recogIssue = null;
+    nativeDiag.lastBlue = null; nativeDiag.lastRed = null;
     var numEl = $('frameIssueNum');
     if (numEl) { numEl.textContent = '等待抓帧'; numEl.classList.add('waiting'); }
     var cell = $('frameIssueCell');
@@ -1557,6 +1622,14 @@
           }
         }
         nativeDiag.lastIssueFrame = { time: time || Date.now(), issue: issueText || null, blue: blue, red: red };
+        // v1.82：缓存本期识别/写入的蓝、红数字，倒计时读秒阶段表头直接显示这两个数字
+        var bv = normSideDigit(blue), rv = normSideDigit(red);
+        if (bv !== null) nativeDiag.lastBlue = bv;
+        if (rv !== null) nativeDiag.lastRed = rv;
+        if (nativeDiag.running) {
+          if (bv !== null) setSideNote('frameBlueNote', nativeDiag.lastBlue);
+          if (rv !== null) setSideNote('frameRedNote', nativeDiag.lastRed);
+        }
         Engine.pushRecord({
           red: red, blue: blue, time: time || Date.now(),
           issue: issueText || null,
@@ -1958,6 +2031,7 @@
     nativeDiag.recognized = 0; nativeDiag.failed = 0; nativeDiag.timeline = [];
     nativeDiag.lastIssue = null; nativeDiag.recogIssue = null; nativeDiag.savedIssue = null;
     nativeDiag.lastIssueFrame = null;
+    nativeDiag.lastBlue = null; nativeDiag.lastRed = null;
     nativeDiag.issueSaves = 0;
     nativeDiag.issueReview = 0;
     nativeDiag.countdownSec = null;
@@ -2173,7 +2247,7 @@
       setTimeout(renderOverlaySetting, 1200);
     });
 
-    // 桌面显示：实时悬浮窗开关 / 桌面小组件
+    // 桌面显示：实时悬浮窗开关
     if ($('btnFloatOverlay')) $('btnFloatOverlay').addEventListener('click', function () {
       if (!isNativeMode || !Native || !Native.setOverlayEnabled) { toast('仅安装 Android 版可用'); return; }
       if (desktopState.overlayEnabled) {
@@ -2196,18 +2270,6 @@
         toast('已开启：切到其他应用或桌面即可看到实时倾向', 3000);
       }).catch(function (e) { toast('开启失败：' + ((e && e.message) || e)); });
     });
-    if ($('btnPinWidget')) $('btnPinWidget').addEventListener('click', function () {
-      if (!isNativeMode || !Native || !Native.pinWidget) { toast('仅安装 Android 版可用'); return; }
-      Native.pinWidget().then(function (r) {
-        if (r && r.ok) {
-          toast('已请求添加到桌面，请在系统弹窗中确认', 3000);
-          setTimeout(refreshDesktopStatus, 1600);
-        } else {
-          toast('当前桌面不支持一键添加：请长按桌面空白处 → 小组件 → 预测系统', 4200);
-        }
-      }).catch(function () { toast('添加失败，请在桌面小组件列表里手动添加', 3600); });
-    });
-
     $('btnStart').addEventListener('click', function () {
       if (!Capture.hasRegion()) {
         toast('请先点击「选区」框选目标数字区域');
@@ -2880,10 +2942,11 @@
   }
 
   /* ---------------- 关于预测系统 ---------------- */
-  var APP_VERSION = '1.81';
+  var APP_VERSION = '1.82';
   /** 版本更新记录（最新的在最前）。date 用于展示，desc 为该版改动摘要。 */
   var CHANGELOG = [
-    { ver: '1.81', date: '2026-12-29', tag: '当前版本', desc: '全部 6 个皮肤下顶栏「停止」按钮改成醒目的红色实底 + 白字 + 实心方块图标（原来和「选区」同为灰底细边，混在顶栏里看不出来）：浅色 / 深色 #c9302c、赛博霓虹粉 #ff3d81 深字发光、液态玻璃半透红玻璃、蜡笔小新 #c8102e 白描边硬投影、漫画波点 #b8102c 白描边黄硬投影；字/底对比全部 ≥ 4.5，禁用态仍保持 45% 压暗。' },
+    { ver: '1.82', date: '2026-12-29', tag: '当前版本', desc: '「我的」页主题皮肤 4 个按钮固定一行展示（窄屏收紧字号与内边距，不再折成 2×2）；移除桌面小组件入口与原生实现，桌面显示只保留实时悬浮窗；实时悬浮窗改为「算力预测 / AI预测 · 最新期号」标题、另一侧概率副行，底部列出前五期命中记录（期号 · 比分 · 是否命中，命中红/未中绿）；首页刷新改用预置基线与分帧异步回放，加载更快；倒计时读秒阶段抓帧实拍三格表头不再显示「倒计时中」，蓝/红直接显示识别出的数字、期号保留上一期状态；采集引擎面板隐藏「基准图」行。' },
+    { ver: '1.81', date: '2026-12-29', desc: '全部 6 个皮肤下顶栏「停止」按钮改成醒目的红色实底 + 白字 + 实心方块图标（原来和「选区」同为灰底细边，混在顶栏里看不出来）：浅色 / 深色 #c9302c、赛博霓虹粉 #ff3d81 深字发光、液态玻璃半透红玻璃、蜡笔小新 #c8102e 白描边硬投影、漫画波点 #b8102c 白描边黄硬投影；字/底对比全部 ≥ 4.5，禁用态仍保持 45% 压暗。' },
     { ver: '1.80', date: '2026-12-29', desc: '蜡笔小新 / 漫画波点两个皮肤下，把「实测命中率 vs 基线」与下面的「命中记录」合成同一个模块：整组只留外层一张卡（#accGroup 出边框 / 圆角 / 阴影），内层 .acc-card 改为透明无框，命中记录不再掉在卡片外面；漫画波点分隔线改 2px 粗虚线。其余皮肤不受影响。' },
     { ver: '1.79', date: '2026-12-29', desc: '采集计数区重排：「按期号写入」并入第一行第 2 位，与「抓帧 / 识别保存 / 识别失败」同一行四列（启用期号时 4 列等宽，未启用时收回 3 列），不再单独占第二行、不再折行；320/360/390 三档实测四格同一行、文字不裁切不换行、无横向溢出。' },
     { ver: '1.78', date: '2026-12-29', desc: '抓帧模块去掉「无变化跳过 / 同号重复跳过 / 期号未读出回退 / 推断漏采期数」四类判定：每帧识别成功的红蓝都直接写入，期号相同或红蓝数字相同也照常保存，期号未读出时不带期号保存，不再回退画面判定，也不再推断漏采期数；同步移除界面上的四个对应计数。首页算力预测页签移除六算法柱状图（六路实测命中率明细表）。' },
