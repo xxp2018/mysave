@@ -1,19 +1,19 @@
 {
-  "version": "1.15.7",
-  "versionCode": 104,
+  "version": "1.15.8",
+  "versionCode": 105,
   "date": "2026-12-29",
   "url": "https://softprogram.tos-cn-beijing.volces.com/mysoft/stockpan-update.bin",
   "notes": [
-    "选股页新增「强势三连筛」策略：收盘后按当日成交额前 30 选出 → 放量上涨（涨幅 > 5% 且成交量大于前 3 日）→ 收盘站稳 MA5 与 MA10",
-    "原「相对低位入场」选股与「入场信号」页完全保留，可在选股页顶部切换策略",
-    "可一键把成交额前 30 加入自选「成交额Top30」分组，也可一键移出该分组",
+    "强势三连筛结果页新增「把入选的 N 只加入自选」按钮，只加最终通过三步筛选的标的",
+    "新增「成交额前 N 只筛选明细」折叠列表：逐只显示涨幅 / 放量 / 均线三项是否通过，避免只看 4 只却加入 30 只的困惑",
+    "原「把成交额前 30 加入自选（成交额Top30分组）」保留并写明数量，可随时一键移出",
     "以上为历史统计与行情信息展示，不构成投资建议"
   ],
   "force": false,
-  "sha256": "561c4480d9c7fa4c46b7e65d057d1b1486be60fbf0b508bee47bf7ec942d2c7e",
+  "sha256": "8453e5f5799f5a9dac698b1e93274812acc30ec7af47d3a4e15436ecbb1c17d1",
   "integrity": {
     "alg": "RS256",
-    "payload": "eyJkYXRlIjoiMjAyNi0xMi0yOSIsImZvcmNlIjpmYWxzZSwibm90ZXMiOlsi6YCJ6IKh6aG15paw5aKe44CM5by65Yq/5LiJ6L+e562b44CN562W55Wl77ya5pS255uY5ZCO5oyJ5b2T5pel5oiQ5Lqk6aKd5YmNIDMwIOmAieWHuiDihpIg5pS+6YeP5LiK5rao77yI5rao5bmFID4gNSUg5LiU5oiQ5Lqk6YeP5aSn5LqO5YmNIDMg5pel77yJ4oaSIOaUtuebmOermeeosyBNQTUg5LiOIE1BMTAiLCLljp/jgIznm7jlr7nkvY7kvY3lhaXlnLrjgI3pgInogqHkuI7jgIzlhaXlnLrkv6Hlj7fjgI3pobXlrozlhajkv53nlZnvvIzlj6/lnKjpgInogqHpobXpobbpg6jliIfmjaLnrZbnlaUiLCLlj6/kuIDplK7miormiJDkuqTpop3liY0gMzAg5Yqg5YWl6Ieq6YCJ44CM5oiQ5Lqk6aKdVG9wMzDjgI3liIbnu4TvvIzkuZ/lj6/kuIDplK7np7vlh7ror6XliIbnu4QiLCLku6XkuIrkuLrljoblj7Lnu5/orqHkuI7ooYzmg4Xkv6Hmga/lsZXnpLrvvIzkuI3mnoTmiJDmipXotYTlu7rorq4iXSwic2hhMjU2IjoiNTYxYzQ0ODBkOWM3ZmE0YzQ2YjdlNjVkMDU3ZDFiMTQ4NmJlNjBmYmYwYjUwOGJlZTQ3YmY3ZWM5NDJkMmM3ZSIsInVybCI6Imh0dHBzOi8vc29mdHByb2dyYW0udG9zLWNuLWJlaWppbmcudm9sY2VzLmNvbS9teXNvZnQvc3RvY2twYW4tdXBkYXRlLmJpbiIsInZlcnNpb24iOiIxLjE1LjciLCJ2ZXJzaW9uQ29kZSI6MTA0fQ==",
-    "signature": "feBziMmWrfJIErjY73x5mC+emZiqbsPujjlYKzMhp6/e+BgCgdKH4MKJXZa7gFHY6zpyxnMNwJeE+XlZSGuwV+y6UnpH4ps/Q37ZkT70CgtwwE3xx42mjLR6pbUEJzKvtvxwiYpxZ+K8q/fkedD9ECAuvf7ZEzUYwnLWOworfHr7USP6rqgpq53S5THcyQT7azj9bb6nzh2FK/2xyLwxaLJJm3c/Z257fzxIF/G9tWDyHku6ocUprKChNR3H9sVolNV/Hb9V1mNrRphJFEA0tskw7v8W8PA01Y8hdFkqdQ57qEikKQkNEmlka1iFDlj9nRjP9yQE+LcH0gcXruJqxRu/HlS3hHDVOGEQuT266xMgnaaCnDx/gc8eUJkjnCZpA1iNNTQ4gUxSEQBdygbYXoMGSs0sjMM2BFx3Cpjbs4tXZ1LGsKhvpK5F24WQjNgmGmNFKtjTkT2TpR+FEb3Nl4F/VyDw0UC2Cds1jFacN+dvBCZapbDVLPXNyTp2W27u"
+    "payload": "eyJkYXRlIjoiMjAyNi0xMi0yOSIsImZvcmNlIjpmYWxzZSwibm90ZXMiOlsi5by65Yq/5LiJ6L+e562b57uT5p6c6aG15paw5aKe44CM5oqK5YWl6YCJ55qEIE4g5Y+q5Yqg5YWl6Ieq6YCJ44CN5oyJ6ZKu77yM5Y+q5Yqg5pyA57uI6YCa6L+H5LiJ5q2l562b6YCJ55qE5qCH55qEIiwi5paw5aKe44CM5oiQ5Lqk6aKd5YmNIE4g5Y+q562b6YCJ5piO57uG44CN5oqY5Y+g5YiX6KGo77ya6YCQ5Y+q5pi+56S65rao5bmFIC8g5pS+6YePIC8g5Z2H57q/5LiJ6aG55piv5ZCm6YCa6L+H77yM6YG/5YWN5Y+q55yLIDQg5Y+q5Y205Yqg5YWlIDMwIOWPqueahOWbsOaDkSIsIuWOn+OAjOaKiuaIkOS6pOmineWJjSAzMCDliqDlhaXoh6rpgInvvIjmiJDkuqTpop1Ub3AzMOWIhue7hO+8ieOAjeS/neeVmeW5tuWGmeaYjuaVsOmHj++8jOWPr+maj+aXtuS4gOmUruenu+WHuiIsIuS7peS4iuS4uuWOhuWPsue7n+iuoeS4juihjOaDheS/oeaBr+Wxleekuu+8jOS4jeaehOaIkOaKlei1hOW7uuiuriJdLCJzaGEyNTYiOiI4NDUzZTVmNTc5OWY1YTlkYWM2OThiMWU5MzI3NDgxMmFjYzMwZWM3YWY0N2QzYTRlMTU0MzZlY2JiMWMxN2QxIiwidXJsIjoiaHR0cHM6Ly9zb2Z0cHJvZ3JhbS50b3MtY24tYmVpamluZy52b2xjZXMuY29tL215c29mdC9zdG9ja3Bhbi11cGRhdGUuYmluIiwidmVyc2lvbiI6IjEuMTUuOCIsInZlcnNpb25Db2RlIjoxMDV9",
+    "signature": "DEi1obF4W6FYf25zPnRClnpXLcC2GTFqRq8YRxxg1JSSoakz/KyrtNXunAGgdizggomJGc1sxpWjj7tN2z2N5QJ98M2OcPRSZH/tQhgkszbb0qJPK2Ggziag2mTiHD1Ueiufe0HngvVgyHcU49WkaHmSq0gWYUJIIxdomidGRBWvcf1zUc6wO+jfqpzwmmwuk8gTQLnNcL/+hzoF3T+AUUvFKd1erTu99XzqbYt8UPprn6hV1mchXUwkm5zEBBzr9fwLjZGh+xKxEr6nBnN92ITAf+0o76rNjW5aW9rl2AJINYGYGp4JjfQJhocslp98anNA0dHTXGHqhYtV8j3jb/tqq9axAzeO2jtDpmgYPXIWj8u9HTgCeXt2yYpUaVSbdvSMx3CdgGAGtOJ1aHZMxIIA3/4hPNLWJn51Etqzy/oPCYHrC7rrdsCgEREW4mfsIq8FE+9wXeZqgvr0Q5zOzE6lde6H0h7vTuQElASzkBBMkzyt6FIa/WusJeh0tmwq"
   }
 }

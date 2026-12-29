@@ -2488,3 +2488,15 @@ button:focus-visible, a:focus-visible, [role="button"]:focus-visible {
 .quant-bt-modal .skin-row { margin-top: 10px; display: flex; gap: 8px; flex-wrap: wrap; }
 .quant-bt-modal .chart-note { margin-bottom: 8px; }
 .q2-report-modal .q2-report-foot { flex-wrap: wrap; }
+
+/* v1.15.8 强势三连筛：成交额前 N 的筛选明细 */
+.strong-all { margin: 0 0 10px; padding: 8px 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--card); }
+.strong-all summary { cursor: pointer; font-size: 12px; font-weight: 600; }
+.strong-all-row { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-top: 1px dashed var(--line); font-size: 12px; }
+.strong-all-no { width: 18px; color: var(--muted); flex: none; }
+.strong-all-name { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
+.strong-all-name small { color: var(--muted); margin-left: 4px; font-size: 10px; font-weight: 400; }
+.strong-all-pct { flex: none; min-width: 52px; text-align: right; font-variant-numeric: tabular-nums; font-weight: 700; }
+.strong-all-tags { flex: none; display: inline-flex; gap: 4px; }
+.strong-chk { font-size: 10px; color: var(--muted); white-space: nowrap; }
+.strong-chk.ok { color: var(--primary); font-weight: 600; }

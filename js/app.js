@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var APP_VERSION = '1.15.7';
+  var APP_VERSION = '1.15.8';
   /* 更新清单（火山引擎 TOS softprogram/mysoft/version.json）：
      {version, versionCode, date, url, notes, force, sha256, integrity:{alg:'RS256',payload,signature}}
      integrity 为发布端对清单正文的 RS256 签名（私钥仅存发布机，不入库不入包）。
@@ -4866,15 +4866,28 @@
       '<div class="pick-h-line"><b>强势三连筛结果</b><span class="pick-h-src">' + esc(res.source || '') + '</span></div>' +
       '<div class="pick-h-sub">第 1 步成交额前 ' + (st.topN || 0) + ' 只 → 第 2 步放量上涨 ' + (st.volN || 0) + ' 只 → 第 3 步站稳 5/10 日线 ' + (st.maN || 0) + ' 只</div>' +
       '<div class="pick-h-ops">' +
+        '<button class="mini-btn primary" data-action="strong-add-final">把入选的 ' + (res.final ? res.final.length : 0) + ' 只加入自选</button>' +
         '<button class="mini-btn" data-action="strong-add-top">把成交额前 ' + (st.topN || 0) + ' 加入自选（成交额Top30分组）</button>' +
         '<button class="mini-btn" data-action="strong-remove-top">一键移出该分组</button>' +
       '</div>' +
       '<div class="pick-h-note">口径：① 收盘后当日成交额前 ' + strongCfg().topN + '；② 当日涨幅 &gt; ' + strongCfg().pctMin + '% 且成交量大于前 3 个交易日成交量；③ 收盘价 ≥ MA5 且 ≥ MA10。仅基于历史量价统计，不构成投资建议。</div>' +
       '</div>';
-    if (!res.final || !res.final.length) {
-      return head + '<div class="panel"><div class="empty">本轮没有同时满足三步的标的。<br>可放宽涨幅阈值或增大成交额范围后重试。</div></div>';
+    var all = res.all || [];
+    var topDetails = '';
+    if (all.length) {
+      topDetails = '<details class="strong-all"><summary>查看成交额前 ' + all.length + ' 只的筛选明细（' + (res.final ? res.final.length : 0) + ' 只通过）</summary>' +
+        all.map(function (it, idx) {
+          function tag(ok, label) { return '<span class="strong-chk' + (ok ? ' ok' : '') + '">' + (ok ? '✓ ' : '✗ ') + label + '</span>'; }
+          return '<div class="strong-all-row"><span class="strong-all-no">' + (idx + 1) + '</span>' +
+            '<span class="strong-all-name">' + esc(it.name || it.code) + '<small>' + esc(it.code) + '</small></span>' +
+            '<span class="strong-all-pct ' + dirClass(it.pct) + '">' + signNum(it.pct) + '%</span>' +
+            '<span class="strong-all-tags">' + tag(it.pctPass, '涨幅') + tag(it.volPass, '放量') + tag(it.maPass, '均线') + '</span></div>';
+        }).join('') + '</details>';
     }
-    return head + '<div class="pick-list">' + res.final.map(function (it, idx) {
+    if (!res.final || !res.final.length) {
+      return head + topDetails + '<div class="panel"><div class="empty">本轮没有同时满足三步的标的。<br>可放宽涨幅阈值或增大成交额范围后重试。</div></div>';
+    }
+    return head + topDetails + '<div class="pick-list">' + res.final.map(function (it, idx) {
       return '<div class="pick-row" data-action="detail" data-secid="' + esc(it.secid) + '" data-tab="kline" data-name="' + esc(it.name || '') + '">' +
         '<div class="pick-r-top">' +
           '<span class="pick-r-no">' + (idx + 1) + '</span>' +
@@ -4940,6 +4953,7 @@
         var final = list.filter(function (x) { return x && x.pass; });
         S.strongRes.steps = { topN: top.length, volN: volN, maN: final.length };
         S.strongRes.final = final;
+        S.strongRes.all = list;
         S.strongPhase = 'done'; S.strongProgress = null;
         renderPick();
         toast('强势三连筛完成', '成交额前 ' + top.length + ' → 放量上涨 ' + volN + ' → 站稳 5/10 日线 ' + final.length + ' 只');
@@ -4951,6 +4965,16 @@
     });
   }
 
+  function strongAddFinal() {
+    var list = (S.strongRes && S.strongRes.final) || [];
+    if (!list.length) { toast('本轮没有入选标的'); return; }
+    var added = 0;
+    list.forEach(function (r) {
+      var has = Store.getWatch().some(function (w) { return w.secid === r.secid; });
+      if (!has && Store.addWatch({ secid: r.secid, code: r.code, name: r.name })) added++;
+    });
+    toast('已加入自选', '入选的 ' + list.length + ' 只已加入自选（新增 ' + added + ' 只）');
+  }
   function strongAddTop() {
     var top = (S.strongRes && S.strongRes.top) || [];
     if (!top.length) { toast('请先运行强势三连筛'); return; }
@@ -6907,6 +6931,7 @@
         Store.setSettings({ strongPick: { topN: 30, pctMin: 5 } });
         renderPick(); toast('已恢复默认强势筛选条件');
       }
+      else if (action === 'strong-add-final') { strongAddFinal(); }
       else if (action === 'strong-add-top') { strongAddTop(); }
       else if (action === 'strong-remove-top') { strongRemoveTop(); }
       else if (action === 'llm-run') { llmRun(secid || (S.llmState && S.llmState.secid), false); }
