@@ -1207,6 +1207,17 @@
     }
     Native.getDiag().then(function (d) {
       d = d || {};
+      // 诊断（v1.87）：后台期间页面被系统回收 → 悬浮窗改由原生兜底续读、回页面后补发队列数据。
+      // 只在计数变化时记一条日志，方便确认「悬浮窗停更」到底是不是页面被回收导致的。
+      try {
+        var rc = d.pageReclaimed || 0, pf = d.pendingFlushed || 0;
+        var seenRc = parseInt(localStorage.getItem('dm.reclaimLogged') || '0', 10) || 0;
+        if (rc > seenRc) {
+          localStorage.setItem('dm.reclaimLogged', String(rc));
+          Store.log('后台期间页面被系统回收 ' + rc + ' 次（悬浮窗已由原生兜底续读，回页面后累计补发 ' + pf + ' 期）');
+          renderLog();
+        }
+      } catch (e) {}
       var html = '';
       html += diagLine('投影授权', d.ready ? '正常' : '未授权 / 已失效', !d.ready);
       html += diagLine('采集服务', d.running ? '运行中' : (nativeDiag.running ? '界面在采集但服务未运行' : '未运行'),
@@ -1224,6 +1235,9 @@
       } else {
         var started = nativeDiag.startedAt;
         if (started) html += diagLine('上次采集结束于', fmtDur(now - started), false);
+      }
+      if (d.pageReclaimed || d.pendingFlushed) {
+        html += diagLine('后台页面回收', '回收 ' + (d.pageReclaimed || 0) + ' 次 · 补发 ' + (d.pendingFlushed || 0) + ' 期', false);
       }
       html += diagLine('最近刷新', stamp, false);
       box.innerHTML = html;
@@ -2997,10 +3011,11 @@
   }
 
   /* ---------------- 关于预测系统 ---------------- */
-  var APP_VERSION = '1.86';
+  var APP_VERSION = '1.87';
   /** 版本更新记录（最新的在最前）。date 用于展示，desc 为该版改动摘要。 */
   var CHANGELOG = [
-    { ver: '1.86', date: '2026-12-29', tag: '当前版本', desc: '修复悬浮窗跑两期左右就不再刷新（App 内仍正常读取）：把「悬浮窗推送」与界面渲染彻底解耦——新数据到达时各视图分段 try/catch，无论哪块渲染出错都会单独把最新倾向/概率/前五期记录推给原生，并把渲染异常写进日志页便于定位；新增 5 秒推送心跳与原生看门狗（悬浮窗每秒巡检推送时间，超过 15 秒没新数据就通知页面立刻重推），形成闭环自愈；原生插件方法在桥已销毁时不再空指针。' },
+    { ver: '1.87', date: '2026-12-29', tag: '当前版本', desc: '悬浮窗在后台停更的真正原因：页面（Activity）被系统回收后 WebView 销毁、JS 不再推送，悬浮窗只能停在旧数据。修复：① 原生兜底——页面不在时由采集线程直接更新悬浮窗的最新期号、最新比分与前五期命中记录（按最后一次预测的倾向判定命中，口径同 JS），概率保留最后一次预测值，回到 App 后立刻刷新；② 启动窗口改透明（皮肤底色改由 onCreate 在 super 之前写入窗口，暗色/赛博等皮肤切回不再闪白）；③ 新增「后台页面回收」诊断（采集健康面板 + 日志页记录回收次数与补发期数）。' },
+    { ver: '1.86', date: '2026-12-29', desc: '修复悬浮窗跑两期左右就不再刷新（App 内仍正常读取）：把「悬浮窗推送」与界面渲染彻底解耦——新数据到达时各视图分段 try/catch，无论哪块渲染出错都会单独把最新倾向/概率/前五期记录推给原生，并把渲染异常写进日志页便于定位；新增 5 秒推送心跳与原生看门狗（悬浮窗每秒巡检推送时间，超过 15 秒没新数据就通知页面立刻重推），形成闭环自愈；原生插件方法在桥已销毁时不再空指针。' },
     { ver: '1.85', date: '2026-12-29', desc: '修复悬浮窗运行一段时间后点悬浮窗切回 App 会闪一下白屏：接入系统 SplashScreen（windowSplashScreenBackground + postSplashScreenTheme）并改为与当前皮肤一致的窗口底色，换肤时把底色同步给原生（写入本地配置，Activity 重建后直接恢复），冷启动与重建都不再闪白；悬浮窗继续由带常驻通知的前台服务托管（通知 ID 改 9104，不再与采集告警撞号），服务被系统重启时按 Application Context 重新挂载，切回 App 期间采集到的数据先入队、桥恢复后补发；插件销毁时清掉静态引用，避免 Activity / WebView 泄漏。' },
     { ver: '1.84', date: '2026-12-29', desc: '实时悬浮窗第二行改为只显示概率大的一侧（不再显示另一侧）；新增每秒自动重读最新数据并重绘的兜底，避免运行几期后偶尔停在旧画面。' },
     { ver: '1.83', date: '2026-12-29', desc: '实时悬浮窗第二行同时显示两侧概率（倾向侧在前、红蓝各自上色），去掉原来的第三行副行，下面直接接前五期命中记录。' },

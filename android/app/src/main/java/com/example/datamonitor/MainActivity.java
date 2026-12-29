@@ -84,6 +84,15 @@ public class MainActivity extends BridgeActivity {
         // 必须先于 super.onCreate 安装系统 SplashScreen（Android 12+ 用系统启动画面，
         // 低版本用兼容实现）：冷启动 / Activity 重建时先用页面同色底顶住，不再闪白。
         try { SplashScreen.installSplashScreen(this); } catch (Throwable ignored) {}
+        // 窗口底色要在 super.onCreate 之前就设好：Activity 重建时第一帧窗口由这里决定，
+        // 放在 super 之后会先露出一帧主题默认底色（旧版本「切回 App 闪白」的来源之一）。
+        try {
+            String bgEarly = (savedInstanceState != null && isValidBgColor(savedInstanceState.getString(STATE_UI_BG)))
+                    ? savedInstanceState.getString(STATE_UI_BG) : savedBgHex(this);
+            if (isValidBgColor(bgEarly) && getWindow() != null) {
+                getWindow().setBackgroundDrawable(new ColorDrawable(Color.parseColor(bgEarly)));
+            }
+        } catch (Throwable ignored) {}
         current = this;
         registerPlugin(ScreenCapturePlugin.class);
         registerPlugin(DataFilePlugin.class);
@@ -232,11 +241,18 @@ public class MainActivity extends BridgeActivity {
     }
   }
 
-  @Override
-  public void onDestroy() {
-    if (current == this) current = null;
-    super.onDestroy();
-  }
+    @Override
+    public void onDestroy() {
+        if (current == this) current = null;
+        // 诊断（v1.87）：采集中 Activity 被系统回收（后台内存回收 / 开发者选项「不保留活动」）。
+        // 这种情况下 WebView 已销毁、JS 不再推送，悬浮窗改由原生兜底续读；回到 App 后补发队列数据。
+        try {
+            if (ScreenCapturePlugin.isCapturing()) {
+                DesktopState.notePageReclaimed(getApplicationContext());
+            }
+        } catch (Throwable ignored) {}
+        super.onDestroy();
+    }
 
   @Override
   public void onNewIntent(Intent intent) {

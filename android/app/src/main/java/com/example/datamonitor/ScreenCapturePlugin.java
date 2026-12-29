@@ -85,6 +85,11 @@ public class ScreenCapturePlugin extends Plugin {
         for (JSObject d : copy) {
             try { p.notifyListeners("captureData", d, true); } catch (Throwable ignored) {}
         }
+        // 诊断：这次页面重建一共补发了几期（页面起来后 JS 读 getDiag 记进日志）
+        try {
+            Context c = p.getContext();
+            if (c != null) DesktopState.notePendingFlushed(c, copy.size());
+        } catch (Throwable ignored) {}
     }
 
     /**
@@ -178,6 +183,46 @@ public class ScreenCapturePlugin extends Plugin {
             if (PENDING_DATA.size() >= MAX_PENDING_DATA) PENDING_DATA.remove(0);
             PENDING_DATA.add(d);
         }
+        // v1.87：WebView 已被系统回收时，原生侧自己把悬浮窗续上（期号 / 比分 / 命中记录），
+        // 否则页面死掉的这几分钟里悬浮窗一直停在旧数据，用户会以为「停止读取」了。
+        try { nativeOverlayFallback(red, blue, issue); } catch (Throwable ignored) {}
+    }
+
+    private static String lastFallbackIssue = "";
+    private static long lastFallbackAt = 0;
+
+    /**
+     * 原生兜底刷新悬浮窗（仅在没有 WebView 时走）：
+     * 用采集线程直接拿到的红蓝/期号更新 DesktopState（保留最后一次预测的倾向与概率），
+     * 底部命中记录按「最后一次预测的倾向」判定，口径与 JS Stats.judge 一致。
+     */
+    private static void nativeOverlayFallback(int red, int blue, String issue) {
+        Context app = ScreenCaptureManager.get().appContext();
+        if (app == null) return;
+        String iss = issue == null ? "" : issue.trim();
+        long now = System.currentTimeMillis();
+        if (!iss.isEmpty()) {
+            if (iss.equals(lastFallbackIssue)) { PredictOverlay.refresh(app); return; }
+        } else if (now - lastFallbackAt < 3000) {
+            PredictOverlay.refresh(app);
+            return;
+        }
+        lastFallbackIssue = iss;
+        lastFallbackAt = now;
+        // JS 掉线前可能已经写过这一期：期号一致就只刷新、不重复记命中
+        if (!iss.isEmpty() && iss.equals(DesktopState.getLastIssue(app))) {
+            PredictOverlay.refresh(app);
+            return;
+        }
+        // 与 js/stats.js judge 同口径：red==6 且 red>blue 记终极6（归红侧）
+        String actual = red > blue ? "red" : (blue > red ? "blue" : "tie");
+        String pick = DesktopState.getPick(app);
+        String hit;
+        if ("tie".equals(actual)) hit = "tie";
+        else if (pick == null || pick.isEmpty()) hit = "";
+        else hit = actual.equals(pick) ? "hit" : "miss";
+        DesktopState.appendNativeCapture(app, iss, blue, red, hit, actual);
+        PredictOverlay.refresh(app);
     }
 
     /** 兼容旧调用（两选区、无期号） */
@@ -384,6 +429,15 @@ public class ScreenCapturePlugin extends Plugin {
             r.put("lastGrabBlack", mgr.wasLastGrabBlack());
             r.put("mlKitReady", MlKitDigitRecognizer.available());
             r.put("region", lastRegion());
+            // 诊断：后台期间页面被系统回收次数 / 重建后补发期数（悬浮窗停更时用来确认是不是页面被回收）
+            try {
+                Context c = getContext();
+                r.put("pageReclaimed", DesktopState.getPageReclaimCount(c));
+                r.put("pendingFlushed", DesktopState.getPendingFlushed(c));
+            } catch (Throwable ignored) {
+                r.put("pageReclaimed", 0);
+                r.put("pendingFlushed", 0);
+            }
         } catch (Throwable t) {
             r.put("ready", false);
             r.put("running", false);

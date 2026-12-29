@@ -98,4 +98,89 @@ final class DesktopState {
     static void savePos(Context c, int x, int y) {
         try { prefs(c).edit().putInt(K_POS_X, x).putInt(K_POS_Y, y).apply(); } catch (Throwable ignored) {}
     }
+
+    /* ---------------- v1.87：WebView 不在时的原生兜底 + 回收诊断 ---------------- */
+
+    static String getPick(Context c) {
+        try { return prefs(c).getString(K_PICK, ""); } catch (Throwable t) { return ""; }
+    }
+
+    static String getLastIssue(Context c) {
+        try { return prefs(c).getString(K_LAST_ISSUE, ""); } catch (Throwable t) { return ""; }
+    }
+
+    /**
+     * 原生兜底：Activity 在后台被系统回收后 WebView 已销毁，JS 不再推数据。
+     * 这里用采集线程直接给到的期号 / 红蓝把悬浮窗续上：
+     *  - 标题里的「最新一期期号」、最新比分跟着走；
+     *  - 底部前五期命中记录按「最后一次预测的倾向」判定命中（与 JS 结算口径一致）；
+     *  - 预测倾向/概率保留最后一次推下来的值（原生算不了六算法，回 App 后立刻刷新）。
+     * 返回 true 表示写入成功。
+     */
+    static boolean appendNativeCapture(Context c, String issue, int blue, int red, String hit, String actual) {
+        try {
+            SharedPreferences sp = prefs(c);
+            SharedPreferences.Editor ed = sp.edit();
+            if (issue != null && !issue.isEmpty()) ed.putString(K_LAST_ISSUE, issue);
+            ed.putInt(K_LAST_BLUE, blue).putInt(K_LAST_RED, red);
+            if (hit != null && !hit.isEmpty()) ed.putString(K_LAST_RESULT, hit);
+            if (actual != null && !actual.isEmpty()) ed.putString(K_LAST_ACTUAL, actual);
+            if (hit != null && !hit.isEmpty()) {
+                String raw = sp.getString(K_RECENT, "");
+                org.json.JSONArray arr;
+                try {
+                    arr = (raw == null || raw.isEmpty()) ? new org.json.JSONArray() : new org.json.JSONArray(raw);
+                } catch (Throwable t) {
+                    arr = new org.json.JSONArray();
+                }
+                org.json.JSONArray next = new org.json.JSONArray();
+                try {
+                    org.json.JSONObject o = new org.json.JSONObject();
+                    o.put("issue", issue == null ? "" : issue);
+                    o.put("blue", blue);
+                    o.put("red", red);
+                    o.put("hit", hit);
+                    next.put(o);
+                    for (int i = 0; i < arr.length() && next.length() < 5; i++) {
+                        org.json.JSONObject old = arr.optJSONObject(i);
+                        if (old == null) continue;
+                        // 同期号不重复（JS 掉线前可能已写过这一期）
+                        if (issue != null && !issue.isEmpty() && issue.equals(old.optString("issue", ""))) continue;
+                        next.put(old);
+                    }
+                } catch (Throwable ignored) {}
+                ed.putString(K_RECENT, next.toString());
+            }
+            ed.apply();
+            return true;
+        } catch (Throwable ignored) { return false; }
+    }
+
+    /** 诊断：采集中 Activity 被系统回收一次（后台内存回收 / 开发者选项「不保留活动」） */
+    static void notePageReclaimed(Context c) {
+        try {
+            SharedPreferences sp = prefs(c);
+            sp.edit()
+                .putInt("page_reclaim_count", sp.getInt("page_reclaim_count", 0) + 1)
+                .putLong("page_reclaim_at", System.currentTimeMillis())
+                .apply();
+        } catch (Throwable ignored) {}
+    }
+
+    static int getPageReclaimCount(Context c) {
+        try { return prefs(c).getInt("page_reclaim_count", 0); } catch (Throwable t) { return 0; }
+    }
+
+    /** 诊断：页面重建后从静态队列补发了几期数据（累计） */
+    static void notePendingFlushed(Context c, int n) {
+        if (n <= 0) return;
+        try {
+            SharedPreferences sp = prefs(c);
+            sp.edit().putInt("pending_flushed_count", sp.getInt("pending_flushed_count", 0) + n).apply();
+        } catch (Throwable ignored) {}
+    }
+
+    static int getPendingFlushed(Context c) {
+        try { return prefs(c).getInt("pending_flushed_count", 0); } catch (Throwable t) { return 0; }
+    }
 }

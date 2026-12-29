@@ -18,12 +18,14 @@
         <item name="android:colorBackground">@color/app_window_bg</item>
     </style>
 
-    <!-- 启动主题：接入系统 SplashScreen（Android 12+ 系统启动画面 / 低版本兼容实现），
-         底色与页面一致；postSplashScreenTheme 交给 MainActivity 正常界面主题。
-         注意：不要再用 android:background 放整张白底 splash.png（那样冷启动必闪白）。 -->
+    <!-- 启动主题：接入系统 SplashScreen（Android 12+ 系统启动画面 / 低版本兼容实现）。
+         启动窗口做成「透明」：皮肤底色是运行期才知道的（存在 predict_ui 里），静态主题色
+         只能写死一种（之前是浅色 #f2f4f8），暗色 / 赛博 / 蜡笔小新等皮肤下切回 App 必闪一帧浅色。
+         现在由 MainActivity.onCreate 在 super 之前把窗口底色设成当前皮肤色，
+         第一帧就是正确底色，不再有白闪；postSplashScreenTheme 交给正常界面主题。 -->
     <style name="AppTheme.NoActionBarLaunch" parent="Theme.SplashScreen">
-        <item name="windowSplashScreenBackground">@color/app_window_bg</item>
-        <item name="windowSplashScreenAnimatedIcon">@mipmap/ic_launcher</item>
+        <item name="windowSplashScreenBackground">@android:color/transparent</item>
+        <item name="windowSplashScreenAnimatedIcon">@android:color/transparent</item>
         <item name="postSplashScreenTheme">@style/AppTheme.NoActionBar</item>
         <item name="android:windowBackground">@color/app_window_bg</item>
     </style>

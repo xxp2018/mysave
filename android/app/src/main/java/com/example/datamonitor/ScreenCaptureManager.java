@@ -49,6 +49,9 @@ public final class ScreenCaptureManager {
     private ScreenCaptureManager() {}
 
     private Context appCtx;
+
+    /** 采集期间持有的 Application Context（悬浮窗原生兜底写 prefs 用）；未初始化时为 null */
+    Context appContext() { return appCtx; }
     // volatile：采集轮询线程（pollThread）与 onStop 回调线程（captureHandler）跨线程读写
     private volatile MediaProjection projection;
     private volatile ImageReader reader;

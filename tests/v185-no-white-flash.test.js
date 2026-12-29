@@ -46,7 +46,8 @@ check('AppTheme.NoActionBarLaunch 接入 Theme.SplashScreen，不再用整张白
   assert.ok(m, '未找到 AppTheme.NoActionBarLaunch');
   const body = m[0];
   assert.ok(body.includes('Theme.SplashScreen'), '父主题不是 Theme.SplashScreen');
-  assert.ok(body.includes('windowSplashScreenBackground">@color/app_window_bg'), '缺 windowSplashScreenBackground');
+  // v1.87 起启动窗口改为透明（皮肤底色运行期才确定，见 MainActivity.onCreate 在 super 之前写窗口底色）
+  assert.ok(body.includes('windowSplashScreenBackground">@android:color/transparent'), '启动窗口背景应为透明');
   assert.ok(body.includes('postSplashScreenTheme">@style/AppTheme.NoActionBar'), '缺 postSplashScreenTheme');
   assert.ok(body.includes('android:windowBackground">@color/app_window_bg'), '缺 android:windowBackground');
   assert.ok(!/@drawable\/splash/.test(body), '仍在引用白底 splash 图');
