@@ -4,7 +4,7 @@
  *  1. 页面加载 js/issue-tracker.js，IssueTrack 可用且无运行时报错
  *  2. 采集面板出现「期号判定」行与期号计数（默认隐藏，启用后显示）
  *  3. 期号抓帧格存在，首页不含录制样本核对模块
- *  4. 浏览器模拟采集：模拟帧源带可见期号，能按期号写入并跳过重复
+ *  4. 浏览器模拟采集：模拟帧源带可见期号，每帧识别成功即写入（不再同号跳过 / 回退 / 漏采统计）
  *  5. 「采集中」按钮使用可爱小猫图标
  */
 const { chromium } = require('playwright');
@@ -95,15 +95,17 @@ function check(name, ok, detail) {
       window.Capture.stop();
       return {
         frames: diag.frames, recognized: diag.recognized, lastIssue: diag.lastIssue,
-        issueSaves: diag.issueSaves, issueDuplicates: diag.issueDuplicates,
-        fallbackSaves: diag.fallbackSaves, recs: recs
+        issueSaves: diag.issueSaves,
+        removed: typeof diag.issueDuplicates === 'undefined' && typeof diag.fallbackSaves === 'undefined'
+          && typeof diag.missedIssues === 'undefined' && typeof diag.skipped === 'undefined',
+        recs: recs
       };
     });
     const issues = capRes.recs.map(r => r.issue).filter(Boolean);
-    const uniq = new Set(issues).size === issues.length;
-    check('浏览器模拟采集：记录带可见期号且期号不重复', issues.length > 0 && uniq,
-      JSON.stringify(capRes.recs.slice(0, 6)) + ' / frames=' + capRes.frames + ' / dup=' + capRes.issueDuplicates);
-    check('浏览器模拟采集：至少写入 2 期且识别保存数与记录数一致',
+    check('浏览器模拟采集：记录带可见期号', issues.length > 0,
+      JSON.stringify(capRes.recs.slice(0, 6)) + ' / frames=' + capRes.frames);
+    check('同号重复跳过 / 期号未读出回退 / 推断漏采统计已移除', capRes.removed);
+    check('浏览器模拟采集：至少写入 2 帧且识别保存数与记录数一致',
       capRes.recs.length >= 2 && capRes.recognized === capRes.recs.length,
       'recs=' + capRes.recs.length + ' recognized=' + capRes.recognized);
 

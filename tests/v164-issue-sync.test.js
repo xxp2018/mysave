@@ -128,9 +128,10 @@ function fakeCapacitorScript() {
       capIssue: document.getElementById('capIssue').textContent,
       note: document.getElementById('frameIssueNote').textContent,
       cntOk: document.getElementById('cntIssueSaves').textContent,
-      cntDup: document.getElementById('cntIssueDup').textContent
+      notDeduped: !document.getElementById('cntIssueDup') && !document.getElementById('cntIssueFallback') && !document.getElementById('cntIssueMissed')
     }));
-    check('抓帧识别先行不会把 onData 误判为重复', afterSave.cntOk === '1' && afterSave.cntDup === '0', JSON.stringify(afterSave));
+    check('onData 到达后按期号写入计数加一，重复跳过 / 回退 / 漏采计数已移除',
+      afterSave.cntOk === '1' && afterSave.notDeduped, JSON.stringify(afterSave));
     check('写入后判定显示「已写入」且数字一致', /期\s*1208/.test(afterSave.capIssue) && afterSave.capIssue.indexOf('已写入') >= 0 && afterSave.note === '已写入', JSON.stringify(afterSave));
 
     // 下一期识别先于写入：抓帧数字与判定立即一起变为 1209
@@ -165,7 +166,7 @@ function fakeCapacitorScript() {
     /* ---- 问题 4：原生侧补写机制静态检查 ---- */
     const mgr = fs.readFileSync(path.join(ROOT, 'android/app/src/main/java/com/example/datamonitor/ScreenCaptureManager.java'), 'utf8');
     check('屏幕采集回调携带识别期号与已写入期号', mgr.includes('issueNumber, issueGate.lastSavedNumber()'));
-    check('期号区换画面时不短路跳过（保证补写有机会执行）', mgr.includes('!(hasIssue && changed[2])'));
+    check('已移除同号重复 / 无变化跳过短路', !mgr.includes('同号重复') && !mgr.includes('跳过重复保存') && !mgr.includes('isNewOrUnknown'));
     check('保存时用判定器期号回传 JS', mgr.includes('IssueGate.label(d.issueNumber)'));
     const gate = fs.readFileSync(path.join(ROOT, 'android/app/src/main/java/com/example/datamonitor/IssueGate.java'), 'utf8');
     check('IssueGate 具备连续两帧一致补写', gate.includes('confirmPending') && gate.includes('samePending') && gate.includes('save-confirmed'));

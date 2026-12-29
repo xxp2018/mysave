@@ -5,12 +5,12 @@
  *      作为帧源。真实部署时把 grabFrame() 替换为原生截屏插件返回的画面即可，
  *      后续裁剪/变化检测/OCR 链路完全复用。
  *   2) 变化检测：dHash（感知哈希）/ 像素差值，均为纯 JS + Canvas 的真实算法，
- *      与 OpenCV 的 pHash/dHash/absdiff 等价。无变化直接跳过，不调 OCR、不占内存。
+ *      与 OpenCV 的 pHash/dHash/absdiff 等价，仅用于记录基准状态。
  *   3) OCR 适配器：原型用 mock 识别；设置可切换到「本地服务」模式，
  *      POST 帧图到本机 OpenCV + PaddleOCR PP-OCRv8 服务，永久免费、无云端付费。
  *
- * 时序：每 intervalMs（默认 10000）抓一帧 → 裁剪选区 → 变化检测
- *       → 无变化跳过 / 有变化 OCR → 成功则更新基准图并带时间戳保存 / 失败保留基准图。
+ * 时序：每 intervalMs（默认 10000）抓一帧 → 裁剪选区 → OCR 识别
+ *       → 成功则更新基准图并带时间戳保存（同号 / 相同数字也照常写入）/ 失败保留基准图。
  */
 (function (global) {
   'use strict';
@@ -29,12 +29,10 @@
   var baselineHash = null;        // dHash 字符串
   var baselinePixels = null;      // 灰度数组（像素差值用）
   var lastRegionImage = null;     // 最近一次选区缩略图 dataURL
-  var lastSavedIssue = null;      // 上一次真正写入的期号（期号优先判定用）
 
   var diagnostics = {
-    frames: 0, skipped: 0, recognized: 0, failed: 0, timeline: [],
-    issueEnabled: false, lastIssue: null, issueSaves: 0, issueDuplicates: 0,
-    issueReview: 0, fallbackSaves: 0, missedIssues: 0
+    frames: 0, recognized: 0, failed: 0, timeline: [],
+    issueEnabled: false, lastIssue: null, issueSaves: 0, issueReview: 0
   };
   /** 期号优先判定器（与原生端 IssueGate 规则同源；无 IssueTrack 时退回纯视觉） */
   var issueGuard = (global.IssueTrack && global.IssueTrack.createGuard)
@@ -48,7 +46,7 @@
     issue: 1200,                  // 模拟屏幕上可见的期号
     prevIssue: 1200,              // 上一次抓帧时的期号（用于判断「换期」）
     changeEvery: 3,               // 每 3 次抓帧变一期（模拟换期）
-    newEvery: 2,                  // 模拟换期的「抓帧次数」间隔（抓帧计数，不受无变化跳过影响）
+    newEvery: 2,                  // 模拟换期的「抓帧次数」间隔
     failNext: false,              // 调试：下一次 OCR 强制失败
     failRate: 0.08                // 模拟识别失败概率
   };
@@ -80,12 +78,11 @@
   }
   function resetBaseline() {
     baselineHash = null; baselinePixels = null; lastRegionImage = null;
-    lastSavedIssue = null;
-    diagnostics.frames = 0; diagnostics.skipped = 0;
+    diagnostics.frames = 0;
     diagnostics.recognized = 0; diagnostics.failed = 0; diagnostics.timeline = [];
     diagnostics.issueEnabled = false;
-    diagnostics.lastIssue = null; diagnostics.issueSaves = 0; diagnostics.issueDuplicates = 0;
-    diagnostics.issueReview = 0; diagnostics.fallbackSaves = 0; diagnostics.missedIssues = 0;
+    diagnostics.lastIssue = null; diagnostics.issueSaves = 0;
+    diagnostics.issueReview = 0;
     if (issueGuard) issueGuard.reset();
     emitEvent();
   }
@@ -329,17 +326,13 @@
       baselineHash: baselineHash ? baselineHash.slice(0, 12) + '…' : (baselinePixels ? '像素指纹已建立' : '未建立'),
       regionImage: lastRegionImage,
       frames: diagnostics.frames,
-      skipped: diagnostics.skipped,
       recognized: diagnostics.recognized,
       failed: diagnostics.failed,
       timeline: diagnostics.timeline.slice(),
       issueEnabled: diagnostics.issueEnabled,
       lastIssue: diagnostics.lastIssue,
       issueSaves: diagnostics.issueSaves,
-      issueDuplicates: diagnostics.issueDuplicates,
-      issueReview: diagnostics.issueReview,
-      fallbackSaves: diagnostics.fallbackSaves,
-      missedIssues: diagnostics.missedIssues
+      issueReview: diagnostics.issueReview
     };
   }
 
@@ -352,7 +345,7 @@
     lastRegionImage = toDataURL(img);
     diagnostics.frames++;
 
-    // 期号优先：先读可见期号，再决定要不要跑红蓝 OCR
+    // 期号优先：先读可见期号，再跑红蓝 OCR
     var issueText = readIssue();
     var issueNum = null;
     if (issueText && global.IssueTrack && global.IssueTrack.normalizeIssue) {
@@ -360,40 +353,17 @@
     }
     if (issueNum) diagnostics.issueEnabled = true;
 
-    var det = detectChange(img);
-    // 与「上一次真正写入」的期号比较；识别失败不推进，保证下一帧还会重试这一期
-    var sameIssue = !!(issueNum && lastSavedIssue && issueNum === lastSavedIssue);
-
-    // 期号与上次相同且画面无变化 → 直接跳过，不调 OCR（原生链路同款短路）
-    if (sameIssue && !det.changed) {
-      diagnostics.skipped++;
-      diagnostics.issueDuplicates++;
-      pushTimeline('skip', '期号未变 · 跳过重复保存', '期号 ' + issueNum + '：仍是上一期');
-      emitEvent();
-      log('期号未变（期 ' + issueNum + '）且画面无变化，跳过识别');
-      return;
-    }
-    // 期号可读 → 无论画面是否变化都进入识别（换期即换数据）；
-    // 期号不可读 → 回退旧逻辑，只有画面变化才识别
-    if (!issueNum && !det.changed) {
-      // 画面无变化：跳过，不调 OCR、不更新基准、不存数据、不写逐帧判定记录
-      diagnostics.skipped++;
-      emitEvent();
-      log('画面无变化（' + det.detail + '），跳过识别');
-      return;
-    }
-
-    // 触发 OCR
+    // 每帧都进入 OCR：识别成功的帧照常写入（不按画面变化或同号重复跳过）
     recognize(img, lastRegionImage, issueText).then(function (res) {
       if (!running) return;
       if (!res) {
-        // 识别失败：保留原基准图，流程不阻塞，等待下次变化重试；只计数，不写逐帧判定记录
+        // 识别失败：保留原基准图，流程不阻塞，等待下次抓帧重试；只计数，不写逐帧判定记录
         diagnostics.failed++;
         emitEvent();
-        log('OCR 识别失败，保留原基准图，等待下一次画面变化重试');
+        log('OCR 识别失败，保留原基准图，等待下一次抓帧重试');
         return;
       }
-      // 识别成功：更新基准图；是否写入交由期号优先判定（无期号时回退视觉判定）
+      // 识别成功：更新基准图；期号可读则带上期号，未读出也直接写入
       updateBaseline(img);
       var issueLabelText = res.issue ? String(res.issue) : '';
       var issueLabel = '';
@@ -402,11 +372,7 @@
         decision = issueGuard.push({
           issue: issueLabelText,
           blue: res.blue, red: res.red,
-          visualChanged: det.changed,
-          sameAsLastSaved: false,
           issueHash: issueLabelText || null,
-          blueHash: res.blue + ':' + res.red,
-          redHash: res.blue + ':' + res.red,
           t: now()
         });
       } else {
@@ -424,22 +390,10 @@
         log('需复核：' + decision.reason);
         return;
       }
-      if (decision.action === 'skip') {
-        diagnostics.skipped++;
-        if (decision.code === 'duplicate-issue') diagnostics.issueDuplicates++;
-        pushTimeline('skip', '期号未变 · 跳过重复保存', decision.reason);
-        emitEvent();
-        log('跳过：' + decision.reason);
-        return;
-      }
       issueLabel = decision.issue || '';
       if (issueLabel) {
         diagnostics.issueSaves++;
         diagnostics.lastIssue = issueLabel;
-        lastSavedIssue = decision.number || null;
-        if (decision.missed > 0) diagnostics.missedIssues += decision.missed;
-      } else {
-        diagnostics.fallbackSaves++;
       }
       diagnostics.recognized++;
       pushTimeline('ok', '识别成功 · 已保存',
@@ -473,14 +427,14 @@
     if (!hasRegion()) return;
     running = true;
     // 与原生 resetDedupe() 对齐：重新开始时清空基准、期号判定状态与统计
-    baselineHash = null; baselinePixels = null; lastSavedIssue = null;
+    baselineHash = null; baselinePixels = null;
     if (issueGuard) issueGuard.reset();
-    diagnostics.frames = 0; diagnostics.skipped = 0;
+    diagnostics.frames = 0;
     diagnostics.recognized = 0; diagnostics.failed = 0; diagnostics.timeline = [];
     diagnostics.issueEnabled = false; diagnostics.lastIssue = null;
-    diagnostics.issueSaves = 0; diagnostics.issueDuplicates = 0;
-    diagnostics.issueReview = 0; diagnostics.fallbackSaves = 0; diagnostics.missedIssues = 0;
-    emitLogSafe('开始选区采集（每 ' + (intervalMs / 1000) + ' 秒一帧 · 变化检测 + OCR）');
+    diagnostics.issueSaves = 0;
+    diagnostics.issueReview = 0;
+    emitLogSafe('开始选区采集（每 ' + (intervalMs / 1000) + ' 秒一帧 · OCR 识别）');
     // 立即抓首帧建立基准，之后按间隔轮询
     setTimeout(function () { if (running) tick(); }, 400);
     timer = setInterval(tick, intervalMs);

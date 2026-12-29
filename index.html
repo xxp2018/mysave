@@ -224,10 +224,8 @@
         </div>
 
         <div class="forecast-methods" id="forecastMethods"></div>
-        <div class="lane-table" id="laneTable"></div>
         <!-- 首页长说明的气泡正文（.q-text 隐藏，仅供问号按钮读取） -->
         <span class="q-text" id="qAccVerdict"></span>
-        <span class="q-text" id="qLaneFoot"></span>
         <span class="q-text" id="qPatternAudit"></span>
       </div>
 
@@ -243,7 +241,7 @@
         <div class="capture-meta">
           <div class="meta-line"><span>基准图</span><b id="capBaseline">未建立</b></div>
           <div class="meta-line"><span>轮询周期</span><b id="capInterval">10 秒/帧</b></div>
-          <div class="meta-line"><span>期号判定</span><b id="capIssue">未启用（仅画面变化）</b></div>
+          <div class="meta-line"><span>期号判定</span><b id="capIssue">未启用（不读期号）</b></div>
           <div class="meta-line"><span>倒计时选区</span><b id="capCountdown">未启用</b></div>
         </div>
       </div>
@@ -276,15 +274,11 @@
       </div>
       <div class="capture-counters">
         <div class="cnt"><span class="cnt-num" id="cntFrames">0</span><span class="cnt-label">抓帧</span></div>
-        <div class="cnt"><span class="cnt-num skip" id="cntSkipped">0</span><span class="cnt-label">无变化跳过</span></div>
         <div class="cnt"><span class="cnt-num ok" id="cntRecognized">0</span><span class="cnt-label">识别保存</span></div>
         <div class="cnt"><span class="cnt-num fail" id="cntFailed">0</span><span class="cnt-label">识别失败</span></div>
       </div>
       <div class="capture-counters issue-counters" id="capIssueCounters" hidden>
         <div class="cnt"><span class="cnt-num ok" id="cntIssueSaves">0</span><span class="cnt-label">按期号写入</span></div>
-        <div class="cnt"><span class="cnt-num skip" id="cntIssueDup">0</span><span class="cnt-label">同号重复跳过</span></div>
-        <div class="cnt"><span class="cnt-num" id="cntIssueFallback">0</span><span class="cnt-label">期号未读出回退</span></div>
-        <div class="cnt"><span class="cnt-num fail" id="cntIssueMissed">0</span><span class="cnt-label">推断漏采期数</span></div>
       </div>
       <div class="capture-timeline" id="captureTimeline">
         <div class="tl-empty">选区并开始采集后，逐帧判定记录在此</div>

@@ -571,8 +571,6 @@
     }
 
     renderAccVerdict(laneData, source, aiWF);
-    // 六路明细只在算力预测下有意义；AI 页签显示六算法表会让人以为是模型的分项结果
-    renderLaneTable(source === 'ai' ? null : laneData);
 
     var hist = (pv && pv.history) || [];
     // 桌面实时悬浮窗 / 小组件：把当前倾向、概率与上一期命中结果推给原生，后台采集时同步刷新
@@ -899,18 +897,6 @@
 
   /* ---------------- 渲染：实测命中率 vs 基线 ---------------- */
 
-  /**
-   * 偏差条：以 50% 为中心，长度表示「偏离随机基线多少」。
-   * 用绝对比例画没有信息量（50% 和 51.6% 肉眼看不出差别），
-   * 所以改为画偏差、并在右侧标出真实百分比，避免读者把长度当绝对命中率。
-   * ±6pp 占满半侧；超出则封顶，但仍显示真实数字。
-   */
-  var BAR_SPAN = 0.06;
-  function devWidth(rate) {
-    var d = Math.abs(rate - 0.5) / BAR_SPAN;
-    return Math.min(100, d * 100);
-  }
-
   /** 一句话结论：本系统比随机基线强还是弱，有没有达到统计显著。
    *  v1.71：判定句保留一行短结论 + 问号按钮，完整解释（p 值含义、显著性口径）放进气泡。 */
   function renderAccVerdict(d, source, aiWF) {
@@ -969,38 +955,6 @@
     full += ' 「pp」是百分点差：命中率减去 50% 基线，正数表示高于基线；p<0.05 才算统计显著。';
     var qv = $('qAccVerdict');
     if (qv) qv.textContent = full;
-    bindQTexts();
-  }
-
-  /** 六路算法逐条实测：命中率条 + 95% 区间 + 判定 */
-  function renderLaneTable(d) {
-    var box = $('laneTable');
-    if (!box) return;
-    if (!d || !d.lanes || !d.lanes.length) { box.innerHTML = ''; return; }
-    var head = '<div class="lane-row head"><span>算法</span><span>偏离基线幅度（中线=50%）</span>' +
-      '<span class="lane-rate">实测</span><span class="lane-tag">判定</span></div>';
-    var rows = d.lanes.map(function (l) {
-      var fillCls = l.rate >= 0.5 ? 'w' : 'l';
-      var w = devWidth(l.rate);
-      var left = l.rate >= 0.5 ? 50 : 50 - w;
-      var tagCls = l.passed ? 'ok' : (l.rate >= 0.5 ? '' : 'warn');
-      var tag = l.n < 100 ? '样本少' : (l.passed ? '显著' : (l.rate >= 0.5 ? '不显著' : '偏低'));
-      return '<div class="lane-row">' +
-        '<span class="lane-name">' + escapeHtml(l.name) + '</span>' +
-        '<span class="lane-bar"><i class="' + fillCls + '" style="left:' + left.toFixed(1) +
-          '%;width:' + w.toFixed(1) + '%"></i><span class="mid" style="left:50%"></span></span>' +
-        '<span class="lane-rate">' + (l.rate * 100).toFixed(1) + '%</span>' +
-        '<span class="lane-tag ' + tagCls + '">' + tag + '</span>' +
-        '</div>';
-    }).join('');
-    var foot = '<div class="lane-foot">每路只用历史建模型、逐期预测之后那期' +
-      '<button class="help-q" type="button" data-q-for="qLaneFoot" aria-label="六路明细说明">?</button></div>';
-    var footFull = '条长表示偏离 50% 的幅度（±6pp 充满半侧），右侧是真实命中率。' +
-      '每路都只用历史建模型、逐期预测之后那期；“不显著”表示差值在随机波动范围内。' +
-      (d.mode === 'live' ? '（当前为实时计算模式）' : '');
-    box.innerHTML = head + rows + foot;
-    var qf = $('qLaneFoot');
-    if (qf) qf.textContent = footFull;
     bindQTexts();
   }
 
@@ -1224,9 +1178,7 @@
         html += diagLine('本次抓帧 / 识别', nativeDiag.frames + ' 帧 / ' + nativeDiag.recognized + ' 保存 / ' +
           nativeDiag.failed + ' 失败', false);
         if (nativeDiag.issueEnabled) {
-          html += diagLine('期号判定', '按期号写入 ' + nativeDiag.issueSaves + ' · 跳过重复 ' +
-            nativeDiag.issueDuplicates + ' · 回退 ' + nativeDiag.fallbackSaves + ' · 漏采推断 ' +
-            nativeDiag.missedIssues, false);
+          html += diagLine('期号判定', '按期号写入 ' + nativeDiag.issueSaves, false);
         }
       } else {
         var started = nativeDiag.startedAt;
@@ -1286,10 +1238,10 @@
       }
     }
     if ($('capIssue')) {
-      var issueOn = d.issueEnabled || d.recogIssue || d.lastIssue || d.issueSaves || d.issueDuplicates || d.fallbackSaves;
+      var issueOn = d.issueEnabled || d.recogIssue || d.lastIssue || d.issueSaves;
       var issueMain;
       if (!issueOn) {
-        issueMain = '未启用（仅画面变化）';
+        issueMain = '未启用（不读期号）';
       } else if (d.recogIssue !== null && d.recogIssue !== undefined) {
         // 与抓帧实拍里的期号数字始终一致；并标注是否已写入，避免「识别出却没判定」的错觉
         var saved = d.savedIssue !== null && d.savedIssue !== undefined ? d.savedIssue : null;
@@ -1297,24 +1249,18 @@
       } else {
         issueMain = (d.lastIssue || '等待读出') + ' · 期号未读出';
       }
-      $('capIssue').textContent = issueMain
-        + (d.issueDuplicates ? ' · 跳过重复 ' + d.issueDuplicates : '')
-        + (d.fallbackSaves ? ' · 期号回退 ' + d.fallbackSaves : '');
+      $('capIssue').textContent = issueMain;
     }
     if ($('capIssueCounters')) {
       var box = $('capIssueCounters');
-      var show = !!(d.issueEnabled || d.lastIssue || d.issueSaves || d.issueDuplicates || d.fallbackSaves || d.missedIssues);
+      var show = !!(d.issueEnabled || d.lastIssue || d.issueSaves);
       box.hidden = !show;
       if (show) {
         $('cntIssueSaves').textContent = d.issueSaves || 0;
-        $('cntIssueDup').textContent = d.issueDuplicates || 0;
-        $('cntIssueFallback').textContent = d.fallbackSaves || 0;
-        $('cntIssueMissed').textContent = d.missedIssues || 0;
       }
     }
 
     $('cntFrames').textContent = d.frames;
-    $('cntSkipped').textContent = d.skipped;
     $('cntRecognized').textContent = d.recognized;
     $('cntFailed').textContent = d.failed;
 
@@ -1345,14 +1291,14 @@
   var nativeDiag = {
     running: false, hasRegion: false, region: null, regions: null, baselineReady: false,
     baselineHash: '未建立', regionImage: null,
-    frames: 0, skipped: 0, recognized: 0, failed: 0, timeline: [],
+    frames: 0, recognized: 0, failed: 0, timeline: [],
     // 采集心跳：最近一次收到原生事件的时间、本次采集开始时间（看门狗据此判断链路是否还活着）
     startedAt: 0, lastEventAt: 0,
-    // 期号优先判定相关统计（界面展示 + 核对）
-    // lastIssue 只记「已写入」期号，供 onData 二次去重；recogIssue 记「本帧抓帧识别」期号，
-    // 两者分开存，保证「期号判定」与抓帧格数字同步，又不会把待写入的新期误判成重复。
+    // 期号相关统计（界面展示 + 核对）
+    // lastIssue 记「已写入」期号；recogIssue 记「本帧抓帧识别」期号，
+    // 两者分开存，保证「期号判定」与抓帧格数字同步。
     issueEnabled: false, lastIssue: null, recogIssue: null, savedIssue: null, lastIssueFrame: null,
-    issueSaves: 0, issueDuplicates: 0, issueReview: 0, fallbackSaves: 0, missedIssues: 0,
+    issueSaves: 0, issueReview: 0,
     // 倒计时选区：enabled 表示已框倒计时框，phase 由原生同步（countdown / recognize），
     // countdownSec 为当前读到的秒数，cdRetryStreak 为识别阶段 2 秒重试次数
     countdownEnabled: false, countdownSec: null, capturePhase: null, cdRetryStreak: 0
@@ -1573,10 +1519,6 @@
         nativeDiag.running = Native.isCapturing();
         nativeDiag.lastEventAt = Date.now();
         if (type === 'frame') nativeDiag.frames++;
-        else if (type === 'skip') {
-          nativeDiag.frames++; nativeDiag.skipped++;
-          if (detail && detail.indexOf('期号未变') >= 0) nativeDiag.issueDuplicates++;
-        }
         else if (type === 'fail') {
           nativeDiag.frames++; nativeDiag.failed++;
           if (detail && /期号|需复核/.test(detail)) nativeDiag.issueReview++;
@@ -1596,25 +1538,12 @@
         renderLog();
       },
       onData: function (red, blue, time, issue) {
-        // 原生侧已做期号优先判定，这里只做二次兜底（防止旧版原生回传重复帧）
+        // 原生侧每帧识别成功都会回传，这里照单全收（不再按期号去重）
         var issueText = issue ? String(issue) : '';
-        var last = nativeDiag.lastIssue;
-        var num = issueText && global.IssueTrack && global.IssueTrack.normalizeIssue
-          ? global.IssueTrack.normalizeIssue(issueText) : null;
-        var lastNum = last && global.IssueTrack && global.IssueTrack.normalizeIssue
-          ? global.IssueTrack.normalizeIssue(last) : null;
-        // 用归一化后的期号数字比较，避免「第 1200 期 / 期 1200」格式差异漏判
-        if (num !== null && lastNum !== null && num === lastNum) {
-          nativeDiag.issueDuplicates++;
-          nativePushTimeline('skip', '期号未变 · 跳过重复保存', '期号 ' + num);
-          renderCapture(nativeDiag);
-          return;
-        }
         if (issueText) {
+          var num = global.IssueTrack && global.IssueTrack.normalizeIssue
+            ? global.IssueTrack.normalizeIssue(issueText) : null;
           nativeDiag.issueEnabled = true;
-          if (num !== null && lastNum !== null && num > lastNum + 1) {
-            nativeDiag.missedIssues += (num - lastNum - 1);
-          }
           nativeDiag.lastIssue = '期 ' + (num !== null ? num : issueText.replace(/[^0-9]/g, ''));
           nativeDiag.savedIssue = num;
           nativeDiag.issueSaves++;
@@ -1622,8 +1551,6 @@
             var fn = $('frameIssueNote');
             if (fn) fn.textContent = '已写入';
           }
-        } else {
-          nativeDiag.fallbackSaves++;
         }
         nativeDiag.lastIssueFrame = { time: time || Date.now(), issue: issueText || null, blue: blue, red: red };
         Engine.pushRecord({
@@ -2023,12 +1950,12 @@
   }
 
   function resetNativeCounters() {
-    nativeDiag.frames = 0; nativeDiag.skipped = 0;
+    nativeDiag.frames = 0;
     nativeDiag.recognized = 0; nativeDiag.failed = 0; nativeDiag.timeline = [];
     nativeDiag.lastIssue = null; nativeDiag.recogIssue = null; nativeDiag.savedIssue = null;
     nativeDiag.lastIssueFrame = null;
-    nativeDiag.issueSaves = 0; nativeDiag.issueDuplicates = 0;
-    nativeDiag.issueReview = 0; nativeDiag.fallbackSaves = 0; nativeDiag.missedIssues = 0;
+    nativeDiag.issueSaves = 0;
+    nativeDiag.issueReview = 0;
     nativeDiag.countdownSec = null;
     nativeDiag.capturePhase = nativeDiag.countdownEnabled ? 'countdown' : null;
     nativeDiag.cdRetryStreak = 0;
@@ -2949,10 +2876,11 @@
   }
 
   /* ---------------- 关于预测系统 ---------------- */
-  var APP_VERSION = '1.77';
+  var APP_VERSION = '1.78';
   /** 版本更新记录（最新的在最前）。date 用于展示，desc 为该版改动摘要。 */
   var CHANGELOG = [
-    { ver: '1.77', date: '2026-12-29', tag: '当前版本', desc: '修复设置页「主题皮肤」4 个按钮在窄屏把整页撑出横向滚动（进而让 fixed 顶栏 / 底栏错位、看起来像底栏消失）：主题网格列宽改用 minmax(0,1fr) 允许收缩、按钮 min-width:0 并收缩色块与内边距；宽度 <390px 时皮肤组改 2×2 排布，320/360/390 三档实测无溢出、文字不裁切、按钮仍 ≥44px。' },
+    { ver: '1.78', date: '2026-12-29', tag: '当前版本', desc: '抓帧模块去掉「无变化跳过 / 同号重复跳过 / 期号未读出回退 / 推断漏采期数」四类判定：每帧识别成功的红蓝都直接写入，期号相同或红蓝数字相同也照常保存，期号未读出时不带期号保存，不再回退画面判定，也不再推断漏采期数；同步移除界面上的四个对应计数。首页算力预测页签移除六算法柱状图（六路实测命中率明细表）。' },
+    { ver: '1.77', date: '2026-12-29', desc: '修复设置页「主题皮肤」4 个按钮在窄屏把整页撑出横向滚动（进而让 fixed 顶栏 / 底栏错位、看起来像底栏消失）：主题网格列宽改用 minmax(0,1fr) 允许收缩、按钮 min-width:0 并收缩色块与内边距；宽度 <390px 时皮肤组改 2×2 排布，320/360/390 三档实测无溢出、文字不裁切、按钮仍 ≥44px。' },
     { ver: '1.76', date: '2026-12-29', desc: '新增第 4 套主题皮肤「漫画波点」：奶油白底 + 黑色小圆点波点背景、粗黑描边与硬投影、猩红斜切标题条与贴纸期号徽章、斜切激活页签，黑白波点 + 强漫画风。同时移除顶部「屏幕采集 / 未采集」整条控制条（采集状态改由开始按钮的采集中态表达，顶栏副标题保留采集方式），顶栏右侧保留选区 / 开始 / 停止按钮，首页首屏上移一条控制条高度。' },
     { ver: '1.75', date: '2026-12-28', desc: '移除「实时屏幕数据」区块更新数据时的换号特效：蜡笔小新主题下蓝/红号码变化不再播放蓝白红横向扫光、数字周围扩散的蓝/红能量环与数字脉冲，号码更新只静默刷新数字（JS 侧删掉 playNumberWave 及换号检测，CSS 侧删掉 wave-fire / wave-blue / wave-red、::before / ::after 伪元素与 cast-wave-sweep / cast-wave-ring / cast-num-pop 关键帧）。同步更新 tests/action-theme.test.js 的行为断言为「连续换号只更新数字、不出现任何光波类与动画」。' },
     { ver: '1.74', date: '2026-12-28', desc: '继续加固「蜡笔小新皮肤下新一期数据到来时顶栏 / 底栏闪一下」（尤其是 App 缩成小窗口 / 分屏时仍会闪）。根因：小窗口下 WebView 合成层预算收紧、常降级为软件光栅化，v1.73 的 will-change 只是优化提示不足以保证独立层，且顶栏状态点的呼吸动画没有独立层持续重绘顶栏、页面与导航的 transition 在窗口变化时放大重绘。修复（纯 CSS、视觉零变化）：背景层加 translateZ(0) + will-change:transform + contain:layout paint style，缓存三层渐变（含 repeating-conic-gradient 放射网格）的光栅化结果不再每帧重算；三条导航显式 translateX(-50%) translateZ(0)（保留居中）+ backface-visibility:hidden + will-change:transform 并关闭 transition；顶栏状态点单独提升为合成层（will-change:opacity + translateZ(0)）；蜡笔小新主题的 html / body 关闭 transition。' },

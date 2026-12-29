@@ -54,14 +54,14 @@ function check(name, ok, detail) {
 
   console.log('\n---- 2. 首页长字段收进问号气泡（静态） ----');
   check('口径声明容器后跟 qForecastCaveat 气泡正文节点', /id="forecastCaveat"[\s\S]{0,120}id="qForecastCaveat"/.test(html));
-  check('实测判定 / 六路脚注 / 剔除提示 的气泡正文节点存在',
-    /id="qAccVerdict"/.test(html) && /id="qLaneFoot"/.test(html) && /id="qPatternAudit"/.test(html));
+  check('实测判定 / 剔除提示 的气泡正文节点存在',
+    /id="qAccVerdict"/.test(html) && /id="qPatternAudit"/.test(html));
   check('renderForecastCaveat 写入气泡正文并渲染问号按钮',
     /qForecastCaveat/.test(appjs) && /data-q-for="qForecastCaveat"/.test(appjs));
   check('renderAccVerdict 写入气泡正文并渲染问号按钮',
     /qAccVerdict/.test(appjs) && /data-q-for="qAccVerdict"/.test(appjs));
-  check('renderLaneTable 脚注改为短句 + 问号，完整说明进 qLaneFoot',
-    /qLaneFoot/.test(appjs) && /data-q-for="qLaneFoot"/.test(appjs) && !/条长表示偏离 50% 的幅度（±6pp 充满半侧）.*lane-foot/.test(appjs));
+  check('六算法柱状图（laneTable）已从首页算力模块移除',
+    !/laneTable|renderLaneTable|qLaneFoot|lane-table/.test(html + appjs));
   check('序列模式剔除提示改为短句 + 问号，完整说明进 qPatternAudit',
     /qPatternAudit/.test(appjs) && /data-q-for="qPatternAudit"/.test(appjs));
   check('口径声明短摘要不再含免责长句（「不构成任何投注建议」只在气泡正文里）', (() => {
@@ -127,25 +127,21 @@ function check(name, ok, detail) {
       return {
         caveat: r('#forecastCaveat'),
         verdict: r('#accVerdict'),
-        laneFoot: r('.lane-foot'),
         qbtns: [...document.querySelectorAll('#forecastBox .help-q')].map(b => b.dataset.qFor),
         qTexts: {
           caveat: (q('#qForecastCaveat') || {}).textContent || '',
           verdict: (q('#qAccVerdict') || {}).textContent || '',
-          lane: (q('#qLaneFoot') || {}).textContent || '',
           audit: (q('#qPatternAudit') || {}).textContent || ''
         }
       };
     });
     check('口径声明压到单行（高 ≤ 40px）', layout.caveat && layout.caveat.h <= 40, layout.caveat && (layout.caveat.h + 'px / ' + layout.caveat.txt.slice(0, 50)));
     check('实测判定压到单行（高 ≤ 30px）', layout.verdict && layout.verdict.h <= 30, layout.verdict && (layout.verdict.h + 'px / ' + layout.verdict.txt.slice(0, 50)));
-    check('六路脚注为短句（高 ≤ 20px）', layout.laneFoot && layout.laneFoot.h <= 20, layout.laneFoot && (layout.laneFoot.h + 'px / ' + layout.laneFoot.txt.slice(0, 40)));
-    check('首页预测区出现 4 个问号按钮（口径 / 判定 / 剔除 / 脚注）',
-      ['qForecastCaveat', 'qAccVerdict', 'qPatternAudit', 'qLaneFoot'].every(k => layout.qbtns.includes(k)), layout.qbtns.join(','));
+    check('首页预测区出现 3 个问号按钮（口径 / 判定 / 剔除）',
+      ['qForecastCaveat', 'qAccVerdict', 'qPatternAudit'].every(k => layout.qbtns.includes(k)), layout.qbtns.join(','));
     check('气泡正文含完整说明（口径含「不构成任何投注建议」）',
       /不构成任何投注建议/.test(layout.qTexts.caveat) && layout.qTexts.caveat.length > 60, String(layout.qTexts.caveat.length));
     check('气泡正文：判定含 p 值与 pp 解释', /p=/.test(layout.qTexts.verdict) && /百分点差/.test(layout.qTexts.verdict));
-    check('气泡正文：六路脚注含 ±6pp 说明', /±6pp/.test(layout.qTexts.lane));
     check('气泡正文：序列模式剔除含样本外命中与基线', /样本外命中/.test(layout.qTexts.audit), layout.qTexts.audit.slice(0, 40));
 
     // 问号按钮要和前面的文字垂直居中（中线对齐，误差 ≤ 1px）
@@ -167,7 +163,7 @@ function check(name, ok, detail) {
         return rng.getBoundingClientRect();
       };
       const res = {};
-      ['#forecastCaveat', '#accVerdict', '#forecastMethods', '.lane-foot'].forEach(sel => {
+      ['#forecastCaveat', '#accVerdict', '#forecastMethods'].forEach(sel => {
         const box = document.querySelector(sel);
         const btn = box && box.querySelector('.help-q');
         if (!btn) { res[sel] = null; return; }
@@ -177,7 +173,7 @@ function check(name, ok, detail) {
       });
       return res;
     });
-    check('问号按钮与前面文字垂直居中（四处偏差均 ≤ 1px）',
+    check('问号按钮与前面文字垂直居中（三处偏差均 ≤ 1px）',
       Object.values(aligns).every(v => v !== null && Math.abs(v) <= 1), JSON.stringify(aligns));
 
     // 「我的 → 关于预测系统」行不再有问号
