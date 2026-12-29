@@ -80,9 +80,37 @@ public final class PredictOverlay {
         @Override public void run() {
             if (!attached) return;
             try { applyFromPrefs(); } catch (Throwable ignored) {}
+            try { pokeJsIfStale(); } catch (Throwable ignored) {}
             handler.postDelayed(this, 1000);
         }
     };
+
+    /** 上次戳 Web 层重推的时间（避免每轮巡检都 eval） */
+    private long lastPokeAt = 0;
+
+    /**
+     * 悬浮窗看门狗（v1.86）：每秒巡检一次 prefs 里的「预测推送时间」。
+     * 采集中但超过 15 秒没有新推送 → 说明 Web 侧这一轮没把数据推下来
+     * （某个视图渲染抛错、后台定时器被节流、桥调用丢了等），
+     * 主动 eval 一个事件让 Web 立刻重推一次最新倾向，形成闭环自愈。
+     * 最多 10 秒戳一次，避免刷屏。
+     */
+    private void pokeJsIfStale() {
+        if (!ScreenCapturePlugin.isCapturing()) return;
+        long now = System.currentTimeMillis();
+        long last = DesktopState.getForecastTime(ctx);
+        if (last > 0 && now - last < 15000) return;      // 推送正常，不用管
+        if (now - lastPokeAt < 10000) return;
+        lastPokeAt = now;
+        MainActivity act = MainActivity.current();
+        if (act == null) return;                          // Activity 已回收：没有 Web 层可戳
+        try {
+            com.getcapacitor.Bridge bridge = act.getBridge();
+            if (bridge != null) {
+                bridge.eval("window.dispatchEvent(new Event('dm-overlay-resync'))", null);
+            }
+        } catch (Throwable ignored) {}
+    }
 
     /* ---------------- 静态入口（任意线程可调） ---------------- */
 

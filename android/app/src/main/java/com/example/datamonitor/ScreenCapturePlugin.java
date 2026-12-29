@@ -103,6 +103,15 @@ public class ScreenCapturePlugin extends Plugin {
         return appVisible;
     }
 
+    /** 原生采集是否在进行（悬浮窗看门狗据此判断「该有数据却没来」） */
+    static boolean isCapturing() {
+        ScreenCapturePlugin p = current;
+        if (p != null && p.capturing) return true;
+        // Activity 重建后插件实例会换新，capturing 标记随之清零；
+        // 但采集服务可能仍在跑（emitData 一直在发），以服务侧轮询状态为准更可靠。
+        return CaptureService.isPolling();
+    }
+
     /**
      * 统一的安全回传口：WebView 可能已被销毁（用户在后台久留后系统回收页面，
      * 或 Activity 重建中），此时 notifyListeners 会抛异常。这类异常发生在
@@ -466,7 +475,13 @@ public class ScreenCapturePlugin extends Plugin {
      */
     @PluginMethod
     public void updateDesktopForecast(PluginCall call) {
-        Context ctx = getBridge().getContext();
+        JSObject r = new JSObject();
+        r.put("ok", true);
+        // 桥已销毁（Activity 正在重建 / 页面已回收）时不能 NPE：插件方法跑在 Capacitor
+        // 的 HandlerThread 上，未捕获异常会把整个线程（以及后续所有插件调用）带崩。
+        Context ctx = null;
+        try { ctx = getBridge() != null ? getBridge().getContext() : null; } catch (Throwable ignored) {}
+        if (ctx == null) { call.resolve(r); return; }
         JSObject d = call.getData();
         String pick = d != null ? d.optString("pick", "") : "";
         if (pick == null) pick = "";
@@ -497,8 +512,6 @@ public class ScreenCapturePlugin extends Plugin {
                     lastResult, lastActual, lastBlue, lastRed, lastIssue, recentHits);
             PredictOverlay.refresh(ctx);
         }
-        JSObject r = new JSObject();
-        r.put("ok", true);
         call.resolve(r);
     }
 

@@ -39,8 +39,15 @@ public class CaptureService extends Service {
     private static final String WAKE_TAG = "predict:screen-on";
 
     private volatile boolean running = false;
+    /** 进程级「轮询是否在跑」：插件实例可能因 Activity 重建而换掉，这里与 Service 同生命周期 */
+    private static volatile boolean polling = false;
     private Thread pollThread;
     private PowerManager.WakeLock screenLock;
+
+    /** 采集轮询是否在进行（悬浮窗看门狗据此判断「该有数据却没来」） */
+    static boolean isPolling() {
+        return polling;
+    }
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
@@ -116,7 +123,7 @@ public class CaptureService extends Service {
             // 保活不是采集：这里明确释放屏幕唤醒锁，避免上一轮采集的锁遗留下来。
             releaseScreenOn();
             // 同时停掉可能还在跑的轮询线程（例如重新授权时又发了一次保活启动）
-            running = false;
+            running = false; polling = false;
             if (pollThread != null) {
                 try { pollThread.interrupt(); } catch (Throwable ignored) {}
                 pollThread = null;
@@ -132,7 +139,7 @@ public class CaptureService extends Service {
             return START_NOT_STICKY;
         }
         // 采集模式：若已有轮询线程先停掉，避免重复启动导致多线程抓帧
-        running = false;
+        running = false; polling = false;
         if (pollThread != null) {
             try { pollThread.interrupt(); } catch (Throwable ignored) {}
             pollThread = null;
@@ -164,7 +171,7 @@ public class CaptureService extends Service {
         // 本应用的窗口标记管不到那边，只能由服务持一把「屏幕不熄」的唤醒锁。
         acquireScreenOn();
 
-        running = true;
+        running = true; polling = true;
         pollThread = new Thread(new Runnable() {
             @Override
             public void run() {
@@ -172,7 +179,7 @@ public class CaptureService extends Service {
                     // 投影会话已被系统停止（锁屏 / 其他录屏抢占 / 系统回收）：不再空转轮询，
                     // 复位插件状态并通知 JS，然后结束本服务（释放前台通知与屏幕唤醒锁）。
                     if (!ScreenCaptureManager.get().isReady()) {
-                        running = false;
+                        running = false; polling = false;
                         ScreenCapturePlugin.notifyCaptureStopped("屏幕采集已停止",
                                 "请回到应用重新点击「开始」或「选区」重新授权");
                         // 后台失效时用户看不到界面 toast：再发一条系统通知，
@@ -331,7 +338,7 @@ public class CaptureService extends Service {
 
     @Override
     public void onDestroy() {
-        running = false;
+        running = false; polling = false;
         if (pollThread != null) {
             try { pollThread.interrupt(); } catch (Throwable ignored) {}
             pollThread = null;

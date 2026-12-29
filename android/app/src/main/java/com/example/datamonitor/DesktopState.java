@@ -82,6 +82,11 @@ final class DesktopState {
         try { return prefs(c).getString(K_PICK, "").length() > 0; } catch (Throwable t) { return false; }
     }
 
+    /** 最近一次由 JS 推送预测的时间（毫秒时间戳，0 表示从未推送）——供悬浮窗看门狗判断数据是否过旧 */
+    static long getForecastTime(Context c) {
+        try { return prefs(c).getLong(K_TIME, 0L); } catch (Throwable t) { return 0L; }
+    }
+
     static int getPosX(Context c) {
         try { return prefs(c).getInt(K_POS_X, -1); } catch (Throwable t) { return -1; }
     }

@@ -1048,23 +1048,55 @@
         hit: hhTie ? 'tie' : (hh.hit ? 'hit' : 'miss')
       });
     }
+    var payload = {
+      pick: pick,
+      pickLabel: pick === 'red' ? '红大' : '蓝大',
+      pickProb: +(clamp(sp[pick]) * 100).toFixed(1),
+      otherLabel: other === 'red' ? '红大' : '蓝大',
+      otherProb: +(clamp(sp[other]) * 100).toFixed(1),
+      sourceLabel: source === 'ai' ? 'AI预测' : '算力预测',
+      lastResult: lastResult,
+      lastActual: lastActual,
+      lastBlue: lastBlue,
+      lastRed: lastRed,
+      lastIssue: latestIssue,
+      recentHits: JSON.stringify(recentHits),
+      time: Date.now()
+    };
+    // 同内容短时间内不重复跨桥（渲染里推一次、handleNewData 兜底再推一次，只发一次）
+    var sig = [payload.pick, payload.pickProb, payload.sourceLabel, payload.lastResult,
+      payload.lastBlue, payload.lastRed, payload.lastIssue, payload.recentHits].join('|');
+    if (sig === lastDesktopSig && payload.time - lastDesktopSentAt < 20000 && !forceDesktopPush) return;
+    lastDesktopSig = sig;
+    lastDesktopSentAt = payload.time;
+    forceDesktopPush = false;
     try {
-      Native.updateDesktopForecast({
-        pick: pick,
-        pickLabel: pick === 'red' ? '红大' : '蓝大',
-        pickProb: +(clamp(sp[pick]) * 100).toFixed(1),
-        otherLabel: other === 'red' ? '红大' : '蓝大',
-        otherProb: +(clamp(sp[other]) * 100).toFixed(1),
-        sourceLabel: source === 'ai' ? 'AI预测' : '算力预测',
-        lastResult: lastResult,
-        lastActual: lastActual,
-        lastBlue: lastBlue,
-        lastRed: lastRed,
-        lastIssue: latestIssue,
-        recentHits: JSON.stringify(recentHits),
-        time: Date.now()
-      }).catch(function () {});
+      Native.updateDesktopForecast(payload).catch(function () {});
     } catch (e) {}
+  }
+  var lastDesktopSig = '', lastDesktopSentAt = 0, forceDesktopPush = false;
+
+  /**
+   * 悬浮窗推送的独立入口（v1.86）：
+   * 直接从 Store.state 取「当前预测 + 命中历史」推给原生，不依赖任何视图渲染是否成功。
+   * 三条触发路径：新数据到达（handleNewData）、5 秒心跳、原生看门狗 dm-overlay-resync。
+   */
+  function syncDesktopForecast(force) {
+    if (!isNativeMode || !Native || !Native.updateDesktopForecast) return;
+    var state = Store.state;
+    var tab = (state.settings.forecastTab === 'ai') ? 'ai' : 'calc';
+    var f = null, source = 'calc';
+    if (tab === 'ai' && AIPredict && AIPredict.isReady && AIPredict.isReady()) {
+      try { f = AIPredict.currentForecast(state); source = 'ai'; } catch (e) { f = null; }
+    }
+    if (!f || !f.sideProb) {
+      try { f = Predict.currentForecast(state); source = 'calc'; } catch (e2) { f = null; }
+    }
+    if (!f || !f.sideProb) return;
+    var pv = source === 'ai' ? state.aiPrediction : state.prediction;
+    var hist = (pv && pv.history) || [];
+    if (force) forceDesktopPush = true;
+    pushDesktopForecast(f, source, hist);
   }
 
   /* ---------------- 桌面显示（实时悬浮窗） ---------------- */
@@ -1608,6 +1640,7 @@
       },
       onData: function (red, blue, time, issue) {
         // 原生侧每帧识别成功都会回传，这里照单全收（不再按期号去重）
+        nativeDiag.lastEventAt = Date.now();
         var issueText = issue ? String(issue) : '';
         if (issueText) {
           var num = global.IssueTrack && global.IssueTrack.normalizeIssue
@@ -1671,10 +1704,30 @@
   }
 
   /* ---------------- 新数据到来 ---------------- */
+  /** 渲染异常只记一次日志，避免每期刷同一条；绝不让它冒泡中断后续流程 */
+  var renderErrSeen = {};
+  function reportRenderError(where, e) {
+    var msg = (e && (e.message || String(e))) || 'unknown';
+    var key = where + '|' + msg;
+    if (renderErrSeen[key]) return;
+    renderErrSeen[key] = 1;
+    try { console.warn(where + ' failed', e); } catch (e2) {}
+    try {
+      Store.log('界面渲染异常 ' + where + '：' + msg + '（已跳过该视图，采集与悬浮窗继续）');
+      renderLog();
+    } catch (e3) {}
+  }
+
   function handleNewData(rec, meta) {
     if (rec) {
-      renderAll();
-      renderHistory();
+      // v1.86：渲染与「悬浮窗推送」彻底解耦。
+      // 之前 pushDesktopForecast 只在 renderForecast 末尾调用，一旦某个视图渲染抛异常
+      // （历史表、图表、预测卡任一环），整条调用栈断在这里，数据照常入库但悬浮窗再也不刷新，
+      // 表现就是「悬浮窗跑了几期就停在旧数据」。现在各段独立 try/catch，推送单独兜底。
+      try { renderAll(); } catch (e) { reportRenderError('renderAll', e); }
+      try { renderHistory(); } catch (e) { reportRenderError('renderHistory', e); }
+      // 悬浮窗数据兜底：无论上面渲染是否出错，都把最新倾向 / 概率 / 前五期记录推给原生
+      try { syncDesktopForecast(); } catch (e) { reportRenderError('syncDesktopForecast', e); }
       // 每来一期数据轻提示（异常单独提示）
       if (rec.abnormal) toast('本期画面异常，已标记，请核对');
       // 真出终极6：全屏震动 + 撒花 + 礼炮
@@ -1685,7 +1738,9 @@
       }
       // 规律页当前可见时，数字序列模式也随新数据刷新
       var rulesView = $('view-rules');
-      if (rulesView && rulesView.classList.contains('active')) renderPatterns();
+      if (rulesView && rulesView.classList.contains('active')) {
+        try { renderPatterns(); } catch (e) { reportRenderError('renderPatterns', e); }
+      }
     }
     if (meta) {
       if (meta.error) toast(meta.error, 3200);
@@ -2942,10 +2997,11 @@
   }
 
   /* ---------------- 关于预测系统 ---------------- */
-  var APP_VERSION = '1.85';
+  var APP_VERSION = '1.86';
   /** 版本更新记录（最新的在最前）。date 用于展示，desc 为该版改动摘要。 */
   var CHANGELOG = [
-    { ver: '1.85', date: '2026-12-29', tag: '当前版本', desc: '修复悬浮窗运行一段时间后点悬浮窗切回 App 会闪一下白屏：接入系统 SplashScreen（windowSplashScreenBackground + postSplashScreenTheme）并改为与当前皮肤一致的窗口底色，换肤时把底色同步给原生（写入本地配置，Activity 重建后直接恢复），冷启动与重建都不再闪白；悬浮窗继续由带常驻通知的前台服务托管（通知 ID 改 9104，不再与采集告警撞号），服务被系统重启时按 Application Context 重新挂载，切回 App 期间采集到的数据先入队、桥恢复后补发；插件销毁时清掉静态引用，避免 Activity / WebView 泄漏。' },
+    { ver: '1.86', date: '2026-12-29', tag: '当前版本', desc: '修复悬浮窗跑两期左右就不再刷新（App 内仍正常读取）：把「悬浮窗推送」与界面渲染彻底解耦——新数据到达时各视图分段 try/catch，无论哪块渲染出错都会单独把最新倾向/概率/前五期记录推给原生，并把渲染异常写进日志页便于定位；新增 5 秒推送心跳与原生看门狗（悬浮窗每秒巡检推送时间，超过 15 秒没新数据就通知页面立刻重推），形成闭环自愈；原生插件方法在桥已销毁时不再空指针。' },
+    { ver: '1.85', date: '2026-12-29', desc: '修复悬浮窗运行一段时间后点悬浮窗切回 App 会闪一下白屏：接入系统 SplashScreen（windowSplashScreenBackground + postSplashScreenTheme）并改为与当前皮肤一致的窗口底色，换肤时把底色同步给原生（写入本地配置，Activity 重建后直接恢复），冷启动与重建都不再闪白；悬浮窗继续由带常驻通知的前台服务托管（通知 ID 改 9104，不再与采集告警撞号），服务被系统重启时按 Application Context 重新挂载，切回 App 期间采集到的数据先入队、桥恢复后补发；插件销毁时清掉静态引用，避免 Activity / WebView 泄漏。' },
     { ver: '1.84', date: '2026-12-29', desc: '实时悬浮窗第二行改为只显示概率大的一侧（不再显示另一侧）；新增每秒自动重读最新数据并重绘的兜底，避免运行几期后偶尔停在旧画面。' },
     { ver: '1.83', date: '2026-12-29', desc: '实时悬浮窗第二行同时显示两侧概率（倾向侧在前、红蓝各自上色），去掉原来的第三行副行，下面直接接前五期命中记录。' },
     { ver: '1.82', date: '2026-12-29', desc: '「我的」页主题皮肤 4 个按钮固定一行展示（窄屏收紧字号与内边距，不再折成 2×2）；移除桌面小组件入口与原生实现，桌面显示只保留实时悬浮窗；实时悬浮窗改为「算力预测 / AI预测 · 最新期号」标题、另一侧概率副行，底部列出前五期命中记录（期号 · 比分 · 是否命中，命中红/未中绿）；首页刷新改用预置基线与分帧异步回放，加载更快；倒计时读秒阶段抓帧实拍三格表头不再显示「倒计时中」，蓝/红直接显示识别出的数字、期号保留上一期状态；采集引擎面板隐藏「基准图」行。' },
@@ -3813,6 +3869,17 @@
       Store.log('悬浮窗已从桌面关闭');
       refreshDesktopStatus();
     });
+    // 原生看门狗（PredictOverlay 每秒巡检发现 prefs 里的推送时间过旧）会派发这个事件，
+    // 让 Web 侧立刻重推一次最新倾向；解决「后台期间某次推送没到、悬浮窗一直停在旧值」。
+    window.addEventListener('dm-overlay-resync', function () {
+      try { syncDesktopForecast(true); } catch (e) {}
+    });
+    // 悬浮窗心跳：每 5 秒重推一次（内容没变时不跨桥，只在 20 秒后补发一次保活）
+    if (isNativeMode) {
+      setInterval(function () {
+        try { syncDesktopForecast(); } catch (e) {}
+      }, 5000);
+    }
     refreshDesktopStatus();
     // 每天首次打开自动备份到应用私有目录（超过 3 天没备份首页挂提醒条）
     autoBackupDaily();
