@@ -272,13 +272,13 @@
           </div>
         </div>
       </div>
-      <div class="capture-counters">
+      <!-- v1.79：四个计数同一行四列（抓帧 / 按期号写入 / 识别保存 / 识别失败），
+           按期号写入固定在第 2 位，不再单独占第二行 -->
+      <div class="capture-counters" id="captureCounters">
         <div class="cnt"><span class="cnt-num" id="cntFrames">0</span><span class="cnt-label">抓帧</span></div>
+        <div class="cnt" id="capIssueCounters" hidden><span class="cnt-num ok" id="cntIssueSaves">0</span><span class="cnt-label">按期号写入</span></div>
         <div class="cnt"><span class="cnt-num ok" id="cntRecognized">0</span><span class="cnt-label">识别保存</span></div>
         <div class="cnt"><span class="cnt-num fail" id="cntFailed">0</span><span class="cnt-label">识别失败</span></div>
-      </div>
-      <div class="capture-counters issue-counters" id="capIssueCounters" hidden>
-        <div class="cnt"><span class="cnt-num ok" id="cntIssueSaves">0</span><span class="cnt-label">按期号写入</span></div>
       </div>
       <div class="capture-timeline" id="captureTimeline">
         <div class="tl-empty">选区并开始采集后，逐帧判定记录在此</div>

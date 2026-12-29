@@ -902,7 +902,10 @@ html[data-theme="dark"] .acc-group { box-shadow: 0 2px 12px rgba(0,0,0,.28); }
 .meta-line b.cd-live { color: #0E7490; text-shadow: 0 0 8px rgba(14, 116, 144, .25); }
 html[data-theme="dark"] .meta-line b.cd-live,
 html[data-theme="cyber"] .meta-line b.cd-live { color: #22D3EE; }
-.capture-counters { display: grid; grid-template-columns: repeat(4, 1fr); gap: 7px; margin: 12px 0; }
+/* v1.79：默认 3 列（抓帧 / 识别保存 / 识别失败）；启用期号后加 .has-issue 变 4 列，
+   四格同一行（抓帧 / 按期号写入 / 识别保存 / 识别失败），窄屏不再折成两行 */
+.capture-counters { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 7px; margin: 12px 0; }
+.capture-counters.has-issue { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .cnt { background: var(--panel-2); border: 1px solid var(--line); border-radius: 9px; padding: 8px 2px; text-align: center; }
 .cnt-num { display: block; font-size: 18px; font-weight: 800; line-height: 1.1; }
 .cnt-num.skip { color: var(--text-2); }
@@ -1444,8 +1447,14 @@ html[data-theme="glass"] .forecast-caveat { background: rgba(194,116,15,.07); bo
 
 /* ============ 期号判定与抓帧（v1.48；v1.62 期号并入同一行三列） ============ */
 .frame-cell-head.issue b { color: #fbbf24; }
-.capture-counters.issue-counters { grid-template-columns: repeat(4, 1fr); margin-top: -4px; }
-.capture-counters.issue-counters .cnt-label { font-size: 9px; line-height: 1.25; }
+/* v1.79：期号计数格并入同一行四列后，窄屏下标签字号/内边距收紧，保证「按期号写入」不换行、不裁切 */
+.capture-counters .cnt { min-width: 0; }
+.capture-counters .cnt-label { white-space: nowrap; }
+@media (max-width: 359px) {
+  .capture-counters { gap: 5px; }
+  .capture-counters .cnt { padding: 7px 1px; }
+  .capture-counters .cnt-label { font-size: 8.5px; letter-spacing: -.2px; }
+}
 
 /* ============ 红蓝联名主题（G1 动感超人 × 小新 · 加强光晕） ============ */
 /* 角色层默认隐藏，仅红蓝联名主题启用，避免影响其它主题 */
@@ -1508,6 +1517,7 @@ html[data-theme="action"] .forecast-box {
   border:2px solid #5b8fd0; border-radius:14px;
   box-shadow:-3px 0 14px rgba(0,168,255,.20),3px 0 14px rgba(255,45,85,.20),0 8px 26px rgba(0,0,0,.5);
 }
+html[data-theme="action"] .acc-group { border:0; box-shadow:none; }
 html[data-theme="action"] .value-card,
 html[data-theme="action"] .duel-side,
 html[data-theme="action"] .parity-side,
@@ -1669,6 +1679,7 @@ html[data-theme="comic-pop"] .acc-group,
 html[data-theme="comic-pop"] .parity-box,
 html[data-theme="comic-pop"] .u6-box,
 html[data-theme="comic-pop"] .forecast-box { background:#fffdf0; border:3.5px solid #101010; border-radius:2px; box-shadow:6px 6px 0 #101010; }
+html[data-theme="comic-pop"] .acc-group { border:0; box-shadow:none; }
 html[data-theme="comic-pop"] .panel-head h2 { font-weight:900; letter-spacing:.5px; color:#101010; }
 html[data-theme="comic-pop"] .panel-head h2::before {
   content:''; width:10px; height:20px; background:#b8102c; border:2px solid #101010; border-radius:0;
