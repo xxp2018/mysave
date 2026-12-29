@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var APP_VERSION = '1.15.6';
+  var APP_VERSION = '1.15.7';
   /* 更新清单（火山引擎 TOS softprogram/mysoft/version.json）：
      {version, versionCode, date, url, notes, force, sha256, integrity:{alg:'RS256',payload,signature}}
      integrity 为发布端对清单正文的 RS256 签名（私钥仅存发布机，不入库不入包）。
@@ -84,6 +84,9 @@
     /* v1.11.0 选股：筛选条件持久化在 Store.pickCfg，这里只放运行时状态 */
     pickCfg: null,
     pickPhase: 'idle',   /* idle | listing | scanning | done | error */
+    /* v1.12.51 选股策略：low=相对低位入场（原）strong=强势三连筛（新增） */
+    pickStrategy: 'low',
+    strongPhase: 'idle', strongError: '', strongProgress: null, strongRes: null, strongToken: 0,
     pickSource: '',
     pickDelayed: false,
     pickTruncated: false,
@@ -4815,9 +4818,179 @@
     return head + '<div class="pick-list">' + shown.map(pickRowHtml).join('') + '</div>';
   }
 
+  /* ================= v1.12.51 强势三连筛 =================
+     收盘后三步：① 当日成交额前 N（默认 30）→ ② 放量上涨（涨幅 > 阈值、成交量 > 前 3 日每一天）→ ③ 收盘站稳 MA5 与 MA10。
+     与「相对低位入场」互不干扰，靠 pickStrategyBar 切换。 */
+  function strongCfg() {
+    var s = Store.getSettings().strongPick || {};
+    var topN = parseInt(s.topN, 10); if (!(topN > 0)) topN = 30;
+    var pctMin = parseFloat(s.pctMin); if (!(pctMin > 0)) pctMin = 5;
+    return { topN: Math.max(5, Math.min(100, topN)), pctMin: pctMin };
+  }
+  function strongFilterHtml() {
+    var c = strongCfg();
+    return '<div class="panel pick-filter">' +
+      '<div class="pick-f-row"><label class="pick-f-label">第 1 步 · 成交额前</label>' +
+        '<div class="pick-f-inline"><input class="pick-input" id="strongTopN" type="number" inputmode="numeric" min="5" max="100" step="1" value="' + c.topN + '">' +
+        '<span class="pick-f-unit">只（收盘后按当日成交额降序）</span></div></div>' +
+      '<div class="pick-f-row"><label class="pick-f-label">第 2 步 · 放量上涨</label>' +
+        '<div class="pick-f-inline"><input class="pick-input" id="strongPctMin" type="number" inputmode="decimal" min="0.1" step="0.1" value="' + c.pctMin + '">' +
+        '<span class="pick-f-unit">% 以上，且成交量大于前 3 天每一天</span></div></div>' +
+      '<div class="pick-f-row"><label class="pick-f-label">第 3 步 · 均线</label>' +
+        '<div class="pick-f-inline"><span class="pick-f-unit">收盘价站稳 MA5 与 MA10 之上</span></div></div>' +
+      '<div class="pick-f-actions">' +
+        '<button class="mini-btn primary" data-action="strong-run"' + (S.strongPhase === 'running' ? ' disabled' : '') + '>' +
+          (S.strongPhase === 'running' ? '筛选中…' : '开始强势选股') + '</button>' +
+        '<button class="mini-btn" data-action="strong-reset">恢复默认</button>' +
+      '</div>' +
+      '<div class="pick-f-hint">只在收盘后（15:00 之后）生成，盘中不可用；仅为历史量价统计，不构成投资建议。</div>' +
+      '</div>';
+  }
+  function strongProgressHtml() {
+    if (S.strongPhase === 'error') {
+      return '<div class="panel pick-progress"><div class="pick-err">' + esc(S.strongError || '选股失败') + '</div>' +
+        '<div class="pick-f-hint">可稍后重试；若持续失败，多半是数据源在当前网络下不可用。</div></div>';
+    }
+    if (S.strongPhase === 'running') {
+      var pr = S.strongProgress || {};
+      if (pr.phase === 'listing') return '<div class="panel pick-progress"><div class="loading">正在获取全市场行情…</div></div>';
+      return '<div class="panel pick-progress"><div class="loading">正在逐只校验成交额前 ' + (pr.total || 30) + ' 只的放量 / 均线条件…</div></div>';
+    }
+    return '';
+  }
+  function strongResultHtml() {
+    if (!S.strongRes) return '';
+    var res = S.strongRes;
+    var st = res.steps || {};
+    var head = '<div class="panel pick-head">' +
+      '<div class="pick-h-line"><b>强势三连筛结果</b><span class="pick-h-src">' + esc(res.source || '') + '</span></div>' +
+      '<div class="pick-h-sub">第 1 步成交额前 ' + (st.topN || 0) + ' 只 → 第 2 步放量上涨 ' + (st.volN || 0) + ' 只 → 第 3 步站稳 5/10 日线 ' + (st.maN || 0) + ' 只</div>' +
+      '<div class="pick-h-ops">' +
+        '<button class="mini-btn" data-action="strong-add-top">把成交额前 ' + (st.topN || 0) + ' 加入自选（成交额Top30分组）</button>' +
+        '<button class="mini-btn" data-action="strong-remove-top">一键移出该分组</button>' +
+      '</div>' +
+      '<div class="pick-h-note">口径：① 收盘后当日成交额前 ' + strongCfg().topN + '；② 当日涨幅 &gt; ' + strongCfg().pctMin + '% 且成交量大于前 3 个交易日成交量；③ 收盘价 ≥ MA5 且 ≥ MA10。仅基于历史量价统计，不构成投资建议。</div>' +
+      '</div>';
+    if (!res.final || !res.final.length) {
+      return head + '<div class="panel"><div class="empty">本轮没有同时满足三步的标的。<br>可放宽涨幅阈值或增大成交额范围后重试。</div></div>';
+    }
+    return head + '<div class="pick-list">' + res.final.map(function (it, idx) {
+      return '<div class="pick-row" data-action="detail" data-secid="' + esc(it.secid) + '" data-tab="kline" data-name="' + esc(it.name || '') + '">' +
+        '<div class="pick-r-top">' +
+          '<span class="pick-r-no">' + (idx + 1) + '</span>' +
+          '<div class="pick-r-id"><span class="pick-r-name">' + esc(it.name || it.code) + '</span><span class="pick-r-code">' + esc(it.code) + '</span></div>' +
+          '<div class="pick-r-px"><span class="pick-r-pxrow"><span class="pick-r-pxlabel">现价</span>' +
+            '<span class="pick-r-price ' + dirClass(it.pct) + '">' + (Number(it.price) || 0).toFixed(2) + '</span></span>' +
+            '<span class="pick-r-pct ' + dirClass(it.pct) + '">' + signNum(it.pct) + '%</span></div>' +
+        '</div>' +
+        '<div class="pick-r-tags"><span class="pick-tag confirm">三连筛通过</span></div>' +
+        '<div class="pick-r-sub">成交额 ' + fmtAmount(it.amount) + ' · 成交量 ' + fmtVol(it.volume) + '（大于前 3 日）· 收盘 ' + (Number(it.close) || 0).toFixed(2) +
+          ' ≥ MA5 ' + (isFinite(it.ma5) ? it.ma5.toFixed(2) : '--') + ' / MA10 ' + (isFinite(it.ma10) ? it.ma10.toFixed(2) : '--') + ' · 截至 ' + esc(it.date || '--') + '</div>' +
+        '<div class="pick-r-ops">' + watchToggleBtn(it.secid, it.code, it.name || '') + '</div>' +
+        '</div>';
+    }).join('') + '</div>';
+  }
+
+  function runStrongPick() {
+    if (S.strongPhase === 'running') return;
+    if (!window.API || !API.getAllAStocks) { toast('缺少全市场列表接口', '', true); return; }
+    var ms = marketState();
+    var openNow = !!(ms.cls === 'live' || ms.auction || ms.text === '待开盘' || ms.text === '午间休市');
+    if (openNow) { toast('尚未收盘', '「强势三连筛」只在收盘后生成，请在 15:00 之后再试', true); return; }
+    var topN = parseInt(($('#strongTopN') || {}).value, 10) || 30;
+    topN = Math.max(5, Math.min(100, topN));
+    var pctMin = parseFloat(($('#strongPctMin') || {}).value) || 5;
+    Store.setSettings({ strongPick: { topN: topN, pctMin: pctMin } });
+    S.strongPhase = 'running'; S.strongError = ''; S.strongRes = null;
+    S.strongProgress = { phase: 'listing', scanned: 0, total: topN };
+    renderPick();
+    var token = ++S.strongToken;
+    API.getAllAStocks({ maxPages: 6, pz: 6000 }).then(function (res) {
+      if (token !== S.strongToken) return null;
+      var rows = (res && res.rows) || [];
+      if (!rows.length) throw new Error('未取到全市场行情，数据源可能被拦截');
+      rows.sort(function (a, b) { return (Number(b.amount) || 0) - (Number(a.amount) || 0); });
+      var top = rows.slice(0, topN).map(function (r) {
+        return { secid: r.secid, code: r.code, name: r.name, price: Number(r.price) || 0, pct: Number(r.pct) || 0, amount: Number(r.amount) || 0, volume: Number(r.volume) || 0 };
+      });
+      S.strongRes = { top: top, steps: { topN: top.length, volN: 0, maN: 0 }, final: [], source: res.source || '' };
+      S.strongProgress = { phase: 'scanning', scanned: 0, total: top.length };
+      renderPick();
+      return Promise.all(top.map(function (r) {
+        return ensureKline(r.secid).then(function (krows) {
+          if (!krows || krows.length < 10) return Object.assign({}, r, { close: NaN, ma5: NaN, ma10: NaN, pctPass: false, volPass: false, maPass: false, pass: false });
+          var last = krows[krows.length - 1];
+          var close = Number(last.close);
+          var vol = Number(last.volume);
+          var prev3 = krows.slice(-4, -1).map(function (k) { return Number(k.volume) || 0; });
+          var volPass = vol > 0 && prev3.length === 3 && prev3.every(function (v) { return vol > v; });
+          var ma5 = 0, ma10 = 0, k;
+          for (k = krows.length - 5; k < krows.length; k++) ma5 += Number(krows[k].close) || 0;
+          for (k = krows.length - 10; k < krows.length; k++) ma10 += Number(krows[k].close) || 0;
+          ma5 /= 5; ma10 /= 10;
+          var pctPass = (Number(r.pct) || 0) > pctMin;
+          var maPass = isFinite(close) && close >= ma5 && close >= ma10;
+          return Object.assign({}, r, { close: close, ma5: ma5, ma10: ma10, pctPass: pctPass, volPass: volPass, maPass: maPass, pass: pctPass && volPass && maPass, date: last.date });
+        }).catch(function () {
+          return Object.assign({}, r, { close: NaN, ma5: NaN, ma10: NaN, pctPass: false, volPass: false, maPass: false, pass: false });
+        });
+      })).then(function (list) {
+        if (token !== S.strongToken) return;
+        var volN = list.filter(function (x) { return x && x.pctPass && x.volPass; }).length;
+        var final = list.filter(function (x) { return x && x.pass; });
+        S.strongRes.steps = { topN: top.length, volN: volN, maN: final.length };
+        S.strongRes.final = final;
+        S.strongPhase = 'done'; S.strongProgress = null;
+        renderPick();
+        toast('强势三连筛完成', '成交额前 ' + top.length + ' → 放量上涨 ' + volN + ' → 站稳 5/10 日线 ' + final.length + ' 只');
+      });
+    }).catch(function (e) {
+      if (token !== S.strongToken) return;
+      S.strongPhase = 'error'; S.strongError = String((e && e.message) || e); S.strongProgress = null;
+      renderPick();
+    });
+  }
+
+  function strongAddTop() {
+    var top = (S.strongRes && S.strongRes.top) || [];
+    if (!top.length) { toast('请先运行强势三连筛'); return; }
+    var added = 0;
+    top.forEach(function (r) {
+      var have = Store.getWatch().some(function (w) { return w.secid === r.secid; });
+      if (!have) { if (Store.addWatch({ secid: r.secid, code: r.code, name: r.name, group: '成交额Top30' })) added++; }
+      else Store.setWatchGroup(r.secid, '成交额Top30');
+    });
+    toast('已加入自选', '成交额Top30 分组共 ' + top.length + ' 只（新增 ' + added + ' 只）');
+  }
+  function strongRemoveTop() {
+    var all = Store.getWatch();
+    var hit = all.filter(function (s) { return s.group === '成交额Top30'; });
+    if (!hit.length) { toast('自选里没有「成交额Top30」分组的股票'); return; }
+    Store.setWatch(all.filter(function (s) { return s.group !== '成交额Top30'; }));
+    toast('已移出该分组', '已从自选移除 ' + hit.length + ' 只成交额Top30股票');
+  }
+
   function renderPick() {
     var f = $('#pickFilter'), p = $('#pickProgress'), r = $('#pickResult');
     if (!f) return;
+    if (!S.pickStrategyInit) { S.pickStrategyInit = true; S.pickStrategy = Store.getSettings().pickStrategy || 'low'; }
+    var bar = $('#pickStrategyBar');
+    if (bar) Array.prototype.forEach.call(bar.querySelectorAll('[data-strategy]'), function (b) {
+      b.classList.toggle('active', b.getAttribute('data-strategy') === S.pickStrategy);
+    });
+    var sub = $('#pickSubTitle'), nt = $('#pickNoticeText');
+    if (sub) sub.textContent = S.pickStrategy === 'strong'
+      ? '收盘后：成交额前 30 → 放量上涨 → 站稳 5/10 日均线'
+      : '价格粗筛 → 相对低位与入场信号精筛';
+    if (nt) nt.textContent = S.pickStrategy === 'strong'
+      ? '按三步连续筛选：① 收盘后当日成交额前 30；② 只保留放量上涨（成交量大于前 3 日、当日涨幅超过 5%）；③ 收盘价站稳 MA5 与 MA10 之上。仅为历史量价统计，不构成投资建议。'
+      : '按价格区间筛出候选后，逐股用「相对低位 + 止跌确认 + 入场确认 + 风控否决」判定。仅为历史量价统计筛选，不预测最低价、不承诺收益。';
+    if (S.pickStrategy === 'strong') {
+      f.innerHTML = strongFilterHtml();
+      if (p) p.innerHTML = strongProgressHtml();
+      if (r) r.innerHTML = strongResultHtml();
+      return;
+    }
     f.innerHTML = pickFilterHtml();
     if (p) p.innerHTML = pickProgressHtml();
     if (r) r.innerHTML = pickResultHtml();
@@ -6725,6 +6898,17 @@
       }
       else if (action === 'pick-alert') { pickSetAlert(secid, btn.getAttribute('data-code') || '', btn.getAttribute('data-name') || ''); }
       else if (action === 'pick-add-all') { pickAddAll(); }
+      else if (action === 'pick-strategy') {
+        var stg = btn.getAttribute('data-strategy') === 'strong' ? 'strong' : 'low';
+        if (stg !== S.pickStrategy) { S.pickStrategy = stg; Store.setSettings({ pickStrategy: stg }); renderPick(); }
+      }
+      else if (action === 'strong-run') { runStrongPick(); }
+      else if (action === 'strong-reset') {
+        Store.setSettings({ strongPick: { topN: 30, pctMin: 5 } });
+        renderPick(); toast('已恢复默认强势筛选条件');
+      }
+      else if (action === 'strong-add-top') { strongAddTop(); }
+      else if (action === 'strong-remove-top') { strongRemoveTop(); }
       else if (action === 'llm-run') { llmRun(secid || (S.llmState && S.llmState.secid), false); }
       else if (action === 'llm-regen') { llmRun(secid || (S.llmState && S.llmState.secid), true); }
       else if (action === 'save-llm') { saveLlmSettings(); }

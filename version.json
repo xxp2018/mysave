@@ -1,18 +1,19 @@
 {
-  "version": "1.15.6",
-  "versionCode": 103,
+  "version": "1.15.7",
+  "versionCode": 104,
   "date": "2026-12-29",
   "url": "https://softprogram.tos-cn-beijing.volces.com/mysoft/stockpan-update.bin",
   "notes": [
-    "回测弹窗的股票代码改为「自选股下拉 / 手动输入」双模式，选自动填、手填自动同步",
-    "基准同样支持自选股下拉（含「不设基准（留空）」）与手动输入",
-    "其余功能与 v1.15.5 一致"
+    "选股页新增「强势三连筛」策略：收盘后按当日成交额前 30 选出 → 放量上涨（涨幅 > 5% 且成交量大于前 3 日）→ 收盘站稳 MA5 与 MA10",
+    "原「相对低位入场」选股与「入场信号」页完全保留，可在选股页顶部切换策略",
+    "可一键把成交额前 30 加入自选「成交额Top30」分组，也可一键移出该分组",
+    "以上为历史统计与行情信息展示，不构成投资建议"
   ],
   "force": false,
-  "sha256": "18304d74f33b474954ac1be29b54dad23a31da1dc929b7048193cd34618ece0b",
+  "sha256": "561c4480d9c7fa4c46b7e65d057d1b1486be60fbf0b508bee47bf7ec942d2c7e",
   "integrity": {
     "alg": "RS256",
-    "payload": "eyJkYXRlIjoiMjAyNi0xMi0yOSIsImZvcmNlIjpmYWxzZSwibm90ZXMiOlsi5Zue5rWL5by556qX55qE6IKh56Wo5Luj56CB5pS55Li644CM6Ieq6YCJ6IKh5LiL5ouJIC8g5omL5Yqo6L6T5YWl44CN5Y+M5qih5byP77yM6YCJ6Ieq5Yqo5aGr44CB5omL5aGr6Ieq5Yqo5ZCM5q2lIiwi5Z+65YeG5ZCM5qC35pSv5oyB6Ieq6YCJ6IKh5LiL5ouJ77yI5ZCr44CM5LiN6K6+5Z+65YeG77yI55WZ56m677yJ44CN77yJ5LiO5omL5Yqo6L6T5YWlIiwi5YW25L2Z5Yqf6IO95LiOIHYxLjE1LjUg5LiA6Ie0Il0sInNoYTI1NiI6IjE4MzA0ZDc0ZjMzYjQ3NDk1NGFjMWJlMjliNTRkYWQyM2EzMWRhMWRjOTI5YjcwNDgxOTNjZDM0NjE4ZWNlMGIiLCJ1cmwiOiJodHRwczovL3NvZnRwcm9ncmFtLnRvcy1jbi1iZWlqaW5nLnZvbGNlcy5jb20vbXlzb2Z0L3N0b2NrcGFuLXVwZGF0ZS5iaW4iLCJ2ZXJzaW9uIjoiMS4xNS42IiwidmVyc2lvbkNvZGUiOjEwM30=",
-    "signature": "RpEFpijZUDayWiQAvmliEwubv+rWVmM2MGH7ZbOYjIqj5GPW+k//2zE9E2cFFXx8VA4u7nKtryunWxgD5k96etKhH+8Nczq+0Do1n+71sPKHFHQKIhg+76p/jQsfz9XC2zqcEuOrgfOfL744CDUIIPBSgzTYcLftiZBqCYPhrQCcHKM5CnbbsHGwtRnqkuI4HfO8283LLPPJ0LS2Z2PSr+IvRNis5YoWkoCVp57w9bfX4g1JbR7kPxx7H/trxVbrGkVKjbfXg2xt3ziy8K1OAzMnX7/3jInlAWVLliKDN4xhsVhTcklpAStVlv0VgfCUu2Cq9dDQ8Sk8grUFs8k1NeuWxK3NmD7h0DOLFRvbVscpwEbAkUvMK46vzqg3jneKdefic6kkqJgh2Ev1W5nXP8yCN5uW/NGnDLenIhKQZfnM9aEJFqF7Qz6kC5zYE4zvy93nmRdbhL8eCfiqb15CkHEMMsnapzB23HnGjT+X/Uo47jGC/RY6MfjemGfiU3gx"
+    "payload": "eyJkYXRlIjoiMjAyNi0xMi0yOSIsImZvcmNlIjpmYWxzZSwibm90ZXMiOlsi6YCJ6IKh6aG15paw5aKe44CM5by65Yq/5LiJ6L+e562b44CN562W55Wl77ya5pS255uY5ZCO5oyJ5b2T5pel5oiQ5Lqk6aKd5YmNIDMwIOmAieWHuiDihpIg5pS+6YeP5LiK5rao77yI5rao5bmFID4gNSUg5LiU5oiQ5Lqk6YeP5aSn5LqO5YmNIDMg5pel77yJ4oaSIOaUtuebmOermeeosyBNQTUg5LiOIE1BMTAiLCLljp/jgIznm7jlr7nkvY7kvY3lhaXlnLrjgI3pgInogqHkuI7jgIzlhaXlnLrkv6Hlj7fjgI3pobXlrozlhajkv53nlZnvvIzlj6/lnKjpgInogqHpobXpobbpg6jliIfmjaLnrZbnlaUiLCLlj6/kuIDplK7miormiJDkuqTpop3liY0gMzAg5Yqg5YWl6Ieq6YCJ44CM5oiQ5Lqk6aKdVG9wMzDjgI3liIbnu4TvvIzkuZ/lj6/kuIDplK7np7vlh7ror6XliIbnu4QiLCLku6XkuIrkuLrljoblj7Lnu5/orqHkuI7ooYzmg4Xkv6Hmga/lsZXnpLrvvIzkuI3mnoTmiJDmipXotYTlu7rorq4iXSwic2hhMjU2IjoiNTYxYzQ0ODBkOWM3ZmE0YzQ2YjdlNjVkMDU3ZDFiMTQ4NmJlNjBmYmYwYjUwOGJlZTQ3YmY3ZWM5NDJkMmM3ZSIsInVybCI6Imh0dHBzOi8vc29mdHByb2dyYW0udG9zLWNuLWJlaWppbmcudm9sY2VzLmNvbS9teXNvZnQvc3RvY2twYW4tdXBkYXRlLmJpbiIsInZlcnNpb24iOiIxLjE1LjciLCJ2ZXJzaW9uQ29kZSI6MTA0fQ==",
+    "signature": "feBziMmWrfJIErjY73x5mC+emZiqbsPujjlYKzMhp6/e+BgCgdKH4MKJXZa7gFHY6zpyxnMNwJeE+XlZSGuwV+y6UnpH4ps/Q37ZkT70CgtwwE3xx42mjLR6pbUEJzKvtvxwiYpxZ+K8q/fkedD9ECAuvf7ZEzUYwnLWOworfHr7USP6rqgpq53S5THcyQT7azj9bb6nzh2FK/2xyLwxaLJJm3c/Z257fzxIF/G9tWDyHku6ocUprKChNR3H9sVolNV/Hb9V1mNrRphJFEA0tskw7v8W8PA01Y8hdFkqdQ57qEikKQkNEmlka1iFDlj9nRjP9yQE+LcH0gcXruJqxRu/HlS3hHDVOGEQuT266xMgnaaCnDx/gc8eUJkjnCZpA1iNNTQ4gUxSEQBdygbYXoMGSs0sjMM2BFx3Cpjbs4tXZ1LGsKhvpK5F24WQjNgmGmNFKtjTkT2TpR+FEb3Nl4F/VyDw0UC2Cds1jFacN+dvBCZapbDVLPXNyTp2W27u"
   }
 }
