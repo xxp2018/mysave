@@ -348,9 +348,13 @@
   <div class="view" id="view-rules">
     <section class="panel">
       <div class="panel-head">
-        <h2>关注模式</h2>
+        <div class="panel-head-title">
+          <h2>关注模式</h2>
+          <button class="help-q" type="button" data-q-for="qCustomRuleNote" aria-label="关注模式说明">?</button>
+        </div>
       </div>
-      <p class="hint">格式：三位数字，前两位为前两期各自"至少出现的数值"，末位为历史统计中该模式之后出现过的数值。例如 <b>996</b> 用于回溯：前两期每期红蓝中至少出现一个 9 时，历史上一期出现过 6。此为历史复盘标注，不代表未来会发生。多条用英文逗号分隔。<br><b>参与预测</b>：末位是 6 的模式（如 996）一旦「最近两期」分别满足前两位，接下来<b>两期（含本期）</b>的终极6 预测按「规律 50% + 其余六路算法 50%」加权；命中的模式会变金色。</p>
+      <p class="hint">三位数字码，多条用英文逗号分隔；详细规则点 ? 查看。</p>
+      <span class="q-text" id="qCustomRuleNote">格式：三位数字，前两位为前两期各自"至少出现的数值"，末位为历史统计中该模式之后出现过的数值。例如 996 用于回溯：前两期每期红蓝中至少出现一个 9 时，历史上一期出现过 6。此为历史复盘标注，不代表未来会发生。多条用英文逗号分隔。参与预测：末位是 6 的模式（如 996）一旦「最近两期」分别满足前两位，接下来两期（含本期）的终极6 预测按「规律 50% + 其余六路算法 50%」加权；命中的模式会变金色。</span>
       <div class="rule-input-row">
         <input type="text" id="customRuleInput" aria-label="关注模式规则" placeholder="例如：996,997,456">
         <button class="btn btn-primary" id="btnAddRule">添加</button>
