@@ -33,6 +33,8 @@ final class DesktopState {
     static final String K_LAST_ISSUE = "last_issue";
     /** 前五期命中记录（JSON 数组：[{issue,blue,red,hit}]，悬浮窗底部展示） */
     static final String K_RECENT = "recent_hits";
+    /** 原生采集侧最后一次更新期号/比分的时间（防止迟到的 JS 推送把新一期顶回去） */
+    static final String K_ISSUE_AT = "issue_at";
 
     private DesktopState() {}
 
@@ -60,7 +62,20 @@ final class DesktopState {
                              String lastResult, String lastActual,
                              int lastBlue, int lastRed, String lastIssue, String recentHits) {
         try {
-            prefs(c).edit()
+            SharedPreferences sp = prefs(c);
+            // v1.89：原生采集侧可能已经把期号推到更新的一期（见 appendNativeCapture），
+            // 此时一份「迟到的」JS 推送不能把期号与命中记录顶回旧值，否则悬浮窗会出现
+            // 「新一期闪一下又消失」的抖动。只在原生刚刚更新过（5 分钟内）且期号确实更旧时保护。
+            try {
+                String curIssue = sp.getString(K_LAST_ISSUE, "");
+                long issueAt = sp.getLong(K_ISSUE_AT, 0L);
+                boolean nativeFresh = issueAt > 0 && System.currentTimeMillis() - issueAt < 5 * 60 * 1000L;
+                if (nativeFresh && issueNum(lastIssue) > 0 && issueNum(curIssue) > issueNum(lastIssue)) {
+                    lastIssue = curIssue;
+                    recentHits = sp.getString(K_RECENT, recentHits);
+                }
+            } catch (Throwable ignored) {}
+            sp.edit()
                     .putString(K_PICK, pick == null ? "" : pick)
                     .putString(K_PICK_LABEL, pickLabel == null ? "" : pickLabel)
                     .putFloat(K_PICK_PROB, pickProb)
@@ -76,6 +91,16 @@ final class DesktopState {
                     .putString(K_RECENT, recentHits == null ? "" : recentHits)
                     .apply();
         } catch (Throwable ignored) {}
+    }
+
+    /** 从「期 82187」这类文本里取数字期号，取不到返回 0 */
+    static int issueNum(String issue) {
+        if (issue == null) return 0;
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("(\\d+)").matcher(issue);
+        if (m.find()) {
+            try { return Integer.parseInt(m.group(1)); } catch (Throwable ignored) { return 0; }
+        }
+        return 0;
     }
 
     static boolean hasForecast(Context c) {
@@ -121,6 +146,7 @@ final class DesktopState {
         try {
             SharedPreferences sp = prefs(c);
             SharedPreferences.Editor ed = sp.edit();
+            ed.putLong(K_ISSUE_AT, System.currentTimeMillis());
             if (issue != null && !issue.isEmpty()) ed.putString(K_LAST_ISSUE, issue);
             ed.putInt(K_LAST_BLUE, blue).putInt(K_LAST_RED, red);
             if (hit != null && !hit.isEmpty()) ed.putString(K_LAST_RESULT, hit);
@@ -182,5 +208,83 @@ final class DesktopState {
 
     static int getPendingFlushed(Context c) {
         try { return prefs(c).getInt("pending_flushed_count", 0); } catch (Throwable t) { return 0; }
+    }
+
+    /* ---------------- v1.88：悬浮窗刷新链路诊断（定位「停更」到底卡在哪一环） ---------------- */
+
+    static final String K_DBG_PUSH_COUNT = "dbg_push_count";     // JS 推 updateDesktopForecast 到达次数
+    static final String K_DBG_PUSH_AT = "dbg_push_at";           // 最后一次到达时间
+    static final String K_DBG_APPLY_COUNT = "dbg_apply_count";   // applyFromPrefs 成功次数
+    static final String K_DBG_LIVE_COUNT = "dbg_live_count";     // 原生采集侧实时刷新次数
+    static final String K_ERR_APPLY = "dbg_apply_err";           // applyFromPrefs 异常（成功时清空）
+    static final String K_ERR_REFRESH = "dbg_refresh_err";       // refresh 异常（成功时清空）
+
+    static void noteOverlayPush(Context c) {
+        try {
+            SharedPreferences sp = prefs(c);
+            sp.edit()
+                .putInt(K_DBG_PUSH_COUNT, sp.getInt(K_DBG_PUSH_COUNT, 0) + 1)
+                .putLong(K_DBG_PUSH_AT, System.currentTimeMillis())
+                .apply();
+        } catch (Throwable ignored) {}
+    }
+
+    static void noteOverlayApply(Context c) {
+        try {
+            SharedPreferences sp = prefs(c);
+            sp.edit().putInt(K_DBG_APPLY_COUNT, sp.getInt(K_DBG_APPLY_COUNT, 0) + 1).apply();
+        } catch (Throwable ignored) {}
+    }
+
+    static void noteOverlayLive(Context c) {
+        try {
+            SharedPreferences sp = prefs(c);
+            sp.edit().putInt(K_DBG_LIVE_COUNT, sp.getInt(K_DBG_LIVE_COUNT, 0) + 1).apply();
+        } catch (Throwable ignored) {}
+    }
+
+    static void noteOverlayError(Context c, String key, String msg) {
+        try {
+            String m = msg == null ? "" : msg;
+            if (m.length() > 180) m = m.substring(0, 180);
+            prefs(c).edit().putString(key, m).apply();
+        } catch (Throwable ignored) {}
+    }
+
+    static void clearOverlayError(Context c, String key) {
+        try {
+            SharedPreferences sp = prefs(c);
+            if (!sp.getString(key, "").isEmpty()) sp.edit().putString(key, "").apply();
+        } catch (Throwable ignored) {}
+    }
+
+    static int getOverlayPushCount(Context c) {
+        try { return prefs(c).getInt(K_DBG_PUSH_COUNT, 0); } catch (Throwable t) { return 0; }
+    }
+
+    /** 距最后一次 JS 推送过去了多久（毫秒）；从未推送返回 -1 */
+    static long getOverlayPushAgoMs(Context c) {
+        try {
+            long at = prefs(c).getLong(K_DBG_PUSH_AT, 0L);
+            return at > 0 ? Math.max(0L, System.currentTimeMillis() - at) : -1L;
+        } catch (Throwable t) { return -1L; }
+    }
+
+    static int getOverlayApplyCount(Context c) {
+        try { return prefs(c).getInt(K_DBG_APPLY_COUNT, 0); } catch (Throwable t) { return 0; }
+    }
+
+    static int getOverlayLiveCount(Context c) {
+        try { return prefs(c).getInt(K_DBG_LIVE_COUNT, 0); } catch (Throwable t) { return 0; }
+    }
+
+    static String getOverlayError(Context c) {
+        try {
+            String a = prefs(c).getString(K_ERR_APPLY, "");
+            if (a != null && !a.isEmpty()) return "apply: " + a;
+            String r = prefs(c).getString(K_ERR_REFRESH, "");
+            if (r != null && !r.isEmpty()) return "refresh: " + r;
+            return "";
+        } catch (Throwable t) { return ""; }
     }
 }

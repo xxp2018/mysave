@@ -49,7 +49,8 @@ check('AppTheme.NoActionBarLaunch 接入 Theme.SplashScreen，不再用整张白
   // v1.87 起启动窗口改为透明（皮肤底色运行期才确定，见 MainActivity.onCreate 在 super 之前写窗口底色）
   assert.ok(body.includes('windowSplashScreenBackground">@android:color/transparent'), '启动窗口背景应为透明');
   assert.ok(body.includes('postSplashScreenTheme">@style/AppTheme.NoActionBar'), '缺 postSplashScreenTheme');
-  assert.ok(body.includes('android:windowBackground">@color/app_window_bg'), '缺 android:windowBackground');
+  // v1.89 起启动窗口的 windowBackground 也改透明（系统在任务切换时用它做启动窗口底色，写死浅色会在深色皮肤下闪白）
+  assert.ok(body.includes('android:windowBackground">@android:color/transparent'), '启动窗口 windowBackground 应为透明');
   assert.ok(!/@drawable\/splash/.test(body), '仍在引用白底 splash 图');
 });
 
@@ -127,7 +128,7 @@ check('无桥期间采集数据入队、插件 load 时补发（上限 100）', 
 check('emitData 在 safeNotify 失败时回退入队', () => {
   const m = plugin.match(/void emitData\([\s\S]*?\n    \}/);
   assert.ok(m, '未找到 emitData');
-  assert.ok(/if \(safeNotify\("captureData", d\)\) return;/.test(m[0]), 'emitData 未判断 safeNotify 返回值');
+  assert.ok(/if \(!safeNotify\("captureData", d\)\) \{/.test(m[0]), 'emitData 未判断 safeNotify 返回值');
   assert.ok(/boolean safeNotify\(/.test(plugin), 'safeNotify 未返回 boolean');
 });
 
@@ -151,9 +152,11 @@ check('PredictOverlay.detach 先移除 reapply 定时回调并清引用', () => 
 });
 
 check('captureData 的 JS 回调包 try/catch，单帧渲染异常不中断后续帧', () => {
-  const m = nativeJs.match(/addListener\('captureData'[\s\S]*?\n      \}\);/);
-  assert.ok(m, '未找到 captureData 监听');
+  // v1.89 起两条通道（notifyListeners + bridge.eval）共用 handleCaptureData，try/catch 在它里面
+  const m = nativeJs.match(/function handleCaptureData\(d\) \{[\s\S]*?\n  \}/);
+  assert.ok(m, '未找到 handleCaptureData');
   assert.ok(/try \{ onData\(/.test(m[0]) && /catch \(e\)/.test(m[0]), '未包 try/catch');
+  assert.ok(/addListener\('captureData', function \(d\) \{[\s\S]{0,80}handleCaptureData\(d\)/.test(nativeJs), '监听未走 handleCaptureData');
 });
 
 const pass = results.filter(x => x.ok).length;

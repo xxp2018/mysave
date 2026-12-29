@@ -151,7 +151,10 @@ public final class PredictOverlay {
                     } else if (instance != null) {
                         instance.detach();
                     }
-                } catch (Throwable ignored) {}
+                    DesktopState.clearOverlayError(app, DesktopState.K_ERR_REFRESH);
+                } catch (Throwable t) {
+                    try { DesktopState.noteOverlayError(app, DesktopState.K_ERR_REFRESH, String.valueOf(t)); } catch (Throwable ignored) {}
+                }
             }
         });
     }
@@ -350,33 +353,43 @@ public final class PredictOverlay {
     private void applyFromPrefs() {
         if (root == null) return;
         try {
-            SharedPreferences sp = DesktopState.prefs(ctx);
-            String pick = sp.getString(DesktopState.K_PICK, "");
-            String source = sp.getString(DesktopState.K_SOURCE, "算力预测");
-            if (source == null || source.isEmpty()) source = "算力预测";
-            String issue = sp.getString(DesktopState.K_LAST_ISSUE, "");
-            if (issue == null) issue = "";
-            if (pick == null || pick.isEmpty()) {
-                titleView.setText(source + " · 等待数据");
-                mainView.setText("尚未预测");
-                mainView.setTextColor(0xFFFFFFFF);
-                if (lastView != null) lastView.setVisibility(View.GONE);
-                if (bg != null) bg.setStroke(Math.max(1, dp(1)), COLOR_GOLD);
-                return;
-            }
-            boolean red = "red".equals(pick);
-            String pickLabel = sp.getString(DesktopState.K_PICK_LABEL, red ? "红大" : "蓝大");
-            String otherLabel = sp.getString(DesktopState.K_OTHER_LABEL, red ? "蓝大" : "红大");
-            float pickProb = sp.getFloat(DesktopState.K_PICK_PROB, 0f);
-            float otherProb = sp.getFloat(DesktopState.K_OTHER_PROB, 0f);
-            int color = red ? COLOR_RED : COLOR_BLUE;
-            titleView.setText(source + (issue.isEmpty() ? "" : " · " + issue));
-            // 第二行只显示概率大的一侧（倾向侧）
-            mainView.setText(pickLabel + " " + pct(pickProb));
-            mainView.setTextColor(color);
-            applyRecentHits(sp.getString(DesktopState.K_RECENT, ""));
-            if (bg != null) bg.setStroke(Math.max(1, dp(1)), color);
-        } catch (Throwable ignored) {}
+            applyFromPrefsInner();
+            DesktopState.noteOverlayApply(ctx);
+            DesktopState.clearOverlayError(ctx, DesktopState.K_ERR_APPLY);
+        } catch (Throwable t) {
+            // 以前这里静默吞异常：一旦某次取到 null 视图 / 坏数据，悬浮窗就再也不刷新且毫无痕迹。
+            // v1.88 起把异常记进 prefs，采集健康面板能直接看到。
+            try { DesktopState.noteOverlayError(ctx, DesktopState.K_ERR_APPLY, String.valueOf(t)); } catch (Throwable ignored) {}
+        }
+    }
+
+    private void applyFromPrefsInner() {
+        SharedPreferences sp = DesktopState.prefs(ctx);
+        String pick = sp.getString(DesktopState.K_PICK, "");
+        String source = sp.getString(DesktopState.K_SOURCE, "算力预测");
+        if (source == null || source.isEmpty()) source = "算力预测";
+        String issue = sp.getString(DesktopState.K_LAST_ISSUE, "");
+        if (issue == null) issue = "";
+        if (pick == null || pick.isEmpty()) {
+            titleView.setText(source + " · 等待数据");
+            mainView.setText("尚未预测");
+            mainView.setTextColor(0xFFFFFFFF);
+            if (lastView != null) lastView.setVisibility(View.GONE);
+            if (bg != null) bg.setStroke(Math.max(1, dp(1)), COLOR_GOLD);
+            return;
+        }
+        boolean red = "red".equals(pick);
+        String pickLabel = sp.getString(DesktopState.K_PICK_LABEL, red ? "红大" : "蓝大");
+        String otherLabel = sp.getString(DesktopState.K_OTHER_LABEL, red ? "蓝大" : "红大");
+        float pickProb = sp.getFloat(DesktopState.K_PICK_PROB, 0f);
+        float otherProb = sp.getFloat(DesktopState.K_OTHER_PROB, 0f);
+        int color = red ? COLOR_RED : COLOR_BLUE;
+        titleView.setText(source + (issue.isEmpty() ? "" : " · " + issue));
+        // 第二行只显示概率大的一侧（倾向侧）
+        mainView.setText(pickLabel + " " + pct(pickProb));
+        mainView.setTextColor(color);
+        applyRecentHits(sp.getString(DesktopState.K_RECENT, ""));
+        if (bg != null) bg.setStroke(Math.max(1, dp(1)), color);
     }
 
     /** 底部前五期命中记录：每行「期号 · 比分(蓝:红) · 命中/未中/和」；无记录时隐藏 */

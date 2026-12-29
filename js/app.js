@@ -1071,10 +1071,21 @@
     lastDesktopSentAt = payload.time;
     forceDesktopPush = false;
     try {
-      Native.updateDesktopForecast(payload).catch(function () {});
+      Native.updateDesktopForecast(payload).then(function (r) {
+        if (r && r.ok === false) {
+          var nowMs = Date.now();
+          if (nowMs - lastPushFailLogAt > 60000) {
+            lastPushFailLogAt = nowMs;
+            try {
+              Store.log('悬浮窗推送未生效：' + (r.reason || '未知原因') + '（原生未写入，悬浮窗可能停在旧数据）');
+              renderLog();
+            } catch (e2) {}
+          }
+        }
+      }).catch(function () {});
     } catch (e) {}
   }
-  var lastDesktopSig = '', lastDesktopSentAt = 0, forceDesktopPush = false;
+  var lastDesktopSig = '', lastDesktopSentAt = 0, forceDesktopPush = false, lastPushFailLogAt = 0;
 
   /**
    * 悬浮窗推送的独立入口（v1.86）：
@@ -1223,6 +1234,17 @@
       html += diagLine('采集服务', d.running ? '运行中' : (nativeDiag.running ? '界面在采集但服务未运行' : '未运行'),
         !d.running && nativeDiag.running);
       html += diagLine('ML Kit 引擎', d.mlKitReady ? '就绪' : '不可用（Tesseract 兜底）', !d.mlKitReady);
+      // 悬浮窗刷新链路（v1.88）：一眼看出「停更」卡在哪一环——
+      // 推送次数不涨 = JS 没推/没到；推送在涨但视图刷新不涨 = 原生视图更新失败；原生续读在涨 = 兜底在跑
+      if (typeof d.overlayPushCount === 'number') {
+        var ago = d.overlayPushAgoMs;
+        var agoTxt = (ago != null && ago >= 0) ? fmtDur(ago) : '从未';
+        html += diagLine('悬浮窗刷新',
+          'JS 推送 ' + (d.overlayPushCount || 0) + ' 次（最后 ' + agoTxt + '）· 原生续读 ' + (d.overlayLiveCount || 0) +
+          ' 次 · 视图刷新 ' + (d.overlayApplyCount || 0) + ' 次' + (d.overlayShowing ? '' : ' · 窗口未挂载'),
+          !!d.overlayErr);
+        if (d.overlayErr) html += diagLine('悬浮窗错误', String(d.overlayErr).slice(0, 160), true);
+      }
       var lastErr = d.lastError || '';
       html += diagLine('最近原生错误', lastErr ? lastErr : '无', !!lastErr);
       if (nativeDiag.running) {
@@ -3011,10 +3033,13 @@
   }
 
   /* ---------------- 关于预测系统 ---------------- */
-  var APP_VERSION = '1.87';
+  var APP_VERSION = '1.90';
   /** 版本更新记录（最新的在最前）。date 用于展示，desc 为该版改动摘要。 */
   var CHANGELOG = [
-    { ver: '1.87', date: '2026-12-29', tag: '当前版本', desc: '悬浮窗在后台停更的真正原因：页面（Activity）被系统回收后 WebView 销毁、JS 不再推送，悬浮窗只能停在旧数据。修复：① 原生兜底——页面不在时由采集线程直接更新悬浮窗的最新期号、最新比分与前五期命中记录（按最后一次预测的倾向判定命中，口径同 JS），概率保留最后一次预测值，回到 App 后立刻刷新；② 启动窗口改透明（皮肤底色改由 onCreate 在 super 之前写入窗口，暗色/赛博等皮肤切回不再闪白）；③ 新增「后台页面回收」诊断（采集健康面板 + 日志页记录回收次数与补发期数）。' },
+    { ver: '1.90', date: '2026-12-29', tag: '当前版本', desc: '两处收尾：① 切回 App 仍闪白——真机日志显示系统在任务切换时加的启动窗口（Splash Screen）把透明 windowBackground 回退成纯白 ffffffff，改为关闭启动预览窗口（windowDisablePreview），切回直接由皮肤底色窗口接管；② 后台排队的 captureData 消息回前台后按旧顺序补送会被重复处理（同一期入库两次、命中记录乱序），去重从「只比上一个时间戳」改为「最近 200 个已处理时间戳集合」。' },
+    { ver: '1.89', date: '2026-12-29', desc: '用真机日志查清「悬浮窗两期后停更」的真正原因：后台时 Capacitor 的 notifyListeners（WebMessageListener.postMessage）被渲染进程排队，直到切回前台才一次性送达（所以 App 里数据都在、悬浮窗停在旧数据），而 bridge.eval 的 evaluateJavascript 后台能立即执行。修复：① 每次识别成功除 notifyListeners 外再走 bridge.eval 直投页面（两条通道按时间戳去重，不重复入库）；② 原生侧防回退——原生刚更新的新一期不会被迟到的 JS 推送顶回旧值（不再出现新一期闪一下又消失）；③ 启动窗口 windowBackground 也改透明，从悬浮窗切回 App 的启动窗口不再闪浅色。' },
+    { ver: '1.88', date: '2026-12-29', desc: '悬浮窗「两三期后停更」再加固 + 定位用的诊断：① 每次采集成功都由原生把悬浮窗的最新期号/比分/命中记录刷新一遍（不再只在页面被回收时才兜底），JS 在线时随后推权威数据覆盖，JS 掉线或推送丢失时悬浮窗也照常一期期往前走；② 「我的 → 采集健康」新增「悬浮窗刷新」一行：JS 推送次数/最后推送时间、原生续读次数、视图刷新次数、窗口是否挂载，以及原生视图刷新/refresh 异常原文（以前被静默吞掉），能直接看出卡在 JS 推送、原生写入还是视图刷新；③ 推送被原生拒绝（桥不在/参数非法）时写入操作日志。' },
+    { ver: '1.87', date: '2026-12-29', desc: '悬浮窗在后台停更的真正原因：页面（Activity）被系统回收后 WebView 销毁、JS 不再推送，悬浮窗只能停在旧数据。修复：① 原生兜底——页面不在时由采集线程直接更新悬浮窗的最新期号、最新比分与前五期命中记录（按最后一次预测的倾向判定命中，口径同 JS），概率保留最后一次预测值，回到 App 后立刻刷新；② 启动窗口改透明（皮肤底色改由 onCreate 在 super 之前写入窗口，暗色/赛博等皮肤切回不再闪白）；③ 新增「后台页面回收」诊断（采集健康面板 + 日志页记录回收次数与补发期数）。' },
     { ver: '1.86', date: '2026-12-29', desc: '修复悬浮窗跑两期左右就不再刷新（App 内仍正常读取）：把「悬浮窗推送」与界面渲染彻底解耦——新数据到达时各视图分段 try/catch，无论哪块渲染出错都会单独把最新倾向/概率/前五期记录推给原生，并把渲染异常写进日志页便于定位；新增 5 秒推送心跳与原生看门狗（悬浮窗每秒巡检推送时间，超过 15 秒没新数据就通知页面立刻重推），形成闭环自愈；原生插件方法在桥已销毁时不再空指针。' },
     { ver: '1.85', date: '2026-12-29', desc: '修复悬浮窗运行一段时间后点悬浮窗切回 App 会闪一下白屏：接入系统 SplashScreen（windowSplashScreenBackground + postSplashScreenTheme）并改为与当前皮肤一致的窗口底色，换肤时把底色同步给原生（写入本地配置，Activity 重建后直接恢复），冷启动与重建都不再闪白；悬浮窗继续由带常驻通知的前台服务托管（通知 ID 改 9104，不再与采集告警撞号），服务被系统重启时按 Application Context 重新挂载，切回 App 期间采集到的数据先入队、桥恢复后补发；插件销毁时清掉静态引用，避免 Activity / WebView 泄漏。' },
     { ver: '1.84', date: '2026-12-29', desc: '实时悬浮窗第二行改为只显示概率大的一侧（不再显示另一侧）；新增每秒自动重读最新数据并重绘的兜底，避免运行几期后偶尔停在旧画面。' },
@@ -3853,6 +3878,25 @@
     window.__onStoreSaveError = function (err) {
       if (err) toast('本地存储写入失败，数据可能无法保存，请检查浏览器/App 存储设置', 6000);
     };
+    // v1.90：清理旧版本「双通道重复入库」留下的重复记录。
+    // 同一帧被两条通道各处理一次时会写入两条 time/红/蓝完全相同的记录；这里按 (time|red|blue)
+    // 去重，只保留第一条。不同期不可能共用同一毫秒时间戳，所以不会误删正常数据。
+    try {
+      var _recs = Store.state.records || [];
+      var _seen = {}, _out = [], _removed = 0;
+      for (var _i = 0; _i < _recs.length; _i++) {
+        var _r = _recs[_i];
+        var _k = (_r && _r.time != null) ? (_r.time + '|' + _r.red + '|' + _r.blue) : '';
+        if (_k && _seen[_k]) { _removed++; continue; }
+        if (_k) _seen[_k] = 1;
+        _out.push(_r);
+      }
+      if (_removed > 0) {
+        Store.state.records = _out;
+        Store.save();
+        Store.log('已清理重复记录 ' + _removed + ' 条（同一期被两条通道重复入库）');
+      }
+    } catch (e) {}
     Store.applyTheme();
     Chart.init();
     bindEvents();

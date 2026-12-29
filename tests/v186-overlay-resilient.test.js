@@ -109,7 +109,7 @@ server.listen(PORT, '127.0.0.1', async () => {
       /private static volatile boolean polling = false;/.test(fs.readFileSync(path.join(ROOT, 'android/app/src/main/java/com/example/datamonitor/CaptureService.java'), 'utf8')) &&
       /static boolean isPolling\(\)/.test(fs.readFileSync(path.join(ROOT, 'android/app/src/main/java/com/example/datamonitor/CaptureService.java'), 'utf8')));
     check('updateDesktopForecast 桥为 null 时不空指针（先 resolve 再返回）',
-      /Context ctx = null;[\s\S]{0,200}if \(ctx == null\) \{ call\.resolve\(r\); return; \}/.test(plugin));
+      /Context ctx = null;[\s\S]{0,260}if \(ctx == null\) \{[\s\S]{0,120}call\.resolve\(r\); return; \}/.test(plugin));
 
     /* ---------- 行为断言 ---------- */
     console.log('\n---- 行为：渲染抛异常时悬浮窗仍被推送 ----');

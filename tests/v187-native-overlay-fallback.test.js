@@ -34,21 +34,21 @@ function check(name, fn) {
 }
 
 /* ---------- 1. emitData 兜底链路 ---------- */
-check('emitData：safeNotify 成功直接 return，失败才入队并走原生兜底', () => {
+check('emitData：safeNotify 失败时入队；无论成功与否都走原生实时刷新', () => {
   const m = plugin.match(/public static void emitData\(int red, int blue, long timeMs, String issue\) \{[\s\S]*?\n    \}/);
   assert.ok(m, '未找到 emitData');
   const body = m[0];
-  assert.ok(/if \(safeNotify\("captureData", d\)\) return;/.test(body), 'emitData 未判断 safeNotify 返回值');
+  assert.ok(/if \(!safeNotify\("captureData", d\)\) \{/.test(body), 'emitData 未判断 safeNotify 返回值');
   assert.ok(/PENDING_DATA\.add\(d\)/.test(body), '未入队');
-  assert.ok(/nativeOverlayFallback\(red, blue, issue\)/.test(body), '未调用 nativeOverlayFallback');
+  assert.ok(/nativeLiveUpdate\(red, blue, issue\)/.test(body), '未调用 nativeLiveUpdate');
 });
 
-check('nativeOverlayFallback：取 appContext、同期去重、判定命中、刷新悬浮窗', () => {
-  const m = plugin.match(/private static void nativeOverlayFallback\(int red, int blue, String issue\) \{[\s\S]*?\n    \}/);
-  assert.ok(m, '未找到 nativeOverlayFallback');
+check('nativeLiveUpdate：取 appContext、同期去重、判定命中、刷新悬浮窗', () => {
+  const m = plugin.match(/private static void nativeLiveUpdate\(int red, int blue, String issue\) \{[\s\S]*?\n    \}/);
+  assert.ok(m, '未找到 nativeLiveUpdate');
   const body = m[0];
   assert.ok(/ScreenCaptureManager\.get\(\)\.appContext\(\)/.test(body), '未取 appContext');
-  assert.ok(/iss\.equals\(lastFallbackIssue\)/.test(body), '缺同期去重');
+  assert.ok(/iss\.equals\(lastLiveIssue\)/.test(body), '缺同期去重');
   assert.ok(/DesktopState\.getPick\(app\)/.test(body), '未取最后一次预测倾向');
   assert.ok(/actual\.equals\(pick\) \? "hit" : "miss"/.test(body), '命中判定口径不对');
   assert.ok(/"tie"\.equals\(actual\)\) hit = "tie"/.test(body), '和局未按 tie 处理');

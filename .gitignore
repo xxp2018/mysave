@@ -36,3 +36,4 @@ ocr-collector/vendor/
 .DS_Store
 Thumbs.db
 shot*.js
+log.txt

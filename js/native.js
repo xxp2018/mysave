@@ -71,6 +71,32 @@
     return plugin;
   }
 
+  // v1.89：captureData 有两条投递通道——Capacitor 的 notifyListeners（WebMessageListener
+  // 的 postMessage）与原生直接 bridge.eval 调 __dmOnCaptureData。实测真机（ColorOS）在后台
+  // 时 postMessage 会排队延迟到回前台才一次性按旧顺序送达，而 evaluateJavascript 立即执行。
+  // 两条都走，用「最近处理过的 time 集合」去重（不能只比上一个 time：排队的旧消息回前台后
+  // 是按 82209→82215 的顺序补送的，只比最后一个会漏判，导致同一期重复入库）。
+  var seenDataTimes = {};
+  var seenDataOrder = [];
+
+  function handleCaptureData(d) {
+    if (!d || !onData) return;
+    var t = d.time;
+    if (t !== undefined && t !== null) {
+      if (seenDataTimes[t]) return;
+      seenDataTimes[t] = 1;
+      seenDataOrder.push(t);
+      if (seenDataOrder.length > 200) {
+        var old = seenDataOrder.shift();
+        delete seenDataTimes[old];
+      }
+    }
+    // 兜一层：业务渲染出错（某个视图取不到节点等）不能把异常抛回原生回调链，
+    // 否则后续每一帧的 captureData 都可能停在同一个异常上，表现为悬浮窗/界面不再更新
+    try { onData(d.red, d.blue, d.time, d.issue || ''); }
+    catch (e) { if (global.console) console.warn('captureData handler failed', e); }
+  }
+
   function init(opts) {
     opts = opts || {};
     onEvent = opts.onEvent || null;
@@ -83,16 +109,16 @@
     if (!p) return;
     if (listenersBound) return;
     listenersBound = true;
+    // 原生 bridge.eval 直投入口（后台也能立刻执行）
+    global.__dmOnCaptureData = function (red, blue, time, issue) {
+      handleCaptureData({ red: red, blue: blue, time: time, issue: issue });
+    };
     try {
       p.addListener('captureEvent', function (e) {
         if (onEvent) onEvent(e.type, e.text, e.detail);
       });
       p.addListener('captureData', function (d) {
-        if (!onData) return;
-        // 兜一层：业务渲染出错（某个视图取不到节点等）不能把异常抛回原生回调链，
-        // 否则后续每一帧的 captureData 都可能停在同一个异常上，表现为悬浮窗/界面不再更新
-        try { onData(d.red, d.blue, d.time, d.issue || ''); }
-        catch (e) { if (global.console) console.warn('captureData handler failed', e); }
+        handleCaptureData(d);
       });
       p.addListener('capturePreview', function (d) {
         if (onPreview) onPreview(d.image, d.caption);

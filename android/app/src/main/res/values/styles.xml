@@ -27,7 +27,12 @@
         <item name="windowSplashScreenBackground">@android:color/transparent</item>
         <item name="windowSplashScreenAnimatedIcon">@android:color/transparent</item>
         <item name="postSplashScreenTheme">@style/AppTheme.NoActionBar</item>
-        <item name="android:windowBackground">@color/app_window_bg</item>
+        <!-- 真机日志（ColorOS）显示：从悬浮窗切回 App 是「任务切换」，系统会给任务加一张启动窗口
+             （Splash Screen），它取 windowBackground；设成透明后系统又回退成纯白 ffffffff，
+             所以仍会闪一帧白。这里直接关掉启动预览窗口：系统不再画那张 Splash 窗口，
+             由 MainActivity.onCreate 在 super 之前写入的皮肤色窗口背景接管第一帧。 -->
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowDisablePreview">true</item>
     </style>
 
     <!-- 系统级选区界面：全屏、无标题、深色 -->

@@ -177,39 +177,60 @@ public class ScreenCapturePlugin extends Plugin {
         d.put("blue", blue);
         d.put("time", timeMs);
         d.put("issue", issue == null ? "" : issue);
-        if (safeNotify("captureData", d)) return;
-        // 没有可用 WebView（Activity 被回收/重建中）：暂存，等新页面起来补发
-        synchronized (PENDING_DATA) {
-            if (PENDING_DATA.size() >= MAX_PENDING_DATA) PENDING_DATA.remove(0);
-            PENDING_DATA.add(d);
+        if (!safeNotify("captureData", d)) {
+            // 没有可用 WebView（Activity 被回收/重建中）：暂存，等新页面起来补发
+            synchronized (PENDING_DATA) {
+                if (PENDING_DATA.size() >= MAX_PENDING_DATA) PENDING_DATA.remove(0);
+                PENDING_DATA.add(d);
+            }
         }
-        // v1.87：WebView 已被系统回收时，原生侧自己把悬浮窗续上（期号 / 比分 / 命中记录），
-        // 否则页面死掉的这几分钟里悬浮窗一直停在旧数据，用户会以为「停止读取」了。
-        try { nativeOverlayFallback(red, blue, issue); } catch (Throwable ignored) {}
+        // v1.89：再走一遍 bridge.eval 直投。真机实测（ColorOS）后台时 notifyListeners 的
+        // WebMessageListener.postMessage 会排队到回前台才送达，而 evaluateJavascript 立即执行；
+        // 两条通道都发，JS 侧按 time 去重，保证后台也立刻处理识别数据（记录照常入库、悬浮窗照常推）。
+        try { evalCaptureData(red, blue, timeMs, issue); } catch (Throwable ignored) {}
+        // v1.88：不再只在「没有 WebView」时才兜底 —— 每次采集成功都先用原生数据把悬浮窗的
+        // 期号 / 比分 / 命中记录刷新一遍。JS 在线时稍后会推一份权威数据覆盖（同期号去重，不会重复记），
+        // JS 掉线、桥卡住或推送丢了的时候悬浮窗也照常一期期往前走，不再出现「两三级后停更」。
+        try { nativeLiveUpdate(red, blue, issue); } catch (Throwable ignored) {}
     }
 
-    private static String lastFallbackIssue = "";
-    private static long lastFallbackAt = 0;
+    /** 用 evaluateJavascript 直接调用页面里的 __dmOnCaptureData（后台也能立即执行） */
+    private static void evalCaptureData(int red, int blue, long timeMs, String issue) {
+        ScreenCapturePlugin p = current;
+        if (p == null) return;
+        try {
+            com.getcapacitor.Bridge b = p.getBridge();
+            if (b == null) return;
+            String iss = issue == null ? "" : issue.replace("\\", "\\\\").replace("\"", "\\\"")
+                    .replace("\n", " ").replace("\r", " ");
+            b.eval("window.__dmOnCaptureData&&window.__dmOnCaptureData("
+                    + red + "," + blue + "," + timeMs + ",\"" + iss + "\")", null);
+        } catch (Throwable ignored) {}
+    }
+
+    private static String lastLiveIssue = "";
+    private static long lastLiveAt = 0;
 
     /**
-     * 原生兜底刷新悬浮窗（仅在没有 WebView 时走）：
+     * 原生实时刷新悬浮窗：
      * 用采集线程直接拿到的红蓝/期号更新 DesktopState（保留最后一次预测的倾向与概率），
      * 底部命中记录按「最后一次预测的倾向」判定，口径与 JS Stats.judge 一致。
      */
-    private static void nativeOverlayFallback(int red, int blue, String issue) {
+    private static void nativeLiveUpdate(int red, int blue, String issue) {
         Context app = ScreenCaptureManager.get().appContext();
         if (app == null) return;
+        try { DesktopState.noteOverlayLive(app); } catch (Throwable ignored) {}
         String iss = issue == null ? "" : issue.trim();
         long now = System.currentTimeMillis();
         if (!iss.isEmpty()) {
-            if (iss.equals(lastFallbackIssue)) { PredictOverlay.refresh(app); return; }
-        } else if (now - lastFallbackAt < 3000) {
+            if (iss.equals(lastLiveIssue)) { PredictOverlay.refresh(app); return; }
+        } else if (now - lastLiveAt < 3000) {
             PredictOverlay.refresh(app);
             return;
         }
-        lastFallbackIssue = iss;
-        lastFallbackAt = now;
-        // JS 掉线前可能已经写过这一期：期号一致就只刷新、不重复记命中
+        lastLiveIssue = iss;
+        lastLiveAt = now;
+        // JS 可能已经写过这一期：期号一致就只刷新、不重复记命中
         if (!iss.isEmpty() && iss.equals(DesktopState.getLastIssue(app))) {
             PredictOverlay.refresh(app);
             return;
@@ -434,6 +455,13 @@ public class ScreenCapturePlugin extends Plugin {
                 Context c = getContext();
                 r.put("pageReclaimed", DesktopState.getPageReclaimCount(c));
                 r.put("pendingFlushed", DesktopState.getPendingFlushed(c));
+                // 悬浮窗刷新链路：JS 推送到达次数 / 最后一次距今 / 原生实时刷新次数 / 视图刷新次数 / 异常
+                r.put("overlayShowing", PredictOverlay.isShowing());
+                r.put("overlayPushCount", DesktopState.getOverlayPushCount(c));
+                r.put("overlayPushAgoMs", DesktopState.getOverlayPushAgoMs(c));
+                r.put("overlayLiveCount", DesktopState.getOverlayLiveCount(c));
+                r.put("overlayApplyCount", DesktopState.getOverlayApplyCount(c));
+                r.put("overlayErr", DesktopState.getOverlayError(c));
             } catch (Throwable ignored) {
                 r.put("pageReclaimed", 0);
                 r.put("pendingFlushed", 0);
@@ -535,11 +563,12 @@ public class ScreenCapturePlugin extends Plugin {
         // 的 HandlerThread 上，未捕获异常会把整个线程（以及后续所有插件调用）带崩。
         Context ctx = null;
         try { ctx = getBridge() != null ? getBridge().getContext() : null; } catch (Throwable ignored) {}
-        if (ctx == null) { call.resolve(r); return; }
+        if (ctx == null) { r.put("ok", false); r.put("reason", "no-bridge"); call.resolve(r); return; }
         JSObject d = call.getData();
         String pick = d != null ? d.optString("pick", "") : "";
         if (pick == null) pick = "";
         if ("red".equals(pick) || "blue".equals(pick)) {
+            DesktopState.noteOverlayPush(ctx);
             String pickLabel = d.optString("pickLabel", "");
             String otherLabel = d.optString("otherLabel", "");
             float pickProb = (float) d.optDouble("pickProb", 0);
@@ -565,6 +594,9 @@ public class ScreenCapturePlugin extends Plugin {
             DesktopState.saveForecast(ctx, pick, pickLabel, pickProb, otherLabel, otherProb, source, time,
                     lastResult, lastActual, lastBlue, lastRed, lastIssue, recentHits);
             PredictOverlay.refresh(ctx);
+        } else {
+            r.put("ok", false);
+            r.put("reason", "bad-pick");
         }
         call.resolve(r);
     }
