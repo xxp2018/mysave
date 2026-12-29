@@ -1,18 +1,18 @@
 {
-  "version": "1.15.9",
-  "versionCode": 106,
+  "version": "1.15.10",
+  "versionCode": 107,
   "date": "2026-12-29",
   "url": "https://softprogram.tos-cn-beijing.volces.com/mysoft/stockpan-update.bin",
   "notes": [
-    "首页「自选盯盘」标题旁新增自选股总数标签，例如「共 8 只」",
-    "按分组筛选或搜索时显示「共 N 只 · 当前 M 只」",
+    "股票详情页标题旁新增所属行业标签，例如「白酒」「银行」",
+    "行业映射随包内置（5222 只股票），离线也能显示；无映射时自动隐藏",
     "以上为历史统计与行情信息展示，不构成投资建议"
   ],
   "force": false,
-  "sha256": "7d7a11ca1845115eb1acfc63f311e34ac02ab70e29681e006e3bce6f8d88a1a7",
+  "sha256": "229dcbeacf9da33b34c32e44a6afc0ed80ef48af246835a1fec12de5b135e132",
   "integrity": {
     "alg": "RS256",
-    "payload": "eyJkYXRlIjoiMjAyNi0xMi0yOSIsImZvcmNlIjpmYWxzZSwibm90ZXMiOlsi6aaW6aG144CM6Ieq6YCJ55uv55uY44CN5qCH6aKY5peB5paw5aKe6Ieq6YCJ6IKh5oC75pWw5qCH562+77yM5L6L5aaC44CM5YWxIDgg5Y+q44CNIiwi5oyJ5YiG57uE562b6YCJ5oiW5pCc57Si5pe25pi+56S644CM5YWxIE4g5Y+qIMK3IOW9k+WJjSBNIOWPquOAjSIsIuS7peS4iuS4uuWOhuWPsue7n+iuoeS4juihjOaDheS/oeaBr+Wxleekuu+8jOS4jeaehOaIkOaKlei1hOW7uuiuriJdLCJzaGEyNTYiOiI3ZDdhMTFjYTE4NDUxMTVlYjFhY2ZjNjNmMzExZTM0YWMwMmFiNzBlMjk2ODFlMDA2ZTNiY2U2ZjhkODhhMWE3IiwidXJsIjoiaHR0cHM6Ly9zb2Z0cHJvZ3JhbS50b3MtY24tYmVpamluZy52b2xjZXMuY29tL215c29mdC9zdG9ja3Bhbi11cGRhdGUuYmluIiwidmVyc2lvbiI6IjEuMTUuOSIsInZlcnNpb25Db2RlIjoxMDZ9",
-    "signature": "NNqXTuqbctk7R1dG3oh78hOFw5dserlRCdDeL5oSPW/Lc0dVJF5zixsIdzGiq1Xd/Ek+tPzFiRo1HkJsIAdi55MOK/pjWp1Rgj812hjGxmn6//dM/7VnPAMT11MPSAxwY6ygAs+rcc2NZbrntjpAqOc2ZGkCS3mgH2M47sd7U+Q5T/6UyawUayoIfKXRYGdG0yENPrZE0zULQHL5WEugNNXRG6zstCJzx0CvWbzQL9NBh3adZY4HywjVyqXQwBE9FZ8+/3JOop1QJR+Rbxc2tLpGGhkuS1+80a69wr7St76TACdb/YcYUXkxwCP2ME2nBOhlX1bn6GTTp8lGESk3nYLIvX8riKdbUJeJHXEW6VxLoIvgAFNP3rGfP120NAA4Pbps/MUPJyj2RBaPIvNMb2bNaYUwZSUxkRZzpStsoob7b6QJblhLfsX5IQhKDyvv87TcXamTYn/21rATZQaU+1abRqqYSj0eAx5GfbKHODsXzmEKOMEzvAAJroZX35Ik"
+    "payload": "eyJkYXRlIjoiMjAyNi0xMi0yOSIsImZvcmNlIjpmYWxzZSwibm90ZXMiOlsi6IKh56Wo6K+m5oOF6aG15qCH6aKY5peB5paw5aKe5omA5bGe6KGM5Lia5qCH562+77yM5L6L5aaC44CM55m96YWS44CN44CM6ZO26KGM44CNIiwi6KGM5Lia5pig5bCE6ZqP5YyF5YaF572u77yINTIyMiDlj6rogqHnpajvvInvvIznprvnur/kuZ/og73mmL7npLrvvJvml6DmmKDlsITml7boh6rliqjpmpDol48iLCLku6XkuIrkuLrljoblj7Lnu5/orqHkuI7ooYzmg4Xkv6Hmga/lsZXnpLrvvIzkuI3mnoTmiJDmipXotYTlu7rorq4iXSwic2hhMjU2IjoiMjI5ZGNiZWFjZjlkYTMzYjM0YzMyZTQ0YTZhZmMwZWQ4MGVmNDhhZjI0NjgzNWExZmVjMTJkZTViMTM1ZTEzMiIsInVybCI6Imh0dHBzOi8vc29mdHByb2dyYW0udG9zLWNuLWJlaWppbmcudm9sY2VzLmNvbS9teXNvZnQvc3RvY2twYW4tdXBkYXRlLmJpbiIsInZlcnNpb24iOiIxLjE1LjEwIiwidmVyc2lvbkNvZGUiOjEwN30=",
+    "signature": "GIad4mpb16lW2cXCCMqC/jZ7kOf2sSp07SQApig8hEyGSZUAd1cCZXJFOeNLrXFt4ZeGZJM7iSeT2XqxNMqs1uJPKpqCsOm8r9EVqwt4jEUSMXgVvy2g1AVp/KqKuQHhsNCMayIqP6GAJ6PoCEBfC/SyqDV6AGwKb1uNV/ydy4PVYL55/b6rpLL7gF718Q4dPrU72xz2AuBU8S9aFCD5Ld6zSsOI1manYtU27iYbeoGerO/loSJy8CpBMeqGGVOX0rFRhS89U3f6CZV8Le1ADe4p9SpbCElFQ3bV0G0emdN5kuKd5CVp9JGmq/aUSRV6fUMDO4FmxCMDcLvbniufCbhRrexJZzThqYmqKvEZwY/fxXz23aJKzADAx0TIA1wYIZ+3ezERj/tT2zMqw98cxUDErJI1iolh+9RV7zHL4f6AU0vUQ4YeaS1uQCxELDL1AyhmTAyk0FloVa+PeASpRvFgLgA4xMFvhyRmAw3amAZDhwkzDuz59NflfiEjOQ6s"
   }
 }

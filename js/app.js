@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var APP_VERSION = '1.15.9';
+  var APP_VERSION = '1.15.10';
   /* 更新清单（火山引擎 TOS softprogram/mysoft/version.json）：
      {version, versionCode, date, url, notes, force, sha256, integrity:{alg:'RS256',payload,signature}}
      integrity 为发布端对清单正文的 RS256 签名（私钥仅存发布机，不入库不入包）。
@@ -1851,6 +1851,27 @@
   }
 
   /* 个股详情：独立页面（覆盖层，非弹窗），可返回上一页并支持全面屏手势返回 */
+  /* v1.15.10 详情页：所属行业（行业名映射随包内置在 ai/industry_map.json，代码 → 行业名称） */
+  var _industryMap = null, _industryLoading = null;
+  function loadIndustryMap() {
+    if (_industryMap) return Promise.resolve(_industryMap);
+    if (_industryLoading) return _industryLoading;
+    _industryLoading = fetch('ai/industry_map.json').then(function (r) { return r.ok ? r.json() : {}; })
+      .then(function (m) { _industryMap = m || {}; return _industryMap; })
+      .catch(function () { _industryMap = {}; return _industryMap; });
+    return _industryLoading;
+  }
+  function updateDetailIndustry(secid, code) {
+    var el = $('#detailIndustry');
+    if (!el) return;
+    el.textContent = '';
+    loadIndustryMap().then(function (m) {
+      if (S.detailSecid !== secid) return;
+      var name = m[String(code || '').slice(-6)] || '';
+      if (name) el.textContent = name;
+    });
+  }
+
   function openDetail(secid, tab, nameHint) {
     if (!secid) return;
     var q = S.quotes[secid];
@@ -1858,6 +1879,7 @@
     /* 名称优先取行情/自选；热门板块等来源会传入 nameHint，避免标题退化成只剩代码 */
     var name = (q && q.name) || stock.name || String(nameHint || '').trim() || '';
     var code = (q && q.code) || stock.code || String(secid).split('.')[1] || '';
+    updateDetailIndustry(secid, code);
     if (!S.detailOpen) S.detailFrom = S.page || 'watch';
     S.detailSecid = secid;
     /* 详情默认日K、最近10根；仅显式指定 trend 时才进入分时 */
@@ -1896,6 +1918,7 @@
       if (!S.quotes[secid]) S.quotes[secid] = q;
       var titleEl = $('#detailTitle');
       if (titleEl) titleEl.textContent = detailTitleText(nm, (q && q.code) || String(secid).split('.')[1] || '');
+      updateDetailIndustry(secid, (q && q.code) || String(secid).split('.')[1] || '');
     }).catch(function () {});
   }
   /* 关闭详情页：回到进入前的页面；silent 用于 switchPage 内部切换时跳过重复渲染 */

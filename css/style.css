@@ -734,6 +734,8 @@ body.native-shell .dp-head { padding-top: calc(10px + max(env(safe-area-inset-to
 .dp-back:active, .dp-tool:active { background: rgba(255, 255, 255, .32); }
 .dp-back svg, .dp-tool svg { width: 18px; height: 18px; }
 .dp-title { flex: 1; min-width: 0; font-size: 16px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dp-industry { flex: none; max-width: 28vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 10px; font-weight: 600; padding: 2px 8px; border-radius: 999px; background: rgba(0, 0, 0, .12); color: inherit; }
+.dp-industry:empty { display: none; }
 .dp-tabs { flex: none; display: flex; gap: 8px; margin: 0; padding: 10px 14px 0; background: var(--bg); }
 .dp-body {
   flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch;

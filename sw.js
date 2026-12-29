@@ -60,10 +60,11 @@
    v114（v1.15.6）：回测弹窗的股票代码 / 基准改为「自选股下拉 + 手动输入」双模式联动。
    v115（v1.15.7）：选股页新增「强势三连筛」策略（收盘后成交额前30 → 放量上涨 → 站稳5/10日线），原「相对低位入场」保留。
    v116（v1.15.8）：强势三连筛新增「把入选的 N 只加入自选」与成交额前 N 的逐只筛选明细，避免与「成交额Top30」一键加自选混淆。
-   v117（v1.15.9）：首页「自选盯盘」标题旁显示自选股总数（过滤/搜索时显示当前数）。 */
-var CACHE = 'sdtool-shell-v117';
+   v117（v1.15.9）：首页「自选盯盘」标题旁显示自选股总数（过滤/搜索时显示当前数）。
+   v118（v1.15.10）：股票详情页显示所属行业（内置 ai/industry_map.json 代码→行业名映射）。 */
+var CACHE = 'sdtool-shell-v118';
 var SHELL = [
-  './', './index.html', './css/style.css',
+  './', './index.html', './css/style.css', './ai/industry_map.json',
   './js/chart.umd.min.js', './js/api.js', './js/trade-cal.js', './js/store.js', './js/stats.js',
   './js/infer.js', './js/features.js', './js/ai-engine.js', './js/low-zone.js', './js/stockpick.js', './js/review.js', './js/llm-judge.js', './js/update-trust.js', './js/quant.js', './js/quant2.js', './js/app.js',
   './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png'
