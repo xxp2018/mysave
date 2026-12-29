@@ -1517,7 +1517,9 @@ html[data-theme="action"] .forecast-box {
   border:2px solid #5b8fd0; border-radius:14px;
   box-shadow:-3px 0 14px rgba(0,168,255,.20),3px 0 14px rgba(255,45,85,.20),0 8px 26px rgba(0,0,0,.5);
 }
-html[data-theme="action"] .acc-group { border:0; box-shadow:none; }
+/* v1.80：蜡笔小新皮肤——整块校验模块只留一张卡：外层 .acc-group 出边框/阴影，
+   内层 .acc-card 透明无框，命中记录（.forecast-history）收在同一张卡里，不再掉在卡外 */
+html[data-theme="action"] .acc-card { border:0; border-radius:0; background:transparent; box-shadow:none; }
 html[data-theme="action"] .value-card,
 html[data-theme="action"] .duel-side,
 html[data-theme="action"] .parity-side,
@@ -1679,7 +1681,11 @@ html[data-theme="comic-pop"] .acc-group,
 html[data-theme="comic-pop"] .parity-box,
 html[data-theme="comic-pop"] .u6-box,
 html[data-theme="comic-pop"] .forecast-box { background:#fffdf0; border:3.5px solid #101010; border-radius:2px; box-shadow:6px 6px 0 #101010; }
-html[data-theme="comic-pop"] .acc-group { border:0; box-shadow:none; }
+/* v1.80：漫画波点皮肤——同上，只留外层漫画卡（粗黑边 + 硬阴影），内层 .acc-card 透明，
+   命中记录留在同一张卡内；分隔改用 2px 粗虚线，跟上漫画风的粗线稿 */
+html[data-theme="comic-pop"] .acc-card { border:0; border-radius:0; background:transparent; box-shadow:none; }
+html[data-theme="comic-pop"] .acc-group .acc-verdict,
+html[data-theme="comic-pop"] .acc-group .forecast-history { border-top:2px dashed var(--line); }
 html[data-theme="comic-pop"] .panel-head h2 { font-weight:900; letter-spacing:.5px; color:#101010; }
 html[data-theme="comic-pop"] .panel-head h2::before {
   content:''; width:10px; height:20px; background:#b8102c; border:2px solid #101010; border-radius:0;
