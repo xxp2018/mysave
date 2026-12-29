@@ -160,8 +160,15 @@ svg { width: 20px; height: 20px; fill: currentColor; }
   .btn-start.is-running { animation: none; }
   .btn-start.is-running .ico-running { animation: none; transform: none; }
 }
-.btn-stop { background: var(--panel-2); color: var(--text); border: 1px solid var(--line); }
-.btn-stop:active:not(:disabled) { transform: scale(.96); }
+/* v1.81：停止按钮原来和次按钮一个底色（--panel-2 + 细灰边），在顶栏里几乎看不出来；
+   改成「红色实底 + 白字 + 实心方块图标」，一眼能和旁边的选区 / 开始区分开。
+   对比度：白字 on #c9302c = 5.33:1（≥ AA 4.5）；按钮实底与顶栏白底也天然分层。 */
+.btn-stop {
+  background: #c9302c; color: #fff; border: 1px solid #b3261f;
+  box-shadow: 0 2px 8px rgba(201, 48, 44, .32);
+}
+.btn-stop:active:not(:disabled) { transform: scale(.96); background: #b3261f; }
+/* 停止按钮图标：实心方块用 currentColor 填充，跟文字同色（深色皮肤下也保持一致） */
 .btn-primary { background: var(--accent); color: #fff; }
 .btn-ghost { background: var(--panel-2); color: var(--text-2); border: 1px solid var(--line); }
 .btn-ghost.danger { color: #e5484d; }
@@ -1154,10 +1161,16 @@ html[data-theme="cyber"] .btn-select {
   background: var(--accent-soft); color: var(--accent); border-color: var(--accent);
   box-shadow: 0 0 10px var(--accent-soft), inset 0 0 10px var(--accent-soft);
 }
-html[data-theme="cyber"] .btn-stop,
 html[data-theme="cyber"] .btn-ghost {
   background: var(--panel-2); color: var(--text); border-color: rgba(0,229,255,.28);
 }
+/* v1.81：赛博皮肤的停止按钮用霓虹粉实底 + 深色字 + 外发光（与青蓝主色形成对立色，一眼可辨） */
+html[data-theme="cyber"] .btn-stop {
+  background: #ff3d81; color: #04101f; border-color: #ff86b3;
+  box-shadow: 0 0 12px rgba(255,61,129,.55), 0 0 26px rgba(255,61,129,.30);
+}
+html[data-theme="cyber"] .btn-stop:not(:disabled) svg { fill: #04101f; }
+html[data-theme="cyber"] .btn-stop:active:not(:disabled) { background: #ff6a9d; }
 html[data-theme="cyber"] .btn-start,
 html[data-theme="cyber"] .btn-primary,
 html[data-theme="cyber"] .forecast-tabs .ftab.active,
@@ -1368,12 +1381,19 @@ html[data-theme="glass"] .btn-select {
   border-color: var(--accent);
   box-shadow: inset 0 1px 0 rgba(255,255,255,.75), 0 4px 12px var(--accent-soft);
 }
-html[data-theme="glass"] .btn-stop,
 html[data-theme="glass"] .btn-ghost {
   background: rgba(255, 252, 247, .55); color: var(--text);
   border-color: rgba(255, 255, 255, .8);
   box-shadow: inset 0 1px 0 rgba(255,255,255,.9);
 }
+/* v1.81：液态玻璃皮肤的停止按钮——半透明红玻璃 + 深红字 + 内高光，与玻璃顶栏同材质但色相独立 */
+html[data-theme="glass"] .btn-stop {
+  background: rgba(184, 16, 44, .90); color: #fff;
+  border-color: rgba(255, 255, 255, .62);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.42), 0 4px 12px rgba(184,16,44,.30);
+}
+html[data-theme="glass"] .btn-stop:not(:disabled) svg { fill: #fff; }
+html[data-theme="glass"] .btn-stop:active:not(:disabled) { background: rgba(150, 10, 34, .94); }
 html[data-theme="glass"] .btn-start,
 html[data-theme="glass"] .btn-primary,
 html[data-theme="glass"] .forecast-tabs .ftab.active,
@@ -1549,8 +1569,16 @@ html[data-theme="action"] .btn-start.is-running {
   box-shadow:0 0 18px rgba(255,45,85,.55),0 4px 0 #0a1a3a;
 }
 html[data-theme="action"] .btn-select { color:#7cd4ff; border-color:#00a8ff; background:rgba(0,168,255,.16); font-weight:800; }
-html[data-theme="action"] .btn-ghost,
-html[data-theme="action"] .btn-stop { background:#16284a; color:#f0f6ff; border-color:rgba(120,175,240,.42); }
+html[data-theme="action"] .btn-ghost { background:#16284a; color:#f0f6ff; border-color:rgba(120,175,240,.42); }
+/* v1.81：蜡笔小新皮肤的停止按钮——红色实底 + 白字 + 白色描边 + 深色硬投影，与开始按钮同款立体感；
+   深红 #c8102e 保证白字对比 5.88:1（原 #ff2d55 白字只有 3.65:1，太浅） */
+html[data-theme="action"] .btn-stop {
+  background:#c8102e; color:#fff; font-weight:900; border:2px solid #fff;
+  border-radius:12px;
+  box-shadow:0 0 14px rgba(200,16,46,.50), 0 4px 0 #0a1a3a;
+}
+html[data-theme="action"] .btn-stop:not(:disabled) svg { fill: #fff; }
+html[data-theme="action"] .btn-stop:active:not(:disabled) { background:#a30d24; }
 html[data-theme="action"] .nav-item.active { color:#7cd4ff; font-weight:800; }
 html[data-theme="action"] .segmented button.active,
 html[data-theme="action"] .forecast-tabs .ftab.active {
@@ -1670,8 +1698,11 @@ html[data-theme="comic-pop"] .app-sub { color:#ffe94a; font-weight:700; }
 html[data-theme="comic-pop"] .help-btn { border-color:#ffe94a; color:#ffe94a; }
 html[data-theme="comic-pop"] .brand-icon { border:2px solid #fff; border-radius:4px; box-shadow:3px 3px 0 #b8102c; }
 html[data-theme="comic-pop"] .control-actions .btn-select { color:#101010; background:#ffe94a; border:2.5px solid #101010; font-weight:900; border-radius:4px; box-shadow:3px 3px 0 #b8102c; }
-html[data-theme="comic-pop"] .control-actions .btn-ghost,
-html[data-theme="comic-pop"] .control-actions .btn-stop { background:#fffdf0; color:#101010; border:2.5px solid #fff; font-weight:900; border-radius:4px; box-shadow:3px 3px 0 #b8102c; }
+html[data-theme="comic-pop"] .control-actions .btn-ghost { background:#fffdf0; color:#101010; border:2.5px solid #fff; font-weight:900; border-radius:4px; box-shadow:3px 3px 0 #b8102c; }
+/* v1.81：漫画波点皮肤的停止按钮——红底白字 + 白色粗描边 + 黄色硬投影，与开始按钮（黄底黑字）形成对色 */
+html[data-theme="comic-pop"] .control-actions .btn-stop { background:#b8102c; color:#fff; border:2.5px solid #fff; font-weight:900; border-radius:4px; box-shadow:3px 3px 0 #ffe94a; }
+html[data-theme="comic-pop"] .control-actions .btn-stop:not(:disabled) svg { fill: #fff; }
+html[data-theme="comic-pop"] .control-actions .btn-stop:active:not(:disabled) { background:#930d23; }
 html[data-theme="comic-pop"] .control-actions .btn-start { background:#b8102c; color:#fff; font-weight:900; border:2.5px solid #fff; border-radius:4px; box-shadow:3px 3px 0 #ffe94a; }
 html[data-theme="comic-pop"] .control-actions .btn-start.is-running { background:#ffe94a; color:#101010; animation:none; box-shadow:3px 3px 0 #b8102c; }
 html[data-theme="comic-pop"] .panel,
