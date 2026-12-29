@@ -44,12 +44,25 @@
    v95（v1.12.42）：行情/分时/日K 数据源顺序调整为腾讯优先、东方财富殿后，避免东财不可达时首页与详情页长时间空白。
    v96–v101（v1.12.43–v1.12.48）：置顶按钮固定宽度；AI 综合预测失败提示/重试/备用数据源、免费模型不计次等迭代。
    v102（v1.12.49）：AI 综合预测调用中不再显示重试/切换数据源进度提示，只保留「生成中…」。
-   v103（v1.12.50）：AI 综合预测卡片去掉「（备用数据源）」和「免费模型 · 不计次数、不计估算」文案。 */
-var CACHE = 'sdtool-shell-v103';
+   v103（v1.12.50）：AI 综合预测卡片去掉「（备用数据源）」和「免费模型 · 不计次数、不计估算」文案。
+   v104（v1.13.0）：新增「量化策略实验室」页面（js/quant.js 随包预缓存）——33 个技术因子零代码组合策略、
+        本机 Python 后端（FastAPI + baostock + vectorbt）历史回测，报告含净值曲线 / 逐笔交易 / 基准对照；
+        常驻合规提示：不荐股、不承诺收益、不接实盘。
+   v105（v1.13.1）：Android 清单启用明文 HTTP（usesCleartextTraffic），修复真机访问本机策略后端 failed to fetch。
+   v106（v1.13.2）：修复量化策略实验室退出后重登报 bindMain is not defined（移除未定义的事件绑定调用）。
+   v108（v1.15.0）：真机端到端联调收口、后端自检/热备份/请求日志、参数网格寻优、社区策略克隆、报告导出与移动端打磨。
+   v109（v1.15.1）：社区策略回测报告改为弹窗展示，社区卡片新增一键回测入口，不再埋在页面底部。
+   v110（v1.15.2）：策略实验室移除风险提示条；新增/编辑策略改为弹窗；仅「我的策略」保留新建策略入口。
+   v111（v1.15.3）：四页签顶部工具卡片统一（服务地址/退出登录），新建策略移入「我的策略」卡片标题行。
+   v112（v1.15.4）：工具条移到四页签上方并压缩为一行；「我的策略」回测改弹窗（表单→同弹窗接续报告，可「‹ 改参数」退回）；
+        社区不能克隆自己的策略（后端校验 + 前端本人策略隐藏克隆入口）。
+   v113（v1.15.5）：重新打包发布（清单日期校正为当日、版本号顺延），功能与 v1.15.4 一致。
+   v114（v1.15.6）：回测弹窗的股票代码 / 基准改为「自选股下拉 + 手动输入」双模式联动。 */
+var CACHE = 'sdtool-shell-v114';
 var SHELL = [
   './', './index.html', './css/style.css',
   './js/chart.umd.min.js', './js/api.js', './js/trade-cal.js', './js/store.js', './js/stats.js',
-  './js/infer.js', './js/features.js', './js/ai-engine.js', './js/low-zone.js', './js/stockpick.js', './js/review.js', './js/llm-judge.js', './js/update-trust.js', './js/app.js',
+  './js/infer.js', './js/features.js', './js/ai-engine.js', './js/low-zone.js', './js/stockpick.js', './js/review.js', './js/llm-judge.js', './js/update-trust.js', './js/quant.js', './js/quant2.js', './js/app.js',
   './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png'
 ];
 var AI_ASSETS = [

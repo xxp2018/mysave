@@ -202,6 +202,17 @@
         <p class="page-disclaimer">参数仅用于学习统计 · 非投资建议 · 入市有风险</p>
       </section>
 
+      <!-- v1.13.0 量化策略实验室：零代码策略搭建 + Python 后端历史回测 -->
+      <section class="page" id="page-quant">
+        <div class="page-head">
+          <div>
+            <h2>量化策略实验室</h2>
+            <p>33 个技术因子零代码组合 · 本机后端历史回测</p>
+          </div>
+        </div>
+        <div id="quantContent"></div>
+      </section>
+
       <section class="page" id="page-me">
         <div id="settingsPanel" class="panel"></div>
         <div class="sub-title">其他</div>
@@ -209,6 +220,12 @@
           <button class="menu-item" data-page="entry">
             <span class="menu-ico"><svg viewBox="0 0 24 24" fill="none"><path d="M3.5 16.5 9 11l3.5 3.5L19 7.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M15 7.5h4v4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
             <span class="menu-label">入场信号</span>
+            <span class="menu-extra"></span>
+            <span class="menu-arrow">›</span>
+          </button>
+          <button class="menu-item" data-page="quant">
+            <span class="menu-ico"><svg viewBox="0 0 24 24" fill="none"><path d="M4 19h16M6 16l4-6 3 4 5-9" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+            <span class="menu-label">量化策略实验室</span>
             <span class="menu-extra"></span>
             <span class="menu-arrow">›</span>
           </button>
@@ -227,7 +244,7 @@
           <button class="menu-item" data-action="check-update">
             <span class="menu-ico"><svg viewBox="0 0 24 24" fill="none"><path d="M20 12a8 8 0 1 1-2.3-5.66M20 4v5h-5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
             <span class="menu-label">检查更新</span>
-            <span class="menu-extra" id="meVersionRow">v1.12.50</span>
+            <span class="menu-extra" id="meVersionRow">v1.15.6</span>
             <span class="menu-arrow">›</span>
           </button>
           <button class="menu-item" data-action="show-about">
@@ -323,6 +340,8 @@
   <script src="js/llm-builtin.js"></script>
   <script src="js/llm-judge.js"></script>
   <script src="js/update-trust.js"></script>
+  <script src="js/quant.js"></script>
+  <script src="js/quant2.js"></script>
   <script src="js/app.js"></script>
 </body>
 </html>

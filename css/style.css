@@ -2370,3 +2370,121 @@ button:focus-visible, a:focus-visible, [role="button"]:focus-visible {
 .alert-fold[open] > summary::before { content: '▾'; }
 .alert-fold > summary:active { opacity: .7; }
 .alert-fold .hint { margin-bottom: 8px; }
+
+/* ============ v1.13.0 量化策略实验室 ============ */
+.quant-cond {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
+  padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px;
+  margin-bottom: 6px; background: var(--card-bg, transparent);
+}
+.quant-cond select {
+  flex: 1 1 150px; min-width: 0; min-height: 40px;
+  padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px;
+  background: transparent; color: var(--text); font-size: 14px;
+}
+.quant-params { display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0; }
+.quant-params .qp {
+  display: flex; align-items: center; gap: 6px;
+  font-size: 12px; color: var(--muted);
+}
+.quant-params .qp input {
+  width: 76px; min-height: 36px; padding: 6px 8px;
+  border: 1px solid var(--line); border-radius: 8px;
+  background: transparent; color: var(--text); font-size: 13px;
+}
+.quant-logic-row { display: flex; align-items: center; gap: 8px; margin: 6px 0; }
+.quant-logic-row select {
+  min-height: 40px; padding: 8px 10px;
+  border: 1px solid var(--line); border-radius: 8px;
+  background: transparent; color: var(--text); font-size: 13px;
+}
+.ghost-btn.sm { min-height: 36px; padding: 6px 10px; font-size: 12px; }
+#quantStratList .strategy-card { margin-bottom: 8px; }
+
+/* ============ v1.14.0 量化二期：模拟账户 / 社区 / 监控 ============ */
+.quant-tabs {
+  display: flex; gap: 6px; padding: 8px 10px; margin-bottom: 10px;
+  border: 1px solid var(--line); border-radius: 12px;
+  background: var(--card-bg, transparent); overflow-x: auto;
+}
+.quant-tab {
+  flex: 1 0 auto; min-height: 38px; padding: 6px 12px;
+  border: 1px solid transparent; border-radius: 8px;
+  background: transparent; color: var(--muted); font-size: 13px; font-weight: 600;
+  white-space: nowrap; cursor: pointer;
+}
+.quant-tab.active {
+  color: #fff; background: #c62828; border-color: #c62828;
+}
+.q2-badge {
+  display: inline-block; margin-left: 6px; padding: 0 6px;
+  min-width: 18px; height: 18px; line-height: 18px;
+  border-radius: 9px; background: #fff; color: #c62828;
+  font-size: 11px; font-weight: 700; text-align: center;
+}
+#quantViewBody .bt-grid { margin-bottom: 10px; }
+#quantViewBody .chart-card { margin-bottom: 10px; }
+
+/* ============ v1.15.0 三期增强与移动端打磨 ============ */
+.quant-tabs { scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+.quant-tabs::-webkit-scrollbar { display: none; }
+.quant-tab.active { box-shadow: 0 2px 8px rgba(198, 40, 40, .24); }
+.quant-tab:active { transform: scale(.97); }
+.opt-list { display: flex; flex-direction: column; gap: 5px; margin: 8px 0 6px; max-height: 260px; overflow-y: auto; }
+.opt-row {
+  display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+  padding: 7px 9px; border: 1px solid var(--line); border-radius: 8px;
+  font-size: 11px; color: var(--muted); background: rgba(127, 127, 127, .04);
+}
+.opt-row > span:first-child { font-weight: 700; color: var(--text, inherit); min-width: 42px; }
+.opt-row.best { border-color: #c62828; background: rgba(198, 40, 40, .08); color: var(--text, inherit); }
+.opt-row.best > span:first-child { color: #c62828; }
+.bt-chart-box, .q2-chart-box { width: 100%; max-width: 100%; overflow: hidden; }
+.loading { animation: q2-pulse 1.4s ease-in-out infinite; }
+@keyframes q2-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .55; } }
+.primary-btn:disabled, .ghost-btn:disabled, .mini-btn:disabled { opacity: .55; cursor: not-allowed; }
+#quantViewBody .field select, #quantViewBody .field input { min-height: 36px; }
+#quantViewBody .form-row { display: flex; gap: 8px; flex-wrap: wrap; }
+#quantViewBody .form-row .field { flex: 1 1 140px; }
+
+/* ============ v1.15.1 社区回测报告弹窗 ============ */
+.q2-report-modal .chart-card { background: transparent; border: 0; padding: 0; margin: 0; box-shadow: none; }
+.q2-report-modal .chart-title { padding-left: 0; }
+.q2-report-modal .compliance-strip { margin: 8px 0 10px; }
+.q2-report-foot { margin-top: 12px; }
+
+/* ============ v1.15.2 策略新增/编辑弹窗 ============ */
+.quant-editor-modal .form-row { display: flex; gap: 8px; flex-wrap: wrap; }
+.quant-editor-modal .form-row .field { flex: 1 1 140px; min-width: 0; }
+.quant-editor-modal .field { margin-bottom: 10px; }
+.quant-editor-modal .sub-title { margin: 12px 0 6px; font-weight: 700; font-size: 13px; }
+.quant-editor-modal .quant-logic-row { display: flex; align-items: center; gap: 8px; margin: 6px 0; flex-wrap: wrap; }
+.quant-editor-modal .quant-cond {
+  display: flex; flex-wrap: wrap; gap: 6px; align-items: center;
+  padding: 8px; margin-bottom: 6px;
+  border: 1px solid var(--line); border-radius: 10px;
+  background: rgba(127, 127, 127, .04);
+}
+.quant-editor-modal .skin-row { margin-top: 12px; display: flex; gap: 8px; }
+.quant-editor-modal .hint { margin-top: 10px; }
+.quant-editor-modal .modal-head h3 { font-size: 17px; }
+
+/* ============ v1.15.3 四个页签共用顶部工具卡片 ============ */
+.quant-card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
+.quant-card-head .chart-title { margin: 0; }
+
+/* ============ v1.15.4 工具条移到页签上方并压缩为一行 ============ */
+.quant-toolbar {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 6px 12px; margin-bottom: 8px;
+}
+.quant-toolbar .chart-title { margin: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1 1 auto; }
+.quant-toolbar .skin-row { flex: 0 0 auto; overflow: visible; padding-bottom: 0; gap: 6px; }
+.quant-toolbar .skin-row .ghost-btn { white-space: nowrap; padding: 4px 10px; font-size: 12px; min-height: 36px; }
+/* 回测弹窗：表单与报告共用紧凑内边距 */
+.quant-bt-modal .form-row { display: flex; gap: 8px; flex-wrap: wrap; }
+.quant-bt-modal .form-row .field { flex: 1 1 140px; min-width: 0; margin-bottom: 8px; }
+.quant-bt-modal .qb-pick { margin-bottom: 6px; }
+.quant-bt-modal .skin-row { margin-top: 10px; display: flex; gap: 8px; flex-wrap: wrap; }
+.quant-bt-modal .chart-note { margin-bottom: 8px; }
+.q2-report-modal .q2-report-foot { flex-wrap: wrap; }

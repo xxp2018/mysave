@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var APP_VERSION = '1.12.50';
+  var APP_VERSION = '1.15.6';
   /* 更新清单（火山引擎 TOS softprogram/mysoft/version.json）：
      {version, versionCode, date, url, notes, force, sha256, integrity:{alg:'RS256',payload,signature}}
      integrity 为发布端对清单正文的 RS256 签名（私钥仅存发布机，不入库不入包）。
@@ -935,6 +935,7 @@
     if (page === 'pick') renderPick();
     if (page === 'review') renderReview();
     if (page === 'entry') renderEntry();
+    if (page === 'quant' && window.Quant) Quant.render();
     if (page === 'me') renderMe();
   }
   function ensureSelected() {
@@ -6272,6 +6273,12 @@
       var secid = btn.getAttribute('data-secid');
       var id = btn.getAttribute('data-id');
 
+      /* v1.13.0 量化策略实验室：quant-* / q2-* 动作优先交给 js/quant.js 与 js/quant2.js 处理 */
+      if (action && (action.indexOf('quant-') === 0 || action.indexOf('q2-') === 0)) {
+        if (window.Quant && window.Quant.handleAction(action, btn)) return;
+        if (window.Quant2 && window.Quant2.handleAction(action, btn)) return;
+      }
+
       if (action === 'refresh') { refreshAll(true); }
       else if (action === 'retry-detail-kline') {
         var rsecid = secid || S.detailSecid;
@@ -6828,6 +6835,9 @@
   }
 
   function init() {
+    /* v1.13.0 量化策略实验室：启动即注入工具（toast/弹窗/图表），保证 #quant hash 直达可用 */
+    if (window.QuantInit) { window.QuantInit({ esc: esc, toast: toast, openModal: openModal, closeModal: closeModal, makeChart: makeChart, destroyCharts: destroyCharts }); window.QuantInit = null; }
+    if (window.Quant2Init && window.Quant) { window.Quant2Init(window.Quant); window.Quant2Init = null; }
     bindEvents();
     /* 旧版「清爽蓝」皮肤已下线，历史设置归一到经典红，避免皮肤行无选中项 */
     if (Store.getSettings().theme === 'blue') Store.setSettings({ theme: 'red' });
@@ -6853,7 +6863,7 @@
     var hash = (location.hash || '').replace('#', '');
     /* v1.11.0：AI 推演页已下线，旧链接 #ai / #history 统一落到选股页，避免点旧链接白屏 */
     var pageHash = (hash === 'ai' || hash === 'history') ? 'pick' : hash;
-    if (['watch', 'alerts', 'strategy', 'news', 'heat', 'pick', 'review', 'me'].indexOf(pageHash) >= 0) switchPage(pageHash, 'reset');
+    if (['watch', 'alerts', 'strategy', 'news', 'heat', 'pick', 'review', 'me', 'quant'].indexOf(pageHash) >= 0) switchPage(pageHash, 'reset');
     window.__handleBack = handleBack;
     window.__getPageStack = function () { return S.pageStack.slice(); };
     window.__fuseWatchSignal = function (trad, ai) { return fuseWatchSignal(trad, ai); };
