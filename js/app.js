@@ -2103,8 +2103,14 @@
 
   function nativeStart() {
     var s = Store.state.settings;
-    if (!nativeDiag.regions || !nativeDiag.regions.blue || !nativeDiag.regions.red) {
-      toast('请先框选蓝、红两个选区');
+    var rg = nativeDiag.regions || {};
+    var missing = [];
+    if (!rg.blue) missing.push('蓝');
+    if (!rg.red) missing.push('红');
+    if (!rg.issue) missing.push('期号');
+    if (!rg.countdown) missing.push('倒计时');
+    if (missing.length) {
+      toast('请先框选全部四个选区（还缺：' + missing.join('、') + '）');
       return;
     }
     // 关键修复：重启 App 后系统收回 MediaProjection 授权，旧选区还在但采集权限没了。
@@ -3033,10 +3039,12 @@
   }
 
   /* ---------------- 关于预测系统 ---------------- */
-  var APP_VERSION = '1.90';
+  var APP_VERSION = '1.92';
   /** 版本更新记录（最新的在最前）。date 用于展示，desc 为该版改动摘要。 */
   var CHANGELOG = [
-    { ver: '1.90', date: '2026-12-29', tag: '当前版本', desc: '两处收尾：① 切回 App 仍闪白——真机日志显示系统在任务切换时加的启动窗口（Splash Screen）把透明 windowBackground 回退成纯白 ffffffff，改为关闭启动预览窗口（windowDisablePreview），切回直接由皮肤底色窗口接管；② 后台排队的 captureData 消息回前台后按旧顺序补送会被重复处理（同一期入库两次、命中记录乱序），去重从「只比上一个时间戳」改为「最近 200 个已处理时间戳集合」。' },
+    { ver: '1.92', date: '2026-12-30', tag: '当前版本', desc: '隐藏「我的 → 采集健康」诊断模块，不再在页面显示（保留内部节点与逻辑，不影响采集与诊断功能）；同步线上 v1.91 的四选区启动校验。' },
+    { ver: '1.91', date: '2026-12-29', desc: '点「开始」时改为必须已框选全部四个选区（蓝、红、期号、倒计时）：缺哪个就提示还缺哪个，并且不会启动采集。' },
+    { ver: '1.90', date: '2026-12-29', desc: '两处收尾：① 切回 App 仍闪白——真机日志显示系统在任务切换时加的启动窗口（Splash Screen）把透明 windowBackground 回退成纯白 ffffffff，改为关闭启动预览窗口（windowDisablePreview），切回直接由皮肤底色窗口接管；② 后台排队的 captureData 消息回前台后按旧顺序补送会被重复处理（同一期入库两次、命中记录乱序），去重从「只比上一个时间戳」改为「最近 200 个已处理时间戳集合」。' },
     { ver: '1.89', date: '2026-12-29', desc: '用真机日志查清「悬浮窗两期后停更」的真正原因：后台时 Capacitor 的 notifyListeners（WebMessageListener.postMessage）被渲染进程排队，直到切回前台才一次性送达（所以 App 里数据都在、悬浮窗停在旧数据），而 bridge.eval 的 evaluateJavascript 后台能立即执行。修复：① 每次识别成功除 notifyListeners 外再走 bridge.eval 直投页面（两条通道按时间戳去重，不重复入库）；② 原生侧防回退——原生刚更新的新一期不会被迟到的 JS 推送顶回旧值（不再出现新一期闪一下又消失）；③ 启动窗口 windowBackground 也改透明，从悬浮窗切回 App 的启动窗口不再闪浅色。' },
     { ver: '1.88', date: '2026-12-29', desc: '悬浮窗「两三期后停更」再加固 + 定位用的诊断：① 每次采集成功都由原生把悬浮窗的最新期号/比分/命中记录刷新一遍（不再只在页面被回收时才兜底），JS 在线时随后推权威数据覆盖，JS 掉线或推送丢失时悬浮窗也照常一期期往前走；② 「我的 → 采集健康」新增「悬浮窗刷新」一行：JS 推送次数/最后推送时间、原生续读次数、视图刷新次数、窗口是否挂载，以及原生视图刷新/refresh 异常原文（以前被静默吞掉），能直接看出卡在 JS 推送、原生写入还是视图刷新；③ 推送被原生拒绝（桥不在/参数非法）时写入操作日志。' },
     { ver: '1.87', date: '2026-12-29', desc: '悬浮窗在后台停更的真正原因：页面（Activity）被系统回收后 WebView 销毁、JS 不再推送，悬浮窗只能停在旧数据。修复：① 原生兜底——页面不在时由采集线程直接更新悬浮窗的最新期号、最新比分与前五期命中记录（按最后一次预测的倾向判定命中，口径同 JS），概率保留最后一次预测值，回到 App 后立刻刷新；② 启动窗口改透明（皮肤底色改由 onCreate 在 super 之前写入窗口，暗色/赛博等皮肤切回不再闪白）；③ 新增「后台页面回收」诊断（采集健康面板 + 日志页记录回收次数与补发期数）。' },
@@ -3984,10 +3992,6 @@
       window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', function () {
         if (Store.state.settings.theme === 'system') Store.applyTheme();
       });
-    }
-    // Service Worker
-    if ('serviceWorker' in navigator) {
-      navigator.serviceWorker.register('sw.js').catch(function () {});
     }
   }
 

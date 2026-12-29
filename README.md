@@ -135,7 +135,11 @@ Web 环境**无法真实读取屏幕内容或绕过目标应用的 FLAG_SECURE �
 
 ## 四、Android APK（已打包）
 
-> **v1.90 当前版本**。① 切回 App 仍闪白：真机日志显示任务切换时系统加的启动窗口（`Splash Screen`）在 `windowBackground` 设为透明后回退成纯白 `ffffffff`（`makeSplashScreenContentView themeBGColor: ffffffff`），改为在启动主题里关闭启动预览窗口（`android:windowDisablePreview=true`），切回时不再画这张白底窗口，第一帧直接由 `MainActivity.onCreate` 写入的皮肤色窗口背景接管；② 后台排队的 `captureData` 消息回前台后按旧顺序补送会被 JS 重复处理（同一期入库两次、命中记录乱序），`handleCaptureData` 的去重从「只比上一个 `time`」改为「最近 200 个已处理 `time` 集合」。
+> **v1.92 当前版本**。隐藏「我的 → 采集健康」诊断模块（保留 DOM 节点与相关逻辑，不影响采集、备份与诊断运行）；同步线上 v1.91 的四选区启动校验，versionCode 192 / versionName 1.92。
+>
+> **v1.91 已发布**。点「开始」时改为必须已框选全部四个选区（蓝、红、期号、倒计时），缺哪个就提示还缺哪个并阻止启动采集。
+>
+> **v1.90 已发布**。① 切回 App 仍闪白：真机日志显示任务切换时系统加的启动窗口（`Splash Screen`）在 `windowBackground` 设为透明后回退成纯白 `ffffffff`（`makeSplashScreenContentView themeBGColor: ffffffff`），改为在启动主题里关闭启动预览窗口（`android:windowDisablePreview=true`），切回时不再画这张白底窗口，第一帧直接由 `MainActivity.onCreate` 写入的皮肤色窗口背景接管；② 后台排队的 `captureData` 消息回前台后按旧顺序补送会被 JS 重复处理（同一期入库两次、命中记录乱序），`handleCaptureData` 的去重从「只比上一个 `time`」改为「最近 200 个已处理 `time` 集合」。
 >
 > **v1.89 已发布**。用真机 logcat 定位到「悬浮窗两期后停更、切回 App 数据都在」的真正原因：**后台时 Capacitor 的 `notifyListeners`（WebView `WebMessageListener.postMessage`）会被渲染进程排队，直到切回前台才一次性送达**（日志里 `Notifying listeners for event captureData` 照常打印，但 JS 直到回前台才一次性处理 5 期；同期 native 看门狗的 `bridge.eval` 却能每 15 秒立刻让 JS 执行，证明 `evaluateJavascript` 在后台可靠）。修复：① `emitData` 除 `notifyListeners` 外再走 `bridge.eval` 直接调用页面 `window.__dmOnCaptureData(red,blue,time,issue)`，两条通道在 `js/native.js` 的 `handleCaptureData` 里按 `time` 去重，后台也能立刻入库并刷新悬浮窗；② **防回退**：`DesktopState.saveForecast` 在原生刚更新过更新的一期（`K_ISSUE_AT` 5 分钟内）时，不让迟到的 JS 推送把期号与前五期命中记录顶回旧值（消除「新一期闪一下又消失」）；③ 启动主题 `android:windowBackground` 也改透明——真机日志显示从悬浮窗切回 App 属于任务切换，系统启动窗口取的是 `windowBackground`（之前 `#f2f4f8`，深色皮肤下闪一帧浅色）。新增 `tests/v189-background-delivery.test.js`（11/11）。
 >
