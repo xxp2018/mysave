@@ -1,17 +1,17 @@
-/* ============ backtop.js — 滑到底部出现的小火箭（点击向上起飞 + 尾部粒子喷火 + 直达顶部） ============
+/* ============ backtop.js — 滑到底部出现的小火箭（点击向上起飞 + 尾部星尘喷焰 + 直达顶部） ============
  * 生效页面：首页 / 历史 / 规律 / 我的（含「我的」下的关于、功能介绍、版本记录子页）：
  *  - 监听 window 滚动，当前视图滚动到底部附近（距底 ≤ 60px）时淡入显示；
  *  - 火箭本身很小（无圆形底座，直接浮在页面上），不挡正文；
- *  - 点击后火箭尾部喷出 canvas 粒子火焰，并整体向上起飞（边飞边淡出），同时页面平滑回到顶部；
+ *  - 点击后火箭尾部喷出 canvas 粒子「星尘银河」，并整体向上起飞（边飞边淡出），同时页面平滑回到顶部；
  *  - 粒子始终从「火箭当前喷口位置」发出（起飞时喷口随火箭上移），不会跑到左上角；
  *  - 回到顶部后火箭淡出；切换视图时自动复位隐藏。
- * 粒子表现（尽量接近真实火焰）：
- *  - 每粒火焰随年龄连续降温：白热 → 淡黄 → 橙黄 → 橙 → 红橙 → 暗红，并逐渐变大、变淡；
- *  - 火焰与火星用加色混合（lighter）叠加光晕，冷烟用普通混合（source-over）；
- *  - 粒子按速度方向做拉伸（运动模糊），横向湍流扰动，越老越卷；
- *  - 火星受重力下坠、带闪烁与拖尾；火焰尾端被上升气流卷起；烟先下落后上浮；
- *  - 点火瞬间有一次喷口闪光 + 一圈高速火星/火焰爆发；
- *  - 起飞途中持续喷射，火箭飞走后余焰在原地烧完。
+ * 粒子表现（星尘银河）：
+ *  - 金粉星屑从喷口散开、减速后轻柔上浮，带横向漂移；
+ *  - 约 1/3 粒子是大号「十字星芒」（两片细长菱形交叉），随自旋旋转、闪烁；
+ *  - 用 destination-out 每帧擦淡上一帧形成柔和拖尾残影；
+ *  - 点火瞬间喷口有一团暖色柔光；
+ *  - 深色皮肤下用加色混合（lighter）发光；浅色皮肤下自动改用普通混合 + 饱和色，避免被浅底吃掉；
+ *  - 起飞途中持续喷射，火箭飞走后余焰在原地飘散烧完。
  * 与项目现有特效保持同一套习惯：
  *  - 系统「减弱动态效果」时不做粒子动画与起飞，仅瞬时跳顶；
  *  - 低端设备（核心数 ≤4 / 内存 ≤3GB）降低粒子数与帧率；
@@ -22,20 +22,24 @@
 
   var TRIGGER_GAP = 60;      // 距底部多少像素内视为「滑到最底部」
   var VIEWS = { monitor: 1, history: 1, rules: 1, settings: 1, about: 1, 'about-features': 1, 'about-changelog': 1 };
-  var MAX_PARTS = 260;       // 同时在场的粒子上限（低端设备减半）
+  var MAX_PARTS = 200;       // 同时在场的粒子上限（低端设备减半）
   var FPS_CAP = 60, LOW = false;
   var FLY_MS = 640;          // 起飞时长
 
+  // 星尘配色：深色底用发亮色（lighter 叠加出光晕）；浅色底用饱和色（source-over，避免被浅底吃掉）
+  var COLORS_DARK = ['#ffe9a8', '#ffb8d9', '#fff4d6', '#cdb8ff', '#a9e8ff', '#ffc98a'];
+  var COLORS_LIGHT = ['#efa21f', '#e0578f', '#d9912a', '#8465e0', '#2f8fe0', '#e2703c'];
+  var DARK_BG = true;
+
   var btn = null, canvas = null, ctx = null;
   var parts = [], raf = 0, lastT = 0;
-  var flameSprites = null, smokeSprite = null, flashSprite = null;
-  var burning = false;       // 喷火中（粒子发射开关）
+  var burning = false;       // 喷焰中（粒子发射开关）
   var visible = false;
   var flying = false;        // 起飞中（此时滚动逻辑不介入）
   var flyT0 = 0, flyDrift = 0;
   var scrollTicking = false;
   var emitAcc = 0;
-  var flash = null;          // 点火瞬间的喷口闪光 { x, y, age }
+  var flash = null;          // 点火瞬间的喷口柔光 { x, y, age }
   var vw = 0, vh = 0, dpr = 1;
 
   function prefersReduced() {
@@ -54,39 +58,20 @@
 
   function rand(a, b) { return a + Math.random() * (b - a); }
 
-  /** 预渲染径向发光精灵：additive 叠加时只 drawImage，比逐帧建渐变省很多 */
-  function makeSprite(rgb) {
-    var d = 64, c = document.createElement('canvas');
-    c.width = c.height = d;
-    var g = c.getContext('2d');
-    var grd = g.createRadialGradient(d / 2, d / 2, 0, d / 2, d / 2, d / 2);
-    grd.addColorStop(0, 'rgba(' + rgb + ',1)');
-    grd.addColorStop(0.22, 'rgba(' + rgb + ',0.82)');
-    grd.addColorStop(0.5, 'rgba(' + rgb + ',0.34)');
-    grd.addColorStop(0.78, 'rgba(' + rgb + ',0.08)');
-    grd.addColorStop(1, 'rgba(' + rgb + ',0)');
-    g.fillStyle = grd;
-    g.fillRect(0, 0, d, d);
-    return c;
-  }
-
-  // 火焰颜色梯度：白热 → 淡黄 → 橙黄 → 橙 → 红橙 → 暗红
-  var FLAME_RGB = [
-    '255,252,232',
-    '255,238,168',
-    '255,208,96',
-    '255,162,54',
-    '246,108,30',
-    '196,50,16',
-    '104,22,10'
-  ];
-
-  function initSprites() {
-    if (flameSprites) return;
-    flameSprites = [];
-    for (var i = 0; i < FLAME_RGB.length; i++) flameSprites.push(makeSprite(FLAME_RGB[i]));
-    smokeSprite = makeSprite('74,80,92');
-    flashSprite = makeSprite('255,240,196');
+  /** 当前页面背景是否是深色（决定星尘用发光叠加还是普通实色） */
+  function pageIsDark() {
+    try {
+      var re = /rgba?\(([\d.]+),\s*([\d.]+),\s*([\d.]+)(?:,\s*([\d.]+))?\)/;
+      var c = document.body ? getComputedStyle(document.body).backgroundColor : '';
+      var m = re.exec(c || '');
+      if (!m || (m[4] !== undefined && parseFloat(m[4]) < 0.3)) {
+        c = getComputedStyle(document.documentElement).backgroundColor;
+        m = re.exec(c || '');
+      }
+      if (!m) return true;
+      var lum = (0.299 * parseFloat(m[1]) + 0.587 * parseFloat(m[2]) + 0.114 * parseFloat(m[3])) / 255;
+      return lum < 0.5;
+    } catch (e) { return true; }
   }
 
   /* ---------------- 火箭按钮 ---------------- */
@@ -115,9 +100,8 @@
     document.body.appendChild(canvas);
     ctx = canvas.getContext('2d');
     if (!ctx) { canvas = null; }   // 无 canvas 能力时退化为无粒子
-    initSprites();
     LOW = isLowEnd();
-    if (LOW) { FPS_CAP = 30; MAX_PARTS = 130; }
+    if (LOW) { FPS_CAP = 30; MAX_PARTS = 110; }
     resize();
     global.addEventListener('resize', resize);
     btn = b;
@@ -201,7 +185,7 @@
     });
   }
 
-  /* ---------------- 粒子系统 ---------------- */
+  /* ---------------- 粒子系统：星尘银河 ---------------- */
   /** 当前火箭喷口在视口坐标中的位置；未显示 / 未定位时返回 null（绝不返回 0,0） */
   function nozzlePos() {
     if (!btn || btn.hidden || !visible) return null;
@@ -210,89 +194,47 @@
     return { x: rect.left + rect.width / 2, y: rect.bottom - rect.height * 0.18 };
   }
 
-  function addParticle(p) {
+  /** 撒一粒星屑：约 1/3 是大号十字星芒，其余是柔和光点 */
+  function spawnStar(x, y, power) {
     if (parts.length >= MAX_PARTS) return;
-    parts.push(p);
-  }
-
-  // kind: 0=火焰  1=火星  2=烟
-  function spawnFlame(x, y, power) {
-    var ang = Math.PI / 2 + rand(-0.36, 0.36);       // 向下（+y）的窄锥
-    var spd = rand(70, 250) * (0.7 + power * 0.5);
-    addParticle({
-      kind: 0,
-      x: x + rand(-1.6, 1.6),
-      y: y + rand(-1.2, 2.2),
-      vx: Math.cos(ang) * spd * rand(0.4, 1.0),
-      vy: Math.sin(ang) * spd,
-      size: rand(2.4, 4.8) * (0.8 + power * 0.35),
-      age: 0,
-      life: rand(0.42, 0.82),
-      drag: rand(1.8, 2.8),
-      turb: rand(40, 130),
-      seed: rand(0, 6.283),
-      alpha: rand(0.65, 1)
-    });
-  }
-
-  function spawnSpark(x, y, power) {
-    var ang = Math.PI / 2 + rand(-0.62, 0.62);
-    var spd = rand(150, 430) * (0.7 + power * 0.5);
-    addParticle({
-      kind: 1,
-      x: x + rand(-1.5, 1.5),
-      y: y + rand(-1, 1),
+    var pal = DARK_BG ? COLORS_DARK : COLORS_LIGHT;
+    var ang = Math.PI / 2 + rand(-1.0, 1.0);
+    var spd = rand(150, 380) * (0.6 + power * 0.4);
+    var isStar = Math.random() < 0.36;
+    parts.push({
+      x: x + rand(-6, 6),
+      y: y + rand(-4, 4),
       vx: Math.cos(ang) * spd,
       vy: Math.sin(ang) * spd,
-      size: rand(0.9, 2.2),
+      size: isStar ? rand(3.0, 6.2) : rand(1.3, 2.8),
+      star: isStar,
+      rot: rand(0, 6.283),
+      spin: rand(-3, 3),
+      color: pal[(Math.random() * pal.length) | 0],
       age: 0,
-      life: rand(0.28, 0.62),
-      drag: rand(0.8, 1.6),
-      turb: rand(120, 260),
+      life: rand(1.0, 2.0),
       seed: rand(0, 6.283),
-      alpha: 1
+      drag: rand(2.3, 3.4),
+      rise: rand(18, 48)
     });
   }
 
-  function spawnSmoke(x, y, power) {
-    addParticle({
-      kind: 2,
-      x: x + rand(-2.5, 2.5),
-      y: y + rand(0, 4),
-      vx: rand(-26, 26),
-      vy: rand(10, 70),
-      size: rand(4, 8) * (0.8 + power * 0.3),
-      age: 0,
-      life: rand(1.1, 1.9),
-      drag: rand(1.4, 2.2),
-      turb: rand(18, 46),
-      seed: rand(0, 6.283),
-      alpha: rand(0.55, 0.9)
-    });
-  }
-
-  /** 点火：喷口闪光 + 一圈高速火星/火焰爆发 */
+  /** 点火：喷口柔光 + 一小簇星屑同时撒出 */
   function ignite(p) {
-    var i, nS = LOW ? 10 : 18, nF = LOW ? 8 : 14;
-    for (i = 0; i < nS; i++) spawnSpark(p.x, p.y, 1.4);
-    for (i = 0; i < nF; i++) spawnFlame(p.x, p.y, 1.3);
+    var i, n = LOW ? 10 : 18;
+    for (i = 0; i < n; i++) spawnStar(p.x, p.y, 0.9);
     flash = { x: p.x, y: p.y, age: 0 };
   }
 
   function emit(dt, power) {
-    if (!flameSprites) return;
+    if (!ctx) return;
     var p = nozzlePos();
     if (!p) return;
-    emitAcc += (LOW ? 34 : 78) * dt;
-    if (emitAcc > 6) emitAcc = 6;                // 帧卡顿时别一次喷太多
+    emitAcc += (LOW ? 18 : 34) * dt;
+    if (emitAcc > 4) emitAcc = 4;                // 帧卡顿时别一次喷太多
     var n = Math.floor(emitAcc);
     emitAcc -= n;
-    for (var i = 0; i < n; i++) {
-      var r = Math.random();
-      if (r < 0.74) spawnFlame(p.x, p.y, power);
-      else if (r < 0.92) spawnSpark(p.x, p.y, power);
-      else spawnSmoke(p.x, p.y, power);
-    }
+    for (var i = 0; i < n; i++) spawnStar(p.x, p.y, power);
   }
 
   function updateParticles(dt) {
@@ -300,84 +242,95 @@
       var p = parts[i];
       p.age += dt / p.life;
       if (p.age >= 1) { parts.splice(i, 1); continue; }
-      // 横向湍流，越老摆得越明显
-      p.vx += Math.sin(p.seed + p.age * 11) * p.turb * dt * (0.35 + p.age);
-      if (p.kind === 1) {
-        p.vy += 420 * dt;                        // 火星受重力下坠
-      } else if (p.kind === 2) {
-        p.vy -= 120 * dt * p.age;                // 烟冷却后上浮
-      } else {
-        p.vy -= 34 * dt * p.age;                 // 火焰尾端被上升气流卷起
-      }
+      // 先按初速散开，减速后转为轻柔上浮 + 横向漂移
+      p.vy -= p.rise * dt * (0.35 + p.age * 1.4);
+      p.vx += Math.sin(p.seed + p.age * 9) * p.rise * dt * 1.2;
       var d = Math.max(0, 1 - p.drag * dt);
       p.vx *= d;
       p.vy *= d;
       p.x += p.vx * dt;
       p.y += p.vy * dt;
+      p.rot += p.spin * dt;
+      if (p.x < -30 || p.x > vw + 30 || p.y < -30 || p.y > vh + 30) parts.splice(i, 1);
     }
     if (flash) {
-      flash.age += dt / 0.16;
+      flash.age += dt / 0.22;
       if (flash.age >= 1) flash = null;
     }
   }
 
+  /** 四角星芒：两片细长菱形交叉 */
+  function drawSparkle(x, y, r, rot, alpha, color) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(rot);
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.moveTo(0, -r * 2.4);
+    ctx.quadraticCurveTo(r * 0.42, 0, 0, r * 2.4);
+    ctx.quadraticCurveTo(-r * 0.42, 0, 0, -r * 2.4);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(-r * 2.4, 0);
+    ctx.quadraticCurveTo(0, r * 0.42, r * 2.4, 0);
+    ctx.quadraticCurveTo(0, -r * 0.42, -r * 2.4, 0);
+    ctx.fill();
+    ctx.restore();
+  }
+
   function drawParticles() {
     if (!ctx || !canvas) return;
-    ctx.clearRect(0, 0, vw, vh);
-    if (!parts.length && !flash) return;
-    var i, p, r, a, spr;
 
-    // 第 1 遍：火焰 + 火星 + 点火闪光（加色混合叠出光晕）
-    ctx.globalCompositeOperation = 'lighter';
+    // 残影：用 destination-out 把上一帧逐步擦掉，形成柔和拖尾
+    ctx.globalCompositeOperation = 'destination-out';
+    ctx.fillStyle = 'rgba(0,0,0,0.22)';
+    ctx.fillRect(0, 0, vw, vh);
+
+    // 深色底加色发光；浅色底改普通混合（否则浅底上几乎看不见）
+    ctx.globalCompositeOperation = DARK_BG ? 'lighter' : 'source-over';
+
+    // 点火瞬间的喷口柔光
     if (flash) {
-      var fr = 16 + flash.age * 28;
-      ctx.globalAlpha = Math.max(0, 1 - flash.age) * 0.9;
-      ctx.drawImage(flashSprite, flash.x - fr, flash.y - fr, fr * 2, fr * 2);
-    }
-    for (i = 0; i < parts.length; i++) {
-      p = parts[i];
-      if (p.kind === 2) continue;
-      if (p.kind === 1) {
-        spr = flameSprites[Math.min(2, (p.age * 3.2) | 0)];          // 火星：亮黄 → 橙
-        r = p.size * (1 - 0.55 * p.age);
-        a = Math.pow(1 - p.age, 0.85) * (0.72 + 0.28 * Math.sin(p.seed + p.age * 42));
+      var a0 = 1 - flash.age;
+      var rr = 18 + flash.age * 36;
+      var g = ctx.createRadialGradient(flash.x, flash.y, 0, flash.x, flash.y, rr);
+      if (DARK_BG) {
+        g.addColorStop(0, 'rgba(255,246,214,' + (0.9 * a0).toFixed(3) + ')');
+        g.addColorStop(0.5, 'rgba(255,208,160,' + (0.35 * a0).toFixed(3) + ')');
+        g.addColorStop(1, 'rgba(255,180,220,0)');
       } else {
-        // 火焰随年龄沿颜色梯度连续降温，同时变大、变淡
-        spr = flameSprites[Math.min(flameSprites.length - 1, (p.age * flameSprites.length) | 0)];
-        r = p.size * (0.62 + p.age * 1.5);
-        a = Math.pow(1 - p.age, 1.45) * p.alpha;
+        g.addColorStop(0, 'rgba(255,214,140,' + (0.7 * a0).toFixed(3) + ')');
+        g.addColorStop(0.5, 'rgba(255,180,120,' + (0.26 * a0).toFixed(3) + ')');
+        g.addColorStop(1, 'rgba(255,150,190,0)');
       }
-      if (a <= 0) continue;
-      ctx.globalAlpha = Math.min(1, a);
-      var sp = Math.sqrt(p.vx * p.vx + p.vy * p.vy);
-      if (sp > 24) {
-        // 沿速度方向拉伸：形成运动模糊的流星/火舌感
-        var ang = Math.atan2(p.vy, p.vx);
-        var stretch = 1 + Math.min(p.kind === 1 ? 2.8 : 1.8, sp * (p.kind === 1 ? 0.0075 : 0.0045));
-        ctx.save();
-        ctx.translate(p.x, p.y);
-        ctx.rotate(ang);
-        ctx.scale(stretch, 1);
-        ctx.drawImage(spr, -r, -r, r * 2, r * 2);
-        ctx.restore();
-      } else {
-        ctx.drawImage(spr, p.x - r, p.y - r, r * 2, r * 2);
-      }
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(flash.x, flash.y, rr, 0, 6.283);
+      ctx.fill();
     }
 
-    // 第 2 遍：烟（普通混合，加色会把烟画成亮的）
-    var hasSmoke = false;
-    for (i = 0; i < parts.length; i++) { if (parts[i].kind === 2) { hasSmoke = true; break; } }
-    if (hasSmoke) {
-      ctx.globalCompositeOperation = 'source-over';
-      for (i = 0; i < parts.length; i++) {
-        p = parts[i];
-        if (p.kind !== 2) continue;
-        r = p.size * (0.7 + p.age * 2.3);
-        a = Math.pow(1 - p.age, 1.2) * p.alpha * 0.26;
-        if (a <= 0) continue;
-        ctx.globalAlpha = Math.min(1, a);
-        ctx.drawImage(smokeSprite, p.x - r, p.y - r, r * 2, r * 2);
+    for (var i = 0; i < parts.length; i++) {
+      var p = parts[i];
+      var fade = Math.pow(1 - p.age, 0.85);
+      var tw = 0.55 + 0.45 * Math.sin(p.seed + p.age * 26);   // 闪烁
+      var al = fade * (p.star ? 0.8 : 0.62) * tw * (DARK_BG ? 1 : 1.25);
+      if (al <= 0.01) continue;
+      if (al > 1) al = 1;
+      if (p.star) {
+        // 柔光垫底 + 星芒
+        ctx.globalAlpha = al * 0.2;
+        ctx.fillStyle = p.color;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.size * 1.9, 0, 6.283);
+        ctx.fill();
+        drawSparkle(p.x, p.y, p.size, p.rot, al, p.color);
+      } else {
+        ctx.globalAlpha = al;
+        ctx.fillStyle = p.color;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.size * (1 - 0.35 * p.age), 0, 6.283);
+        ctx.fill();
       }
     }
     ctx.globalAlpha = 1;
@@ -400,7 +353,7 @@
     if (k < 1) {
       global.requestAnimationFrame(tickFly);
     } else {
-      // 起飞完成：火箭收起（粒子继续把余焰烧完）
+      // 起飞完成：火箭收起（粒子继续把余焰飘散完）
       stopFire();
       resetRocket();
     }
@@ -431,6 +384,7 @@
   function startFire() {
     if (!ctx) return;
     if (prefersReduced()) return;
+    DARK_BG = pageIsDark();
     burning = true;
     var p = nozzlePos();
     if (p) ignite(p);
@@ -438,7 +392,7 @@
   }
 
   function stopFire() {
-    burning = false;   // 让已有粒子自然烧完
+    burning = false;   // 让已有粒子自然飘散完
     emitAcc = 0;
   }
 

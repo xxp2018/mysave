@@ -208,8 +208,8 @@ svg { width: 20px; height: 20px; fill: currentColor; }
 #rocketTop .rkt-body { fill: currentColor; }
 #rocketTop .rkt-fin { fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; opacity: .82; }
 #rocketTop .rkt-win { fill: var(--bg); }
-#rocketTop .rkt-flame { fill: #ff8a3d; }
-#rocketTop .rkt-flame2 { fill: #ffd85e; }
+#rocketTop .rkt-flame { fill: #ffd98a; }
+#rocketTop .rkt-flame2 { fill: #ff9fc4; }
 /* 悬浮时尾部火苗轻微抖动（纯 CSS，粒子的主特效在 canvas 上） */
 #rocketTop.on .rkt-flame, #rocketTop.on .rkt-flame2 { animation: rktFlick .45s ease-in-out infinite alternate; transform-origin: 12px 17.5px; }
 #rocketTop.on .rkt-flame2 { animation-duration: .3s; }
@@ -226,10 +226,10 @@ svg { width: 20px; height: 20px; fill: currentColor; }
   margin-left: -13px;
   pointer-events: none;
   background: radial-gradient(50% 62% at 50% 6%,
-    rgba(255, 244, 200, .95) 0%,
-    rgba(255, 176, 64, .7) 30%,
-    rgba(255, 96, 26, .3) 60%,
-    rgba(255, 60, 16, 0) 100%);
+    rgba(255, 246, 214, .95) 0%,
+    rgba(255, 200, 128, .68) 30%,
+    rgba(255, 158, 198, .32) 60%,
+    rgba(255, 150, 210, 0) 100%);
   filter: blur(1.6px);
   opacity: 0;
   transform: scale(.5, .3);
