@@ -353,8 +353,74 @@
   line-height: 1.7;
 }
 
+.me-bio {
+  margin: 7px 0 0;
+  color: var(--ink3);
+  font-size: 12.5px;
+  line-height: 1.7;
+  max-width: 46em;
+}
+
 .me-logout {
   padding: 12px 0;
+}
+
+/* ---------- 编辑资料 / 改密码 ---------- */
+
+.me-edit {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0 28px;
+  padding: 6px 0 14px;
+}
+
+.me-form {
+  padding: 14px 0 4px;
+}
+
+.me-form:first-child {
+  border-right: 1px dashed rgba(244, 242, 238, 0.07);
+  padding-right: 28px;
+}
+
+.me-form-title {
+  margin: 0 0 12px;
+  font-family: var(--serif);
+  font-size: 14.5px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.me-form .field {
+  margin-bottom: 11px;
+}
+
+.me-form-foot {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-top: 4px;
+}
+
+.me-count {
+  color: var(--ink3);
+  font-family: var(--mono);
+  font-size: 10.5px;
+}
+
+.me-msg {
+  margin: 9px 0 0;
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.me-msg.ok {
+  color: #9fe0b6;
+}
+
+.me-msg.err {
+  color: #ff9f9f;
 }
 
 @media (max-width: 719px) {
@@ -407,5 +473,17 @@
   }
   .me-account-row > span {
     width: auto;
+  }
+  .me-edit {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
+  .me-form:first-child {
+    border-right: 0;
+    border-bottom: 1px dashed rgba(244, 242, 238, 0.07);
+    padding-right: 0;
+  }
+  .me-account {
+    padding: 2px 12px;
   }
 }

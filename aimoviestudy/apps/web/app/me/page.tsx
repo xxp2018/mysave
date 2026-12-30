@@ -3,6 +3,7 @@ import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { db } from "@repo/db";
 import { clips, comments, diagnoses, videos } from "@repo/db/schema";
 import { getCurrentUser } from "@/lib/auth";
+import { ProfileEdit } from "@/components/profile-edit";
 
 export const metadata = { title: "我的 · 取景" };
 export const dynamic = "force-dynamic";
@@ -174,6 +175,7 @@ export default async function MePage() {
             <span className="me-tier">{me.tier === "pro" ? "会员" : "免费版"}</span>
             <span>L{me.level}</span>
           </div>
+          <p className="me-bio">{me.bio || "还没写简介 —— 在下面写好，别人在互评里就能看到你在练什么。"}</p>
         </div>
         <div className="me-stats">
           <span>
@@ -301,8 +303,8 @@ export default async function MePage() {
 
       <section className="me-sec">
         <div className="sec-head">
-          <h2 className="sec-title">账户</h2>
-          <span className="sec-sub">开发版：数据都在本机</span>
+          <h2 className="sec-title">账户与资料</h2>
+          <span className="sec-sub">昵称、简介、密码都能自己改</span>
         </div>
         <div className="me-account">
           <div className="me-account-row">
@@ -323,6 +325,7 @@ export default async function MePage() {
               会员只多两样：皮肤、AI 深度诊断。支付还没接，先把免费版做扎实。
             </b>
           </div>
+          <ProfileEdit nickname={me.nickname} bio={me.bio ?? ""} />
           <form action="/api/auth/logout" method="post" className="me-logout">
             <button type="submit" className="btn btn-ghost btn-sm">
               退出登录
