@@ -135,7 +135,7 @@ Web 环境**无法真实读取屏幕内容或绕过目标应用的 FLAG_SECURE �
 
 ## 四、Android APK（已打包）
 
-> **v1.97 已发布（2026-12-30，TOS）**。小火箭尾焰换成「星尘银河」：金粉星屑从喷口散开后减速上浮并横向漂移，约 1/3 是大号十字星芒（两片细长菱形交叉，自旋 + 闪烁），`destination-out` 每帧擦淡上一帧形成残影拖尾，点火瞬间有喷口暖色柔光；按页面背景亮度自动切换渲染——深色皮肤用 `lighter` 加色发光，浅色皮肤用普通混合 + 饱和色（避免被浅底吃掉）；火箭火舌与喷口炽光同步改为金 / 粉配色。`js/backtop.js` 粒子引擎替换为星尘版，`css/style.css` 调整 `#rocketTop .rkt-flame(.rkt-flame2)` 与 `::after` 渐变色；versionCode 197 / versionName 1.97，已覆盖 `mysoft/predict-update.zip` / `predict-update-arm64.zip` / `latest.json`，匿名下载哈希与签名校验通过（证书 `b587331f…`）。
+> **v1.98 已发布（2026-12-30，TOS）**。历史页底部「清空全部历史」改名为「清空数据」，挪进上方按钮栏「导入数据」之后（第二行并排，仍为描边危险色按钮，`title` 保留「清空后无法撤销，建议先导出备份」提示，点击仍有二次确认）；移除底部 `.history-danger-zone` 整块（HTML + CSS），页面更紧凑。`tests/v161-a11y-design.test.js` 同步改为校验「清空数据在工具栏导入之后、底部危险区已移除、工具栏仍为两行」；versionCode 198 / versionName 1.98，已覆盖 `mysoft/predict-update.zip` / `predict-update-arm64.zip` / `latest.json`，匿名下载哈希与签名校验通过（证书 `b587331f…`）。
 >
 > **v1.95 已发布（2026-12-30，TOS）**。小火箭体验打磨三处：① 去掉圆形底座 / 圆角 / 外阴影，火箭改为直接浮在页面上（仅保留一圈柔和投影）；② 点击后火焰粒子只从火箭尾部喷口位置发出，并随火箭上移实时跟随，不再跑到屏幕左上角；③ 点击后火箭向上起飞（约 150px、640ms 缓出、轻微横漂与缩小）并渐隐，不再瞬间消失，回到顶部后收起复位；versionCode 195 / versionName 1.95，已覆盖 `mysoft/predict-update.zip` / `predict-update-arm64.zip` / `latest.json`，匿名下载哈希与签名校验通过（证书 `b587331f…`）。
 >

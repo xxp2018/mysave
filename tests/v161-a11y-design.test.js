@@ -83,7 +83,13 @@ function check(name, ok, detail) {
       exportClass: document.getElementById('btnExport').className,
       more: !!document.getElementById('historyMoreMenu'),
       moreItems: Array.from(document.querySelectorAll('#historyMoreMenu .more-menu-pop button')).map(x => x.id),
-      dangerZone: !!document.querySelector('.history-danger-zone #btnClearHistory'),
+      clearBtn: (() => {
+        const tools = document.querySelector('#view-history .history-tools');
+        const btn = document.getElementById('btnClearHistory');
+        if (!tools || !btn || btn.parentElement !== tools) return null;
+        const kids = Array.from(tools.children);
+        return { text: btn.textContent.trim(), afterImport: kids.indexOf(btn) === kids.indexOf(document.getElementById('btnImport')) + 1, dangerZone: !!document.querySelector('.history-danger-zone') };
+      })(),
       empty: !!document.querySelector('#historyBody .history-empty'),
       emptyAvatar: !!document.querySelector('#historyBody .he-avatar'),
       emptyBtns: Array.from(document.querySelectorAll('#historyBody .he-actions button')).map(x => x.dataset.he),
@@ -94,7 +100,7 @@ function check(name, ok, detail) {
     }));
     check('导出备份是唯一主按钮', hist.exportClass.includes('btn-primary'), hist.exportClass);
     check('更多导出收纳其余 3 项导出（v1.62 移除导出当天数据）', hist.more && hist.moreItems.length === 3 && !hist.moreItems.includes('btnExportToday'), hist.moreItems.join(','));
-    check('清空移至独立危险区', hist.dangerZone);
+    check('清空数据在工具栏导入数据之后，底部危险区已移除', !!hist.clearBtn && hist.clearBtn.dangerZone === false && hist.clearBtn.afterImport && hist.clearBtn.text === '清空数据', JSON.stringify(hist.clearBtn));
     check('工具栏压缩为 2 行', hist.toolsRows === 2, String(hist.toolsRows));
     check('空状态有角色与引导按钮', hist.empty && hist.emptyAvatar && hist.emptyBtns.join(',') === 'go,help', hist.emptyBtns.join(','));
 
