@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { CuratedItem } from "@/lib/curated";
 import { Avatar } from "@/components/avatar";
+import { STYLES } from "@/content/styles";
 
 export type { CuratedItem };
 
@@ -109,6 +110,7 @@ function Card({ item }: { item: CuratedItem }) {
 
         <div className="c-badges">
           <span className="c-chip">{chip}</span>
+          {item.styleCode ? <span className="c-chip style">{item.styleCode}</span> : null}
           {item.boosted ? <span className="c-chip boost">推荐</span> : null}
         </div>
 
@@ -159,16 +161,19 @@ export function CuratedGrid({
   initialItems,
   initialHasMore,
   pageSize = 24,
+  initialStyle = "",
 }: {
   initialItems: CuratedItem[];
   initialHasMore: boolean;
   pageSize?: number;
+  initialStyle?: string;
 }) {
   const [items, setItems] = useState<CuratedItem[]>(initialItems);
   const [hasMore, setHasMore] = useState(initialHasMore);
   const [loading, setLoading] = useState(false);
   const [failed, setFailed] = useState(false);
   const [tab, setTab] = useState<TabKey>("all");
+  const [style, setStyle] = useState<string>(initialStyle);
   const [q, setQ] = useState("");
   const sentinelRef = useRef<HTMLDivElement | null>(null);
   const busyRef = useRef(false);
@@ -220,10 +225,20 @@ export function CuratedGrid({
     return m;
   }, [items]);
 
+  const styleCounts = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const it of items) {
+      if (!it.styleCode) continue;
+      m.set(it.styleCode, (m.get(it.styleCode) ?? 0) + 1);
+    }
+    return m;
+  }, [items]);
+
   const list = useMemo(() => {
     const kw = q.trim().toLowerCase();
     return items.filter((it) => {
       if (!inTab(it, tab)) return false;
+      if (style && it.styleCode !== style) return false;
       if (!kw) return true;
       return (
         it.title.toLowerCase().includes(kw) ||
@@ -231,7 +246,7 @@ export function CuratedGrid({
         (it.topicTitle ?? "").toLowerCase().includes(kw)
       );
     });
-  }, [items, tab, q]);
+  }, [items, tab, style, q]);
 
   return (
     <div className="curated">
@@ -266,6 +281,31 @@ export function CuratedGrid({
             <span className="ctab-n">{counts[t.key]}</span>
           </button>
         ))}
+      </div>
+
+      <div className="curated-styles" aria-label="按风格筛选">
+        <span className="cs-label">风格</span>
+        <button type="button" className={`cstyle${style === "" ? " on" : ""}`} onClick={() => setStyle("")}>
+          全部
+        </button>
+        {STYLES.map((s) => {
+          const n = styleCounts.get(s.code) ?? 0;
+          return (
+            <button
+              key={s.code}
+              type="button"
+              className={`cstyle${style === s.code ? " on" : ""}${n === 0 ? " zero" : ""}`}
+              onClick={() => setStyle(style === s.code ? "" : s.code)}
+              title={s.name}
+            >
+              {s.code} {s.name.split(/[·\s]/)[0]}
+              {n > 0 ? <span className="cstyle-n">{n}</span> : null}
+            </button>
+          );
+        })}
+        <Link href="/style" className="cs-label cstyle-more">
+          风格馆 ↗
+        </Link>
       </div>
 
       {list.length === 0 ? (

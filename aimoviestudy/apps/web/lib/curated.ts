@@ -1,6 +1,7 @@
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { db } from "@repo/db";
-import { clips, diagnoses, topics, users, videos } from "@repo/db/schema";
+import { clips, diagnoses, tags, topics, users, videoTags, videos } from "@repo/db/schema";
+import { STYLES } from "@/content/styles";
 
 /** 创作精选卡片的一条数据（服务端查好，客户端只管排版和筛选） */
 export interface CuratedItem {
@@ -20,6 +21,8 @@ export interface CuratedItem {
   /** null = 还没跑过看片诊断 */
   problemCount: number | null;
   topicTitle: string | null;
+  /** 风格馆的 code（A1…A14），作者交片时标注的；没标就是 null */
+  styleCode: string | null;
   publishedAt: number | null;
 }
 
@@ -81,7 +84,7 @@ export async function fetchCuratedPage(
 
   const ids = pageRows.map((r) => r.id);
 
-  const [clipRows, diagRows] = await Promise.all([
+  const [clipRows, diagRows, tagRows] = await Promise.all([
     db
       .select({ videoId: clips.videoId, n: sql<number>`count(*)::int` })
       .from(clips)
@@ -92,9 +95,21 @@ export async function fetchCuratedPage(
       .from(diagnoses)
       .where(and(inArray(diagnoses.videoId, ids), eq(diagnoses.status, "done")))
       .orderBy(desc(diagnoses.createdAt)),
+    db
+      .select({ videoId: videoTags.videoId, slug: tags.slug })
+      .from(videoTags)
+      .innerJoin(tags, eq(tags.id, videoTags.tagId))
+      .where(inArray(videoTags.videoId, ids)),
   ]);
 
   const clipMap = new Map(clipRows.map((r) => [r.videoId, r.n]));
+  // tags.slug 存的是风格 code 的小写；对回风格馆的 A9 这种写法
+  const styleBySlug = new Map(STYLES.map((s) => [s.code.toLowerCase(), s.code]));
+  const styleMap = new Map<string, string>();
+  for (const t of tagRows) {
+    const code = styleBySlug.get(t.slug);
+    if (code && !styleMap.has(t.videoId)) styleMap.set(t.videoId, code);
+  }
   // 同一条片子可能有多次诊断，只拿最新那次的问题条数
   const diagMap = new Map<string, number>();
   for (const d of diagRows) {
@@ -119,6 +134,7 @@ export async function fetchCuratedPage(
     boosted: !!r.boostUntil && r.boostUntil.getTime() > Date.now(),
     problemCount: diagMap.get(r.id) ?? null,
     topicTitle: r.topicTitle ?? null,
+    styleCode: styleMap.get(r.id) ?? null,
     publishedAt: (r.publishedAt ?? r.createdAt)?.getTime() ?? null,
   }));
 

@@ -135,6 +135,81 @@
   color: var(--accent);
 }
 
+/* ---------- 风格筛选（第二排，比分类更轻） ---------- */
+.curated-styles {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: -8px -2px 16px;
+  padding: 0 2px 2px;
+  flex-wrap: wrap;
+  row-gap: 8px;
+}
+
+.cs-label {
+  flex: none;
+  font-family: var(--mono);
+  font-size: 10.5px;
+  letter-spacing: 0.06em;
+  color: var(--ink3);
+  padding-right: 2px;
+}
+
+.cstyle {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 9px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  color: var(--ink2);
+  font-size: 11.5px;
+  white-space: nowrap;
+  transition: color 0.15s, border-color 0.15s, background 0.15s;
+}
+
+.cstyle:hover {
+  color: var(--ink);
+  border-color: var(--line2);
+}
+
+.cstyle.on {
+  color: var(--ink);
+  border-color: rgba(226, 84, 47, 0.55);
+  background: rgba(226, 84, 47, 0.1);
+}
+
+.cstyle.zero {
+  opacity: 0.45;
+}
+
+.cstyle-n {
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--ink3);
+}
+
+.cstyle.on .cstyle-n {
+  color: var(--accent);
+}
+
+.cstyle-more {
+  margin-left: auto;
+  padding: 0 6px;
+  text-decoration: none;
+}
+
+.cstyle-more:hover {
+  color: var(--ink);
+}
+
+.c-chip.style {
+  border-color: rgba(226, 84, 47, 0.45);
+  color: var(--accent);
+}
+
 /* ---------- 网格 ---------- */
 .curated-grid {
   display: grid;
@@ -501,6 +576,16 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 18px 14px;
   }
+  .curated-styles {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    margin: -10px -14px 14px;
+    padding: 0 14px 2px;
+  }
+  .curated-styles::-webkit-scrollbar {
+    display: none;
+  }
 }
 
 @media (max-width: 719px) {
@@ -580,6 +665,24 @@
 @media (hover: none) {
   .c-hover {
     display: none;
+  }
+}
+
+@media (max-width: 719px) {
+  .curated-styles {
+    margin: -10px -14px 14px;
+    padding: 0 14px 2px;
+  }
+  .cs-label {
+    font-size: 10px;
+  }
+  .cstyle {
+    height: 24px;
+    padding: 0 8px;
+    font-size: 11px;
+  }
+  .cstyle-more {
+    margin-left: 4px;
   }
 }
 

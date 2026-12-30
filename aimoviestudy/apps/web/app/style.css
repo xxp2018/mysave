@@ -136,6 +136,29 @@
   font-weight: 500;
 }
 
+.scard-foot {
+  border-top: 1px solid var(--border);
+  margin-top: 12px;
+  padding-top: 10px;
+  font-size: var(--text-xs);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.scard-foot a {
+  color: var(--accent);
+  text-decoration: none;
+}
+
+.scard-foot a:hover {
+  text-decoration: underline;
+}
+
+.scard-foot .muted a {
+  color: var(--ink2);
+}
+
 .scard-trap {
   color: #d98b6a;
 }

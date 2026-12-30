@@ -1,4 +1,7 @@
 import Link from "next/link";
+import { and, eq, sql } from "drizzle-orm";
+import { db } from "@repo/db";
+import { tags, videoTags, videos } from "@repo/db/schema";
 import { STYLES, STYLE_GROUPS, type StyleGroup } from "@/content/styles";
 import { StyleCard } from "@/components/style-card";
 
@@ -12,6 +15,25 @@ async function StyleBody({ searchParams }: { searchParams: Promise<{ g?: string 
   const { g } = await searchParams;
   const active = (STYLE_GROUPS as string[]).includes(g ?? "") ? (g as StyleGroup) : null;
   const list = active ? STYLES.filter((s) => s.group === active) : STYLES;
+
+  // 每种风格下有多少条公开片子（拍 → 标 → 筛 的闭环入口）
+  const countByCode = new Map<string, number>();
+  try {
+    const rows = await db
+      .select({ slug: tags.slug, n: sql<number>`count(*)::int` })
+      .from(videoTags)
+      .innerJoin(tags, eq(tags.id, videoTags.tagId))
+      .innerJoin(videos, eq(videos.id, videoTags.videoId))
+      .where(and(eq(videos.status, "published"), eq(videos.visibility, "public")))
+      .groupBy(tags.slug);
+    const codeBySlug = new Map(STYLES.map((s) => [s.code.toLowerCase(), s.code]));
+    for (const r of rows) {
+      const code = codeBySlug.get(r.slug);
+      if (code) countByCode.set(code, r.n);
+    }
+  } catch {
+    // 统计不上不影响看风格
+  }
 
   return (
     <>
@@ -50,7 +72,7 @@ async function StyleBody({ searchParams }: { searchParams: Promise<{ g?: string 
       <section style={{ marginTop: 8 }}>
         <div className="gridw">
           {list.map((s) => (
-            <StyleCard key={s.code} s={s} />
+            <StyleCard key={s.code} s={s} count={countByCode.get(s.code) ?? 0} />
           ))}
         </div>
       </section>

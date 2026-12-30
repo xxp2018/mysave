@@ -1,10 +1,11 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
 import type { StylePreset } from "@/content/styles";
 
 /** 风格卡：点「复制提示词」直接抄走，提示词只在那一条展开，避免整页噪音 */
-export function StyleCard({ s }: { s: StylePreset }) {
+export function StyleCard({ s, count = 0 }: { s: StylePreset; count?: number }) {
   const [open, setOpen] = useState(false);
   const [copied, setCopied] = useState(false);
 
@@ -57,6 +58,18 @@ export function StyleCard({ s }: { s: StylePreset }) {
             </p>
           </div>
         ) : null}
+
+        <div className="scard-foot">
+          {count > 0 ? (
+            <Link href={`/reels?style=${s.code}`}>
+              用这个风格交的片 {count} 条 →
+            </Link>
+          ) : (
+            <span className="muted">
+              <Link href="/upload">还没人交 · 我也交一条 →</Link>
+            </span>
+          )}
+        </div>
       </div>
     </article>
   );
