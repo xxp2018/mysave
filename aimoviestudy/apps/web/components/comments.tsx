@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { Avatar } from "@/components/avatar";
 
 export interface CommentItem {
   id: string;
@@ -99,9 +100,12 @@ export function Comments({
           {list.map((c) => (
             <article key={c.id} style={{ borderTop: "1px solid var(--border)", paddingTop: "var(--space-3)" }}>
               <div className="row" style={{ justifyContent: "space-between" }}>
-                <span style={{ fontSize: "var(--text-sm)" }}>
-                  <strong>{c.nickname}</strong>
-                  {c.parentId ? <span className="muted"> · 回复</span> : null}
+                <span className="row" style={{ alignItems: "center", gap: 8 }}>
+                  <Avatar nickname={c.nickname} avatarUrl={c.avatarUrl} size={24} />
+                  <span style={{ fontSize: "var(--text-sm)" }}>
+                    <strong>{c.nickname}</strong>
+                    {c.parentId ? <span className="muted"> · 回复</span> : null}
+                  </span>
                 </span>
                 <span className="row" style={{ gap: "var(--space-3)" }}>
                   <span className="muted" style={{ fontSize: "var(--text-xs)" }}>

@@ -136,7 +136,16 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
     });
 
     return ok({
-      comment: { id: result.id, content, parentId, userId: user.id, nickname: user.nickname, likeCount: 0, createdAt: result.createdAt },
+      comment: {
+        id: result.id,
+        content,
+        parentId,
+        userId: user.id,
+        nickname: user.nickname,
+        avatarUrl: user.avatarUrl,
+        likeCount: 0,
+        createdAt: result.createdAt,
+      },
       pointsAwarded: result.pointsAwarded,
       pointsReason: result.pointsAwarded ? "" : result.reason,
       points: result.points,

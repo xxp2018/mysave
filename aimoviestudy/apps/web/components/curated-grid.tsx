@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { CuratedItem } from "@/lib/curated";
+import { Avatar } from "@/components/avatar";
 
 export type { CuratedItem };
 
@@ -129,9 +130,7 @@ function Card({ item }: { item: CuratedItem }) {
       </div>
 
       <div className="c-meta">
-        <span className="c-av" aria-hidden>
-          {item.authorNickname.slice(0, 1)}
-        </span>
+        <Avatar nickname={item.authorNickname} avatarUrl={item.authorAvatar} size={22} />
         <span className="c-text">
           <span className="c-title">{item.title}</span>
           <span className="c-sub">

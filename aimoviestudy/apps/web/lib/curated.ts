@@ -7,6 +7,7 @@ export interface CuratedItem {
   id: string;
   title: string;
   authorNickname: string;
+  authorAvatar: string | null;
   coverAssetId: string | null;
   outputAssetId: string | null;
   durationSec: number | null;
@@ -55,6 +56,7 @@ export async function fetchCuratedPage(
       publishedAt: videos.publishedAt,
       createdAt: videos.createdAt,
       authorNickname: users.nickname,
+      authorAvatar: users.avatarUrl,
       topicTitle: topics.title,
     })
     .from(videos)
@@ -103,6 +105,7 @@ export async function fetchCuratedPage(
     id: r.id,
     title: r.title,
     authorNickname: r.authorNickname,
+    authorAvatar: r.authorAvatar,
     coverAssetId: r.coverAssetId,
     outputAssetId: r.outputAssetId,
     durationSec: r.durationSec,
