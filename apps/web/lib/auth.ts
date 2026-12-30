@@ -1,0 +1,111 @@
+import { randomBytes, scryptSync, timingSafeEqual, createHash } from "node:crypto";
+import { cookies } from "next/headers";
+import { and, eq, gt } from "drizzle-orm";
+import { db } from "@repo/db";
+import { sessions, users } from "@repo/db/schema";
+
+export const SESSION_COOKIE = "dy_session";
+const SESSION_TTL_DAYS = 30;
+
+/* ---------------------------- 密码 ---------------------------- */
+
+/** scrypt(password, salt, 64) → s1$<saltHex>$<hashHex>；不引第三方库，node 自带足够 */
+export function hashPassword(password: string): string {
+  const salt = randomBytes(16);
+  const hash = scryptSync(password, salt, 64);
+  return `s1$${salt.toString("hex")}$${hash.toString("hex")}`;
+}
+
+export function verifyPassword(password: string, stored: string): boolean {
+  const [version, saltHex, hashHex] = stored.split("$");
+  if (version !== "s1" || !saltHex || !hashHex) return false;
+  const expected = Buffer.from(hashHex, "hex");
+  const actual = scryptSync(password, Buffer.from(saltHex, "hex"), expected.length);
+  return expected.length === actual.length && timingSafeEqual(expected, actual);
+}
+
+/* ---------------------------- 会话 ---------------------------- */
+
+function digest(token: string): string {
+  return createHash("sha256").update(token).digest("hex");
+}
+
+export async function createSession(userId: string, userAgent?: string | null): Promise<void> {
+  const token = randomBytes(32).toString("base64url");
+  const expiresAt = new Date(Date.now() + SESSION_TTL_DAYS * 24 * 3600 * 1000);
+
+  await db.insert(sessions).values({
+    userId,
+    tokenHash: digest(token),
+    userAgent: userAgent?.slice(0, 200) ?? null,
+    expiresAt,
+  });
+
+  const store = await cookies();
+  store.set(SESSION_COOKIE, token, {
+    httpOnly: true,
+    sameSite: "lax",
+    // 只有对外真的是 https 时才加 Secure；本机 http://localhost 加了会导致浏览器不收这个 cookie
+    secure: (process.env.NEXT_PUBLIC_APP_URL ?? "").startsWith("https://"),
+    path: "/",
+    expires: expiresAt,
+  });
+}
+
+export async function destroySession(): Promise<void> {
+  const store = await cookies();
+  const token = store.get(SESSION_COOKIE)?.value;
+  if (token) {
+    await db.delete(sessions).where(eq(sessions.tokenHash, digest(token)));
+  }
+  store.delete(SESSION_COOKIE);
+}
+
+export interface CurrentUser {
+  id: string;
+  email: string;
+  nickname: string;
+  avatarUrl: string | null;
+  tier: "free" | "pro";
+  role: "user" | "moderator" | "admin";
+  level: number;
+  points: number;
+}
+
+/** 从 cookie 还原当前用户；未登录/过期返回 null（不抛错，方便页面直接判断） */
+export async function getCurrentUser(): Promise<CurrentUser | null> {
+  const store = await cookies();
+  const token = store.get(SESSION_COOKIE)?.value;
+  if (!token) return null;
+
+  const rows = await db
+    .select({
+      id: users.id,
+      email: users.email,
+      nickname: users.nickname,
+      avatarUrl: users.avatarUrl,
+      tier: users.tier,
+      role: users.role,
+      level: users.level,
+      points: users.points,
+    })
+    .from(sessions)
+    .innerJoin(users, eq(users.id, sessions.userId))
+    .where(and(eq(sessions.tokenHash, digest(token)), gt(sessions.expiresAt, new Date())))
+    .limit(1);
+
+  return rows[0] ?? null;
+}
+
+export class Unauthorized extends Error {
+  constructor() {
+    super("未登录");
+    this.name = "Unauthorized";
+  }
+}
+
+export async function requireUser(): Promise<CurrentUser> {
+  const user = await getCurrentUser();
+  if (!user) throw new Unauthorized();
+  return user;
+}

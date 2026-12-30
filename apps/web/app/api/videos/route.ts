@@ -1,0 +1,152 @@
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { db } from "@repo/db";
+import { clips as clipsTable, renderJobs, users, videoAssets, videos } from "@repo/db/schema";
+import { requireUser } from "@/lib/auth";
+import { BadRequest, ok, readJson, toErrorResponse } from "@/lib/http";
+import { LIMITS } from "@/lib/storage";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+interface ComposeBody {
+  title?: string;
+  description?: string;
+  visibility?: string;
+  clips?: Array<{ assetId?: string; inSec?: number | null; outSec?: number | null }>;
+}
+
+/** 可选的可见性：公开进信息流；私密只有作者本人拿着链接能看 */
+const VISIBILITIES = ["public", "private"] as const;
+type Visibility = (typeof VISIBILITIES)[number];
+
+function parseVisibility(raw: unknown): Visibility {
+  if (raw == null || raw === "") return "public";
+  if (typeof raw === "string" && (VISIBILITIES as readonly string[]).includes(raw)) return raw as Visibility;
+  throw new BadRequest("可见性只能是 public 或 private");
+}
+
+/** 首页信息流：只出已发布、公开的成片 */
+export async function GET(req: Request) {
+  try {
+    const url = new URL(req.url);
+    const limit = Math.min(Number(url.searchParams.get("limit") ?? 24), 60);
+
+    const rows = await db
+      .select({
+        id: videos.id,
+        title: videos.title,
+        description: videos.description,
+        durationSec: videos.durationSec,
+        width: videos.width,
+        height: videos.height,
+        publishedAt: videos.publishedAt,
+        likeCount: videos.likeCount,
+        commentCount: videos.commentCount,
+        playCount: videos.playCount,
+        outputAssetId: videos.outputAssetId,
+        authorId: users.id,
+        authorNickname: users.nickname,
+      })
+      .from(videos)
+      .innerJoin(users, eq(users.id, videos.authorId))
+      .where(and(eq(videos.status, "published"), eq(videos.visibility, "public")))
+      .orderBy(desc(sql`coalesce(${videos.publishedAt}, ${videos.createdAt})`))
+      .limit(limit);
+
+    return ok({ videos: rows });
+  } catch (err) {
+    return toErrorResponse(err);
+  }
+}
+
+/** 投稿：建 video + clips + 渲染任务，成片由 worker 拼出来 */
+export async function POST(req: Request) {
+  try {
+    const user = await requireUser();
+    const body = await readJson<ComposeBody>(req);
+
+    const title = body.title?.trim() ?? "";
+    if (title.length < 2 || title.length > 60) throw new BadRequest("标题 2～60 个字");
+
+    const visibility = parseVisibility(body.visibility);
+
+    const rawClips = body.clips ?? [];
+    if (!rawClips.length) throw new BadRequest("至少选一个镜头");
+    if (rawClips.length > LIMITS.maxClips) throw new BadRequest(`一条成片最多 ${LIMITS.maxClips} 个镜头`);
+
+    const ids = rawClips.map((c) => c.assetId ?? "").filter(Boolean);
+    if (ids.length !== rawClips.length) throw new BadRequest("有镜头没选素材");
+
+    const owned = await db
+      .select()
+      .from(videoAssets)
+      .where(and(inArray(videoAssets.id, ids), eq(videoAssets.ownerId, user.id)));
+    const byId = new Map(owned.map((a) => [a.id, a]));
+
+    let totalDuration = 0;
+    const prepared = rawClips.map((c, index) => {
+      const asset = byId.get(c.assetId!);
+      if (!asset) throw new BadRequest(`第 ${index + 1} 个镜头不是你的素材`);
+      const inSec = c.inSec ?? null;
+      const outSec = c.outSec ?? null;
+      if (inSec != null && outSec != null && outSec <= inSec) {
+        throw new BadRequest(`第 ${index + 1} 个镜头的出点必须大于入点`);
+      }
+      const dur =
+        inSec != null && outSec != null
+          ? outSec - inSec
+          : (asset.durationSec ?? 0) - (inSec ?? 0);
+      if (dur <= 0.2) throw new BadRequest(`第 ${index + 1} 个镜头太短了（少于 0.2 秒）`);
+      totalDuration += dur;
+      return { asset, inSec, outSec, orderIndex: index };
+    });
+
+    if (totalDuration > LIMITS.maxTotalDurationSec) {
+      throw new BadRequest(`素材总时长 ${Math.round(totalDuration)} 秒，超过 ${LIMITS.maxTotalDurationSec} 秒上限`);
+    }
+
+    const videoId = await db.transaction(async (tx) => {
+      const insertedVideo = await tx
+        .insert(videos)
+        .values({
+          authorId: user.id,
+          title,
+          description: body.description?.trim() || null,
+          status: "processing",
+          visibility,
+          coverAssetId: prepared[0]!.asset.id,
+        })
+        .returning({ id: videos.id });
+
+      const id = insertedVideo[0]!.id;
+
+      await tx.insert(clipsTable).values(
+        prepared.map((p) => ({
+          videoId: id,
+          assetId: p.asset.id,
+          orderIndex: p.orderIndex,
+          inSec: p.inSec,
+          outSec: p.outSec,
+        })),
+      );
+
+      await tx.insert(renderJobs).values({
+        videoId: id,
+        status: "queued",
+        payload: {
+          clips: prepared.map((p) => ({
+            storageKey: p.asset.storageKey,
+            inSec: p.inSec,
+            outSec: p.outSec,
+          })),
+        },
+      });
+
+      return id;
+    });
+
+    return ok({ videoId, totalDurationSec: totalDuration });
+  } catch (err) {
+    return toErrorResponse(err);
+  }
+}

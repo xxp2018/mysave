@@ -1,0 +1,464 @@
+import {
+  pgTable,
+  pgEnum,
+  text,
+  integer,
+  bigint,
+  boolean,
+  timestamp,
+  jsonb,
+  real,
+  uniqueIndex,
+  index,
+  primaryKey,
+  date,
+} from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
+
+/* ---------------------------------------------------------------------------
+ * 枚举（与需求文档 8.1 对齐）
+ * ------------------------------------------------------------------------- */
+
+export const userRole = pgEnum("user_role", ["user", "moderator", "admin"]);
+export const userTier = pgEnum("user_tier", ["free", "pro"]);
+export const videoStatus = pgEnum("video_status", [
+  "draft",
+  "processing",
+  "published",
+  "rejected",
+  "removed",
+]);
+export const videoVisibility = pgEnum("video_visibility", ["public", "unlisted", "private"]);
+export const assetKind = pgEnum("asset_kind", ["upload", "clip", "cover", "output"]);
+export const assetStatus = pgEnum("asset_status", ["pending", "ready", "failed"]);
+export const diagnosisStatus = pgEnum("diagnosis_status", ["queued", "running", "done", "failed"]);
+export const promptVisibility = pgEnum("prompt_visibility", ["public", "private"]);
+export const moderationState = pgEnum("moderation_state", ["pending", "pass", "review", "reject"]);
+
+const id = () =>
+  text("id")
+    .primaryKey()
+    .default(sql`gen_random_uuid()`);
+
+const createdAt = () => timestamp("created_at", { withTimezone: true }).defaultNow().notNull();
+const updatedAt = () => timestamp("updated_at", { withTimezone: true }).defaultNow().notNull();
+
+/* ---------------------------------------------------------------------------
+ * 用户
+ * ------------------------------------------------------------------------- */
+
+export const users = pgTable(
+  "users",
+  {
+    id: id(),
+    // 账号体系：M1 先用邮箱+密码，微信登录在拿到资质后接入
+    email: text("email").notNull(),
+    passwordHash: text("password_hash").notNull(),
+    nickname: text("nickname").notNull(),
+    avatarUrl: text("avatar_url"),
+    bio: text("bio"),
+    role: userRole("role").default("user").notNull(),
+    tier: userTier("tier").default("free").notNull(),
+    tierExpiresAt: timestamp("tier_expires_at", { withTimezone: true }),
+    // L1~L3 学习进度等级
+    level: integer("level").default(1).notNull(),
+    points: integer("points").default(0).notNull(),
+    // 每月诊断次数计费窗口
+    diagnosisQuotaUsed: integer("diagnosis_quota_used").default(0).notNull(),
+    quotaResetAt: timestamp("quota_reset_at", { withTimezone: true }),
+    lastActiveAt: timestamp("last_active_at", { withTimezone: true }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [uniqueIndex("users_email_uq").on(t.email)],
+);
+
+/* ---------------------------------------------------------------------------
+ * 今日命题 / 专题
+ * ------------------------------------------------------------------------- */
+
+export const topics = pgTable(
+  "topics",
+  {
+    id: id(),
+    title: text("title").notNull(),
+    brief: text("brief"),
+    rules: jsonb("rules").$type<Record<string, unknown>>(),
+    // 命题生效日期，一天一条；无命题时用兜底常驻题（见 F-2.9）
+    activeDate: date("active_date"),
+    isFallback: boolean("is_fallback").default(false).notNull(),
+    createdBy: text("created_by").references(() => users.id, { onDelete: "set null" }),
+    createdAt: createdAt(),
+  },
+  (t) => [index("topics_active_date_idx").on(t.activeDate)],
+);
+
+/* ---------------------------------------------------------------------------
+ * 素材与成片
+ * ------------------------------------------------------------------------- */
+
+export const videoAssets = pgTable(
+  "video_assets",
+  {
+    id: id(),
+    ownerId: text("owner_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    kind: assetKind("kind").default("upload").notNull(),
+    status: assetStatus("status").default("pending").notNull(),
+    // 本地栈：storage/<ownerId>/<id>.<ext>；切对象存储后换成 object key
+    storageKey: text("storage_key").notNull(),
+    mime: text("mime"),
+    sizeBytes: bigint("size_bytes", { mode: "number" }),
+    durationSec: real("duration_sec"),
+    width: integer("width"),
+    height: integer("height"),
+    // 手机竖拍常见 rotation=90，必须归一化后再拼接，否则成片方向错乱（见 11.9）
+    rotation: integer("rotation").default(0).notNull(),
+    hasAudio: boolean("has_audio").default(true).notNull(),
+    probeJson: jsonb("probe_json").$type<Record<string, unknown>>(),
+    createdAt: createdAt(),
+  },
+  (t) => [index("video_assets_owner_idx").on(t.ownerId)],
+);
+
+export const videos = pgTable(
+  "videos",
+  {
+    id: id(),
+    authorId: text("author_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    title: text("title").notNull(),
+    description: text("description"),
+    coverAssetId: text("cover_asset_id").references(() => videoAssets.id, { onDelete: "set null" }),
+    outputAssetId: text("output_asset_id").references(() => videoAssets.id, {
+      onDelete: "set null",
+    }),
+    status: videoStatus("status").default("draft").notNull(),
+    visibility: videoVisibility("visibility").default("public").notNull(),
+    moderation: moderationState("moderation").default("pending").notNull(),
+    topicId: text("topic_id").references(() => topics.id, { onDelete: "set null" }),
+    promptId: text("prompt_id"),
+    durationSec: real("duration_sec"),
+    width: integer("width"),
+    height: integer("height"),
+    // 计数冗余字段，读路径不聚合
+    viewCount: integer("view_count").default(0).notNull(),
+    playCount: integer("play_count").default(0).notNull(),
+    likeCount: integer("like_count").default(0).notNull(),
+    commentCount: integer("comment_count").default(0).notNull(),
+    shareCount: integer("share_count").default(0).notNull(),
+    // 互评积分兑换的推荐位有效期：首页"互评推荐"区块按它排序
+    boostUntil: timestamp("boost_until", { withTimezone: true }),
+    publishedAt: timestamp("published_at", { withTimezone: true }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    index("videos_author_idx").on(t.authorId),
+    index("videos_feed_idx").on(t.status, t.visibility, t.publishedAt),
+  ],
+);
+
+// 一条成片由多个镜头片段拼成：clips 按 orderIndex 顺序进 concat（见 11.9）
+export const clips = pgTable(
+  "clips",
+  {
+    id: id(),
+    videoId: text("video_id")
+      .notNull()
+      .references(() => videos.id, { onDelete: "cascade" }),
+    assetId: text("asset_id")
+      .notNull()
+      .references(() => videoAssets.id, { onDelete: "cascade" }),
+    orderIndex: integer("order_index").notNull(),
+    inSec: real("in_sec"),
+    outSec: real("out_sec"),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex("clips_video_order_uq").on(t.videoId, t.orderIndex)],
+);
+
+/* ---------------------------------------------------------------------------
+ * 标签
+ * ------------------------------------------------------------------------- */
+
+export const tags = pgTable(
+  "tags",
+  {
+    id: id(),
+    name: text("name").notNull(),
+    slug: text("slug").notNull(),
+  },
+  (t) => [uniqueIndex("tags_slug_uq").on(t.slug)],
+);
+
+export const videoTags = pgTable(
+  "video_tags",
+  {
+    videoId: text("video_id")
+      .notNull()
+      .references(() => videos.id, { onDelete: "cascade" }),
+    tagId: text("tag_id")
+      .notNull()
+      .references(() => tags.id, { onDelete: "cascade" }),
+  },
+  (t) => [primaryKey({ columns: [t.videoId, t.tagId] })],
+);
+
+// 风格标签字典带 tier：免费皮肤 / 付费皮肤共用一张字典（见 17 章皮肤约定）
+export const styleTagDict = pgTable(
+  "style_tag_dict",
+  {
+    id: id(),
+    code: text("code").notNull(),
+    name: text("name").notNull(),
+    tier: userTier("tier").default("free").notNull(),
+    sortOrder: integer("sort_order").default(0).notNull(),
+  },
+  (t) => [uniqueIndex("style_tag_code_uq").on(t.code)],
+);
+
+/* ---------------------------------------------------------------------------
+ * 社交
+ * ------------------------------------------------------------------------- */
+
+export const comments = pgTable(
+  "comments",
+  {
+    id: id(),
+    videoId: text("video_id")
+      .notNull()
+      .references(() => videos.id, { onDelete: "cascade" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    parentId: text("parent_id"),
+    content: text("content").notNull(),
+    likeCount: integer("like_count").default(0).notNull(),
+    status: moderationState("status").default("pending").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [index("comments_video_idx").on(t.videoId, t.createdAt)],
+);
+
+export const likes = pgTable(
+  "likes",
+  {
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    videoId: text("video_id")
+      .notNull()
+      .references(() => videos.id, { onDelete: "cascade" }),
+    createdAt: createdAt(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.videoId] })],
+);
+
+export const follows = pgTable(
+  "follows",
+  {
+    followerId: text("follower_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    followeeId: text("followee_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    createdAt: createdAt(),
+  },
+  (t) => [primaryKey({ columns: [t.followerId, t.followeeId] })],
+);
+
+/* ---------------------------------------------------------------------------
+ * 提示词库 / 作品版本
+ * ------------------------------------------------------------------------- */
+
+export const prompts = pgTable("prompts", {
+  id: id(),
+  authorId: text("author_id")
+    .notNull()
+    .references(() => users.id, { onDelete: "cascade" }),
+  title: text("title").notNull(),
+  body: text("body").notNull(),
+  params: jsonb("params").$type<Record<string, unknown>>(),
+  visibility: promptVisibility("visibility").default("public").notNull(),
+  // 禁止付费墙：M1 只记录复制次数与获赞，不做售卖（见 F-5.8 与 17 章红线）
+  copyCount: integer("copy_count").default(0).notNull(),
+  likeCount: integer("like_count").default(0).notNull(),
+  createdAt: createdAt(),
+});
+
+export const workVersions = pgTable(
+  "work_versions",
+  {
+    id: id(),
+    videoId: text("video_id")
+      .notNull()
+      .references(() => videos.id, { onDelete: "cascade" }),
+    versionNo: integer("version_no").notNull(),
+    note: text("note"),
+    snapshot: jsonb("snapshot").$type<Record<string, unknown>>(),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex("work_versions_uq").on(t.videoId, t.versionNo)],
+);
+
+/* ---------------------------------------------------------------------------
+ * 看片诊断
+ * ------------------------------------------------------------------------- */
+
+export const diagnoses = pgTable(
+  "diagnoses",
+  {
+    id: id(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    videoId: text("video_id").references(() => videos.id, { onDelete: "cascade" }),
+    assetId: text("asset_id").references(() => videoAssets.id, { onDelete: "set null" }),
+    status: diagnosisStatus("status").default("queued").notNull(),
+    // 浅诊断（免费）/ 深诊断（会员）差异化只体现在 depth 与输出字段
+    depth: text("depth").default("shallow").notNull(),
+    score: jsonb("score").$type<Record<string, unknown>>(),
+    summary: text("summary"),
+    error: text("error"),
+    costTokens: integer("cost_tokens").default(0).notNull(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [index("diagnoses_user_idx").on(t.userId, t.createdAt)],
+);
+
+// 视频可量化指标；深度诊断复用同一份 metrics，不重复跑一遍分析（见 M1–M4 约定）
+export const videoMetrics = pgTable("video_metrics", {
+  id: id(),
+  videoId: text("video_id")
+    .notNull()
+    .references(() => videos.id, { onDelete: "cascade" }),
+  metrics: jsonb("metrics").$type<Record<string, unknown>>(),
+  avgWatchSec: real("avg_watch_sec"),
+  completionRate: real("completion_rate"),
+  computedAt: createdAt(),
+});
+
+/* ---------------------------------------------------------------------------
+ * 运营与审计（M2 起启用，先建表避免后续迁移踩数据）
+ * ------------------------------------------------------------------------- */
+
+export const notifications = pgTable(
+  "notifications",
+  {
+    id: id(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    type: text("type").notNull(),
+    payload: jsonb("payload").$type<Record<string, unknown>>(),
+    readAt: timestamp("read_at", { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [index("notifications_user_idx").on(t.userId, t.createdAt)],
+);
+
+export const reports = pgTable("reports", {
+  id: id(),
+  reporterId: text("reporter_id")
+    .notNull()
+    .references(() => users.id, { onDelete: "cascade" }),
+  targetType: text("target_type").notNull(),
+  targetId: text("target_id").notNull(),
+  reason: text("reason").notNull(),
+  detail: text("detail"),
+  handled: boolean("handled").default(false).notNull(),
+  createdAt: createdAt(),
+});
+
+export const blocks = pgTable(
+  "blocks",
+  {
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    blockedId: text("blocked_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    createdAt: createdAt(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.blockedId] })],
+);
+
+// AI 调用成本台账：15.5 的毛利测算要靠它兜底
+export const aiCostLogs = pgTable("ai_cost_logs", {
+  id: id(),
+  userId: text("user_id").references(() => users.id, { onDelete: "set null" }),
+  scene: text("scene").notNull(),
+  model: text("model").notNull(),
+  inputTokens: integer("input_tokens").default(0).notNull(),
+  outputTokens: integer("output_tokens").default(0).notNull(),
+  costCny: real("cost_cny").default(0).notNull(),
+  createdAt: createdAt(),
+});
+
+export const auditLogs = pgTable("audit_logs", {
+  id: id(),
+  actorId: text("actor_id").references(() => users.id, { onDelete: "set null" }),
+  action: text("action").notNull(),
+  targetType: text("target_type"),
+  targetId: text("target_id"),
+  detail: jsonb("detail").$type<Record<string, unknown>>(),
+  createdAt: createdAt(),
+});
+
+/* ---------------------------------------------------------------------------
+ * 会话：cookie 里放随机 token，库里只存 sha256 摘要
+ * ------------------------------------------------------------------------- */
+
+export const sessions = pgTable(
+  "sessions",
+  {
+    id: id(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    tokenHash: text("token_hash").notNull(),
+    userAgent: text("user_agent"),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex("sessions_token_uq").on(t.tokenHash),
+    index("sessions_user_idx").on(t.userId),
+  ],
+);
+
+/* ---------------------------------------------------------------------------
+ * 渲染任务（拼接/转码）
+ * 用一张表当队列：worker 用 FOR UPDATE SKIP LOCKED 抢任务，
+ * 好处是"制作中/失败原因/重试次数"能直接给前端展示，不需要再对一遍消息队列。
+ * ------------------------------------------------------------------------- */
+
+export const renderJobs = pgTable(
+  "render_jobs",
+  {
+    id: id(),
+    videoId: text("video_id")
+      .notNull()
+      .references(() => videos.id, { onDelete: "cascade" }),
+    status: text("status").default("queued").notNull(), // queued | running | done | failed
+    attempts: integer("attempts").default(0).notNull(),
+    maxAttempts: integer("max_attempts").default(3).notNull(),
+    payload: jsonb("payload").$type<Record<string, unknown>>(),
+    outputPath: text("output_path"),
+    error: text("error"),
+    startedAt: timestamp("started_at", { withTimezone: true }),
+    finishedAt: timestamp("finished_at", { withTimezone: true }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    index("render_jobs_status_idx").on(t.status, t.createdAt),
+    index("render_jobs_video_idx").on(t.videoId),
+  ],
+);

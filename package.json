@@ -1,0 +1,17 @@
+{
+  "name": "daoyan-community",
+  "private": true,
+  "packageManager": "pnpm@9.15.9",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "dev": "pnpm --filter @repo/web dev",
+    "dev:worker": "pnpm --filter @repo/worker dev",
+    "build": "pnpm --filter @repo/web build",
+    "typecheck": "pnpm -r typecheck",
+    "db:generate": "pnpm --filter @repo/db generate",
+    "db:migrate": "pnpm --filter @repo/db migrate",
+    "db:studio": "pnpm --filter @repo/db studio"
+  }
+}

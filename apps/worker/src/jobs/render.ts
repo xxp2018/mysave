@@ -1,0 +1,152 @@
+import path from "node:path";
+import fs from "node:fs/promises";
+import { eq } from "drizzle-orm";
+import { db } from "@repo/db";
+import { renderJobs, videoAssets, videos } from "@repo/db/schema";
+import { handleConcat } from "./concat";
+import { analyzeVideo } from "./analyze";
+import { markDone, markFailed, type ClaimedJob } from "../queue";
+import { coverArgs, FFMPEG_BIN, probe, run } from "../ffmpeg";
+import { resolveStoragePath, STORAGE_ROOT } from "../storage";
+
+function relKey(absolute: string): string {
+  return path.relative(STORAGE_ROOT, absolute).split(path.sep).join("/");
+}
+
+/**
+ * 渲染一条成片：payload.clips → 归一化拼接 → 抽封面 → 发布 video
+ * 任何一步失败都把原因写回 render_jobs.error，前端直接能显示。
+ */
+export async function renderJob(job: ClaimedJob): Promise<void> {
+  const clipSpecs = job.payload?.clips ?? [];
+  if (!clipSpecs.length) {
+    await markFailed(job.id, "任务里没有镜头");
+    return;
+  }
+
+  try {
+    const clips = clipSpecs.map((c) => ({
+      file: resolveStoragePath(c.storageKey),
+      inSec: c.inSec ?? null,
+      outSec: c.outSec ?? null,
+    }));
+
+    const result = await handleConcat({ videoId: job.videoId, clips });
+    const info = await probe(result.output);
+
+    // 封面：第 1 秒抽帧，缩放裁成 9:16
+    const coverDir = path.join(STORAGE_ROOT, "covers");
+    await fs.mkdir(coverDir, { recursive: true });
+    const coverPath = path.join(coverDir, `${job.videoId}.jpg`);
+    try {
+      await run(FFMPEG_BIN, coverArgs(result.output, coverPath), 60_000);
+    } catch (err) {
+      // 封面失败不影响成片发布，只是信息流没有缩略图
+      console.warn(`[render] 封面生成失败 ${job.videoId}`, err instanceof Error ? err.message : err);
+    }
+
+    await db.transaction(async (tx) => {
+      const [author] = await tx
+        .select({ authorId: videos.authorId })
+        .from(videos)
+        .where(eq(videos.id, job.videoId))
+        .limit(1);
+      if (!author) throw new Error("成片记录已不存在");
+
+      const upsertAsset = async (kind: "output" | "cover", storageKey: string, mime: string) => {
+        const existing = await tx
+          .select({ id: videoAssets.id })
+          .from(videoAssets)
+          .where(eq(videoAssets.storageKey, storageKey))
+          .limit(1);
+        if (existing[0]) return existing[0].id;
+        const inserted = await tx
+          .insert(videoAssets)
+          .values({
+            ownerId: author.authorId,
+            kind,
+            status: "ready",
+            storageKey,
+            mime,
+            durationSec: info.durationSec,
+            width: info.width,
+            height: info.height,
+            rotation: 0,
+            hasAudio: info.hasAudio,
+          })
+          .returning({ id: videoAssets.id });
+        return inserted[0]!.id;
+      };
+
+      const outputKey = relKey(result.output);
+      const outputAssetId = await upsertAsset("output", outputKey, "video/mp4");
+
+      let coverAssetId: string | undefined;
+      try {
+        await fs.access(coverPath);
+        coverAssetId = await upsertAsset("cover", relKey(coverPath), "image/jpeg");
+      } catch {
+        coverAssetId = undefined;
+      }
+
+      await tx
+        .update(videos)
+        .set({
+          status: "published",
+          outputAssetId,
+          coverAssetId: coverAssetId ?? undefined,
+          durationSec: info.durationSec,
+          width: info.width,
+          height: info.height,
+          publishedAt: new Date(),
+          updatedAt: new Date(),
+        })
+        .where(eq(videos.id, job.videoId));
+    });
+
+    await markDone(job.id, relKey(result.output));
+    console.log(`[render] ${job.videoId} 完成：${info.width}x${info.height} ${info.durationSec.toFixed(1)}s`);
+
+    // 出片即诊断（免费浅版）：失败不影响成片，只少一张反馈卡
+    try {
+      const [owner] = await db
+        .select({ authorId: videos.authorId, outputAssetId: videos.outputAssetId })
+        .from(videos)
+        .where(eq(videos.id, job.videoId))
+        .limit(1);
+      if (owner) {
+        await analyzeVideo({
+          videoId: job.videoId,
+          userId: owner.authorId,
+          outputFile: result.output,
+          duration: info.durationSec,
+          clips: result.clipDurations.map((dur) => ({ dur })),
+          assetId: owner.outputAssetId,
+          hasAudio: info.hasAudio,
+        });
+        console.log(`[analyze] ${job.videoId} 结构指标与浅诊断已写入`);
+      }
+    } catch (err) {
+      console.warn(`[analyze] ${job.videoId} 诊断失败`, err instanceof Error ? err.message : err);
+    }
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    await markFailed(job.id, message);
+    // 还有重试机会就保持 processing 让前端继续转圈，用尽则退回草稿
+    if (job.attempts >= job.maxAttempts) {
+      await db
+        .update(videos)
+        .set({ status: "draft", updatedAt: new Date() })
+        .where(eq(videos.id, job.videoId));
+    }
+    console.error(`[render] ${job.videoId} 失败（第 ${job.attempts}/${job.maxAttempts} 次）：${message}`);
+  }
+}
+
+/** 供调试：把某条任务重置为 queued */
+export async function resetJob(videoId: string): Promise<void> {
+  await db
+    .update(renderJobs)
+    .set({ status: "queued", attempts: 0, error: null, updatedAt: new Date() })
+    .where(eq(renderJobs.videoId, videoId));
+}

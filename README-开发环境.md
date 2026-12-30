@@ -1,0 +1,365 @@
+# 本地开发环境与进度 · 导演学习与AI短片社区
+
+> 这台机器上 **Docker Desktop 装不了**（原因见第五节），所以用「便携二进制 + Postgres 表队列」把开发栈跑通。
+> 安装物都在 `D:\WORK\doubaorj`，项目代码在 `D:\WORK\doubaosoft`。
+
+## 一、已经装好的东西
+
+| 组件 | 版本 | 位置 | 用途 |
+| --- | --- | --- | --- |
+| Node.js | v22.14.0 | `D:\WORK\doubaorj\node` | 运行时 |
+| pnpm | 9.15.9 | 同上（全局） | monorepo 包管理 |
+| FFmpeg / ffprobe | 9.1 essentials | `D:\WORK\doubaorj\ffmpeg\bin` | 转码、拼接、抽帧 |
+| PostgreSQL | 16.6 便携版 | `D:\WORK\doubaorj\pgsql`，数据目录 `D:\WORK\doubaorj\pgdata` | 主库 + 渲染队列 |
+| 素材/成片/封面 | — | `D:\WORK\doubaorj\storage` | 本地对象存储替身 |
+
+数据库：`postgresql://postgres:postgres@127.0.0.1:5432/daoyan_dev`，**22 张表**（含 sessions / render_jobs）。
+
+## 二、每天开工
+
+```powershell
+cd D:\WORK\doubaosoft
+.\scripts\db.ps1 start        # 起数据库
+. .\scripts\env.ps1           # 加载 node/pnpm/ffmpeg 到 PATH
+
+pnpm dev                      # 开发模式，http://localhost:3000
+pnpm dev:worker               # 另开窗口，负责拼接/转码
+```
+
+已构建好的生产模式（当前正在跑的就是这个）：
+
+```powershell
+pnpm --filter @repo/web build
+pnpm --filter @repo/web start
+pnpm --filter @repo/worker start
+```
+
+## 三、现在能做什么（M1 第一条竖切，已端到端验证）
+
+| 页面/接口 | 说明 |
+| --- | --- |
+| `/` | 首页：今日命题（含兜底题）+ 最新成片信息流（封面 + 时长） |
+| `/login` | 邮箱注册 / 登录，30 天会话 cookie（库内存 sha256 摘要，scrypt 密码） |
+| `/upload` | 多段素材串行上传（带进度）→ 排序 → 设入点/出点 → 填标题提交 |
+| `/watch/[id]` | 成片播放（支持 Range 拖动），制作中自动 2.5 秒轮询，失败显示原因 |
+| `POST /api/uploads` | 裸二进制流式落盘，单段 ≤300MB，ffprobe 校验时长/分辨率/音轨 |
+| `POST /api/videos` | 建 video + clips + 渲染任务；校验素材归属、单镜时长、总时长 ≤600s |
+| `GET /api/media/[assetId]` | 素材/成片/封面读取，支持 `Range`，未发布成片仅作者可见 |
+
+渲染链路（`apps/worker`）：`render_jobs` 表 + `FOR UPDATE SKIP LOCKED` 抢任务 → 每段归一化成
+1080×1920 / 30fps / yuv420p / 48kHz 立体声（无音轨自动补静音）→ `concat -c copy` → 抽第 1 秒做封面 →
+写回 `video_assets(output/cover)` 并把 video 置为 `published`。失败原因写进 `render_jobs.error`，
+最多重试 3 次，超时（>15 分钟）任务自动回收。
+
+### 三·五、互评与积分（M1 第二刀，已端到端验证）
+
+动机：社区最怕"没人评"。所以把「认真评别人」直接变成可消费的东西——积分换推荐位。
+
+规则（先跑起来，后面再调参数）：
+
+| 规则 | 数值 | 说明 |
+| --- | --- | --- |
+| 计分门槛 | 每条 ≥10 字 | 少于 10 字算水评，不扣分也不给分 |
+| 计分范围 | 只能评别人的片 | 评自己的作品不计分（防自刷） |
+| 同一片 | 只计一次 | 同一作者同一成片刷多条长评不加分 |
+| 每日上限 | 24 小时最多 5 分 | 防脚本刷分 |
+| 兑换 | 3 分 = 24 小时推荐位 | 只能推荐自己已发布的作品，有效期内不可重复兑换 |
+
+页面与接口：
+
+| 位置 | 说明 |
+| --- | --- |
+| `/watch/[id]` 互评区 | 评论列表（昵称/时间/可删自己的）+ 输入框，发表后即时提示"是否计分、当前几分" |
+| `/watch/[id]` 推荐位卡片 | 作者本人可见：显示积分余额，积分够就一键上推荐位，有效期内倒计时 |
+| `/` 互评推荐 | 只在有生效推荐位时出现，按 `boost_until` 倒序 |
+| 顶部导航 | 显示当前积分 |
+| `POST /api/videos/[id]/comments` | 发表评论（2–500 字），事务内加评论数 + 计分判定，返回 `pointsAwarded / pointsReason / points` |
+| `GET /api/videos/[id]/comments` | 该片全部已过审评论（M1 无机审，先直接置 `pass`） |
+| `DELETE /api/comments/[id]` | 删自己的（管理员/版主可删任意），评论数同步回退 |
+| `POST /api/boost` | 兑换推荐位；扣分用带条件的 `UPDATE ... WHERE points >= 3`，并发下不会扣成负数 |
+
+数据模型改动：`videos` 表新增 `boost_until timestamptz`（迁移 `0002_heavy_mandroid.sql`）。
+`comments` / `likes` / `follows` 表本来就在 22 张表里，这次把 `comments` 用起来了，`likes`/`follows` 仍空着。
+
+### 三·六、页面原型改造（「取景」风格）
+
+按用户提供的 HTML 原型《原型（会员只卖皮肤+诊断）》重做 UI 层，接口与业务逻辑零改动。
+
+怎么做的：
+
+1. 原型存 `design/prototype-raw.html`；把它的 `<style>` 抽成 `apps/web/app/proto.css`（去掉原型自己的视图路由块）。
+2. `app/globals.css` = `@import "tailwindcss"` + `@import "./proto.css"` + 一层兼容别名（`--space-*`/`--radius-*`/`--border`/`--text-*`、`.shell/.row/.stack/.input/.page/.player/.slide-media video` 等）。
+3. `app/layout.tsx`：服务端取当前用户 + 热门专题（`leftJoin videos` + `groupBy` + 按片数倒序取 5），渲染 `<AppShell>`；原型字体（Noto Serif SC / Noto Sans SC / JetBrains Mono）走 `<link>`。**不再注入皮肤样式**——原型自带调色板，皮肤切换留到会员期。
+4. `components/app-shell.tsx`：桌面三栏 = 左 rail（首页/专题/刷片/风格馆/创作台/消息/我的 + 开拍 CTA + 页脚声明）+ 中间 `.main` + 右 rightbar（我的进度环 / 热门专题 / 今日一镜 / 新人必看）；移动端底部 `.tabbar`（中间圆形开拍）；未开放入口点按出 toast「XX · 下一期开放」。
+5. `components/reels-feed.tsx`：竖向 snap 滚动 + `IntersectionObserver` 滚到哪播哪，默认静音可一键开声。
+
+页面清单（`next build` 18 条路由）：
+
+| 路由 | 内容 |
+| --- | --- |
+| `/` | hero（本地 `public/hero.jpg`）+ 常驻命题卡（同题墙 3 格封面）+ 刚交的 + 学习路径 6 节点 + 风格馆 8 格 + 刷片精选 + 今日一镜 + 新手急救 + 「会员只多两样」条 |
+| `/topic` | 原型专题页：crumb + topic-hero + chips + statrow + 交片卡 + 同题墙（推荐位优先）+ 结构反馈示例 + 会员条 |
+| `/reels` | 刷片页：`?start=<videoId>` 支持深链；首屏 hook-slide 说明「看什么」，之后整屏竖向刷片 |
+| `/watch/[id]` | crumb + statrow + 播放器 + 镜头构成 + 推荐位卡（作者可见）+ 互评区 |
+| `/upload` | 换成 `div.page` + crumb + 「开拍 · 交一条」，**上传/裁剪/排序逻辑一字未改** |
+| `/login` | 原型风格表单（field/label + sheet-actions） |
+
+踩到的两个真问题：
+
+- 原型 hero 用的 `media.doubao.com` 外链图在页面里加载不出来（整块黑）→ 生成一张「深夜剧场走廊 + 暖光人影」存 `apps/web/public/hero.jpg`（1400 宽 / 44KB）。
+- `ORDER BY boost_until DESC` 在 Postgres 里 NULL 排最前，导致没上推荐位的片反而优先 → 改成 `boost_until desc nulls last`（`/topic`、`/reels` 都改）。
+
+注：截图里右栏「我的进度」外面那圈白框不是样式缺陷，是浏览器自动化工具注入的 `data-inspector-id` 高亮（实测 `border:0`，白框来自注入的 `box-shadow: 0 0 0 1px`）。
+
+### 三·七、L1 知识卡 + 术语词典（M1 第三刀）
+
+PRD 要求「先做 L1 全部」——因为 L1 直接决定用户能不能交第一份作业。这一刀把学习路径从占位变成能读能查的真页面。
+
+内容在哪：`apps/web/content/learn.ts`（纯静态 TS，改文案不用动数据库）
+
+- `L1_CARDS`：5 张卡（L1-1 镜头运动七种 / L1-2 运动的意义判断 / L1-3 主观与客观视角 / L1-4 视线匹配与 180 度轴线 / L1-5 单镜头叙事入门）。每张卡 = 一句话结论 + 4～7 个要点（每个要点带具体做法或参数）+ 常见错误 3 条 + 自检 2 条 + 10 分钟小练习 + 关联术语。
+- `TERMS`：20 条术语，按 PRD 清单一条不少 —— 景别、特写、全景、焦段、景深、光圈、构图、三分法、机位、仰拍、俯拍、运镜、推拉摇移、轴线、越轴、正反打、匹配剪辑、蒙太奇、J Cut、L Cut。每条 = 3 行解释 + 一句「看片时看哪里」+ 关联知识卡。
+- `LEVELS`：6 关目录（L1 ready，其余 `ready:false` 显示「待上线」）。
+
+页面：
+
+| 路由 | 内容 |
+| --- | --- |
+| `/learn` | L1 目录：5 张卡网格（每卡配 16:9 主视觉）+ 出口作业 A1 + 后面 5 关 + 术语入口 |
+| `/learn/[slug]` | 卡片详情：L1-1～L1-5 静态预渲染（`generateStaticParams`），要点/常见错误/自检/练习/术语 chips/上一张下一张 |
+| `/glossary` | 术语词典：按 5 组分类 + 客户端搜索（中文名、英文名、解释都能搜）+ 每条挂对应知识卡链接 |
+
+入口改造：首页学习路径 L1 节点变可点（显示 `1/5`）；首页「学习路径」右上角改为「L1 五张卡已上线」；新手急救「术语词典」、右栏「新人必看」两条、左栏新增「学习」导航，全部指向这两处。
+
+配图：5 张 16:9 主视觉由 AI 生成后压到 8～42KB，存 `apps/web/public/learn/l1-1.jpg … l1-5.jpg`。
+
+验证：`pnpm --filter @repo/web build` 21 条路由全过（`/learn/[slug]` 5 条 prerendered）；`/learn`、`/learn/l1-4`、`/glossary`、`/`、`/topic`、`/reels` 全部 200；术语搜索「越轴」只筛出 1 条，正常。
+
+维护方式：加卡 = 往 `L1_CARDS` 追加一条（`slug` 自动生成路由）；加词 = 往 `TERMS` 追加一条（`cards` 填对应卡号即可反链）。后续要做「读完打卡 / 进度记录」时，把这套静态内容迁进 DB，`users` 那一侧加学习进度表即可，页面结构不用改。
+
+### 三·八、看片诊断浅版（M1 第四刀，规则版，不接模型）
+
+出片即诊断：worker 渲染完成 → 发布成片 → 自动跑一遍结构分析 → 把指标写 `video_metrics`、把反馈写 `diagnoses`（`depth='shallow'`）。全程用 FFmpeg 确定性计算，一次 0 token、几秒钟跑完。
+
+指标怎么来的（`apps/worker/src/jobs/analyze.ts`）：
+
+| 指标 | 取法 |
+| --- | --- |
+| 镜头数 / 每镜时长 | FFmpeg 场景切分 `select='gt(scene,0.32)',showinfo`，从 stderr 里取 `pts_time` |
+| 检测不可信时回落 | 切点数为 0、平均镜长 < 0.35s、或 > 30 镜 → 直接用用户自己的片段入点出点（同色素材、纯彩条会走到这条） |
+| 平均亮度（每镜） | 每镜中点抽一帧，`crop` 掉底部 15%（竖屏硬字幕会抬亮度）+ `signalstats` 读 `YAVG` |
+| 黑场 | `blackdetect=d=0.2:pix_th=0.10` |
+| 静音时长 | `silencedetect=n=-38dB:d=1`；无音轨直接记全片静音 |
+
+规则判定 11 条（S1 首镜过长 / S2 镜长太平均 / S3 忽快忽慢无过渡 / S4 单镜超长 / S5 短到看不清 / S6 相邻亮度断开 / S7 全静音或大半静音 / S8 中间黑场 / S9 结尾收不住 / S10 一镜撑整片 / S11 切得太碎），命中后按严重度排序取前 3 条当问题、前 2 条当改法，再按主问题给 1 部参考片（《爆裂鼓手》/《老男孩》/《寄生虫》/《荒野猎人》/《燃烧》/《爱乐之城》）。**不做越轴判定**（PRD 11.8.6：误报率高会打死有用率）。
+
+如果真只测出 0～1 条硬问题，就如实显示「这次只测到 N 条」，不硬凑 3 条；改法仍然给满 2 条可执行动作。
+
+页面：`/watch/[id]` 播放器下方新增「结构反馈」卡 —— 一段结构判定 + 节奏曲线（每根柱 = 一个镜头时长，柱色亮度 = 该镜平均亮度）+ 3 问题（每条带具体镜号/秒数证据）+ 2 改法 + 1 参考片 + 与命题的结构契合度（镜头数/时长/结尾/有声音，4 项打勾）。卡底明确写「规则版，只判结构」。
+
+接口：`GET /api/videos/[id]` 多返回一个 `diagnosis` 字段（status / summary / score）。补跑历史成片不需要重渲染：
+
+```powershell
+pnpm --filter @repo/worker exec tsx src/dev/analyze-backfill.ts          # 全部已发布
+pnpm --filter @repo/worker exec tsx src/dev/analyze-backfill.ts <videoId> # 单条
+pnpm --filter @repo/worker exec tsx src/dev/smoke-diagnose.ts            # 造一条 4 段片验证规则
+```
+
+`smoke-diagnose` 实测：造「4s 暗场 + 1s 亮场 + 3s 中灰 + 1s 黑场、无音轨」→ 切出 4 镜（4 / 1 / 3 / 1s）、检出 3 处亮度跳变与 1 段黑场、命中 S1/S6/S7/S8、输出 3 问题 2 改法 1 参考片，`SMOKE PASS`。
+
+### 三·九、视觉打磨层（配色与质感）
+
+原型 CSS 不动，新增 `apps/web/app/polish.css`，在 `globals.css` 里按 `tailwind → proto → polish` 的顺序加载，**只覆盖 token 和关键组件**，改坏了删这一行就回到原型。
+
+改了什么：
+
+- **底色与分层**：`--bg #08080A`、`--s1 #111116`、`--s2 #17171D`、`--s3 #1F1F27`，卡片从"和背景一个色"变成能看出层次的三个台阶；正文 `--ink2 #B0ABA3` 抬亮，说明文字不再糊在背景里。
+- **主色**：`--accent #FF5A2C`（更热）+ 新增 `--accent-2 #FFB03A` 琥珀副色；标题强调字用 `#FF9A5E → #FF5A2C → #FFB03A` 渐变裁字（`background-clip:text`），比纯色更有温度。
+- **质感**：卡片统一 `linear-gradient(180deg, rgba(255,255,255,.035), transparent) + 顶部 1px 内高光 + 大半径低透明度投影`；全页一层 3.5% 细噪点（`body::after` + SVG feTurbulence）去掉大面积纯色的塑料感；顶部一束 7% 暖光（`body::before`）。
+- **层级**：区块标题前加 3px 渐变竖条；左栏选中项加渐变底 + 左侧发光竖条；右栏 `h3` 前加 4px 主色圆点；topbar 底部一条横向渐变发丝光。
+- **交互**：主按钮改渐变 + 内高光 + 暖色外发光，hover 抬 1px；卡片 hover 抬 3px + 主色描边；输入框 focus 主色描边 + 3px 光晕；chip hover 变主色；统一 `:focus-visible` 描边与细滚动条。
+- **看片页**：竖屏播放器从"撑满整列 1180px 高"收到 `max-width 430px` 居中，下面才看得到结构反馈卡。
+
+验证：`next build` 21 条路由全过；`/`、`/topic`、`/learn`、`/learn/l1-4`、`/glossary`、`/watch/[id]`、`/login`、`/upload`、`/reels` 全部 200 且无样式错位。截图见 `design/v2-home.png`、`v2-topic.png`、`v2-learn.png`、`v2-diagnosis.png`。
+
+改完只想重启不重建：`pwsh -File scripts\rebuild.ps1 -SkipBuild`。
+
+### 三·十、刷片页的"手机画幅" + 窄屏修复
+
+**刷片页 `/reels` 在桌面端原来是一片顶到天花板的纯黑**：430px 的内容列贴在左边，右半边空着，看起来像样式没加载。现在做成一个真正的竖向手机屏：
+
+- 整屏给一层很暗的暖光氛围（`radial-gradient` + 左右两处 4~7% 的橙、琥珀光），不再有"死黑"；
+- `.reels-view.on` 在 ≥1024px 改成 flex 居中，`.reels-feed` 收成 `430 × 764`（正好 9:16）的圆角画幅，加 1px 描边和深投影，视觉上就是"在刷手机"；
+- 手机端保持全屏满幅，不加框。
+
+**窄屏（手机）实际测出两个真问题，都已修**：
+
+1. **横向溢出 54px**：顶栏 flex 里搜索框是 `flex:1` 但默认 `min-width:auto`，被输入框的固有宽度顶住，把「登录 / 注册」整颗按钮推到屏幕外，页面能左右滑。修法：≤1023px 给 `.searchbox` 和内部 `input` 加 `min-width:0`、按钮 `flex:none; white-space:nowrap`。
+2. **手机首屏太"高"**：hero 顶部 88px 留白是给桌面写的，390 宽时标题被压到屏幕下半屏。修法：≤600px 改成 `padding:62px 16px 26px`，同时把只对桌面有意义的「演示」图标按钮收掉，给搜索框腾出位置。
+
+验证：390×844 实测 `clientWidth 380 / scrollWidth 384`（只剩 topbar 自身 -20px 边距的 4px，不产生横滑）；四页截图见 `design/m-home.png`、`m-reels.png`、`m-watch.png`、`m-learn.png`、`m-glossary.png`。
+
+### 三·十一、手机尺寸截图脚本（为什么需要它）
+
+`msedge --headless --screenshot --window-size=390,844` **不可靠**：它按更宽的布局视口渲染再裁成 390，截出来文字被切、按钮被切，会让人以为页面有 bug（实测过一次假阳性）。要真机宽度就用 CDP 的视口覆盖：
+
+```powershell
+D:\WORK\doubaorj\node\node.exe scripts\shot-mobile.mjs "http://127.0.0.1:3000/" design\m-home.png 390 844
+```
+
+脚本自带两个能力：宽度 < 600 时自动开 `mobile:true` + DPR 2（截图 780×1688，字是清晰的）；≥ 600 时按 1 倍截桌面（`1280 1000` 出桌面图）。它自己拉起一个独立的 Edge（profile 在 `D:\WORK\doubaorj\tmp\cdp-profile`），截完就退出，不占你的浏览器。
+
+### 三·十二、逐镜清单 + 命题约束落地（诊断第二步的第一半）
+
+PRD 11.8.5 第二步要"景别/机位/越轴 → `per_shot[]`"。**不做景别/机位**（要人脸框或主体检测，本机没有 CV 依赖，硬猜就是误报），先做免费也能算准的那一半——**逐镜账本**：
+
+- 每个镜头一行：起止时间、时长、平均亮度（`signalstats` 的 `YAVG`）、明暗差（`YHIGH − YLOW`）、画面变化量（全片扫一次 `metadata=print` 拿每帧 `scene_score`，按镜头窗口取均值）。
+- 打标规则在 `shotFlags()` 里：`dark` 亮度 < 42、`blown` > 205、`flat` 明暗差 < 45 **且** 亮度在 55–200 之间（纯黑/纯白画面不算"发灰"，避免误报）、`static` 变化量 < 0.015 且时长 ≥ 2s、`busy` > 0.15。
+- 新增三条规则：**S12** 全片一半以上镜头偏暗/过曝（带全片均值）、**S13** 六成镜头发灰没有明暗层次、**S14** 有镜头几乎不动还拖到 3s 以上。参考片新增 `still` 家族 →《俄罗斯方舟》。
+- 前端 `DiagnosisCard` 在契合度上面插入「逐镜清单」（`polish.css` 第 19 段）：有标记的镜整行描橙、右侧挂中文标签，卡底把标记翻成一句可执行动作。
+
+同时把**命题约束真正写进了 DB**：`topics.rules` 原来全是 `null`，`buildChecks` 只能走默认 1–8 镜 / 3–60 秒。现在兜底命题写入 `{"minShots":1,"maxShots":3,"minDurationSec":3,"maxDurationSec":15}`，诊断结果多一个 `topicScope{title,bound}`，卡上显示"契合度 4/4 · 用一个镜头讲清一次犹豫"；没挂命题的片子则显示"通用口径"并说明投稿时选命题就会换过来。
+
+```sql
+-- 写命题约束（本机 psql 必须走 UTF8 文件，直接 -c 传中文引号会被切）
+update topics set rules = '{"minShots":1,"maxShots":3,"minDurationSec":3,"maxDurationSec":15}'::jsonb where is_fallback = true;
+-- 历史成片原来 topic_id 全是 null，挂到兜底命题后契合度才生效
+update videos set topic_id = (select id from topics where is_fallback limit 1) where topic_id is null and status = 'published';
+```
+
+实测：`0823e0e3`（2 镜 4.52s）现在逐镜给到 `亮 126 / 差 169 / 变 0.000`，第 1 镜标「不动」并触发 S14；契合度从"要求 1–8 镜 / 3–60 秒"变成"要求 1–3 镜 / 3–15 秒"且 4/4 通过。冒烟片（4s 暗 + 1s 亮 + 3s 中灰 + 1s 黑）命中 S1/S14/S6 → 3 条问题 2 条改法，`SMOKE PASS`；把 `flat` 加上亮度区间后，原来误报的 S13「4/4 镜发灰」消失。
+
+截图：`design/v3-diagnosis-shots.png`（桌面逐镜清单）、`design/m-watch-shots.png`（390 宽手机版）。
+
+### 三·十三、异步诊断接口 + 额度钩子（诊断走向后台、走向会员）
+
+原来诊断是"渲染完顺带跑一次"的副作用，用户不敢重跑，也没法排队。这一刀把它变成**正规异步任务**（PRD 11.8.3 的接口形状）：
+
+- **队列不引 Redis**：直接拿 `diagnoses` 表当队列。`queue.ts` 新增 `claimDiagnosisJob()`（`update ... from picked ... for update skip locked`，只捞 `status='queued'`，抢中即置 `running`）、`finishDiagnosisJob()`、`failDiagnosisJob()`。
+- **接口**：`POST /api/diagnosis {videoId, level?}` → 202 `{jobId, status:'queued', reused}`；`GET /api/diagnosis/:jobId` → `{status, result?, error?, quota?}`。basic 有幂等：同一条片已有 queued/running 任务就把那个 jobId 还回来（`reused:true`）。
+- **worker 出片优先、诊断兜底**：先 `claimJob()` 跑渲染，没有待渲染才 `claimDiagnosisJob()`。诊断任务里兜底镜头边界**优先复用上一版 `video_metrics.shotLengths`**（同色素材切点检不出来时比"平均切"准）。
+- **额度钩子（不写支付）**：`level:'deep'` 时统计当月 deep 次数，`>=30` 返回 **402**「本月 30 次深度诊断已用完，下月 1 日恢复」+ `quota{used,limit}` + `exits[]`；未满也返回 402「深度诊断还在开发，先用免费基础版」。深度分析本身**没实现**（`users.tier` 已可判会员）。basic 免费不限额。
+- **指标历史**：`video_metrics` 不再删旧行，每次插一条、只留最近 10 条——后面做"这版比上版好在哪"的 diff 就有数据了。
+- **前端**：`RediagnoseButton`（只有作者本人 + 已出片才显示）→ POST 拿 jobId → 1.8s 轮询 → done 时 `router.refresh()`。刷新页面时若任务还在跑，按钮显示"诊断中…"并每 5s 自动刷新。`/watch/[id]` 与 `/api/videos/[id]` 都改成**只取 `status='done'`** 的那条，否则重诊断期间卡片会消失。
+
+```powershell
+# worker 单独重启（web 不用动）
+pwsh -File scripts\restart-worker.ps1   # 日志落 logs\worker.log
+```
+
+实测（2026-12-30）：`POST /api/diagnosis` → 202 `queued` → worker **1.5 秒**跑完 → `GET` 返回 `done` + 结论；`video_metrics` 1 行 → 2 行（历史保留生效）；连续提交两次拿到同一个 `jobId` 且第二次 `reused=true`；同一视频 shallow 诊断行数始终 1 条；未登录 401 / 诊断别人的片 403 / 不存在的 jobId 404 / 造 30 条 deep 后返回 402 额度文案，全部符合预期。
+
+截图：`design/v4-rediagnose.png`（诊断卡下方的「重新诊断这条片」+ 免费额度说明）。
+
+### 三·十四、每版对比 + 下一步改什么（PRD 11.8.5 第三步，免费版也有）
+
+上一刀把每版指标存住了（`video_metrics` 留最近 10 条），这一刀把"存住"变成"看得见"：
+
+- **`buildDiff()`**：拿上一版 metrics 和这一版比 15 个能确定性复算的数字——总时长、镜头数、平均每镜、最长一镜、每分钟镜头数、镜长离散度、偏暗/过曝/发灰/不动/变化过猛镜头数、全片平均亮度、平均明暗差、静音时长、黑场帧。每个数字带 `direction`（越大越好/越小越好/没有好坏），只在方向明确的指标上判 `better / worse / same`，其余显示"—"。
+- **解决了哪条、又冒出哪条**：按两版命中的规则 id 做差集，翻成中文（`RULE_LABELS`：S1 首镜太长 … S14 有镜头几乎不动）。`changed` 判据是镜头数、时长、镜长任一项变了——没变就直说"同一版重复诊断，结论不会变"。
+- **`buildPlan()` 出"下一步改什么"**：按 `新出现的问题 → 剩下按严重度 → 没过的命题约束` 排队，最多 3 步，每步带 `action / target / why`；全绿时给"下一版拍什么"的方向（结构已稳，换内容），不留空。
+- 前端在"两个动作"下面插两段：**这一版比上一版**（绿/橙染色的对比表 + 已解决/新出现标签 + 一句话结论）、**下一步改什么**（带序号的执行清单）。没有上一版时显示"这是这条片的第一版指标，改完再诊断就有对比"。样式是 `polish.css` 第 20 段。
+
+```powershell
+# 造一条"改过一版"的演示片：v1 单镜 10s → v2 三镜 2/2/1.5s（走真实 analyzeVideo 两遍）
+pnpm --filter @repo/worker exec tsx src/dev/demo-diff.ts
+```
+
+实测（2026-12-30，演示片 `d23f4122-2473-493b-8f8b-ed173ca39af5`）：v1 命中 `S10 一镜撑整片 / S14 有镜头几乎不动 / S8 中间有黑场`，v2 命中 `S2 镜长太平均 / S6 相邻亮度断开`；对比结论 **变好了 · 解决 3 条、新出现 2 条**，数字上「最长一镜 10→2s、偏暗镜头 1→0、平均明暗差 0→78、黑场帧 1→0」标绿，「镜长离散度 0→0.13」标橙；计划给出 2 步（先做出快慢差 → 修相邻亮度断开）。同一版重复诊断（`0823e0e3`）则如实显示"结构一模一样"，计划仍给 2 步，不会假装有变化。
+
+截图：`design/v5-diff.png`（桌面 1280 宽）、`design/m-diff.png`（390 宽手机）。
+
+注意：这次改动之前写进库的诊断结果没有 `diff / plan` 字段，页面对老数据不显示这两段；点一次「重新诊断这条片」就会补上。
+
+### 三·十五、诊断 → 学习指路（看出来的问题，直接接到该学的卡）
+
+新手最常问的一句是"我知道它平，但不知道去学哪块"。这一刀把诊断结果和学习内容接起来：
+
+- `apps/web/content/diagnosis-links.ts`：`RULE_LINKS` 把 16 条规则 id 指到 L1 知识卡（`/learn/<slug>`）和术语（`/glossary#<id>`），每条带一句"为什么指到这里"。光线类（偏暗/过曝/发灰）L1 没有整张卡，只指术语（光圈 / 构图）；静音、黑场这两条暂时没有可去的地方，`cardSlug` 和 `termId` 都留空，不硬凑。
+- 诊断卡：每条问题下面多一行「这条去学：L1-5 单镜头叙事入门｜术语 · 匹配剪辑 + 一句理由」。问题按索引对齐 `result.rules`（`buildDiagnosis` 里 problems 就是 hits 的前三条，顺序一致）。
+- 反向指路：`/learn/<slug>` 页脚多一段「看片诊断会指到这张卡」，列出映射到这张卡的规则中文名，说明「片子被诊断出这几条时，问题下面会跳回这里」。
+
+实测：演示片（命中 S2 / S6）的问题 1 指到 `L1-5 单镜头叙事入门 + 术语 匹配剪辑`，问题 2 指到 `术语 光圈`；`/learn/l1-5` 显示「镜长太平均 / 忽快忽慢没理由 / 首镜太长 / 短到看不清 / 结尾收不住 / 切得太碎 / 一镜撑整片」7 条规则；`/learn/l1-2` 显示「有镜头几乎不动」。所有目标链接 `/learn/l1-1..l1-5`、`/glossary#t-*` 均 200。
+
+截图：`design/v6-learnlink.png`（诊断问题下的指路行）、`design/v6-learn-back.png`（学习卡页脚的反向引用）。
+
+### 三·十六、诊断完成 → 站内消息（片子改完自己会来说一声）
+
+前十五步的问题：用户点完「重新诊断这条片」只能干等，跑完了如果不回到那个播放页，就永远不知道自己改得怎么样。这一步把结果推进「消息」：
+
+- worker 侧：`apps/worker/src/jobs/diagnosis-job.ts` 在 `analyzeVideo()` 返回后往 `notifications` 插一行（表本来就在 schema 里，M2 起启用，不用加迁移）：`type='diagnosis_done'`，`payload` 里放 `videoId / videoTitle / jobId / verdict / solved[] / introduced[] / problems / summary`。只在这条"用户自己点了重新诊断"的路径发，出片时的自动诊断不打扰。
+- 读接口：`POST /api/notifications/read`，body `{ids?: string[]}`——传了就只标这几条，不传就全部标已读，只动 `userId = 当前登录用户` 的行。
+- `/messages` 页（server component）：按时间倒序列最近 50 条，顶部显示条数与未读数；每条是「诊断完成 + 对比结论徽章（比上一版好/退步/一样）+ 时间 + 《片名》诊断跑完了 —— summary + 解决 N 条 / 新出现 N 条 / 还剩 N 条」，两个按钮：`看对比与下一步`（跳 `/watch/<id>#diagnosis`，诊断卡加了锚点，点开即已读）、`回到播放页`。另有「全部标为已读」。
+- 入口：桌面左栏「消息」从占位按钮变成真链接，右上角带未读角标；桌面顶栏加一颗铃铛（有未读时右上角红点）；手机底部 Tab 把原来占位的「我的」换成「消息」，未读时图标右上角有红点。
+- 未登录访问 `/messages` 只显示一句说明 + 登录按钮，不报错。
+
+实测：以 `e2e72586@test.local` 登录 → `POST /api/diagnosis {videoId:0823e0e3…}` 返回 202 `jobId=3ed565ee` → worker 1.44s 跑完 → `notifications` 落一行 `diagnosis_done`、`read_at` 为空、summary 为「这一版和上一版的镜头结构一模一样（同一版重复诊断）…」→ 左栏「消息」角标显示 1，`/messages` 列表一条未读（橙色左边框 + 实心点）。
+
+**顺手补的一个口子：仅自己可见真的只有自己能看。** 之前首页、刷片、专题都按 `visibility='public'` 过滤，但 `/watch/<id>` 没拦，拿着链接照样能播。已在 `app/watch/[id]/page.tsx` 加一道门：`visibility === 'private' && 当前用户 !== 作者` 直接 `notFound()`。实测把两条「对比演示」片改成 `visibility='private'` 后：匿名 `/watch/<id>` → **404**，作者本人 → **200**，`/`、`/reels`、`/topic` 三个列表页都不再出现该片。
+
+截图：`design/v7-messages.png`（桌面消息页）、`design/m-messages.png`（手机消息页）、`design/v7-home-noprivate.png`、`design/v7-reels-noprivate.png`（演示片设为私密后的首页与刷片）。
+
+### 三·十七、可见性做进界面（发布时选 + 作者事后改）
+
+三·十六收尾时只能靠改库把片子设成私密，这一步把它做成产品功能：
+
+- `POST /api/videos` 多收一个 `visibility`：`public`（默认）或 `private`，其它值直接 400「可见性只能是 public 或 private」。建片时原写死的 `visibility: "public"` 改成用户选的值。
+- 创作台「开拍 · 交一条」在标题/创作说明下面多一块「谁可以看」：两张卡片式单选，公开（进首页信息流和刷片，专题里也能被推荐）/ 仅自己可见（只存在你的账号里，随时可以再改成公开），选中态是橙色描边 + 淡橙底。
+- `PATCH /api/videos/[id]`：作者自己改可见性，`where id = ? and author_id = 当前用户`，不是作者返回 403「只能改自己的作品」。
+- 播放页作者视角多一条虚线框：「仅自己可见 · 只有你拿着链接能打开，不进首页和刷片」+「改成公开」按钮（公开时反过来显示「改为仅自己可见」），点完 `router.refresh()`。
+- `GET /api/videos/[id]` 也加了同一道门：私密片对非作者返回 404，免得接口比页面还好用。
+
+实测（新建一条 `visibility=private` 的片子 `9f80e872…`，worker 6.3s 出片 1080×1920 5.5s）：
+匿名 `/watch/9f80e872…` → **404**、匿名 `GET /api/videos/9f80e872…` → **404**、匿名 `/`、`/reels`、`/topic` 均不出现该片；作者本人 `/watch` 与接口均 **200**；`PATCH` 改成 `public` 后首页立刻出现、匿名 `/watch` 变 **200**，再改回 `private` 又恢复 **404**；非作者 `PATCH` → **403** 且库里值未变；`visibility:"unlisted"` / `"secret"` 一律 **400**。
+
+截图：`design/v8-upload-visibility.png`（桌面创作台的「谁可以看」）、`design/m-upload-visibility.png`（手机版）、`design/v8-visrow-private.png`（作者视角的私密提示行）。
+
+## 四、验证方式
+
+```powershell
+.\scripts\e2e-smoke.ps1        # 注册→上传两段→投稿→等出片→校验 Range 播放
+.\scripts\e2e-social.ps1       # 双用户互评：得分/水评/重复评/评自己/越权/积分不足/兑换/首页推荐位/删评论回退
+pwsh -File scripts\rebuild.ps1 # 停 web → next build → 重启（构建日志 logs\build.log）
+pnpm -r typecheck              # 全仓类型检查
+pnpm --filter @repo/worker exec tsx src/dev/smoke-concat.ts   # 拼接链路单测式冒烟
+pnpm --filter @repo/worker exec tsx src/dev/smoke-diagnose.ts # 诊断规则冒烟（造 4 段片验 11 条规则）
+pnpm --filter @repo/worker exec tsx src/dev/analyze-backfill.ts # 给历史成片补跑浅诊断
+pnpm --filter @repo/worker exec tsx src/dev/demo-diff.ts      # 造两版演示片，验证"这一版比上一版 + 下一步改什么"
+D:\WORK\doubaorj\node\node.exe scripts\shot-mobile.mjs <url> <out.png> 390 844  # 手机尺寸截图（真视口）
+D:\WORK\doubaorj\node\node.exe scripts\shot-mobile.mjs <url> <out.png> 1280 1100 ".shotlist" -170  # 滚到某个元素再截（第 7 个参数是额外的竖向偏移）
+# 需要登录态才出现的区块（比如"重新诊断"按钮）：先登录取 cookie 再塞给截图脚本
+$env:SHOT_COOKIE = "dy_session=<登录后拿到的值>"
+```
+
+最近一次实测结果：`POST /api/videos` 提交 3s + 1.5s 两段 → worker 出片 4.52s / 1080×1920 →
+`GET /api/media/<output>` 带 `Range: bytes=0-1023` 返回 **206** 且 `Content-Range: bytes 0-1023/3077561`；
+首页信息流与 `/watch/[id]` 均 200；原型改版后 `next build` 18 条路由全部通过，`/`、`/topic`、`/reels`、`/watch/[id]`、`/login`、`/upload` 全部 200；加上 L1 知识卡与术语词典后 `next build` 21 条路由通过（`/learn/[slug]` 5 条静态预渲染）。
+
+`e2e-social.ps1` 最近一次全绿（7 步）：A 发 3 条成片 → B 各评一条长评，+1/+1/+1 累计 3 分 →
+水评 `+0（少于 10 个字不计积分）`、同片二次长评 `+0（同一条片子只计一次分）`、评自己 `+0（评论自己的作品不计积分）` →
+B 推荐 A 的片被 403、A 用 0 分兑换被 400 → B 发自己的片、花 3 分兑换成功（剩余 0 分，有效期内重复兑换被拒）→
+首页出现「互评推荐」且含该片 → 详情页互评区渲染正常 → 删一条评论后 `comment_count` 4 → 3。
+
+## 五、为什么没有 Docker，以后怎么装
+
+本机实测四个阻塞：
+
+1. **CPU 虚拟化没开**：`VirtualizationFirmwareEnabled=False`、`HypervisorPresent=False`，WSL2/Hyper-V 后端都依赖 Intel VT-x。
+2. **系统版本太旧**：Windows 10 **build 19042（20H2）**，Docker Desktop 要求 **22H2 / build 19045** 以上；Windows Update 里只推 20H2 的 KB5013942，升 22H2 需手动装启用包 **KB5015684** 或挂 ISO。
+3. **WSL 未安装**，需管理员 + 重启。
+4. `desktop.docker.com` SSL 握手失败，安装包只能走镜像。
+
+要装的话按顺序：BIOS 开 `Intel Virtualization Technology` → 升 22H2 → 管理员 `wsl --install` 并重启 →
+走镜像装 Docker Desktop（安装目录指到 `D:\WORK\doubaorj\docker`）→ `docker compose up -d`。
+装好后把队列从 `render_jobs` 换成 Redis + BullMQ 只需要改 `apps/worker/src/queue.ts`，业务代码不动。
+
+## 六、已知小坑
+
+- 构建/开发时 `@next/swc-win32-x64-msvc` 加载失败（DLL 初始化失败），Next 回落 WASM，能跑但首次编译偏慢。装一次 **VC++ 2015-2022 x64 运行库** 通常能修好。
+- 别在 `next dev` / `next start` 运行时执行 `next build`，`.next` 目录会被抢占导致构建长时间卡住；构建前先停掉 web 进程（见上面命令），构建完再起。
+- `ffprobe` 对部分 mp4 的 `rotate` 元数据返回 0（存成矩阵旋转），拼接靠 `scale+pad` 兜底，真机素材仍需再验。
+- 中文写库时 psql 控制台默认 GBK 会报 `invalid byte sequence`，用 `PGCLIENTENCODING=UTF8` 或 `-f 文件`。
+- **会话 cookie 的 `Secure` 标志**：之前按 `NODE_ENV === "production"` 置 `Secure`，导致生产模式在 `http://localhost` 下浏览器（和脚本）都不回传 cookie，所有接口报"请先登录"。现在改成看 `NEXT_PUBLIC_APP_URL` 是否 `https://` 开头——本机 http 不加、上线 https 自动加。
+- PowerShell 变量名别用 `$home`：`$HOME` 是只读变量，赋值直接报 `Cannot overwrite variable HOME`（脚本里已改 `$homeHtml`）。
+- worker 别重复起：`pnpm --filter @repo/worker start` 起两次会有两条轮询链（`SKIP LOCKED` 保证不会抢同一任务，但白占内存）。排查用 `Get-CimInstance Win32_Process -Filter "Name='node.exe'" | ? { $_.CommandLine -match 'src/index.ts' }`。
+- `psql` 不给 `PGPASSWORD` 会停在交互式密码提示，用时先 `$env:PGPASSWORD="postgres"`。

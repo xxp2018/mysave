@@ -1,0 +1,125 @@
+"use client";
+
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useState } from "react";
+
+export interface FeedItem {
+  id: string;
+  type: string;
+  read: boolean;
+  time: string;
+  createdAt: string;
+  videoId: string | null;
+  videoTitle: string;
+  verdict: "better" | "worse" | "same" | null;
+  solved: string[];
+  introduced: string[];
+  problems: number;
+  summary: string;
+}
+
+const VERDICT: Record<string, { cls: string; label: string }> = {
+  better: { cls: "better", label: "比上一版好" },
+  worse: { cls: "worse", label: "比上一版退步" },
+  same: { cls: "same", label: "和上一版一样" },
+};
+
+async function markRead(ids?: string[]) {
+  try {
+    await fetch("/api/notifications/read", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(ids ? { ids } : {}),
+    });
+  } catch {
+    /* 已读打点失败不影响阅读 */
+  }
+}
+
+export function NotificationFeed({ items }: { items: FeedItem[] }) {
+  const router = useRouter();
+  const [busy, setBusy] = useState(false);
+  const unread = items.filter((i) => !i.read).length;
+
+  if (items.length === 0) {
+    return (
+      <div className="card" style={{ padding: 28 }}>
+        <p style={{ margin: 0, color: "var(--ink2)", lineHeight: 1.9 }}>
+          还没有消息。去片子的播放页点一次「重新诊断这条片」，跑完这里就会多一条。
+        </p>
+        <div className="row" style={{ marginTop: 18 }}>
+          <Link href="/reels" className="btn btn-ghost">
+            先去刷片
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
+  const open = (item: FeedItem) => {
+    void markRead([item.id]);
+    router.push(item.videoId ? `/watch/${item.videoId}#diagnosis` : "/reels");
+  };
+
+  return (
+    <>
+      <div className="row" style={{ justifyContent: "space-between", marginBottom: 12 }}>
+        <div className="muted" style={{ fontSize: 13 }}>
+          {unread > 0 ? `${unread} 条未读 · 点开即已读` : "都读完了"}
+        </div>
+        <button
+          type="button"
+          className="btn btn-ghost btn-sm"
+          disabled={busy || unread === 0}
+          onClick={async () => {
+            setBusy(true);
+            await markRead();
+            router.refresh();
+            setBusy(false);
+          }}
+        >
+          全部标为已读
+        </button>
+      </div>
+
+      <div className="msglist">
+        {items.map((item) => {
+          const v = item.verdict ? VERDICT[item.verdict] : null;
+          return (
+            <div key={item.id} className={`msgrow${item.read ? "" : " unread"}`}>
+              <div className="msgdot" aria-hidden />
+              <div className="msgbody">
+                <div className="msgtop">
+                  <span className="msgkind">诊断完成</span>
+                  {v ? <span className={`diffbadge ${v.cls}`}>{v.label}</span> : null}
+                  <span className="msgtarball">{item.time}</span>
+                </div>
+                <button type="button" className="msgtitle" onClick={() => open(item)}>
+                  《{item.videoTitle}》诊断跑完了 —— {item.summary}
+                </button>
+                <div className="msgmeta">
+                  {item.solved.length > 0 ? <span className="dtag t-better">解决 {item.solved.length} 条</span> : null}
+                  {item.introduced.length > 0 ? (
+                    <span className="dtag t-worse">新出现 {item.introduced.length} 条</span>
+                  ) : null}
+                  <span className="dtag">还剩 {item.problems} 条问题</span>
+                </div>
+                <div className="row" style={{ marginTop: 10, gap: 8 }}>
+                  <button type="button" className="btn btn-primary btn-sm" onClick={() => open(item)}>
+                    看对比与下一步
+                  </button>
+                  {item.videoId ? (
+                    <Link href={`/watch/${item.videoId}`} className="btn btn-ghost btn-sm">
+                      回到播放页
+                    </Link>
+                  ) : null}
+                </div>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </>
+  );
+}

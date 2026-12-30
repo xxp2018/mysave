@@ -1,0 +1,1 @@
+ALTER TABLE "videos" ADD COLUMN "boost_until" timestamp with time zone;

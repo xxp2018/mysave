@@ -1,0 +1,351 @@
+"use client";
+
+import { useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+
+interface AssetDto {
+  id: string;
+  durationSec: number;
+  width: number;
+  height: number;
+  hasAudio: boolean;
+  sizeBytes: number;
+}
+
+interface ClipRow {
+  key: string;
+  name: string;
+  progress: number;
+  status: "uploading" | "ready" | "error";
+  error?: string;
+  asset?: AssetDto;
+  inSec: string;
+  outSec: string;
+}
+
+const MAX_ASSET_MB = 300;
+const MAX_TOTAL_SEC = 600;
+const MAX_CLIPS = 12;
+
+function fmtSec(sec: number): string {
+  const s = Math.round(sec);
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+}
+
+export default function UploadPage() {
+  const router = useRouter();
+  const inputRef = useRef<HTMLInputElement>(null);
+  const [rows, setRows] = useState<ClipRow[]>([]);
+  const [title, setTitle] = useState("");
+  const [description, setDescription] = useState("");
+  const [visibility, setVisibility] = useState<"public" | "private">("public");
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  function patch(key: string, next: Partial<ClipRow>) {
+    setRows((prev) => prev.map((r) => (r.key === key ? { ...r, ...next } : r)));
+  }
+
+  function uploadOne(file: File): Promise<void> {
+    const key = `${file.name}-${file.size}-${Math.random().toString(36).slice(2, 8)}`;
+    setRows((prev) => [
+      ...prev,
+      { key, name: file.name, progress: 0, status: "uploading", inSec: "", outSec: "" },
+    ]);
+
+    return new Promise((resolve) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open("POST", `/api/uploads?filename=${encodeURIComponent(file.name)}`);
+      xhr.setRequestHeader("Content-Type", file.type || "application/octet-stream");
+      xhr.upload.onprogress = (e) => {
+        if (e.lengthComputable) patch(key, { progress: e.loaded / e.total });
+      };
+      xhr.onload = () => {
+        try {
+          const data = JSON.parse(xhr.responseText) as { ok: boolean; asset?: AssetDto; error?: string };
+          if (xhr.status >= 200 && xhr.status < 300 && data.ok && data.asset) {
+            patch(key, { status: "ready", progress: 1, asset: data.asset });
+          } else {
+            patch(key, { status: "error", error: data.error ?? `上传失败（${xhr.status}）` });
+          }
+        } catch {
+          patch(key, { status: "error", error: "服务端返回无法解析" });
+        }
+        resolve();
+      };
+      xhr.onerror = () => {
+        patch(key, { status: "error", error: "网络中断" });
+        resolve();
+      };
+      xhr.send(file);
+    });
+  }
+
+  async function onPick(files: FileList | null) {
+    if (!files?.length) return;
+    setError(null);
+    const list = Array.from(files);
+    if (rows.length + list.length > MAX_CLIPS) {
+      setError(`一条成片最多 ${MAX_CLIPS} 个镜头`);
+      return;
+    }
+    for (const f of list) {
+      if (f.size > MAX_ASSET_MB * 1024 * 1024) {
+        setError(`${f.name} 超过 ${MAX_ASSET_MB}MB`);
+        continue;
+      }
+      // 串行上传，避免同时占满上行带宽
+      await uploadOne(f);
+    }
+    if (inputRef.current) inputRef.current.value = "";
+  }
+
+  function move(index: number, dir: -1 | 1) {
+    const target = index + dir;
+    if (target < 0 || target >= rows.length) return;
+    setRows((prev) => {
+      const next = [...prev];
+      const [item] = next.splice(index, 1);
+      next.splice(target, 0, item!);
+      return next;
+    });
+  }
+
+  const readyRows = rows.filter((r) => r.status === "ready" && r.asset);
+  const totalSec = readyRows.reduce((sum, r) => {
+    const inSec = r.inSec ? Number(r.inSec) : 0;
+    const outSec = r.outSec ? Number(r.outSec) : (r.asset?.durationSec ?? 0);
+    return sum + Math.max(0, outSec - inSec);
+  }, 0);
+
+  async function submit() {
+    setError(null);
+    if (title.trim().length < 2) {
+      setError("标题至少 2 个字");
+      return;
+    }
+    if (!readyRows.length) {
+      setError("还没有上传成功的镜头");
+      return;
+    }
+    if (totalSec > MAX_TOTAL_SEC) {
+      setError(`素材总时长 ${Math.round(totalSec)} 秒，超过 ${MAX_TOTAL_SEC} 秒`);
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      const res = await fetch("/api/videos", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title: title.trim(),
+          description: description.trim() || undefined,
+          visibility,
+          clips: readyRows.map((r) => ({
+            assetId: r.asset!.id,
+            inSec: r.inSec ? Number(r.inSec) : null,
+            outSec: r.outSec ? Number(r.outSec) : null,
+          })),
+        }),
+      });
+      const data = (await res.json()) as { ok: boolean; videoId?: string; error?: string };
+      if (!res.ok || !data.ok || !data.videoId) {
+        setError(data.error ?? "投稿失败");
+        return;
+      }
+      router.push(`/watch/${data.videoId}`);
+    } catch {
+      setError("网络错误");
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  return (
+    <div className="page">
+      <div className="crumb">
+        <a href="/">首页</a>
+        <span>/</span>
+        <span>开拍</span>
+      </div>
+      <h1 className="title-xl">开拍 · 交一条</h1>
+      <p className="muted" style={{ lineHeight: 1.8 }}>
+        上传手机拍的素材（单段 ≤ {MAX_ASSET_MB}MB、最多 {MAX_CLIPS} 段），排好顺序提交，
+        系统会把每段统一成 1080×1920 / 30fps 再拼成一条成片。
+      </p>
+
+      <section className="card" style={{ marginTop: "var(--space-4)" }}>
+        <div className="row" style={{ justifyContent: "space-between" }}>
+          <strong>镜头列表</strong>
+          <span className="muted">
+            合计 {fmtSec(totalSec)} / 上限 {fmtSec(MAX_TOTAL_SEC)}
+          </span>
+        </div>
+
+        <div className="divider" />
+
+        {rows.length === 0 ? (
+          <p className="muted" style={{ margin: 0 }}>
+            还没有素材。点下面的按钮选视频文件。
+          </p>
+        ) : (
+          <div className="stack" style={{ gap: "var(--space-3)" }}>
+            {rows.map((r, i) => (
+              <div
+                key={r.key}
+                style={{
+                  display: "grid",
+                  gridTemplateColumns: "28px 1fr auto",
+                  gap: "var(--space-3)",
+                  alignItems: "center",
+                  padding: "var(--space-3)",
+                  border: "1px solid var(--border)",
+                  borderRadius: "var(--radius-md)",
+                  background: "var(--bg-soft)",
+                }}
+              >
+                <strong className="muted">{i + 1}</strong>
+                <div>
+                  <div style={{ fontSize: "var(--text-sm)" }}>{r.name}</div>
+                  <div className="muted" style={{ fontSize: "var(--text-xs)" }}>
+                    {r.status === "uploading"
+                      ? `上传中 ${Math.round(r.progress * 100)}%`
+                      : r.status === "error"
+                        ? `失败：${r.error}`
+                        : `${r.asset ? `${r.asset.width}×${r.asset.height} · ${fmtSec(r.asset.durationSec)}` : ""}${r.asset && !r.asset.hasAudio ? " · 无音轨（自动补静音）" : ""}`}
+                  </div>
+                  {r.status === "uploading" ? (
+                    <div style={{ height: 4, background: "var(--border)", borderRadius: 4, marginTop: 6 }}>
+                      <div
+                        style={{
+                          height: 4,
+                          width: `${Math.round(r.progress * 100)}%`,
+                          background: "var(--accent)",
+                          borderRadius: 4,
+                        }}
+                      />
+                    </div>
+                  ) : null}
+                  {r.status === "ready" ? (
+                    <div className="row" style={{ gap: "var(--space-2)", marginTop: 6 }}>
+                      <label className="muted" style={{ fontSize: "var(--text-xs)" }}>
+                        入点
+                        <input
+                          className="input"
+                          style={{ width: 72, padding: "4px 8px", marginLeft: 6 }}
+                          value={r.inSec}
+                          onChange={(e) => patch(r.key, { inSec: e.target.value.replace(/[^\d.]/g, "") })}
+                          placeholder="0"
+                        />
+                      </label>
+                      <label className="muted" style={{ fontSize: "var(--text-xs)" }}>
+                        出点
+                        <input
+                          className="input"
+                          style={{ width: 72, padding: "4px 8px", marginLeft: 6 }}
+                          value={r.outSec}
+                          onChange={(e) => patch(r.key, { outSec: e.target.value.replace(/[^\d.]/g, "") })}
+                          placeholder="整段"
+                        />
+                      </label>
+                    </div>
+                  ) : null}
+                </div>
+                <div className="row" style={{ gap: 4 }}>
+                  <button className="btn" style={{ padding: "4px 8px" }} onClick={() => move(i, -1)} disabled={i === 0}>
+                    ↑
+                  </button>
+                  <button
+                    className="btn"
+                    style={{ padding: "4px 8px" }}
+                    onClick={() => move(i, 1)}
+                    disabled={i === rows.length - 1}
+                  >
+                    ↓
+                  </button>
+                  <button
+                    className="btn btn-ghost"
+                    style={{ padding: "4px 8px" }}
+                    onClick={() => setRows((prev) => prev.filter((x) => x.key !== r.key))}
+                  >
+                    删
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+
+        <div className="row" style={{ marginTop: "var(--space-4)" }}>
+          <input
+            ref={inputRef}
+            type="file"
+            accept="video/*"
+            multiple
+            hidden
+            onChange={(e) => void onPick(e.target.files)}
+          />
+          <button className="btn" onClick={() => inputRef.current?.click()}>
+            + 选择视频
+          </button>
+          <span className="muted" style={{ fontSize: "var(--text-xs)" }}>
+            支持 mp4 / mov / webm，串行上传
+          </span>
+        </div>
+      </section>
+
+      <section className="card stack" style={{ marginTop: "var(--space-4)" }}>
+        <label className="stack" style={{ gap: "var(--space-2)" }}>
+          <span className="muted">标题（2～60 字）</span>
+          <input
+            className="input"
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            maxLength={60}
+            placeholder="例如：他犹豫的那三秒"
+          />
+        </label>
+        <label className="stack" style={{ gap: "var(--space-2)" }}>
+          <span className="muted">创作说明（选填）</span>
+          <textarea
+            className="input"
+            rows={3}
+            value={description}
+            onChange={(e) => setDescription(e.target.value)}
+            maxLength={500}
+            placeholder="用了什么镜头语言？想表达什么？"
+          />
+        </label>
+
+        {error ? <p className="error">{error}</p> : null}
+
+        <div className="stack" style={{ gap: "var(--space-2)" }}>
+          <span className="muted">谁可以看</span>
+          <div className="vispick">
+            <button
+              type="button"
+              className={`visopt${visibility === "public" ? " on" : ""}`}
+              onClick={() => setVisibility("public")}
+            >
+              <b>公开</b>
+              <span>进首页信息流和刷片，专题里也能被推荐</span>
+            </button>
+            <button
+              type="button"
+              className={`visopt${visibility === "private" ? " on" : ""}`}
+              onClick={() => setVisibility("private")}
+            >
+              <b>仅自己可见</b>
+              <span>只存在你的账号里，随时可以再改成公开</span>
+            </button>
+          </div>
+        </div>
+
+        <button className="btn btn-primary" onClick={() => void submit()} disabled={submitting}>
+          {submitting ? "提交中…" : "提交并开始拼接"}
+        </button>
+      </section>
+    </div>
+  );
+}

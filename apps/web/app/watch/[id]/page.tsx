@@ -1,0 +1,186 @@
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { and, asc, desc, eq, inArray } from "drizzle-orm";
+import { db } from "@repo/db";
+import { clips as clipsTable, comments, diagnoses, renderJobs, users, videoAssets, videos } from "@repo/db/schema";
+import type { DiagnosisResult } from "@repo/shared";
+import { RenderPoller } from "@/components/render-poller";
+import { Comments, type CommentItem } from "@/components/comments";
+import { BoostButton } from "@/components/boost-button";
+import { DiagnosisCard } from "@/components/diagnosis-card";
+import { RediagnoseButton } from "@/components/rediagnose-button";
+import { VisibilityToggle } from "@/components/visibility-toggle";
+import { getCurrentUser } from "@/lib/auth";
+
+export const dynamic = "force-dynamic";
+
+function fmtDuration(sec?: number | null): string {
+  if (!sec) return "--:--";
+  const s = Math.round(sec);
+  return `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
+}
+
+export default async function WatchPage({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+
+  const rows = await db
+    .select({ video: videos, nickname: users.nickname })
+    .from(videos)
+    .innerJoin(users, eq(users.id, videos.authorId))
+    .where(eq(videos.id, id))
+    .limit(1);
+
+  const row = rows[0];
+  if (!row) notFound();
+  const { video } = row;
+
+  const [clipRows, jobRows, commentRows, diagRows, activeRows, me] = await Promise.all([
+    db
+      .select({
+        orderIndex: clipsTable.orderIndex,
+        inSec: clipsTable.inSec,
+        outSec: clipsTable.outSec,
+        width: videoAssets.width,
+        height: videoAssets.height,
+        durationSec: videoAssets.durationSec,
+      })
+      .from(clipsTable)
+      .innerJoin(videoAssets, eq(videoAssets.id, clipsTable.assetId))
+      .where(eq(clipsTable.videoId, id))
+      .orderBy(clipsTable.orderIndex),
+    db
+      .select({ status: renderJobs.status, error: renderJobs.error })
+      .from(renderJobs)
+      .where(eq(renderJobs.videoId, id))
+      .orderBy(desc(renderJobs.createdAt))
+      .limit(1),
+    db
+      .select({
+        id: comments.id,
+        content: comments.content,
+        parentId: comments.parentId,
+        likeCount: comments.likeCount,
+        createdAt: comments.createdAt,
+        userId: comments.userId,
+        nickname: users.nickname,
+        avatarUrl: users.avatarUrl,
+      })
+      .from(comments)
+      .innerJoin(users, eq(users.id, comments.userId))
+      .where(and(eq(comments.videoId, id), eq(comments.status, "pass")))
+      .orderBy(asc(comments.createdAt))
+      .limit(200),
+    db
+      .select({ status: diagnoses.status, score: diagnoses.score })
+      .from(diagnoses)
+      .where(and(eq(diagnoses.videoId, id), eq(diagnoses.depth, "shallow"), eq(diagnoses.status, "done")))
+      .orderBy(desc(diagnoses.createdAt))
+      .limit(1),
+    db
+      .select({ status: diagnoses.status })
+      .from(diagnoses)
+      .where(and(eq(diagnoses.videoId, id), inArray(diagnoses.status, ["queued", "running"])))
+      .orderBy(desc(diagnoses.createdAt))
+      .limit(1),
+    getCurrentUser(),
+  ]);
+
+  const job = jobRows[0] ?? null;
+  const diag = diagRows[0] ?? null;
+  const activeDiag = activeRows[0] ?? null;
+  // 仅自己可见：除作者本人外，拿着链接也打不开
+  if (video.visibility === "private" && me?.id !== video.authorId) notFound();
+  const analysis = (diag?.score as unknown as DiagnosisResult | null) ?? null;
+  const playable = video.status === "published" && video.outputAssetId;
+  const boosted = !!video.boostUntil && video.boostUntil.getTime() > Date.now();
+
+  return (
+    <>
+      <div className="crumb">
+        <Link href="/">首页</Link>
+        <span>/</span>
+        <Link href="/topic">专题</Link>
+        <span>/</span>
+        <span>作品</span>
+      </div>
+
+      <h1 style={{ fontFamily: "var(--serif)", fontSize: "clamp(22px,4.6vw,30px)", lineHeight: 1.35, margin: "0 0 12px" }}>
+        {video.title}
+      </h1>
+
+      <div className="statrow" style={{ marginBottom: 14 }}>
+        <span>
+          <b>{video.durationSec ? Math.round(video.durationSec) + "s" : "--"}</b>时长
+        </span>
+        <span>
+          <b>{clipRows.length}</b>个镜头
+        </span>
+        <span>
+          <b>{video.commentCount}</b>条互评
+        </span>
+        <span>{row.nickname}</span>
+        {boosted ? <span className="tag accent">★ 推荐位</span> : null}
+      </div>
+
+      {me?.id === video.authorId ? <VisibilityToggle videoId={video.id} visibility={video.visibility} /> : null}
+
+      {playable ? (
+        <video
+          className="player"
+          controls
+          playsInline
+          preload="metadata"
+          poster={video.coverAssetId ? `/api/media/${video.coverAssetId}` : undefined}
+          src={`/api/media/${video.outputAssetId}`}
+        />
+      ) : (
+        <RenderPoller videoId={video.id} initialJob={job ? { status: job.status, error: job.error } : null} />
+      )}
+
+      {video.description ? (
+        <p className="muted" style={{ marginTop: 16, lineHeight: 1.8, whiteSpace: "pre-wrap", fontSize: 13.5 }}>
+          {video.description}
+        </p>
+      ) : null}
+
+      {analysis ? <DiagnosisCard result={analysis} /> : null}
+
+      {me && me.id === video.authorId && playable ? (
+        <RediagnoseButton videoId={video.id} initialStatus={activeDiag?.status ?? null} />
+      ) : null}
+
+      <section style={{ marginTop: 28 }}>
+        <div className="sec-head">
+          <h2 className="sec-title">镜头构成</h2>
+          <span className="sec-sub">{clipRows.length} 段 · 逐段归一化后拼接</span>
+        </div>
+        <div className="card fbcard">
+          <div className="fblist">
+            {clipRows.map((c) => (
+              <div key={c.orderIndex} className="fbitem">
+                <i>{String(c.orderIndex + 1).padStart(2, "0")}</i>
+                <span>
+                  <b>镜头 {c.orderIndex + 1}</b>　{c.width}×{c.height} · 原长 {fmtDuration(c.durationSec)}
+                  {c.inSec != null || c.outSec != null
+                    ? ` · 裁 ${c.inSec ?? 0}s → ${c.outSec != null ? `${c.outSec}s` : "结尾"}`
+                    : " · 整段使用"}
+                </span>
+              </div>
+            ))}
+          </div>
+          <div className="fbfoot">输出规格：1080×1920 · 30fps · H.264 · AAC 48kHz 立体声</div>
+        </div>
+      </section>
+
+      {me && me.id === video.authorId && video.status === "published" ? (
+        <BoostButton
+          videoId={video.id}
+          points={me.points}
+          boostUntil={video.boostUntil ? video.boostUntil.toISOString() : null}
+        />
+      ) : null}
+
+      <Comments videoId={video.id} initial={commentRows as CommentItem[]} currentUserId={me?.id ?? null} />
+    </>
+  );
+}
