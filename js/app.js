@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var APP_VERSION = '1.15.13';
+  var APP_VERSION = '1.15.16';
   /* 更新清单（火山引擎 TOS softprogram/mysoft/version.json）：
      {version, versionCode, date, url, notes, force, sha256, integrity:{alg:'RS256',payload,signature}}
      integrity 为发布端对清单正文的 RS256 签名（私钥仅存发布机，不入库不入包）。
@@ -11,12 +11,14 @@
   var UPDATE_AUTO_KEY = 'sdtool.updateAutoCheckDate';
   /* 复盘提醒：记录「上一个交易日的预测已提醒过」，同一交易日只提醒一次 */
   var REVIEW_NOTIFY_KEY = 'sdtool.reviewNotifiedDate';
+  var WATCH_PAGE_SIZE = 20;
 
   var S = {
     page: 'watch',
     watchSort: 'default',    /* v1.12.23：首页自选股排序键，持久化在 Store.settings.watchSort */
     watchQuery: '',          /* v1.12.40：自选搜索关键字 */
     watchGroup: '',          /* v1.12.40：自选分组过滤（''=全部） */
+    watchLimit: 20,          /* 首页自选每次展示的条数，点击「显示更多」每次加 20 */
     /* 页面历史栈：栈底恒为首页 watch，记录 tab 页导航顺序，供系统返回键/全面屏手势逐页回退 */
     pageStack: ['watch'],
     quotes: {},
@@ -889,6 +891,143 @@
      不能在 switchPage 时才读 scrollY —— 点击菜单按钮时浏览器会先把按钮滚入视野，
      那一刻读到的并非用户真正停留的位置。 */
   var pageScrollPos = {};
+  var ROCKET_PAGES = { watch: 1, heat: 1, review: 1 };
+  var rocketFire = { running: false, raf: 0, last: 0, spawn: 0, particles: [], canvas: null, ctx: null, dpr: 0 };
+  function rocketFireCtx() {
+    var cv = document.getElementById('rocketFire');
+    if (!cv) return null;
+    var dpr = Math.min(2, window.devicePixelRatio || 1);
+    if (rocketFire.canvas !== cv || rocketFire.dpr !== dpr) {
+      rocketFire.canvas = cv;
+      rocketFire.dpr = dpr;
+      cv.width = Math.round(64 * dpr);
+      cv.height = Math.round(96 * dpr);
+      rocketFire.ctx = cv.getContext('2d');
+    }
+    return rocketFire.ctx;
+  }
+  function startRocketFire() {
+    if (rocketFire.running) return;
+    if (!rocketFireCtx()) return;
+    rocketFire.running = true;
+    rocketFire.last = 0;
+    rocketFire.spawn = 0;
+    rocketFire.particles = [];
+    rocketFire.raf = window.requestAnimationFrame(drawRocketFire);
+  }
+  function stopRocketFire() {
+    rocketFire.running = false;
+    if (rocketFire.raf) window.cancelAnimationFrame(rocketFire.raf);
+    rocketFire.raf = 0;
+    rocketFire.particles = [];
+    var cv = rocketFire.canvas;
+    if (cv && rocketFire.ctx) {
+      rocketFire.ctx.setTransform(1, 0, 0, 1, 0, 0);
+      rocketFire.ctx.clearRect(0, 0, cv.width, cv.height);
+    }
+  }
+  function drawRocketFire(ts) {
+    if (!rocketFire.running) return;
+    var ctx = rocketFireCtx();
+    if (!ctx) { rocketFire.running = false; return; }
+    var cv = rocketFire.canvas;
+    var dpr = rocketFire.dpr;
+    if (!rocketFire.last) rocketFire.last = ts;
+    var dt = Math.min(0.05, (ts - rocketFire.last) / 1000);
+    rocketFire.last = ts;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, cv.width, cv.height);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.globalCompositeOperation = 'lighter';
+    rocketFire.spawn += dt * (150 + Math.random() * 40);
+    while (rocketFire.spawn >= 1) {
+      rocketFire.spawn -= 1;
+      var spread = (Math.random() - 0.5) * 0.34;
+      var speed = 80 + Math.random() * 75;
+      rocketFire.particles.push({
+        x: 32 + (Math.random() - 0.5) * 4.6,
+        y: 2,
+        vx: Math.sin(spread) * speed,
+        vy: Math.cos(spread) * speed,
+        r: 3.2 + Math.random() * 4.2,
+        age: 0,
+        life: 0.32 + Math.random() * 0.34
+      });
+    }
+    var parts = rocketFire.particles;
+    if (parts.length > 130) parts.splice(0, parts.length - 130);
+    for (var i = parts.length - 1; i >= 0; i--) {
+      var p = parts[i];
+      p.age += dt;
+      if (p.age >= p.life) { parts.splice(i, 1); continue; }
+      p.vy += 12 * dt;
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+    }
+    var flick = 0.9 + Math.random() * 0.2;
+    var len = 64 * flick;
+    var g = ctx.createLinearGradient(0, 0, 0, len);
+    g.addColorStop(0, 'rgba(255,255,245,1)');
+    g.addColorStop(0.16, 'rgba(255,246,170,0.96)');
+    g.addColorStop(0.42, 'rgba(255,205,50,0.86)');
+    g.addColorStop(0.68, 'rgba(255,105,0,0.56)');
+    g.addColorStop(1, 'rgba(255,30,0,0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.moveTo(27.4, 0);
+    ctx.bezierCurveTo(20 + Math.random() * 1.5, 20, 28 + Math.random() * 3, 40, 32, len);
+    ctx.bezierCurveTo(36 + Math.random() * 3, 40, 44 - Math.random() * 1.5, 20, 36.6, 0);
+    ctx.closePath();
+    ctx.fill();
+    var clen = len * 0.55;
+    var g2 = ctx.createLinearGradient(0, 0, 0, clen);
+    g2.addColorStop(0, 'rgba(255,255,255,0.96)');
+    g2.addColorStop(0.35, 'rgba(255,250,200,0.86)');
+    g2.addColorStop(1, 'rgba(255,190,20,0)');
+    ctx.fillStyle = g2;
+    ctx.beginPath();
+    ctx.moveTo(29.4, 0);
+    ctx.bezierCurveTo(27, 12, 30 + Math.random() * 1.8, 24, 32, clen);
+    ctx.bezierCurveTo(34 + Math.random() * 1.8, 24, 37, 12, 34.6, 0);
+    ctx.closePath();
+    ctx.fill();
+    var glow = ctx.createRadialGradient(32, 3, 0, 32, 3, 26);
+    glow.addColorStop(0, 'rgba(255,220,120,.55)');
+    glow.addColorStop(0.45, 'rgba(255,110,0,.22)');
+    glow.addColorStop(1, 'rgba(255,60,0,0)');
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(32, 3, 26, 0, Math.PI * 2);
+    ctx.fill();
+    for (var j = 0; j < parts.length; j++) {
+      var q = parts[j];
+      var k = q.age / q.life;
+      var a = Math.max(0, 1 - k) * (0.85 + Math.random() * 0.15);
+      var rad = q.r * (0.65 + k * 1.1);
+      var rg = ctx.createRadialGradient(q.x, q.y, 0, q.x, q.y, rad);
+      var rgb = k < 0.22 ? '255,252,225' : (k < 0.52 ? '255,214,80' : '255,105,12');
+      rg.addColorStop(0, 'rgba(' + rgb + ',' + (0.94 * a) + ')');
+      rg.addColorStop(0.5, 'rgba(' + rgb + ',' + (0.5 * a) + ')');
+      rg.addColorStop(1, 'rgba(255,42,0,0)');
+      ctx.fillStyle = rg;
+      ctx.beginPath();
+      ctx.arc(q.x, q.y, rad, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    rocketFire.raf = window.requestAnimationFrame(drawRocketFire);
+  }
+  function updateRocketTop() {
+    var btn = $('#rocketTop');
+    if (!btn || btn.classList.contains('launching')) return;
+    var doc = document.documentElement;
+    var scrollY = window.scrollY || window.pageYOffset || 0;
+    var atBottom = scrollY > 80 && (window.innerHeight + scrollY) >= (doc.scrollHeight - 120);
+    var show = !!ROCKET_PAGES[S.page] && !S.detailOpen && atBottom;
+    btn.classList.toggle('show', show);
+    btn.setAttribute('aria-hidden', show ? 'false' : 'true');
+    btn.tabIndex = show ? 0 : -1;
+    if (show) startRocketFire(); else stopRocketFire();
+  }
   function trackPageScroll() {
     try {
       if (S.page) pageScrollPos[S.page] = Math.max(0, window.scrollY || window.pageYOffset || 0);
@@ -916,6 +1055,7 @@
       if (on) n.setAttribute('aria-current', 'page'); else n.removeAttribute('aria-current');
     });
     window.scrollTo(0, 0);
+    updateRocketTop();
     renderPage(page);
     var pageEl = document.getElementById('page-' + page);
     linkFieldLabels(pageEl);
@@ -925,7 +1065,7 @@
     if (restoreY) {
       delete pageScrollPos[page];
       requestAnimationFrame(function () {
-        requestAnimationFrame(function () { try { window.scrollTo(0, restoreY); } catch (e) {} });
+        requestAnimationFrame(function () { try { window.scrollTo(0, restoreY); } catch (e) {} updateRocketTop(); });
       });
     }
   }
@@ -1190,7 +1330,10 @@
       return;
     }
     watch = sortWatchRows(watch, day, S.watchSort);
-    box.innerHTML = watch.map(function (s) {
+    var totalWatch = watch.length;
+    if (S.watchLimit < WATCH_PAGE_SIZE) S.watchLimit = WATCH_PAGE_SIZE;
+    var visibleWatch = watch.slice(0, S.watchLimit);
+    box.innerHTML = visibleWatch.map(function (s) {
       var q = watchQuoteOf(s, day);
       var gtag = s.group ? ' <span class="wg-tag">' + esc(s.group) + '</span>' : '';
       if (!q) {
@@ -1221,7 +1364,9 @@
         '<button class="mini-btn" data-action="pin" data-secid="' + esc(s.secid) + '">' + (s.pinned ? '取消置顶' : '置顶') + '</button>' +
         '<button class="mini-btn" data-action="del-watch" data-secid="' + esc(s.secid) + '">删除</button>' +
         '</div></div>';
-    }).join('');
+    }).join('') + (visibleWatch.length < totalWatch
+      ? '<button class="ghost-btn watch-more-btn" data-action="watch-more">显示更多（还有 ' + (totalWatch - visibleWatch.length) + ' 只）</button>'
+      : '');
     /* 首页自选股信号标签：进入首页时后台静默扫描一次（每会话一次），完成后自动补上信号标签 */
     if (!S.scanResults && !S.scanBusy && watch.length && !S.autoScanTried) {
       S.autoScanTried = true;
@@ -6526,6 +6671,18 @@
       }
 
       if (action === 'refresh') { refreshAll(true); }
+      else if (action === 'scroll-top') {
+        var rk = $('#rocketTop');
+        if (rk) {
+          rk.classList.remove('show');
+          rk.classList.add('launching');
+          setTimeout(function () {
+            rk.classList.remove('launching');
+            updateRocketTop();
+          }, 820);
+        }
+        try { window.scrollTo({ top: 0, behavior: 'smooth' }); } catch (e) { window.scrollTo(0, 0); }
+      }
       else if (action === 'retry-detail-kline') {
         var rsecid = secid || S.detailSecid;
         if (rsecid) { delete S.klineCache[rsecid]; renderDetailKline(rsecid); }
@@ -6554,6 +6711,7 @@
         else nextKey = stype + ((curType === stype ? !curDesc : true) ? '_desc' : '_asc');
         if (nextKey !== curKey) {
           S.watchSort = nextKey;
+          S.watchLimit = WATCH_PAGE_SIZE;
           Store.setSettings({ watchSort: nextKey });
           renderWatch();
         }
@@ -6639,7 +6797,13 @@
       else if (action === 'watch-group') { openWatchGroupModal(secid); }
       else if (action === 'watch-group-filter') {
         S.watchGroup = btn.getAttribute('data-group') || '';
+        S.watchLimit = WATCH_PAGE_SIZE;
         renderWatch();
+      }
+      else if (action === 'watch-more') {
+        S.watchLimit = (Number(S.watchLimit) || WATCH_PAGE_SIZE) + WATCH_PAGE_SIZE;
+        renderWatch();
+        updateRocketTop();
       }
       else if (action === 'delete-watch-group') {
         var dg = btn.getAttribute('data-group') || '';
@@ -7045,6 +7209,7 @@
       }
       if (t && t.id === 'watchSearch') {
         S.watchQuery = t.value || '';
+        S.watchLimit = WATCH_PAGE_SIZE;
         renderWatch();
       }
     });
@@ -7076,7 +7241,7 @@
       }, 120);
     }
     window.addEventListener('resize', onViewportResize);
-    window.addEventListener('scroll', trackPageScroll, { passive: true });
+    window.addEventListener('scroll', function () { trackPageScroll(); updateRocketTop(); }, { passive: true });
     window.addEventListener('orientationchange', function () {
       /* 部分安卓机 orientationchange 早于布局更新，延迟一点再算 */
       setTimeout(onViewportResize, 260);
