@@ -1,0 +1,335 @@
+import Link from "next/link";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { db } from "@repo/db";
+import { clips, comments, diagnoses, videos } from "@repo/db/schema";
+import { getCurrentUser } from "@/lib/auth";
+
+export const metadata = { title: "我的 · 取景" };
+export const dynamic = "force-dynamic";
+
+const STATUS_LABEL: Record<string, string> = {
+  draft: "草稿",
+  processing: "渲染中",
+  published: "已发布",
+  rejected: "未过审",
+  removed: "已下架",
+};
+
+const VIS_LABEL: Record<string, string> = {
+  public: "公开",
+  unlisted: "不公开可搜",
+  private: "仅自己可见",
+};
+
+const DIAG_LABEL: Record<string, string> = {
+  queued: "排队中",
+  running: "正在看片",
+  done: "已完成",
+  failed: "失败",
+};
+
+function fmtDuration(sec?: number | null): string {
+  if (!sec) return "--:--";
+  const s = Math.round(sec);
+  return `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
+}
+
+function fmtDate(d: Date): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+function timeLabel(d: Date): string {
+  const diff = Date.now() - d.getTime();
+  const min = Math.round(diff / 60000);
+  if (min < 1) return "刚刚";
+  if (min < 60) return `${min} 分钟前`;
+  const h = Math.round(min / 60);
+  if (h < 24) return `${h} 小时前`;
+  const day = Math.round(h / 24);
+  if (day < 30) return `${day} 天前`;
+  return fmtDate(d);
+}
+
+function problemsOf(score: unknown): number {
+  const p = (score as { problems?: unknown[] } | null)?.problems;
+  return Array.isArray(p) ? p.length : 0;
+}
+
+export default async function MePage() {
+  const me = await getCurrentUser();
+
+  if (!me) {
+    return (
+      <>
+        <div className="crumb">
+          <Link href="/">首页</Link>
+          <span>/</span>
+          <span>我的</span>
+        </div>
+        <div className="topic-hero">
+          <h1>我的</h1>
+          <p className="muted" style={{ maxWidth: "32em", marginTop: 0, marginBottom: 16, lineHeight: 1.85 }}>
+            登录后这里放你自己的东西：交了哪些片、每条被评成什么样、诊断跑了几次、积分还剩多少。
+          </p>
+          <div className="row">
+            <Link href="/login" className="btn btn-primary">
+              登录 / 注册
+            </Link>
+          </div>
+        </div>
+      </>
+    );
+  }
+
+  const myVideos = await db
+    .select({
+      id: videos.id,
+      title: videos.title,
+      coverAssetId: videos.coverAssetId,
+      outputAssetId: videos.outputAssetId,
+      status: videos.status,
+      visibility: videos.visibility,
+      durationSec: videos.durationSec,
+      commentCount: videos.commentCount,
+      boostUntil: videos.boostUntil,
+      publishedAt: videos.publishedAt,
+      createdAt: videos.createdAt,
+    })
+    .from(videos)
+    .where(eq(videos.authorId, me.id))
+    .orderBy(desc(videos.createdAt))
+    .limit(60);
+
+  const ids = myVideos.map((v) => v.id);
+
+  const [clipRows, diagRows, receivedRows, givenRows, myDiagRows] = await Promise.all([
+    ids.length
+      ? db
+          .select({ videoId: clips.videoId, n: sql<number>`count(*)::int` })
+          .from(clips)
+          .where(inArray(clips.videoId, ids))
+          .groupBy(clips.videoId)
+      : Promise.resolve([] as { videoId: string; n: number }[]),
+    ids.length
+      ? db
+          .select({ videoId: diagnoses.videoId, score: diagnoses.score, createdAt: diagnoses.createdAt })
+          .from(diagnoses)
+          .where(and(inArray(diagnoses.videoId, ids), eq(diagnoses.status, "done")))
+          .orderBy(desc(diagnoses.createdAt))
+      : Promise.resolve([] as { videoId: string | null; score: unknown; createdAt: Date }[]),
+    db
+      .select({ n: sql<number>`count(*)::int` })
+      .from(comments)
+      .innerJoin(videos, eq(videos.id, comments.videoId))
+      .where(and(eq(videos.authorId, me.id), eq(comments.status, "pass"))),
+    db
+      .select({ n: sql<number>`count(*)::int` })
+      .from(comments)
+      .where(and(eq(comments.userId, me.id), eq(comments.status, "pass"))),
+    db
+      .select({
+        id: diagnoses.id,
+        status: diagnoses.status,
+        score: diagnoses.score,
+        createdAt: diagnoses.createdAt,
+        videoId: diagnoses.videoId,
+        videoTitle: videos.title,
+      })
+      .from(diagnoses)
+      .leftJoin(videos, eq(videos.id, diagnoses.videoId))
+      .where(eq(diagnoses.userId, me.id))
+      .orderBy(desc(diagnoses.createdAt))
+      .limit(12),
+  ]);
+
+  const clipMap = new Map(clipRows.map((r) => [r.videoId, r.n]));
+  // 一条片子可能诊断过多次，只取最新那次的问题条数
+  const diagMap = new Map<string, number>();
+  for (const d of diagRows) {
+    if (!d.videoId || diagMap.has(d.videoId)) continue;
+    diagMap.set(d.videoId, problemsOf(d.score));
+  }
+
+  const received = Number(receivedRows[0]?.n ?? 0);
+  const given = Number(givenRows[0]?.n ?? 0);
+  const publishedCount = myVideos.filter((v) => v.status === "published").length;
+  const diagDoneCount = myDiagRows.filter((d) => d.status === "done").length;
+
+  return (
+    <>
+      <div className="crumb">
+        <Link href="/">首页</Link>
+        <span>/</span>
+        <span>我的</span>
+      </div>
+
+      <div className="me-head">
+        <span className="me-ava" aria-hidden>
+          {me.nickname.slice(0, 1)}
+        </span>
+        <div className="me-id">
+          <h1 className="me-name">{me.nickname}</h1>
+          <div className="me-sub">
+            <span>{me.email}</span>
+            <span className="me-tier">{me.tier === "pro" ? "会员" : "免费版"}</span>
+            <span>L{me.level}</span>
+          </div>
+        </div>
+        <div className="me-stats">
+          <span>
+            <b>{me.points}</b>积分
+          </span>
+          <span>
+            <b>{myVideos.length}</b>我的片子
+          </span>
+          <span>
+            <b>{received}</b>收到互评
+          </span>
+        </div>
+      </div>
+
+      <p className="me-hint">
+        积分是拿认真互评换的：评满 10 个字算一条，3 分换 1 次 24 小时推荐位。你现在给过 <b>{given}</b> 条。
+      </p>
+
+      <section className="me-sec">
+        <div className="sec-head">
+          <h2 className="sec-title">我的片子</h2>
+          <span className="sec-sub">
+            {publishedCount} 条已发布 · 私密片只有你自己能打开
+          </span>
+          <Link href="/upload" className="sec-more">
+            去创作台
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+              <path d="m9 6 6 6-6 6" />
+            </svg>
+          </Link>
+        </div>
+
+        {myVideos.length === 0 ? (
+          <div className="card" style={{ padding: 18 }}>
+            <p className="muted" style={{ margin: 0, lineHeight: 1.85 }}>
+              还没交过片。去创作台把几段素材拼成一条，交完这里就有记录了。
+            </p>
+            <div className="row" style={{ marginTop: 12 }}>
+              <Link href="/upload" className="btn btn-primary btn-sm">
+                去交第一条
+              </Link>
+            </div>
+          </div>
+        ) : (
+          <ul className="me-list">
+            {myVideos.map((v) => {
+              const boosted = !!v.boostUntil && v.boostUntil.getTime() > Date.now();
+              const boostH = boosted && v.boostUntil ? Math.max(1, Math.round((v.boostUntil.getTime() - Date.now()) / 3600000)) : 0;
+              const problemCount = diagMap.get(v.id);
+              return (
+                <li key={v.id}>
+                  <Link href={`/watch/${v.id}`} className="me-row">
+                    <span className="me-thumb">
+                      {v.coverAssetId ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img src={`/api/media/${v.coverAssetId}`} alt="" loading="lazy" />
+                      ) : (
+                        <span className="me-thumb-none">无封面</span>
+                      )}
+                      <span className="me-thumb-dur">{fmtDuration(v.durationSec)}</span>
+                    </span>
+                    <span className="me-main">
+                      <span className="me-title">{v.title}</span>
+                      <span className="me-line">
+                        <i className={`me-badge ${v.visibility}`}>{VIS_LABEL[v.visibility] ?? v.visibility}</i>
+                        <i className="me-badge">{STATUS_LABEL[v.status] ?? v.status}</i>
+                        <i className="me-badge">{clipMap.get(v.id) ?? 0} 镜</i>
+                        {boosted ? <i className="me-badge boost">★ 推荐 {boostH}h</i> : null}
+                      </span>
+                      <span className="me-line dim">
+                        {problemCount === undefined ? "还没跑过看片诊断" : `诊断 · ${problemCount} 条待改`}
+                        <span>·</span>
+                        {v.commentCount} 条互评
+                        <span>·</span>
+                        {timeLabel(v.publishedAt ?? v.createdAt)}
+                      </span>
+                    </span>
+                    <span className="me-go" aria-hidden>
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                        <path d="m9 6 6 6-6 6" />
+                      </svg>
+                    </span>
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </section>
+
+      <section className="me-sec">
+        <div className="sec-head">
+          <h2 className="sec-title">我的看片诊断</h2>
+          <span className="sec-sub">近 12 次 · {diagDoneCount} 次已出结论</span>
+        </div>
+
+        {myDiagRows.length === 0 ? (
+          <div className="card" style={{ padding: 18 }}>
+            <p className="muted" style={{ margin: 0, lineHeight: 1.85 }}>
+              还没跑过诊断。随便打开一条自己的片，点「看片诊断」就能拆镜头、挑问题。
+            </p>
+          </div>
+        ) : (
+          <ul className="me-diag">
+            {myDiagRows.map((d) => (
+              <li key={d.id}>
+                <span className={`me-diag-status ${d.status}`}>{DIAG_LABEL[d.status] ?? d.status}</span>
+                <span className="me-diag-main">
+                  {d.videoId ? (
+                    <Link href={`/watch/${d.videoId}`}>{d.videoTitle ?? "未命名成片"}</Link>
+                  ) : (
+                    <span>{d.videoTitle ?? "未绑定成片的素材"}</span>
+                  )}
+                  <span className="me-diag-meta">
+                    {d.status === "done" ? `挑出 ${problemsOf(d.score)} 条待改` : "等 worker 跑完"}
+                    <span>·</span>
+                    {timeLabel(d.createdAt)}
+                  </span>
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      <section className="me-sec">
+        <div className="sec-head">
+          <h2 className="sec-title">账户</h2>
+          <span className="sec-sub">开发版：数据都在本机</span>
+        </div>
+        <div className="me-account">
+          <div className="me-account-row">
+            <span>邮箱</span>
+            <b>{me.email}</b>
+          </div>
+          <div className="me-account-row">
+            <span>版本</span>
+            <b>{me.tier === "pro" ? "会员（皮肤 + AI 深度诊断）" : "免费版：学习、分镜、交片、互评全免费"}</b>
+          </div>
+          <div className="me-account-row">
+            <span>学习等级</span>
+            <b>L{me.level}</b>
+          </div>
+          <div className="me-account-row">
+            <span>会员钩子</span>
+            <b className="me-soft">
+              会员只多两样：皮肤、AI 深度诊断。支付还没接，先把免费版做扎实。
+            </b>
+          </div>
+          <form action="/api/auth/logout" method="post" className="me-logout">
+            <button type="submit" className="btn btn-ghost btn-sm">
+              退出登录
+            </button>
+          </form>
+        </div>
+      </section>
+    </>
+  );
+}

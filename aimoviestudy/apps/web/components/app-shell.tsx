@@ -151,7 +151,7 @@ export function AppShell({
               I.msg,
               unread > 0 ? <span className="cnt unread-dot">{unread > 99 ? "99+" : unread}</span> : undefined,
             )}
-            {railItem(null, "我的", I.me, user ? <span className="cnt">{user.points}分</span> : undefined)}
+            {railItem("/me", "我的", I.me, user ? <span className="cnt">{user.points}分</span> : undefined)}
           </nav>
           <Link href="/upload" className="rail-cta">
             {I.plus()}开拍
@@ -184,9 +184,14 @@ export function AppShell({
                 <span className="tag accent" style={{ flex: "none" }} title="互评积分：评 3 条换 1 次推荐位">
                   {user.points} 分
                 </span>
-                <span className="muted" style={{ flex: "none", fontSize: 12 }}>
+                <Link
+                  href="/me"
+                  className="muted"
+                  style={{ flex: "none", fontSize: 12 }}
+                  aria-label="我的"
+                >
                   {user.nickname}
-                </span>
+                </Link>
                 <form action="/api/auth/logout" method="post" style={{ flex: "none" }}>
                   <button type="submit" className="btn btn-ghost btn-sm">
                     退出
