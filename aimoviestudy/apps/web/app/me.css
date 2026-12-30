@@ -1,7 +1,52 @@
 /* ===========================================================
- * 「我的」页：资料头 + 我的片子 + 我的诊断 + 账户
+ * 「我的」页：资料头 + 我的片子 + 我的诊断 + 互评 + 账户
  * 依赖 proto.css 的 :root token 与 .sec-head/.statrow/.card/.btn
  * =========================================================== */
+
+/* ---------- 头像（全站共用：顶栏 / 我的 / 互评） ---------- */
+
+.ava {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  border-radius: 50%;
+  font-family: var(--serif);
+  font-weight: 600;
+  line-height: 1;
+  overflow: hidden;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12);
+  user-select: none;
+}
+
+.ava-img {
+  object-fit: cover;
+  display: block;
+  background: #000;
+}
+
+.ava-ring {
+  box-shadow: 0 0 0 2px rgba(244, 242, 238, 0.14), inset 0 0 0 1px rgba(255, 255, 255, 0.12);
+}
+
+.topbar-me {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  flex: none;
+  max-width: 150px;
+  font-size: 12px;
+  color: var(--ink2);
+}
+
+.topbar-me span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.topbar-me:hover {
+  color: var(--ink);
+}
 
 .me-head {
   display: flex;
@@ -15,21 +60,6 @@
   background:
     radial-gradient(120% 130% at 0% 0%, rgba(226, 84, 47, 0.11), transparent 62%),
     var(--s1);
-}
-
-.me-ava {
-  flex: none;
-  width: 62px;
-  height: 62px;
-  border-radius: 50%;
-  display: grid;
-  place-items: center;
-  font-family: var(--serif);
-  font-size: 26px;
-  font-weight: 600;
-  color: #fff;
-  background: linear-gradient(135deg, #e2542f, #8a3320);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1);
 }
 
 .me-id {
@@ -313,6 +343,215 @@
   opacity: 0.45;
 }
 
+/* ---------- 互评：收到 / 给过，双列 ---------- */
+
+.me-cm-cols {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0 28px;
+}
+
+.me-cm-col + .me-cm-col {
+  border-left: 1px dashed rgba(244, 242, 238, 0.07);
+  padding-left: 28px;
+}
+
+.me-cm-title {
+  margin: 0 0 6px;
+  font-family: var(--serif);
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink2);
+}
+
+.me-cm-title i {
+  margin-left: 6px;
+  font-family: var(--mono);
+  font-style: normal;
+  font-size: 12px;
+  color: var(--ink3);
+}
+
+.me-cm-empty {
+  margin: 6px 0 0;
+  color: var(--ink3);
+  font-size: 12px;
+  line-height: 1.8;
+}
+
+.me-cm {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.me-cm li {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 10px 2px;
+  border-bottom: 1px solid var(--line);
+}
+
+.me-cm li:last-child {
+  border-bottom: 0;
+}
+
+.me-cm-body {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.me-cm-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  font-size: 11.5px;
+  color: var(--ink3);
+}
+
+.me-cm-top b {
+  color: var(--ink2);
+  font-weight: 600;
+}
+
+.me-cm-video {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--ink2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.me-cm-video:hover {
+  color: var(--accent);
+}
+
+.me-cm-time {
+  flex: none;
+  margin-left: auto;
+  font-family: var(--mono);
+  font-size: 10.5px;
+  color: var(--ink3);
+}
+
+.me-cm-text {
+  margin: 3px 0 0;
+  color: var(--ink2);
+  font-size: 12.5px;
+  line-height: 1.7;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+/* ---------- 头像选择 ---------- */
+
+.ava-picker {
+  padding: 14px 0 16px;
+  border-bottom: 1px dashed rgba(244, 242, 238, 0.07);
+}
+
+.ava-preview {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.ava-preview-note {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.ava-preview-note b {
+  font-family: var(--serif);
+  font-size: 14.5px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.ava-preview-note span {
+  color: var(--ink3);
+  font-size: 12px;
+  line-height: 1.7;
+}
+
+.ava-skins {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.ava-skin {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 10px 5px 5px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: rgba(244, 242, 238, 0.02);
+  color: var(--ink2);
+  font-size: 11.5px;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.ava-skin:hover {
+  border-color: var(--line2);
+  background: rgba(244, 242, 238, 0.05);
+}
+
+.ava-skin.on {
+  border-color: rgba(226, 84, 47, 0.55);
+  background: rgba(226, 84, 47, 0.1);
+  color: var(--ink);
+}
+
+.ava-skin.locked {
+  opacity: 0.55;
+}
+
+.ava-skin-dot {
+  display: inline-grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  font-family: var(--serif);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12);
+}
+
+.ava-skin-name {
+  white-space: nowrap;
+}
+
+.ava-skin-lock {
+  padding: 0 5px;
+  border-radius: 4px;
+  border: 1px solid rgba(226, 84, 47, 0.4);
+  color: #ffb59b;
+  font-size: 9.5px;
+  line-height: 15px;
+}
+
+.ava-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 12px;
+}
+
 /* ---------- 账户 ---------- */
 
 .me-account {
@@ -428,11 +667,6 @@
     padding: 14px;
     gap: 12px;
   }
-  .me-ava {
-    width: 52px;
-    height: 52px;
-    font-size: 22px;
-  }
   .me-stats {
     width: 100%;
     margin-left: 0;
@@ -485,5 +719,40 @@
   }
   .me-account {
     padding: 2px 12px;
+  }
+  .me-cm-cols {
+    grid-template-columns: 1fr;
+    gap: 18px 0;
+  }
+  .me-cm-col + .me-cm-col {
+    border-left: 0;
+    padding-left: 0;
+    border-top: 1px dashed rgba(244, 242, 238, 0.07);
+    padding-top: 14px;
+  }
+  .ava-skins {
+    gap: 6px;
+  }
+  .ava-skin-name {
+    display: none;
+  }
+  .ava-skin {
+    padding: 4px;
+    gap: 0;
+  }
+  .ava-skin-lock {
+    position: absolute;
+    right: -4px;
+    top: -4px;
+    padding: 0 3px;
+    font-size: 8.5px;
+    line-height: 13px;
+    background: rgba(20, 20, 22, 0.9);
+  }
+  .me-cm-top {
+    row-gap: 2px;
+  }
+  .topbar-me span {
+    display: none;
   }
 }

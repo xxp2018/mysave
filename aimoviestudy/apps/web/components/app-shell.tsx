@@ -3,11 +3,13 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
+import { Avatar } from "@/components/avatar";
 
 export interface ShellUser {
   id: string;
   nickname: string;
   email: string;
+  avatarUrl: string | null;
   points: number;
   level: number;
 }
@@ -186,11 +188,12 @@ export function AppShell({
                 </span>
                 <Link
                   href="/me"
-                  className="muted"
-                  style={{ flex: "none", fontSize: 12 }}
+                  className="topbar-me"
                   aria-label="我的"
+                  title={user.nickname}
                 >
-                  {user.nickname}
+                  <Avatar nickname={user.nickname} avatarUrl={user.avatarUrl} size={24} />
+                  <span>{user.nickname}</span>
                 </Link>
                 <form action="/api/auth/logout" method="post" style={{ flex: "none" }}>
                   <button type="submit" className="btn btn-ghost btn-sm">

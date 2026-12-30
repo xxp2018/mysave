@@ -2,6 +2,8 @@ import { eq } from "drizzle-orm";
 import { db } from "@repo/db";
 import { users } from "@repo/db/schema";
 import { getCurrentUser, hashPassword, requireUser, verifyPassword } from "@/lib/auth";
+import { AVATAR_PREFIX, findSkin } from "@/lib/avatar-presets";
+import { removeAvatarFile } from "@/lib/avatar-store";
 import { BadRequest, fail, ok, readJson, toErrorResponse } from "@/lib/http";
 
 export const runtime = "nodejs";
@@ -10,6 +12,7 @@ export const dynamic = "force-dynamic";
 interface PatchBody {
   nickname?: string;
   bio?: string;
+  avatar?: string;
   currentPassword?: string;
   newPassword?: string;
 }
@@ -45,6 +48,22 @@ export async function PATCH(req: Request) {
       patch.bio = bio || null;
     }
 
+    if (body.avatar !== undefined) {
+      const raw = body.avatar.trim();
+      if (raw === "") {
+        patch.avatarUrl = null;
+        await removeAvatarFile(me.id);
+      } else if (raw.startsWith(AVATAR_PREFIX)) {
+        const skin = findSkin(raw.slice(AVATAR_PREFIX.length));
+        if (!skin) throw new BadRequest("没有这个皮肤");
+        if (skin.pro && me.tier !== "pro") return fail("这是会员皮肤，支付还没接", 403);
+        patch.avatarUrl = raw;
+        await removeAvatarFile(me.id);
+      } else {
+        throw new BadRequest("头像参数不对");
+      }
+    }
+
     if (body.newPassword !== undefined || body.currentPassword !== undefined) {
       const currentPassword = body.currentPassword ?? "";
       const newPassword = body.newPassword ?? "";
@@ -71,7 +90,7 @@ export async function PATCH(req: Request) {
       .update(users)
       .set(patch)
       .where(eq(users.id, me.id))
-      .returning({ id: users.id, nickname: users.nickname, bio: users.bio });
+      .returning({ id: users.id, nickname: users.nickname, bio: users.bio, avatarUrl: users.avatarUrl });
 
     return ok({ user: updated[0] ?? null });
   } catch (err) {

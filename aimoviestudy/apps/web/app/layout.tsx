@@ -48,7 +48,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   const me = await getCurrentUser();
   const [hotTopics, unread] = await Promise.all([getHotTopics(), me ? getUnread(me.id) : Promise.resolve(0)]);
   const user: ShellUser | null = me
-    ? { id: me.id, nickname: me.nickname, email: me.email, points: me.points, level: me.level }
+    ? { id: me.id, nickname: me.nickname, email: me.email, avatarUrl: me.avatarUrl, points: me.points, level: me.level }
     : null;
 
   return (

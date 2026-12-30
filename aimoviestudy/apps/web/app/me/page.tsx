@@ -1,9 +1,11 @@
 import Link from "next/link";
-import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, ne, sql } from "drizzle-orm";
 import { db } from "@repo/db";
-import { clips, comments, diagnoses, videos } from "@repo/db/schema";
+import { clips, comments, diagnoses, users, videos } from "@repo/db/schema";
 import { getCurrentUser } from "@/lib/auth";
 import { ProfileEdit } from "@/components/profile-edit";
+import { AvatarPicker } from "@/components/avatar-picker";
+import { Avatar } from "@/components/avatar";
 
 export const metadata = { title: "我的 · 取景" };
 export const dynamic = "force-dynamic";
@@ -103,7 +105,7 @@ export default async function MePage() {
 
   const ids = myVideos.map((v) => v.id);
 
-  const [clipRows, diagRows, receivedRows, givenRows, myDiagRows] = await Promise.all([
+  const [clipRows, diagRows, receivedRows, givenRows, myDiagRows, receivedList, givenList] = await Promise.all([
     ids.length
       ? db
           .select({ videoId: clips.videoId, n: sql<number>`count(*)::int` })
@@ -141,6 +143,44 @@ export default async function MePage() {
       .where(eq(diagnoses.userId, me.id))
       .orderBy(desc(diagnoses.createdAt))
       .limit(12),
+    // 别人给我片子的互评（最近 20 条）
+    db
+      .select({
+        id: comments.id,
+        content: comments.content,
+        createdAt: comments.createdAt,
+        videoId: videos.id,
+        videoTitle: videos.title,
+        coverAssetId: videos.coverAssetId,
+        fromName: users.nickname,
+        fromAvatar: users.avatarUrl,
+        fromId: users.id,
+      })
+      .from(comments)
+      .innerJoin(videos, eq(videos.id, comments.videoId))
+      .innerJoin(users, eq(users.id, comments.userId))
+      .where(and(eq(videos.authorId, me.id), eq(comments.status, "pass"), ne(comments.userId, me.id)))
+      .orderBy(desc(comments.createdAt))
+      .limit(20),
+    // 我给别人的互评（最近 20 条）
+    db
+      .select({
+        id: comments.id,
+        content: comments.content,
+        createdAt: comments.createdAt,
+        videoId: videos.id,
+        videoTitle: videos.title,
+        coverAssetId: videos.coverAssetId,
+        toName: users.nickname,
+        toAvatar: users.avatarUrl,
+        toId: users.id,
+      })
+      .from(comments)
+      .innerJoin(videos, eq(videos.id, comments.videoId))
+      .innerJoin(users, eq(users.id, videos.authorId))
+      .where(and(eq(comments.userId, me.id), eq(comments.status, "pass")))
+      .orderBy(desc(comments.createdAt))
+      .limit(20),
   ]);
 
   const clipMap = new Map(clipRows.map((r) => [r.videoId, r.n]));
@@ -165,9 +205,7 @@ export default async function MePage() {
       </div>
 
       <div className="me-head">
-        <span className="me-ava" aria-hidden>
-          {me.nickname.slice(0, 1)}
-        </span>
+        <Avatar nickname={me.nickname} avatarUrl={me.avatarUrl} size={62} ring />
         <div className="me-id">
           <h1 className="me-name">{me.nickname}</h1>
           <div className="me-sub">
@@ -303,6 +341,76 @@ export default async function MePage() {
 
       <section className="me-sec">
         <div className="sec-head">
+          <h2 className="sec-title">我的互评</h2>
+          <span className="sec-sub">
+            收到 {received} 条 · 给出 {given} 条 · 下面各列最近 20 条
+          </span>
+        </div>
+
+        <div className="me-cm-cols">
+          <div className="me-cm-col">
+            <h3 className="me-cm-title">
+              收到的 <i>{received}</i>
+            </h3>
+            {receivedList.length === 0 ? (
+              <p className="me-cm-empty">还没人评你的片。第一条片子交出去，互评才会来。</p>
+            ) : (
+              <ul className="me-cm">
+                {receivedList.map((c) => (
+                  <li key={c.id}>
+                    <Avatar nickname={c.fromName} avatarUrl={c.fromAvatar} size={22} />
+                    <div className="me-cm-body">
+                      <div className="me-cm-top">
+                        <b>{c.fromName}</b>
+                        <span>评了</span>
+                        <Link href={`/watch/${c.videoId}`} className="me-cm-video">
+                          《{c.videoTitle}》
+                        </Link>
+                        <span className="me-cm-time">{timeLabel(c.createdAt)}</span>
+                      </div>
+                      <p className="me-cm-text">{c.content}</p>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+
+          <div className="me-cm-col">
+            <h3 className="me-cm-title">
+              给过的 <i>{given}</i>
+            </h3>
+            {givenList.length === 0 ? (
+              <p className="me-cm-empty">
+                还没评过别人的片。评满 10 个字算一条，攒 3 条换 1 次 24 小时推荐位。
+              </p>
+            ) : (
+              <ul className="me-cm">
+                {givenList.map((c) => (
+                  <li key={c.id}>
+                    <Avatar nickname={c.toName} avatarUrl={c.toAvatar} size={22} />
+                    <div className="me-cm-body">
+                      <div className="me-cm-top">
+                        <span>评了</span>
+                        <b>{c.toName}</b>
+                        <span>的</span>
+                        <Link href={`/watch/${c.videoId}`} className="me-cm-video">
+                          《{c.videoTitle}》
+                        </Link>
+                        <span className="me-cm-time">{timeLabel(c.createdAt)}</span>
+                      </div>
+                      <p className="me-cm-text">{c.content}</p>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </div>
+      </section>
+
+      <section className="me-sec">
+        <div className="sec-head">
           <h2 className="sec-title">账户与资料</h2>
           <span className="sec-sub">昵称、简介、密码都能自己改</span>
         </div>
@@ -325,6 +433,7 @@ export default async function MePage() {
               会员只多两样：皮肤、AI 深度诊断。支付还没接，先把免费版做扎实。
             </b>
           </div>
+          <AvatarPicker avatarUrl={me.avatarUrl} nickname={me.nickname} isPro={me.tier === "pro"} />
           <ProfileEdit nickname={me.nickname} bio={me.bio ?? ""} />
           <form action="/api/auth/logout" method="post" className="me-logout">
             <button type="submit" className="btn btn-ghost btn-sm">
