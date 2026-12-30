@@ -6,6 +6,7 @@ import { clips, diagnoses, topics, users, videos } from "@repo/db/schema";
 export interface CuratedItem {
   id: string;
   title: string;
+  authorId: string;
   authorNickname: string;
   authorAvatar: string | null;
   coverAssetId: string | null;
@@ -55,6 +56,7 @@ export async function fetchCuratedPage(
       boostUntil: videos.boostUntil,
       publishedAt: videos.publishedAt,
       createdAt: videos.createdAt,
+      authorId: videos.authorId,
       authorNickname: users.nickname,
       authorAvatar: users.avatarUrl,
       topicTitle: topics.title,
@@ -104,6 +106,7 @@ export async function fetchCuratedPage(
   const items = pageRows.map((r) => ({
     id: r.id,
     title: r.title,
+    authorId: r.authorId,
     authorNickname: r.authorNickname,
     authorAvatar: r.authorAvatar,
     coverAssetId: r.coverAssetId,

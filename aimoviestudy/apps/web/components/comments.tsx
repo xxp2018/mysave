@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
 import { Avatar } from "@/components/avatar";
 
@@ -36,6 +37,7 @@ export function Comments({
 }) {
   const [list, setList] = useState<CommentItem[]>(initial);
   const [text, setText] = useState("");
+  const [replyTo, setReplyTo] = useState<{ id: string; nickname: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ tone: "ok" | "warn" | "err"; text: string } | null>(null);
 
@@ -53,7 +55,7 @@ export function Comments({
       const res = await fetch(`/api/videos/${videoId}/comments`, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ content: text.trim() }),
+        body: JSON.stringify({ content: text.trim(), parentId: replyTo?.id }),
       });
       const data = await res.json();
       if (!res.ok || !data.ok) {
@@ -62,6 +64,7 @@ export function Comments({
       }
       setList((prev) => [...prev, data.comment as CommentItem]);
       setText("");
+      setReplyTo(null);
       if (data.pointsAwarded > 0) {
         setMsg({ tone: "ok", text: `已发表，+${data.pointsAwarded} 积分（当前 ${data.points} 分，3 分可换 1 次推荐位）` });
       } else {
@@ -82,7 +85,7 @@ export function Comments({
   }
 
   return (
-    <section className="card" style={{ marginTop: "var(--space-6)" }}>
+    <section id="comments" className="card" style={{ marginTop: "var(--space-6)" }}>
       <div className="row" style={{ justifyContent: "space-between" }}>
         <strong style={{ fontSize: "var(--text-sm)" }}>互评区（{list.length}）</strong>
         <span className="muted" style={{ fontSize: "var(--text-xs)" }}>
@@ -97,20 +100,43 @@ export function Comments({
         </p>
       ) : (
         <div className="stack" style={{ gap: "var(--space-3)" }}>
-          {list.map((c) => (
+          {list.map((c) => {
+            const parentNick = c.parentId ? list.find((x) => x.id === c.parentId)?.nickname : null;
+            return (
             <article key={c.id} style={{ borderTop: "1px solid var(--border)", paddingTop: "var(--space-3)" }}>
               <div className="row" style={{ justifyContent: "space-between" }}>
                 <span className="row" style={{ alignItems: "center", gap: 8 }}>
-                  <Avatar nickname={c.nickname} avatarUrl={c.avatarUrl} size={24} />
+                  <Link href={`/u/${c.userId}`} aria-label={`${c.nickname} 的主页`}>
+                    <Avatar nickname={c.nickname} avatarUrl={c.avatarUrl} size={24} />
+                  </Link>
                   <span style={{ fontSize: "var(--text-sm)" }}>
-                    <strong>{c.nickname}</strong>
-                    {c.parentId ? <span className="muted"> · 回复</span> : null}
+                    <Link href={`/u/${c.userId}`} style={{ color: "inherit" }}>
+                      <strong>{c.nickname}</strong>
+                    </Link>
+                    {c.parentId ? (
+                      <span className="muted"> · 回复 {parentNick ?? "某人"}</span>
+                    ) : null}
                   </span>
                 </span>
                 <span className="row" style={{ gap: "var(--space-3)" }}>
                   <span className="muted" style={{ fontSize: "var(--text-xs)" }}>
                     {fmtTime(c.createdAt)}
                   </span>
+                  <button
+                    type="button"
+                    className="btn btn-ghost"
+                    style={{ padding: "2px 8px", fontSize: "var(--text-xs)" }}
+                    onClick={() => {
+                      if (!currentUserId) {
+                        window.location.href = "/login";
+                        return;
+                      }
+                      setReplyTo({ id: c.id, nickname: c.nickname });
+                      setMsg(null);
+                    }}
+                  >
+                    回复
+                  </button>
                   {currentUserId && currentUserId === c.userId ? (
                     <button
                       type="button"
@@ -127,11 +153,38 @@ export function Comments({
                 {c.content}
               </p>
             </article>
-          ))}
+            );
+          })}
         </div>
       )}
 
       <div style={{ marginTop: "var(--space-4)" }}>
+        {replyTo ? (
+          <div
+            className="row"
+            style={{
+              alignItems: "center",
+              gap: 8,
+              marginBottom: "var(--space-2)",
+              padding: "5px 10px",
+              borderRadius: 8,
+              border: "1px solid var(--border)",
+              background: "rgba(226,84,47,0.08)",
+              fontSize: "var(--text-xs)",
+            }}
+          >
+            <span className="muted">正在回复</span>
+            <strong>{replyTo.nickname}</strong>
+            <button
+              type="button"
+              className="btn btn-ghost"
+              style={{ marginLeft: "auto", padding: "1px 8px", fontSize: "var(--text-xs)" }}
+              onClick={() => setReplyTo(null)}
+            >
+              取消
+            </button>
+          </div>
+        ) : null}
         <textarea
           className="input"
           rows={3}
@@ -139,7 +192,9 @@ export function Comments({
           maxLength={500}
           placeholder={
             currentUserId
-              ? "说说你看到的具体问题：景别、轴线、节奏、光比、声音……（≥10 字计 1 分）"
+              ? replyTo
+                ? `回 ${replyTo.nickname}：接着说清楚哪一镜、为什么`
+                : "说说你看到的具体问题：景别、轴线、节奏、光比、声音……（≥10 字计 1 分）"
               : "登录后才能评论"
           }
           disabled={!currentUserId || busy}
@@ -151,7 +206,7 @@ export function Comments({
             {len}/500
           </span>
           <button type="button" className="btn btn-primary" disabled={busy || len < 2} onClick={submit}>
-            {busy ? "发表中…" : currentUserId ? "发表评论" : "去登录"}
+            {busy ? "发表中…" : !currentUserId ? "去登录" : replyTo ? `回复 ${replyTo.nickname}` : "发表评论"}
           </button>
         </div>
         {msg ? (

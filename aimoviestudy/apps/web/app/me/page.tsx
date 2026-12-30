@@ -230,6 +230,9 @@ export default async function MePage() {
 
       <p className="me-hint">
         积分是拿认真互评换的：评满 10 个字算一条，3 分换 1 次 24 小时推荐位。你现在给过 <b>{given}</b> 条。
+        <Link href={`/u/${me.id}`} className="me-hint-link">
+          别人看到的你 ↗
+        </Link>
       </p>
 
       <section className="me-sec">
@@ -361,7 +364,9 @@ export default async function MePage() {
                     <Avatar nickname={c.fromName} avatarUrl={c.fromAvatar} size={22} />
                     <div className="me-cm-body">
                       <div className="me-cm-top">
-                        <b>{c.fromName}</b>
+                        <Link href={`/u/${c.fromId}`}>
+                          <b>{c.fromName}</b>
+                        </Link>
                         <span>评了</span>
                         <Link href={`/watch/${c.videoId}`} className="me-cm-video">
                           《{c.videoTitle}》
@@ -392,7 +397,9 @@ export default async function MePage() {
                     <div className="me-cm-body">
                       <div className="me-cm-top">
                         <span>评了</span>
-                        <b>{c.toName}</b>
+                        <Link href={`/u/${c.toId}`}>
+                          <b>{c.toName}</b>
+                        </Link>
                         <span>的</span>
                         <Link href={`/watch/${c.videoId}`} className="me-cm-video">
                           《{c.videoTitle}》

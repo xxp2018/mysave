@@ -132,6 +132,16 @@
   font-family: var(--mono);
 }
 
+.me-hint-link {
+  margin-left: 10px;
+  color: var(--accent);
+  white-space: nowrap;
+}
+
+.me-hint-link:hover {
+  text-decoration: underline;
+}
+
 .me-sec {
   margin-bottom: 28px;
 }
