@@ -1,6 +1,6 @@
 import { and, asc, eq, gte, sql } from "drizzle-orm";
 import { db } from "@repo/db";
-import { comments, users, videos } from "@repo/db/schema";
+import { comments, notifications, users, videos } from "@repo/db/schema";
 import { requireUser } from "@/lib/auth";
 import { BadRequest, ok, readJson, toErrorResponse } from "@/lib/http";
 
@@ -54,7 +54,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
     if (charLen(content) > MAX_COMMENT_CHARS) throw new BadRequest(`评论最多 ${MAX_COMMENT_CHARS} 字`);
 
     const videoRows = await db
-      .select({ id: videos.id, authorId: videos.authorId, status: videos.status })
+      .select({ id: videos.id, authorId: videos.authorId, status: videos.status, title: videos.title })
       .from(videos)
       .where(eq(videos.id, id))
       .limit(1);
@@ -65,13 +65,15 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
     }
 
     const parentId = body.parentId?.trim() || null;
+    let parentAuthorId: string | null = null;
     if (parentId) {
       const parentRows = await db
-        .select({ id: comments.id, videoId: comments.videoId })
+        .select({ id: comments.id, videoId: comments.videoId, userId: comments.userId })
         .from(comments)
         .where(eq(comments.id, parentId))
         .limit(1);
       if (!parentRows[0] || parentRows[0].videoId !== id) throw new BadRequest("回复的评论不存在");
+      parentAuthorId = parentRows[0].userId;
     }
 
     const since = new Date(Date.now() - 24 * 3600 * 1000);
@@ -87,6 +89,32 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
         .update(videos)
         .set({ commentCount: sql`${videos.commentCount} + 1` })
         .where(eq(videos.id, id));
+
+      // 通知：作者收到新互评；被回复的人收到回复（去重、不通知自己）
+      const snippet = charLen(content) > 40 ? `${[...content].slice(0, 40).join("")}…` : content;
+      const targets: { userId: string; kind: "comment" | "reply" }[] = [];
+      if (video.authorId !== user.id) targets.push({ userId: video.authorId, kind: "comment" });
+      if (parentAuthorId && parentAuthorId !== user.id && parentAuthorId !== video.authorId) {
+        targets.push({ userId: parentAuthorId, kind: "reply" });
+      }
+      if (targets.length > 0) {
+        await tx.insert(notifications).values(
+          targets.map((t) => ({
+            userId: t.userId,
+            type: "comment",
+            payload: {
+              kind: t.kind,
+              videoId: id,
+              videoTitle: video.title,
+              commentId: inserted[0]!.id,
+              fromUserId: user.id,
+              fromNickname: user.nickname,
+              fromAvatar: user.avatarUrl ?? null,
+              snippet,
+            },
+          })),
+        );
+      }
 
       // 计分判定：够长 + 评的是别人的片 + 同一片只计一次 + 24h 上限
       let pointsAwarded = 0;

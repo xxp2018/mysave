@@ -9,6 +9,7 @@ export const metadata = { title: "消息 · 取景" };
 export const dynamic = "force-dynamic";
 
 type Payload = {
+  kind?: "comment" | "reply";
   videoId?: string;
   videoTitle?: string;
   jobId?: string;
@@ -17,6 +18,11 @@ type Payload = {
   introduced?: string[];
   problems?: number;
   summary?: string;
+  commentId?: string;
+  fromUserId?: string;
+  fromNickname?: string;
+  fromAvatar?: string | null;
+  snippet?: string;
 };
 
 function timeLabel(d: Date): string {
@@ -85,8 +91,15 @@ export default async function MessagesPage() {
       introduced: p.introduced ?? [],
       problems: p.problems ?? 0,
       summary: p.summary ?? "",
+      kind: p.kind ?? null,
+      fromUserId: p.fromUserId ?? null,
+      fromNickname: p.fromNickname ?? null,
+      fromAvatar: p.fromAvatar ?? null,
+      snippet: p.snippet ?? "",
     };
   });
+
+  const commentCount = items.filter((i) => i.type === "comment").length;
 
   return (
     <>
@@ -99,13 +112,18 @@ export default async function MessagesPage() {
       <div className="topic-hero">
         <h1>消息</h1>
         <p className="muted" style={{ maxWidth: "34em", marginTop: 0, marginBottom: 16, lineHeight: 1.85 }}>
-          你自己点的「重新诊断这条片」跑完之后，这里会告诉你改得怎么样：解决了哪几条、又冒出哪几条、下一步改什么。
+          有人认真评了你的片、回复了你的互评，或者你点的「重新诊断这条片」跑完了，都会汇总到这里。
         </p>
         <div className="chiprow">
           <span className="chip">
             <b>{items.length}</b> 条
           </span>
-          <span className="chip">未读 <b>{Number(unread[0]?.n ?? 0)}</b></span>
+          <span className="chip">
+            互评 <b>{commentCount}</b>
+          </span>
+          <span className="chip">
+            未读 <b>{Number(unread[0]?.n ?? 0)}</b>
+          </span>
         </div>
       </div>
 

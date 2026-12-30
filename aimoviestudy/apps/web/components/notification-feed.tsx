@@ -17,6 +17,11 @@ export interface FeedItem {
   introduced: string[];
   problems: number;
   summary: string;
+  kind: "comment" | "reply" | null;
+  fromUserId: string | null;
+  fromNickname: string | null;
+  fromAvatar: string | null;
+  snippet: string;
 }
 
 const VERDICT: Record<string, { cls: string; label: string }> = {
@@ -46,7 +51,7 @@ export function NotificationFeed({ items }: { items: FeedItem[] }) {
     return (
       <div className="card" style={{ padding: 28 }}>
         <p style={{ margin: 0, color: "var(--ink2)", lineHeight: 1.9 }}>
-          还没有消息。去片子的播放页点一次「重新诊断这条片」，跑完这里就会多一条。
+          还没有消息。去精选页认真评一条别人的片，或者在自己的播放页点一次「重新诊断这条片」，有动静这里就会有提示。
         </p>
         <div className="row" style={{ marginTop: 18 }}>
           <Link href="/reels" className="btn btn-ghost">
@@ -59,6 +64,10 @@ export function NotificationFeed({ items }: { items: FeedItem[] }) {
 
   const open = (item: FeedItem) => {
     void markRead([item.id]);
+    if (item.type === "comment") {
+      router.push(item.videoId ? `/watch/${item.videoId}#comments` : "/reels");
+      return;
+    }
     router.push(item.videoId ? `/watch/${item.videoId}#diagnosis` : "/reels");
   };
 
@@ -85,6 +94,50 @@ export function NotificationFeed({ items }: { items: FeedItem[] }) {
 
       <div className="msglist">
         {items.map((item) => {
+          if (item.type === "comment") {
+            const isReply = item.kind === "reply";
+            return (
+              <div key={item.id} className={`msgrow${item.read ? "" : " unread"}`}>
+                <div className="msgdot" aria-hidden />
+                <div className="msgbody">
+                  <div className="msgtop">
+                    <span className="msgkind">{isReply ? "有人回复你" : "收到新互评"}</span>
+                    <span className="msgtarball">{item.time}</span>
+                  </div>
+                  <button type="button" className="msgtitle" onClick={() => open(item)}>
+                    <strong>{item.fromNickname ?? "一位同学"}</strong>
+                    {isReply ? " 回复了你在" : " 评了你的"}
+                    《{item.videoTitle}》
+                    {isReply ? "下的互评" : ""}
+                  </button>
+                  {item.snippet ? (
+                    <p
+                      style={{
+                        margin: "6px 0 0",
+                        padding: "8px 10px",
+                        borderLeft: "2px solid var(--border)",
+                        color: "var(--ink2)",
+                        fontSize: 13,
+                        lineHeight: 1.75,
+                      }}
+                    >
+                      {item.snippet}
+                    </p>
+                  ) : null}
+                  <div className="row" style={{ marginTop: 10, gap: 8 }}>
+                    <button type="button" className="btn btn-primary btn-sm" onClick={() => open(item)}>
+                      去看并回一句
+                    </button>
+                    {item.fromUserId ? (
+                      <Link href={`/u/${item.fromUserId}`} className="btn btn-ghost btn-sm">
+                        看 TA 的主页
+                      </Link>
+                    ) : null}
+                  </div>
+                </div>
+              </div>
+            );
+          }
           const v = item.verdict ? VERDICT[item.verdict] : null;
           return (
             <div key={item.id} className={`msgrow${item.read ? "" : " unread"}`}>
