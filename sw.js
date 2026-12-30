@@ -68,8 +68,9 @@
    v122（v1.15.14）：首页自选股列表默认显示前 20 条，底部提供「显示更多」按钮每次再展开 20 条。
    v123（v1.15.15）：首页滑到底部出现喷火小火箭，点击带回顶部。
    v124（v1.15.16）：小火箭改为 Canvas 向下喷射火焰；热度页、复盘页也支持小火箭。
-   v125（v1.15.17）：资讯页也接入回到顶部小火箭。 */
-var CACHE = 'sdtool-shell-v125';
+   v125（v1.15.17）：资讯页也接入回到顶部小火箭。
+   v126（v1.15.18）：选股页出结果后也显示小火箭；小火箭与火焰整体缩小。 */
+var CACHE = 'sdtool-shell-v126';
 var SHELL = [
   './', './index.html', './css/style.css', './ai/industry_map.json',
   './js/chart.umd.min.js', './js/api.js', './js/trade-cal.js', './js/store.js', './js/stats.js',

@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var APP_VERSION = '1.15.17';
+  var APP_VERSION = '1.15.18';
   /* 更新清单（火山引擎 TOS softprogram/mysoft/version.json）：
      {version, versionCode, date, url, notes, force, sha256, integrity:{alg:'RS256',payload,signature}}
      integrity 为发布端对清单正文的 RS256 签名（私钥仅存发布机，不入库不入包）。
@@ -892,6 +892,16 @@
      那一刻读到的并非用户真正停留的位置。 */
   var pageScrollPos = {};
   var ROCKET_PAGES = { watch: 1, heat: 1, review: 1, news: 1 };
+  /* 选股页只有出结果后才亮火箭：结果列表很长，回顶需求才成立；
+     未出结果时页面很短，强塞一个按钮反而碍事。 */
+  function rocketPageAllows() {
+    if (ROCKET_PAGES[S.page]) return true;
+    if (S.page === 'pick') {
+      if (S.pickStrategy === 'strong') return !!(S.strongRes && S.strongRes.final && S.strongRes.final.length);
+      return !!(S.pickItems && S.pickItems.length);
+    }
+    return false;
+  }
   var rocketFire = { running: false, raf: 0, last: 0, spawn: 0, particles: [], canvas: null, ctx: null, dpr: 0 };
   function rocketFireCtx() {
     var cv = document.getElementById('rocketFire');
@@ -939,23 +949,23 @@
     ctx.clearRect(0, 0, cv.width, cv.height);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.globalCompositeOperation = 'lighter';
-    rocketFire.spawn += dt * (150 + Math.random() * 40);
+    rocketFire.spawn += dt * (118 + Math.random() * 32);
     while (rocketFire.spawn >= 1) {
       rocketFire.spawn -= 1;
       var spread = (Math.random() - 0.5) * 0.34;
-      var speed = 80 + Math.random() * 75;
+      var speed = 62 + Math.random() * 58;
       rocketFire.particles.push({
         x: 32 + (Math.random() - 0.5) * 4.6,
         y: 2,
         vx: Math.sin(spread) * speed,
         vy: Math.cos(spread) * speed,
-        r: 3.2 + Math.random() * 4.2,
+        r: 2.3 + Math.random() * 3.0,
         age: 0,
         life: 0.32 + Math.random() * 0.34
       });
     }
     var parts = rocketFire.particles;
-    if (parts.length > 130) parts.splice(0, parts.length - 130);
+    if (parts.length > 96) parts.splice(0, parts.length - 96);
     for (var i = parts.length - 1; i >= 0; i--) {
       var p = parts[i];
       p.age += dt;
@@ -965,7 +975,7 @@
       p.y += p.vy * dt;
     }
     var flick = 0.9 + Math.random() * 0.2;
-    var len = 64 * flick;
+    var len = 46 * flick;
     var g = ctx.createLinearGradient(0, 0, 0, len);
     g.addColorStop(0, 'rgba(255,255,245,1)');
     g.addColorStop(0.16, 'rgba(255,246,170,0.96)');
@@ -991,13 +1001,13 @@
     ctx.bezierCurveTo(34 + Math.random() * 1.8, 24, 37, 12, 34.6, 0);
     ctx.closePath();
     ctx.fill();
-    var glow = ctx.createRadialGradient(32, 3, 0, 32, 3, 26);
+    var glow = ctx.createRadialGradient(32, 3, 0, 32, 3, 19);
     glow.addColorStop(0, 'rgba(255,220,120,.55)');
     glow.addColorStop(0.45, 'rgba(255,110,0,.22)');
     glow.addColorStop(1, 'rgba(255,60,0,0)');
     ctx.fillStyle = glow;
     ctx.beginPath();
-    ctx.arc(32, 3, 26, 0, Math.PI * 2);
+    ctx.arc(32, 3, 19, 0, Math.PI * 2);
     ctx.fill();
     for (var j = 0; j < parts.length; j++) {
       var q = parts[j];
@@ -1022,7 +1032,7 @@
     var doc = document.documentElement;
     var scrollY = window.scrollY || window.pageYOffset || 0;
     var atBottom = scrollY > 80 && (window.innerHeight + scrollY) >= (doc.scrollHeight - 120);
-    var show = !!ROCKET_PAGES[S.page] && !S.detailOpen && atBottom;
+    var show = rocketPageAllows() && !S.detailOpen && atBottom;
     btn.classList.toggle('show', show);
     btn.setAttribute('aria-hidden', show ? 'false' : 'true');
     btn.tabIndex = show ? 0 : -1;
@@ -5207,11 +5217,14 @@
       f.innerHTML = strongFilterHtml();
       if (p) p.innerHTML = strongProgressHtml();
       if (r) r.innerHTML = strongResultHtml();
+      /* 结果列表出现/清空会改变页面高度，小火箭的显示条件要跟着重算 */
+      requestAnimationFrame(updateRocketTop);
       return;
     }
     f.innerHTML = pickFilterHtml();
     if (p) p.innerHTML = pickProgressHtml();
     if (r) r.innerHTML = pickResultHtml();
+    requestAnimationFrame(updateRocketTop);
   }
 
   /* 只在进度变化时刷新进度条，避免整体重绘导致输入框失焦 */
