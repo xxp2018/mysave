@@ -3,6 +3,7 @@
 @import "./polish.css";
 @import "./curated.css";
 @import "./me.css";
+@import "./style.css";
 
 /* ===========================================================
  * 兼容层：原型 CSS 提供 .card/.btn/.tag/.field 等；这里补齐

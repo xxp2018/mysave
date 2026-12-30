@@ -273,13 +273,19 @@ export default async function Home() {
         <div className="sec-head">
           <h2 className="sec-title">风格馆</h2>
           <span className="sec-sub">先选感觉，再动手</span>
+          <Link href="/style" className="sec-more">
+            看全部 14 种
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+              <path d="m9 6 6 6-6 6" />
+            </svg>
+          </Link>
         </div>
         <div className="styles">
           {STYLES.map((s) => (
-            <div key={s.g} className={`style-tile ${s.g}`}>
+            <Link key={s.g} href={`/style#${s.code}`} className={`style-tile ${s.g}`}>
               <small>{s.code}</small>
               <span style={{ whiteSpace: "pre-line" }}>{s.name}</span>
-            </div>
+            </Link>
           ))}
         </div>
       </section>

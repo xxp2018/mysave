@@ -101,6 +101,14 @@ export function AppShell({
   const pathname = usePathname() || "/";
   const [toast, setToast] = useState("");
   const [demoOpen, setDemoOpen] = useState(false);
+  const [q, setQ] = useState("");
+
+  // 顶栏搜索框回填：在 /search?q= 时显示当前关键词
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    if (window.location.pathname !== "/search") return;
+    setQ(new URLSearchParams(window.location.search).get("q") ?? "");
+  }, [pathname]);
 
   useEffect(() => {
     if (!toast) return;
@@ -145,7 +153,7 @@ export function AppShell({
             {railItem("/topic", "专题", I.topic)}
             {railItem("/reels", "精选", I.reels)}
             {railItem("/learn", "学习", I.learn)}
-            {railItem(null, "风格馆", I.style)}
+            {railItem("/style", "风格馆", I.style)}
             {railItem("/upload", "创作台", I.create)}
             {railItem(
               user ? "/messages" : null,
@@ -173,10 +181,24 @@ export function AppShell({
               <span className="brand-mark" />
               取景
             </Link>
-            <label className="searchbox">
+            <form
+              className="searchbox"
+              action="/search"
+              method="get"
+              onSubmit={(e) => {
+                const el = e.currentTarget.elements.namedItem("q") as HTMLInputElement | null;
+                if (!el || !el.value.trim()) e.preventDefault();
+              }}            >
               {I.search}
-              <input type="search" placeholder="搜命题、风格、术语…" aria-label="搜索" disabled />
-            </label>
+              <input
+                type="search"
+                name="q"
+                placeholder="搜命题、片子、风格、术语…"
+                aria-label="搜索"
+                defaultValue={q}
+                onChange={(e) => setQ(e.target.value)}
+              />
+            </form>
             {user ? (
               <>
                 <Link href="/messages" className={`iconbtn msgbtn${pathname.startsWith("/messages") ? " on" : ""}`} aria-label="消息">

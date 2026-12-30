@@ -1,0 +1,162 @@
+/* 风格馆：卡片网格 + 提示词展开（依赖 proto.css 的 g1..g8 渐变与 :root token） */
+
+.gridw {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 14px;
+}
+
+.chip.on {
+  border-color: rgba(226, 84, 47, 0.55);
+  color: var(--ink);
+  background: rgba(226, 84, 47, 0.1);
+}
+
+.scard {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  overflow: hidden;
+  background: var(--s1);
+  scroll-margin-top: 24px;
+}
+
+.scard-top {
+  position: relative;
+  aspect-ratio: 16 / 9;
+  display: flex;
+  align-items: flex-end;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--line);
+}
+
+.scard-top::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, transparent 35%, rgba(0, 0, 0, 0.72) 100%);
+}
+
+.scard-top span {
+  position: relative;
+  z-index: 2;
+  font-family: var(--serif);
+  font-size: 15px;
+  line-height: 1.4;
+  color: #fff;
+}
+
+.scard-top small {
+  position: absolute;
+  top: 10px;
+  left: 12px;
+  z-index: 2;
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  color: rgba(255, 255, 255, 0.6);
+}
+
+.scard-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px;
+  flex: 1;
+}
+
+.scard-mood {
+  margin: 0;
+  font-size: var(--text-sm);
+  line-height: 1.85;
+  color: var(--ink2);
+}
+
+.scard-params {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.scard-params > div {
+  display: grid;
+  grid-template-columns: 3.6em 1fr;
+  gap: 8px;
+  font-size: var(--text-xs);
+  line-height: 1.75;
+}
+
+.scard-params dt {
+  color: var(--ink3);
+  font-family: var(--mono);
+  font-size: 10.5px;
+  letter-spacing: 0.04em;
+  padding-top: 1px;
+}
+
+.scard-params dd {
+  margin: 0;
+  color: var(--ink2);
+}
+
+.scard-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-top: auto;
+}
+
+.scard-actions .btn {
+  white-space: nowrap;
+  padding: 0 8px;
+  justify-content: center;
+}
+
+.scard-prompt {
+  border-top: 1px dashed var(--border);
+  padding-top: 12px;
+  font-size: var(--text-xs);
+  line-height: 1.9;
+  color: var(--ink2);
+}
+
+.scard-prompt p {
+  margin: 0 0 8px;
+}
+
+.scard-prompt p:last-child {
+  margin-bottom: 0;
+}
+
+.scard-trap b,
+.scard-fits b {
+  color: var(--ink);
+  font-weight: 500;
+}
+
+.scard-trap {
+  color: #d98b6a;
+}
+
+.scard-fits {
+  color: var(--ink3);
+}
+
+@media (max-width: 1023px) {
+  .gridw {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+@media (max-width: 719px) {
+  .gridw {
+    grid-template-columns: 1fr;
+    gap: 12px;
+  }
+
+  .scard-top {
+    aspect-ratio: 21 / 9;
+  }
+}
