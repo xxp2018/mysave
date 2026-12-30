@@ -141,7 +141,7 @@ export function AppShell({
           <nav className="rail-nav">
             {railItem("/", "首页", I.home)}
             {railItem("/topic", "专题", I.topic)}
-            {railItem("/reels", "刷片", I.reels)}
+            {railItem("/reels", "精选", I.reels)}
             {railItem("/learn", "学习", I.learn)}
             {railItem(null, "风格馆", I.style)}
             {railItem("/upload", "创作台", I.create)}
@@ -316,7 +316,7 @@ export function AppShell({
         </div>
         <Link href="/reels" className={`tab${pathname.startsWith("/reels") ? " on" : ""}`}>
           {I.reels}
-          刷片
+          精选
         </Link>
         <Link href={user ? "/messages" : "/login"} className={`tab${pathname.startsWith("/messages") ? " on" : ""}`}>
           <span style={{ position: "relative", display: "inline-flex" }}>

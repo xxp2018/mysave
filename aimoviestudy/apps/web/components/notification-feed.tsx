@@ -50,7 +50,7 @@ export function NotificationFeed({ items }: { items: FeedItem[] }) {
         </p>
         <div className="row" style={{ marginTop: 18 }}>
           <Link href="/reels" className="btn btn-ghost">
-            先去刷片
+            先去精选
           </Link>
         </div>
       </div>

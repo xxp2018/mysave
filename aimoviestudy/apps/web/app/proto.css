@@ -363,46 +363,6 @@ footer{margin-top:72px;padding-top:24px;border-top:1px solid var(--line);color:v
 .fbitem b{color:var(--ink);font-weight:500}
 .fbfoot{padding:0 20px 18px;font-size:11.5px;color:var(--ink3);line-height:1.7}
 
-/* ================= 刷片页 ================= */
-.reels-view{
-  display:none;position:fixed;top:0;left:0;right:0;z-index:45;background:#000;
-  bottom:calc(56px + env(safe-area-inset-bottom));
-}
-.reels-view.on{display:block}
-.reels-feed{height:100%;overflow-y:auto;scroll-snap-type:y mandatory;scrollbar-width:none}
-.reels-feed::-webkit-scrollbar{display:none}
-.slide{position:relative;height:100%;scroll-snap-align:start;overflow:hidden;background:#0A0A0B}
-.slide-media{position:absolute;inset:0}
-.slide-media img{width:100%;height:100%;object-fit:cover}
-.slide-veil{position:absolute;inset:0;background:linear-gradient(180deg,rgba(0,0,0,.55) 0%,rgba(0,0,0,.05) 28%,rgba(0,0,0,.15) 55%,rgba(0,0,0,.88) 100%)}
-.slide-top{position:absolute;top:0;left:0;right:0;padding:14px 18px;display:flex;align-items:center;gap:10px;z-index:3}
-.slide-top .back{width:32px;height:32px;border-radius:50%;display:grid;place-items:center;background:rgba(20,20,22,.5);border:1px solid var(--line2);color:#fff}
-.slide-top .now{margin:0 auto;font-size:11.5px;color:rgba(255,255,255,.72);font-family:var(--mono);letter-spacing:.06em}
-.slide-info{position:absolute;left:0;right:80px;bottom:22px;padding:0 18px;z-index:3}
-.slide-author{display:flex;align-items:center;gap:8px;margin-bottom:8px}
-.slide-author .av{width:30px;height:30px;border-radius:50%;background:linear-gradient(135deg,#4a4a50,#232327);border:1px solid rgba(255,255,255,.18);flex:none}
-.slide-author b{font-size:13px;font-weight:500;color:#fff}
-.slide-author .follow{height:24px;padding:0 8px;border-radius:6px;border:1px solid rgba(255,255,255,.3);color:#fff;font-size:11px}
-.slide-title{font-family:var(--serif);font-size:17px;line-height:1.4;color:#fff;margin-bottom:6px;text-shadow:0 1px 12px rgba(0,0,0,.6)}
-.slide-desc{font-size:12px;color:rgba(255,255,255,.66);line-height:1.6;margin-bottom:10px}
-.slide-tags{display:flex;flex-wrap:wrap;gap:6px}
-.stag{height:22px;padding:0 8px;border-radius:999px;background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.14);color:rgba(255,255,255,.78);font-size:10.5px;display:inline-flex;align-items:center}
-.slide-rail{position:absolute;right:12px;bottom:28px;z-index:3;display:flex;flex-direction:column;align-items:center;gap:18px}
-.act{display:flex;flex-direction:column;align-items:center;gap:3px;color:#fff;font-size:11px;font-family:var(--mono)}
-.act svg{filter:drop-shadow(0 1px 6px rgba(0,0,0,.5))}
-.act.liked{color:var(--accent)}
-.slide-progress{position:absolute;left:0;right:0;bottom:0;height:2px;background:rgba(255,255,255,.1);z-index:3}
-.slide-progress i{display:block;height:100%;width:0;background:var(--accent);transition:width .1s linear}
-
-.hook-slide{display:flex;flex-direction:column;justify-content:center;padding:56px 24px;background:radial-gradient(120% 60% at 50% 0%,rgba(226,84,47,.14),transparent 70%),#0E0E10}
-.hook-eyebrow{color:var(--accent);font-size:11.5px;letter-spacing:.14em;margin-bottom:14px}
-.hook-title{font-family:var(--serif);font-size:clamp(24px,6.4vw,32px);font-weight:700;line-height:1.4;margin:0 0 14px}
-.hook-title em{font-style:normal;color:var(--accent)}
-.hook-body{color:var(--ink2);font-size:13.5px;line-height:1.8;margin-bottom:22px;max-width:26em}
-.hook-body b{color:var(--ink);font-weight:500}
-.hook-actions{display:flex;gap:10px;flex-wrap:wrap}
-.hook-meta{margin-top:22px;font-size:11px;color:var(--ink3);font-family:var(--mono);letter-spacing:.04em}
-
 /* ========== 响应式 ========== */
 @media (min-width:1024px){
   .topbar .brand{display:none}
@@ -411,8 +371,6 @@ footer{margin-top:72px;padding-top:24px;border-top:1px solid var(--line);color:v
   .style-tile{flex:none;aspect-ratio:4/5}
   .hscroll{margin:0;padding-left:0;padding-right:0}
   .path{margin:0;padding-left:0;padding-right:0}
-  .reels-view{bottom:0}
-  .reels-feed{max-width:430px;margin:0 auto}
   .wall{grid-template-columns:repeat(3,1fr)}
 }
 @media (max-width:1023px){

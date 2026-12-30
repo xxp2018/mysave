@@ -286,10 +286,10 @@ export default async function Home() {
 
       <section>
         <div className="sec-head">
-          <h2 className="sec-title">刷片精选</h2>
-          <span className="sec-sub">不学也能看</span>
+          <h2 className="sec-title">创作精选</h2>
+          <span className="sec-sub">封面一悬停就能预览</span>
           <Link href="/reels" className="sec-more">
-            进刷片
+            看全部
             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
               <path d="m9 6 6 6-6 6" />
             </svg>
@@ -298,16 +298,16 @@ export default async function Home() {
         {reels.length === 0 ? (
           <div className="card" style={{ padding: 18 }}>
             <p className="muted" style={{ margin: 0 }}>
-              刷片区暂时空着，等第一批成片。
+              精选区暂时空着，等第一批成片。
             </p>
           </div>
         ) : (
           <div className="reels-grid">
             {reels.map((v) => (
-              <Link key={v.id} href={`/reels?start=${v.id}`} className="reel">
+              <Link key={v.id} href={`/watch/${v.id}`} className="reel">
                 {v.coverAssetId ? (
                   // eslint-disable-next-line @next/next/no-img-element
-                  <img src={`/api/media/${v.coverAssetId}`} alt="刷片封面" />
+                  <img src={`/api/media/${v.coverAssetId}`} alt="精选封面" />
                 ) : null}
                 <span className="reel-play">
                   <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="1.4" opacity=".9">
