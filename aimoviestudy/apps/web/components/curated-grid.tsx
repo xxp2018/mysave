@@ -1,25 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { CuratedItem } from "@/lib/curated";
 
-export interface CuratedItem {
-  id: string;
-  title: string;
-  authorNickname: string;
-  coverAssetId: string | null;
-  outputAssetId: string | null;
-  durationSec: number | null;
-  clipCount: number;
-  commentCount: number;
-  likeCount: number;
-  playCount: number;
-  boosted: boolean;
-  /** null = 还没跑过看片诊断 */
-  problemCount: number | null;
-  topicTitle: string | null;
-  publishedAt: number | null;
-}
+export type { CuratedItem };
 
 const TABS = [
   { key: "all", label: "全部" },
@@ -171,9 +156,62 @@ function timeAgo(ms: number): string {
   return new Date(ms).toISOString().slice(0, 10);
 }
 
-export function CuratedGrid({ items }: { items: CuratedItem[] }) {
+export function CuratedGrid({
+  initialItems,
+  initialHasMore,
+  pageSize = 24,
+}: {
+  initialItems: CuratedItem[];
+  initialHasMore: boolean;
+  pageSize?: number;
+}) {
+  const [items, setItems] = useState<CuratedItem[]>(initialItems);
+  const [hasMore, setHasMore] = useState(initialHasMore);
+  const [loading, setLoading] = useState(false);
+  const [failed, setFailed] = useState(false);
   const [tab, setTab] = useState<TabKey>("all");
   const [q, setQ] = useState("");
+  const sentinelRef = useRef<HTMLDivElement | null>(null);
+  const busyRef = useRef(false);
+
+  /** 续页：滚到底自动取下一页，失败就留个按钮手动重试 */
+  const loadMore = useCallback(async () => {
+    if (busyRef.current || !hasMore) return;
+    busyRef.current = true;
+    setLoading(true);
+    setFailed(false);
+    try {
+      const res = await fetch(`/api/reels?offset=${items.length}&limit=${pageSize}`, {
+        cache: "no-store",
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = (await res.json()) as { items: CuratedItem[]; hasMore: boolean };
+      setItems((prev) => {
+        const seen = new Set(prev.map((i) => i.id));
+        const fresh = (data.items ?? []).filter((i) => !seen.has(i.id));
+        return fresh.length ? [...prev, ...fresh] : prev;
+      });
+      setHasMore(!!data.hasMore);
+    } catch {
+      setFailed(true);
+    } finally {
+      busyRef.current = false;
+      setLoading(false);
+    }
+  }, [hasMore, items.length, pageSize]);
+
+  useEffect(() => {
+    const el = sentinelRef.current;
+    if (!el || !hasMore) return;
+    const io = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) void loadMore();
+      },
+      { rootMargin: "600px 0px" },
+    );
+    io.observe(el);
+    return () => io.disconnect();
+  }, [hasMore, loadMore]);
 
   const counts = useMemo(() => {
     const m: Record<TabKey, number> = { all: items.length, diag: 0, multi: 0, single: 0, topic: 0, review: 0 };
@@ -232,17 +270,30 @@ export function CuratedGrid({ items }: { items: CuratedItem[] }) {
       </div>
 
       {list.length === 0 ? (
-        <div className="curated-empty">
-          <p className="ce-title">{items.length === 0 ? "精选区还空着" : "这个分类下暂时没有片子"}</p>
-          <p className="ce-body">
-            {items.length === 0
-              ? "第一批成片进来之后，这里会自动按「推荐 → 最新」排；交一条，你的片子就会出现在这。"
-              : "换个分类看看，或者直接搜片名。"}
-          </p>
-          <Link href="/upload" className="btn btn-primary">
-            去创作台交一条
-          </Link>
-        </div>
+        items.length === 0 ? (
+          <div className="curated-empty">
+            <p className="ce-title">精选区还空着</p>
+            <p className="ce-body">
+              第一批成片进来之后，这里会自动按「推荐 → 最新」排；交一条，你的片子就会出现在这。
+            </p>
+            <Link href="/upload" className="btn btn-primary">
+              去创作台交一条
+            </Link>
+          </div>
+        ) : hasMore ? (
+          <div className="curated-empty">
+            <p className="ce-title">正在往下找符合条件的片子…</p>
+            <p className="ce-body">这一屏没撞上，页面会自己接着往后翻。</p>
+          </div>
+        ) : (
+          <div className="curated-empty">
+            <p className="ce-title">这个分类下暂时没有片子</p>
+            <p className="ce-body">换个分类看看，或者直接搜片名。</p>
+            <Link href="/upload" className="btn btn-primary">
+              去创作台交一条
+            </Link>
+          </div>
+        )
       ) : (
         <div className="curated-grid">
           {list.map((item) => (
@@ -251,9 +302,25 @@ export function CuratedGrid({ items }: { items: CuratedItem[] }) {
         </div>
       )}
 
+      {hasMore ? (
+        <div className="curated-more">
+          {failed ? (
+            <button type="button" className="more-retry" onClick={() => void loadMore()}>
+              没接上，点这里重试
+            </button>
+          ) : (
+            <span className={`more-hint${loading ? " on" : ""}`}>
+              {loading ? "正在加载更多…" : "继续往下滑"}
+            </span>
+          )}
+          <div ref={sentinelRef} className="more-sentinel" aria-hidden />
+        </div>
+      ) : null}
+
       {list.length > 0 ? (
         <p className="curated-foot">
-          共 {list.length} 条 · 按「互评推荐 → 最新发布」排序 · 封面悬停可静音预览
+          已加载 {items.length} 条 · 按「互评推荐 → 最新发布」排序 · 封面悬停可静音预览
+          {hasMore ? " · 往下滑继续" : " · 到底了"}
         </p>
       ) : null}
     </div>
