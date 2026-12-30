@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var APP_VERSION = '1.15.16';
+  var APP_VERSION = '1.15.17';
   /* 更新清单（火山引擎 TOS softprogram/mysoft/version.json）：
      {version, versionCode, date, url, notes, force, sha256, integrity:{alg:'RS256',payload,signature}}
      integrity 为发布端对清单正文的 RS256 签名（私钥仅存发布机，不入库不入包）。
@@ -891,7 +891,7 @@
      不能在 switchPage 时才读 scrollY —— 点击菜单按钮时浏览器会先把按钮滚入视野，
      那一刻读到的并非用户真正停留的位置。 */
   var pageScrollPos = {};
-  var ROCKET_PAGES = { watch: 1, heat: 1, review: 1 };
+  var ROCKET_PAGES = { watch: 1, heat: 1, review: 1, news: 1 };
   var rocketFire = { running: false, raf: 0, last: 0, spawn: 0, particles: [], canvas: null, ctx: null, dpr: 0 };
   function rocketFireCtx() {
     var cv = document.getElementById('rocketFire');
