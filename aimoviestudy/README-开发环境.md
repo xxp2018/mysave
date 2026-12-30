@@ -1,7 +1,7 @@
 # 本地开发环境与进度 · 导演学习与AI短片社区
 
 > 这台机器上 **Docker Desktop 装不了**（原因见第五节），所以用「便携二进制 + Postgres 表队列」把开发栈跑通。
-> 安装物都在 `D:\WORK\doubaorj`，项目代码在 `D:\WORK\doubaosoft`。
+> 安装物都在 `D:\WORK\doubaorj`，项目代码在 `D:\WORK\doubaosoft\aimoviestudy`（git 仓库在上级目录 `D:\WORK\doubaosoft`，分支 `aimoviestudy`）。
 
 ## 一、已经装好的东西
 
@@ -18,7 +18,7 @@
 ## 二、每天开工
 
 ```powershell
-cd D:\WORK\doubaosoft
+cd D:\WORK\doubaosoft\aimoviestudy
 .\scripts\db.ps1 start        # 起数据库
 . .\scripts\env.ps1           # 加载 node/pnpm/ffmpeg 到 PATH
 
