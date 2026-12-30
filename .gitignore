@@ -18,3 +18,12 @@ Thumbs.db
 
 # 打包内置密钥配置（仅随安装包分发，不入库）
 js/llm-builtin.js
+
+# 运行时数据与本地脚本（不入库）
+strategy-server/backups/
+strategy-server/logs/
+strategy-server/run/
+strategy-server/*.db
+strategy-server/*.pid
+update-trust.js
+*.idsig

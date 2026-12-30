@@ -2290,6 +2290,37 @@ body.native-shell .dp-head { padding-top: calc(10px + max(env(safe-area-inset-to
 
 /* v1.12.40 自选分组 + 搜索 */
 .watch-group-bar:empty { display: none; }
+/* 一键删除分组：分组筛选 chip 右侧附带 × 按钮 */
+.wg-chip-wrap { flex: none; display: inline-flex; align-items: stretch; }
+.wg-chip-wrap .selector-chip { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+.wg-del {
+  flex: none; min-width: 44px; min-height: 44px; border: 1px solid var(--line); border-left: 0;
+  background: #fff; color: var(--muted); border-radius: 0 999px 999px 0;
+  padding: 0 8px; font-size: 16px; line-height: 1; cursor: pointer;
+}
+.wg-del:hover, .wg-del:active { color: #dc2626; background: #fef2f2; }
+[data-theme="dark"] .wg-del { background: #182235; color: #94a3b8; }
+[data-theme="dark"] .wg-del:hover, [data-theme="dark"] .wg-del:active { color: #ff8f8f; background: #3a2027; }
+[data-theme="manga"] .wg-del { background: #fff; color: #1a1a1a; border: 2px solid #1a1a1a; border-left: 0; }
+/* 删除分组弹窗：只删分组 / 分组和股票一起删 */
+.wg-del-opts { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
+.wg-del-opt {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 3px;
+  width: 100%; min-height: 56px; padding: 10px 12px; text-align: left;
+  border: 1px solid var(--line); border-radius: 10px; background: #fff;
+  color: var(--text); cursor: pointer;
+}
+.wg-del-opt b { font-size: 13px; }
+.wg-del-opt span { font-size: 11px; color: var(--muted); line-height: 1.4; }
+.wg-del-opt:hover, .wg-del-opt:active { border-color: var(--primary); background: var(--primary-soft); }
+.wg-del-opt.danger { border-color: #f3c6c6; background: #fff5f5; color: #c92a2a; }
+.wg-del-opt.danger span { color: #a44a4a; }
+.wg-del-opt.danger:hover, .wg-del-opt.danger:active { border-color: #dc2626; background: #fee2e2; }
+[data-theme="dark"] .wg-del-opt { background: #182235; }
+[data-theme="dark"] .wg-del-opt.danger { background: #3a2027; border-color: #7f3737; color: #ff8f8f; }
+[data-theme="dark"] .wg-del-opt.danger span { color: #e0a0a0; }
+[data-theme="manga"] .wg-del-opt { border: 2px solid #1a1a1a; box-shadow: 2px 2px 0 #1a1a1a; }
+[data-theme="manga"] .wg-del-opt.danger { background: #fff0ef; color: #c81e1e; }
 .watch-search-row { margin: 0 0 10px; }
 .watch-search-row input {
   width: 100%; border: 1px solid var(--line); border-radius: 10px; padding: 8px 11px;
@@ -2493,6 +2524,15 @@ button:focus-visible, a:focus-visible, [role="button"]:focus-visible {
 
 /* v1.15.9 首页自选股总数标签 */
 .watch-count { display: inline-block; margin-left: 6px; padding: 1px 8px; border-radius: 999px; background: var(--primary-soft); color: var(--primary); font-size: 11px; font-weight: 700; vertical-align: middle; }
+
+/* 首页自选股涨跌统计（红涨绿跌） */
+.watch-stats { display: flex; align-items: center; gap: 18px; margin: 0 0 10px; padding: 9px 14px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--card); font-size: 12px; color: var(--muted); }
+.watch-stats[hidden] { display: none; }
+.watch-stats .ws-item { display: inline-flex; align-items: baseline; gap: 5px; white-space: nowrap; }
+.watch-stats b { font-size: 16px; font-weight: 800; font-variant-numeric: tabular-nums; line-height: 1; }
+.watch-stats b.up { color: var(--up); }
+.watch-stats b.down { color: var(--down); }
+.watch-stats b.flat { color: var(--muted); }
 
 /* v1.15.8 强势三连筛：成交额前 N 的筛选明细 */
 .strong-all { margin: 0 0 10px; padding: 8px 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--card); }

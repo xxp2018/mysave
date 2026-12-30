@@ -60,6 +60,30 @@ window.Store = (function () {
     if (hit) setWatch(list);
     return hit;
   }
+  /* 删除分组：默认仅清除组内股票的 group 标记，保留自选股与提醒；
+     withStocks=true 时连同组内自选股及相关价格提醒一并删除 */
+  function deleteWatchGroup(group, withStocks) {
+    var g = String(group || '').trim();
+    if (!g) return 0;
+    var list = getWatch(), n = 0;
+    if (withStocks) {
+      var removed = {};
+      var kept = list.filter(function (s) {
+        if (String(s.group || '') === g) { removed[s.secid] = 1; n++; return false; }
+        return true;
+      });
+      if (n) {
+        setWatch(kept);
+        setAlerts(getAlerts().filter(function (a) { return !removed[a.secid]; }));
+      }
+      return n;
+    }
+    list.forEach(function (s) {
+      if (String(s.group || '') === g) { delete s.group; n++; }
+    });
+    if (n) setWatch(list);
+    return n;
+  }
   function removeWatch(secid) {
     setWatch(getWatch().filter(function (s) { return s.secid !== secid; }));
     setAlerts(getAlerts().filter(function (a) { return a.secid !== secid; }));
@@ -466,7 +490,7 @@ window.Store = (function () {
 
   return {
     dateStr: dateStr, clockStr: clockStr,
-    getWatch: getWatch, setWatch: setWatch, addWatch: addWatch, setWatchGroup: setWatchGroup, removeWatch: removeWatch,
+    getWatch: getWatch, setWatch: setWatch, addWatch: addWatch, setWatchGroup: setWatchGroup, deleteWatchGroup: deleteWatchGroup, removeWatch: removeWatch,
     togglePin: togglePin, sortWatch: sortWatch,
     getAlerts: getAlerts, setAlerts: setAlerts, addAlert: addAlert, updateAlert: updateAlert, removeAlert: removeAlert,
     getSettings: getSettings, setSettings: setSettings,

@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var APP_VERSION = '1.15.10';
+  var APP_VERSION = '1.15.13';
   /* 更新清单（火山引擎 TOS softprogram/mysoft/version.json）：
      {version, versionCode, date, url, notes, force, sha256, integrity:{alg:'RS256',payload,signature}}
      integrity 为发布端对清单正文的 RS256 签名（私钥仅存发布机，不入库不入包）。
@@ -84,8 +84,8 @@
     /* v1.11.0 选股：筛选条件持久化在 Store.pickCfg，这里只放运行时状态 */
     pickCfg: null,
     pickPhase: 'idle',   /* idle | listing | scanning | done | error */
-    /* v1.12.51 选股策略：low=相对低位入场（原）strong=强势三连筛（新增） */
-    pickStrategy: 'low',
+    /* v1.12.51 选股策略：strong=强势三连筛（默认，置前）low=相对低位入场 */
+    pickStrategy: 'strong',
     strongPhase: 'idle', strongError: '', strongProgress: null, strongRes: null, strongToken: 0,
     pickSource: '',
     pickDelayed: false,
@@ -1116,7 +1116,9 @@
     var cur = S.watchGroup || '';
     bar.innerHTML = '<button class="selector-chip' + (cur === '' ? ' active' : '') + '" data-action="watch-group-filter" data-group="">全部</button>' +
       groups.map(function (g) {
-        return '<button class="selector-chip' + (cur === g ? ' active' : '') + '" data-action="watch-group-filter" data-group="' + esc(g) + '">' + esc(g) + '</button>';
+        /* 删除分组：分组 chip 右侧附带 × 按钮，点开后可选择只删分组或连同股票一起删 */
+        return '<span class="wg-chip-wrap"><button class="selector-chip' + (cur === g ? ' active' : '') + '" data-action="watch-group-filter" data-group="' + esc(g) + '">' + esc(g) + '</button>' +
+          '<button class="wg-del" data-action="delete-watch-group" data-group="' + esc(g) + '" title="删除分组「' + esc(g) + '」" aria-label="删除分组' + esc(g) + '">×</button></span>';
       }).join('');
   }
   function openWatchGroupModal(secid) {
@@ -1147,8 +1149,10 @@
     if (S.watchGroup && groups.indexOf(S.watchGroup) < 0) S.watchGroup = '';
     renderWatchGroupBar(groups);
     var wc = $('#watchCount');
+    var ws = $('#watchStats');
     if (!allWatch.length) {
       if (wc) wc.textContent = '共 0 只';
+      if (ws) { ws.innerHTML = ''; ws.hidden = true; }
       box.innerHTML = '<div class="empty">自选列表为空。<br>点击右上角"添加股票"开始建立学习清单。</div>';
       return;
     }
@@ -1164,6 +1168,23 @@
     if (wc) wc.textContent = watch.length === allWatch.length
       ? '共 ' + allWatch.length + ' 只'
       : '共 ' + allWatch.length + ' 只 · 当前 ' + watch.length + ' 只';
+    /* 首页涨跌统计：按当前筛选后的自选股统计上涨/下跌/平盘数量（红涨绿跌），无行情的不计入 */
+    if (ws) {
+      if (!watch.length) { ws.innerHTML = ''; ws.hidden = true; }
+      else {
+        var upN = 0, downN = 0, flatN = 0;
+        watch.forEach(function (s) {
+          var q = watchQuoteOf(s, day);
+          if (!q) return;
+          var p = Number(q.pct) || 0;
+          if (p > 0) upN++; else if (p < 0) downN++; else flatN++;
+        });
+        ws.hidden = false;
+        ws.innerHTML = '<span class="ws-item">上涨 <b class="up">' + upN + '</b></span>' +
+          '<span class="ws-item">下跌 <b class="down">' + downN + '</b></span>' +
+          '<span class="ws-item">平盘 <b class="flat">' + flatN + '</b></span>';
+      }
+    }
     if (!watch.length) {
       box.innerHTML = '<div class="empty">没有匹配的自选股。<br>换个关键词，或切回「全部」分组试试。</div>';
       return;
@@ -5025,7 +5046,7 @@
   function renderPick() {
     var f = $('#pickFilter'), p = $('#pickProgress'), r = $('#pickResult');
     if (!f) return;
-    if (!S.pickStrategyInit) { S.pickStrategyInit = true; S.pickStrategy = Store.getSettings().pickStrategy || 'low'; }
+    if (!S.pickStrategyInit) { S.pickStrategyInit = true; S.pickStrategy = Store.getSettings().pickStrategy || 'strong'; }
     var bar = $('#pickStrategyBar');
     if (bar) Array.prototype.forEach.call(bar.querySelectorAll('[data-strategy]'), function (b) {
       b.classList.toggle('active', b.getAttribute('data-strategy') === S.pickStrategy);
@@ -6619,6 +6640,40 @@
       else if (action === 'watch-group-filter') {
         S.watchGroup = btn.getAttribute('data-group') || '';
         renderWatch();
+      }
+      else if (action === 'delete-watch-group') {
+        var dg = btn.getAttribute('data-group') || '';
+        if (!dg) return;
+        var dgCount = Store.getWatch().filter(function (s) { return String(s.group || '') === dg; }).length;
+        openModal(
+          '<div class="modal-head"><h3>删除分组</h3><button class="close-btn" data-action="close-modal">×</button></div>' +
+          '<div class="update-box"><div class="update-ok">确定删除分组「' + esc(dg) + '」？</div>' +
+          '<div class="update-cur">组内共 ' + dgCount + ' 只自选股，请选择删除方式：</div></div>' +
+          '<div class="wg-del-opts">' +
+            '<button class="wg-del-opt" data-action="confirm-delete-watch-group" data-group="' + esc(dg) + '" data-mode="group">' +
+              '<b>只删除分组</b><span>保留 ' + dgCount + ' 只自选股和价格提醒，仅取消分组标记</span></button>' +
+            '<button class="wg-del-opt danger" data-action="confirm-delete-watch-group" data-group="' + esc(dg) + '" data-mode="all">' +
+              '<b>删除分组和股票</b><span>一并移除 ' + dgCount + ' 只自选股及相关价格提醒，不可恢复</span></button>' +
+          '</div>' +
+          '<div class="modal-foot"><button class="ghost-btn" data-action="close-modal">取消</button></div>'
+        , null, { centered: true });
+      }
+      else if (action === 'confirm-delete-watch-group') {
+        var cg = btn.getAttribute('data-group') || '';
+        var cgAll = btn.getAttribute('data-mode') === 'all';
+        var cgSecids = cgAll ? Store.getWatch().filter(function (s) { return String(s.group || '') === cg; })
+          .map(function (s) { return s.secid; }) : [];
+        var cgCount = Store.deleteWatchGroup(cg, cgAll);
+        if (S.watchGroup === cg) S.watchGroup = '';
+        if (cgAll) {
+          cgSecids.forEach(function (sid) { delete S.quotes[sid]; syncWatchButtons(sid); });
+          refreshWatchDependents();
+        } else {
+          renderWatch();
+        }
+        closeModal();
+        toast(cgAll ? '分组和股票已删除' : '分组已删除',
+          cgAll ? '已删除「' + cg + '」及 ' + cgCount + ' 只自选股和相关提醒' : '已取消「' + cg + '」分组，' + cgCount + ' 只自选股已保留');
       }
       else if (action === 'pick-watch-group') {
         var wgIn = $('#wgName');
