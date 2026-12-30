@@ -177,7 +177,7 @@ svg { width: 20px; height: 20px; fill: currentColor; }
 .view { display: none; }
 .view.active { display: block; }
 
-/* ============ 火箭返回顶部（仅首页 / 历史 / 规律，滑到底部出现） ============ */
+/* ============ 火箭返回顶部（首页 / 历史 / 规律 / 我的，滑到底部出现） ============ */
 #rocketTop {
   position: fixed;
   right: max(14px, calc(50vw - 246px));
@@ -217,11 +217,41 @@ svg { width: 20px; height: 20px; fill: currentColor; }
   0%   { transform: scaleY(.82) scaleX(1.04); opacity: .86; }
   100% { transform: scaleY(1.12) scaleX(.94); opacity: 1; }
 }
+/* 起飞瞬间：尾部喷口加一层横向扩散的炽光 + 火舌拉长，与 canvas 粒子叠成喷焰 */
+#rocketTop::after {
+  content: '';
+  position: absolute;
+  left: 50%; top: 32px;
+  width: 26px; height: 34px;
+  margin-left: -13px;
+  pointer-events: none;
+  background: radial-gradient(50% 62% at 50% 6%,
+    rgba(255, 244, 200, .95) 0%,
+    rgba(255, 176, 64, .7) 30%,
+    rgba(255, 96, 26, .3) 60%,
+    rgba(255, 60, 16, 0) 100%);
+  filter: blur(1.6px);
+  opacity: 0;
+  transform: scale(.5, .3);
+  transform-origin: 50% 0%;
+  transition: opacity .14s ease;
+}
+#rocketTop.flying::after {
+  opacity: 1;
+  animation: rktJet .11s ease-in-out infinite alternate;
+}
+@keyframes rktJet {
+  from { transform: scale(.82, .78); opacity: .8; }
+  to   { transform: scale(1.08, 1.35); opacity: 1; }
+}
+#rocketTop.flying .rkt-flame { animation: none; transform: scaleY(1.35) scaleX(1.12); opacity: 1; }
+#rocketTop.flying .rkt-flame2 { animation: none; transform: scaleY(1.5) scaleX(1.08); opacity: 1; }
 @media (prefers-reduced-motion: reduce) {
   #rocketTop { transition: opacity .12s linear; transform: none; }
   #rocketTop.on { transform: none; }
   #rocketTop.flying { transition: none; transform: none; opacity: 1; }
   #rocketTop.on .rkt-flame, #rocketTop.on .rkt-flame2 { animation: none; }
+  #rocketTop::after, #rocketTop.flying::after { display: none; animation: none; }
 }
 /* 粒子喷火层：全屏透明 canvas，不拦截点击，垫在火箭按钮之下 */
 #rocketFire {
