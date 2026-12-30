@@ -1,9 +1,18 @@
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { db } from "@repo/db";
-import { clips as clipsTable, renderJobs, users, videoAssets, videos } from "@repo/db/schema";
+import {
+  clips as clipsTable,
+  renderJobs,
+  tags as tagsTable,
+  users,
+  videoAssets,
+  videoTags,
+  videos,
+} from "@repo/db/schema";
 import { requireUser } from "@/lib/auth";
 import { BadRequest, ok, readJson, toErrorResponse } from "@/lib/http";
 import { LIMITS } from "@/lib/storage";
+import { STYLES } from "@/content/styles";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -12,6 +21,8 @@ interface ComposeBody {
   title?: string;
   description?: string;
   visibility?: string;
+  /** 风格馆的 code（A1…A14），选填；存成 video_tags 里的一个标签 */
+  styleCode?: string;
   clips?: Array<{ assetId?: string; inSec?: number | null; outSec?: number | null }>;
 }
 
@@ -69,6 +80,10 @@ export async function POST(req: Request) {
     if (title.length < 2 || title.length > 60) throw new BadRequest("标题 2～60 个字");
 
     const visibility = parseVisibility(body.visibility);
+
+    // 风格标注：只接受风格馆里真实存在的 code，非法值直接忽略（不阻塞交片）
+    const styleRaw = (body.styleCode ?? "").trim().toUpperCase();
+    const style = styleRaw ? STYLES.find((s) => s.code === styleRaw) ?? null : null;
 
     const rawClips = body.clips ?? [];
     if (!rawClips.length) throw new BadRequest("至少选一个镜头");
@@ -141,6 +156,25 @@ export async function POST(req: Request) {
           })),
         },
       });
+
+      if (style) {
+        const slug = style.code.toLowerCase();
+        const existing = await tx.select({ id: tagsTable.id }).from(tagsTable).where(eq(tagsTable.slug, slug)).limit(1);
+        let tagId = existing[0]?.id;
+        if (!tagId) {
+          const created = await tx
+            .insert(tagsTable)
+            .values({ name: `${style.code} ${style.name}`, slug })
+            .onConflictDoNothing({ target: tagsTable.slug })
+            .returning({ id: tagsTable.id });
+          tagId = created[0]?.id;
+          if (!tagId) {
+            const again = await tx.select({ id: tagsTable.id }).from(tagsTable).where(eq(tagsTable.slug, slug)).limit(1);
+            tagId = again[0]?.id;
+          }
+        }
+        if (tagId) await tx.insert(videoTags).values({ videoId: id, tagId }).onConflictDoNothing();
+      }
 
       return id;
     });

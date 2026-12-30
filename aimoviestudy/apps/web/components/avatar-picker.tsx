@@ -31,7 +31,8 @@ export function AvatarPicker({ avatarUrl, nickname, isPro }: { avatarUrl: string
     const skin = AVATAR_SKINS.find((s) => s.key === key);
     if (!skin) return;
     if (skin.pro && !isPro) {
-      setMsg({ tone: "err", text: "会员皮肤：支付还没接，先留个位置" });
+      setMsg({ tone: "err", text: "会员皮肤：支付还没接，先看下权益" });
+      router.push("/pro");
       return;
     }
     setBusy(true);

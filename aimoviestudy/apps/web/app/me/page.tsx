@@ -211,6 +211,11 @@ export default async function MePage() {
           <div className="me-sub">
             <span>{me.email}</span>
             <span className="me-tier">{me.tier === "pro" ? "会员" : "免费版"}</span>
+            {me.tier === "pro" ? null : (
+              <Link href="/pro" className="me-hint-link">
+                升级 ↗
+              </Link>
+            )}
             <span>L{me.level}</span>
           </div>
           <p className="me-bio">{me.bio || "还没写简介 —— 在下面写好，别人在互评里就能看到你在练什么。"}</p>
@@ -437,7 +442,10 @@ export default async function MePage() {
           <div className="me-account-row">
             <span>会员钩子</span>
             <b className="me-soft">
-              会员只多两样：皮肤、AI 深度诊断。支付还没接，先把免费版做扎实。
+              会员只多两样：皮肤、AI 深度诊断。支付还没接 ——{" "}
+              <Link href="/pro" className="me-hint-link">
+                看会员权益 ↗
+              </Link>
             </b>
           </div>
           <AvatarPicker avatarUrl={me.avatarUrl} nickname={me.nickname} isPro={me.tier === "pro"} />

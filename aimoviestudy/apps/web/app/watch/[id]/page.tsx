@@ -2,8 +2,9 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import { db } from "@repo/db";
-import { clips as clipsTable, comments, diagnoses, renderJobs, users, videoAssets, videos } from "@repo/db/schema";
+import { clips as clipsTable, comments, diagnoses, renderJobs, tags as tagsTable, users, videoAssets, videoTags, videos } from "@repo/db/schema";
 import type { DiagnosisResult } from "@repo/shared";
+import { STYLES } from "@/content/styles";
 import { RenderPoller } from "@/components/render-poller";
 import { Comments, type CommentItem } from "@/components/comments";
 import { BoostButton } from "@/components/boost-button";
@@ -34,7 +35,7 @@ export default async function WatchPage({ params }: { params: Promise<{ id: stri
   if (!row) notFound();
   const { video } = row;
 
-  const [clipRows, jobRows, commentRows, diagRows, activeRows, me] = await Promise.all([
+  const [clipRows, jobRows, commentRows, diagRows, activeRows, styleRows, me] = await Promise.all([
     db
       .select({
         orderIndex: clipsTable.orderIndex,
@@ -82,12 +83,21 @@ export default async function WatchPage({ params }: { params: Promise<{ id: stri
       .where(and(eq(diagnoses.videoId, id), inArray(diagnoses.status, ["queued", "running"])))
       .orderBy(desc(diagnoses.createdAt))
       .limit(1),
+    db
+      .select({ name: tagsTable.name, slug: tagsTable.slug })
+      .from(videoTags)
+      .innerJoin(tagsTable, eq(tagsTable.id, videoTags.tagId))
+      .where(eq(videoTags.videoId, id)),
     getCurrentUser(),
   ]);
 
   const job = jobRows[0] ?? null;
   const diag = diagRows[0] ?? null;
   const activeDiag = activeRows[0] ?? null;
+  // 风格签：tags 里存的是风格馆的 code（小写 slug），对回风格馆那条
+  const styleTag = styleRows
+    .map((t) => STYLES.find((s) => s.code.toLowerCase() === t.slug))
+    .find((s): s is (typeof STYLES)[number] => Boolean(s)) ?? null;
   // 仅自己可见：除作者本人外，拿着链接也打不开
   if (video.visibility === "private" && me?.id !== video.authorId) notFound();
   const analysis = (diag?.score as unknown as DiagnosisResult | null) ?? null;
@@ -120,6 +130,11 @@ export default async function WatchPage({ params }: { params: Promise<{ id: stri
         </span>
         <span>{row.nickname}</span>
         {boosted ? <span className="tag accent">★ 推荐位</span> : null}
+        {styleTag ? (
+          <Link href={`/style#${styleTag.code}`} className="tag">
+            {styleTag.code} {styleTag.name}
+          </Link>
+        ) : null}
       </div>
 
       {me?.id === video.authorId ? <VisibilityToggle videoId={video.id} visibility={video.visibility} /> : null}

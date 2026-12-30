@@ -2,6 +2,8 @@
 
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
+import { STYLES } from "@/content/styles";
 
 interface AssetDto {
   id: string;
@@ -39,6 +41,7 @@ export default function UploadPage() {
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [visibility, setVisibility] = useState<"public" | "private">("public");
+  const [styleCode, setStyleCode] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -142,6 +145,7 @@ export default function UploadPage() {
           title: title.trim(),
           description: description.trim() || undefined,
           visibility,
+          styleCode: styleCode || undefined,
           clips: readyRows.map((r) => ({
             assetId: r.asset!.id,
             inSec: r.inSec ? Number(r.inSec) : null,
@@ -340,6 +344,36 @@ export default function UploadPage() {
               <span>只存在你的账号里，随时可以再改成公开</span>
             </button>
           </div>
+        </div>
+
+        <div className="stack" style={{ gap: "var(--space-2)" }}>
+          <span className="muted">这条片用了哪种风格（选填）</span>
+          <div className="chiprow">
+            <button
+              type="button"
+              className={`chip${styleCode === "" ? " on" : ""}`}
+              onClick={() => setStyleCode("")}
+            >
+              不标注
+            </button>
+            {STYLES.map((s) => (
+              <button
+                key={s.code}
+                type="button"
+                className={`chip${styleCode === s.code ? " on" : ""}`}
+                onClick={() => setStyleCode(s.code)}
+                title={s.mood}
+              >
+                {s.code} {s.name.split(" · ")[0]}
+              </button>
+            ))}
+          </div>
+          <span className="muted" style={{ fontSize: "var(--text-xs)" }}>
+            标了风格，播放页会显示一枚风格签，别人点开能直接看这套参数和提示词。不标也可以交。{" "}
+            <Link href="/style" style={{ color: "inherit", textDecoration: "underline" }}>
+              先去风格馆
+            </Link>
+          </span>
         </div>
 
         <button className="btn btn-primary" onClick={() => void submit()} disabled={submitting}>
