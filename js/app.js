@@ -1913,6 +1913,10 @@
     if (name === 'about-changelog') renderChangelog();
     if (name === 'monitor') Chart.draw(Store.state.records);
     try { window.scrollTo(0, 0); } catch (e) {}
+    // 通知「火箭返回顶部」模块：视图已切换，按新页重新判定显隐（首页/历史/规律可见，其余隐藏）
+    try {
+      window.dispatchEvent(new CustomEvent('dm-view-change', { detail: { view: name } }));
+    } catch (e) {}
   }
 
   var ABOUT_PARENT = { 'about': 'settings', 'about-features': 'about', 'about-changelog': 'about' };
@@ -3039,10 +3043,11 @@
   }
 
   /* ---------------- 关于预测系统 ---------------- */
-  var APP_VERSION = '1.93';
+  var APP_VERSION = '1.94';
   /** 版本更新记录（最新的在最前）。date 用于展示，desc 为该版改动摘要。 */
   var CHANGELOG = [
-    { ver: '1.93', date: '2026-12-30', tag: '当前版本', desc: '规律页「关注模式」的长说明收进标题旁的问号气泡，页面只留一行简短提示，释放版面。' },
+    { ver: '1.94', date: '2026-12-30', tag: '当前版本', desc: '首页 / 历史 / 规律页滑到最底部时右下角出现小火箭，点击直达顶部并触发尾部粒子喷火特效。' },
+    { ver: '1.93', date: '2026-12-30', desc: '规律页「关注模式」的长说明收进标题旁的问号气泡，页面只留一行简短提示，释放版面。' },
     { ver: '1.92', date: '2026-12-30', desc: '隐藏「我的 → 采集健康」诊断模块，不再在页面显示（保留内部节点与逻辑，不影响采集与诊断功能）；同步线上 v1.91 的四选区启动校验。' },
     { ver: '1.91', date: '2026-12-29', desc: '点「开始」时改为必须已框选全部四个选区（蓝、红、期号、倒计时）：缺哪个就提示还缺哪个，并且不会启动采集。' },
     { ver: '1.90', date: '2026-12-29', desc: '两处收尾：① 切回 App 仍闪白——真机日志显示系统在任务切换时加的启动窗口（Splash Screen）把透明 windowBackground 回退成纯白 ffffffff，改为关闭启动预览窗口（windowDisablePreview），切回直接由皮肤底色窗口接管；② 后台排队的 captureData 消息回前台后按旧顺序补送会被重复处理（同一期入库两次、命中记录乱序），去重从「只比上一个时间戳」改为「最近 200 个已处理时间戳集合」。' },
