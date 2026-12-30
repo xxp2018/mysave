@@ -7,7 +7,7 @@ param(
   [string]$Action = "status"
 )
 
-$Root = "D:\WORK\doubaorj"
+$Root = if ($env:DOUBAORJ_ROOT) { $env:DOUBAORJ_ROOT } else { "D:\WORK\doubaorj" }
 $PgBin = "$Root\pgsql\bin"
 $Data = "$Root\pgdata"
 $Log = "$Root\logs\pg.log"

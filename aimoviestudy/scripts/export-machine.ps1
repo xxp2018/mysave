@@ -8,7 +8,7 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
-$RuntimeRoot = "D:\WORK\doubaorj"
+$RuntimeRoot = if ($env:DOUBAORJ_ROOT) { $env:DOUBAORJ_ROOT } else { "D:\WORK\doubaorj" }
 $ProjectRoot = Split-Path -Parent $PSScriptRoot
 $RepoRoot    = Split-Path -Parent $ProjectRoot
 $pgBin       = Join-Path $RuntimeRoot "pgsql\bin"

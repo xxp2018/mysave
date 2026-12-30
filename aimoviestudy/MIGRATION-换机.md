@@ -64,6 +64,8 @@
    New-Item -ItemType Directory -Force -Path D:\WORK\doubaosoft | Out-Null
    ```
 
+   > 新机没有 D 盘也行：拷到 `E:\doubaorj`，然后开机前先 `setx DOUBAORJ_ROOT E:\doubaorj`（或在当前窗口 `$env:DOUBAORJ_ROOT="E:\doubaorj"`），所有脚本会自动使用这个根目录；`.env` 里那 4 行由 `import-machine.ps1 -RuntimeRoot E:\doubaorj` 自动改写。
+
 5. **删掉旧机残留的锁文件**（PG 的 `postmaster.pid`，拷过来会让库起不来）：
 
    ```powershell
@@ -134,6 +136,7 @@
 
 | 坑 | 说明 | 处理 |
 | --- | --- | --- |
+| 运行栈不在 D 盘 | 脚本里 `D:\WORK\doubaorj` 是默认值 | 设环境变量 `DOUBAORJ_ROOT=E:\doubaorj` 后所有脚本自动跟随（env/db/rebuild/restart-worker/export/import 都支持），`.env` 仍需改那 4 行 |
 | `.env` 里 4 处绝对路径 | `FFMPEG_BIN` / `FFPROBE_BIN` / `STORAGE_ROOT` + PG 连接串 | 目标路径变了就改这 4 行；`import-machine.ps1` 会自动替换 `D:\WORK\doubaorj` |
 | `node_modules` 不能直接拷 | pnpm 用软链接，链接目标写死绝对路径 | 必须在新机 `pnpm install --frozen-lockfile` |
 | `pgdata` 不能热拷 | 库运行时拷出来会损坏 | 先 `db.ps1 stop` 再拷；或用 `pg_dump`（推荐，跨路径也安全） |

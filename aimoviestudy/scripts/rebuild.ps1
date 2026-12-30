@@ -6,9 +6,10 @@ param(
 # Usage: pwsh -File scripts\rebuild.ps1   /   pwsh -File scripts\rebuild.ps1 -SkipBuild
 
 $ErrorActionPreference = "Stop"
-$env:Path = "D:\WORK\doubaorj\node;" + $env:Path
+$RuntimeRoot = if ($env:DOUBAORJ_ROOT) { $env:DOUBAORJ_ROOT } else { "D:\WORK\doubaorj" }
+$env:Path = "$RuntimeRoot\node;" + $env:Path
 $root = Split-Path -Parent $PSScriptRoot
-$logDir = "D:\WORK\doubaorj\logs"
+$logDir = Join-Path $RuntimeRoot "logs"
 if (-not (Test-Path $logDir)) { New-Item -ItemType Directory -Path $logDir | Out-Null }
 
 function Stop-Web {
@@ -22,7 +23,7 @@ function Stop-Web {
 
 function Start-Web {
   . "$root\scripts\env.ps1"
-  $p = Start-Process -FilePath "D:\WORK\doubaorj\node\pnpm.cmd" `
+  $p = Start-Process -FilePath "$RuntimeRoot\node\pnpm.cmd" `
     -ArgumentList "--filter", "@repo/web", "start" `
     -WorkingDirectory $root -PassThru -WindowStyle Hidden
   Start-Sleep -Seconds 8
@@ -41,7 +42,7 @@ if (-not $SkipBuild) {
   Write-Host "building..."
   $log = Join-Path $logDir "build.log"
   Push-Location $root
-  & "D:\WORK\doubaorj\node\pnpm.cmd" --filter "@repo/web" build *> $log
+  & "$RuntimeRoot\node\pnpm.cmd" --filter "@repo/web" build *> $log
   $code = $LASTEXITCODE
   Pop-Location
   Get-Content $log -Tail 10

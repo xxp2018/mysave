@@ -1,7 +1,7 @@
 # 本地免 Docker 开发栈（Windows，全部装在 D:\WORK\doubaorj）
 # 用法：. .\scripts\env.ps1   然后 node / pnpm / ffmpeg 都可用
 
-$RuntimeRoot = "D:\WORK\doubaorj"
+$RuntimeRoot = if ($env:DOUBAORJ_ROOT) { $env:DOUBAORJ_ROOT } else { "D:\WORK\doubaorj" }
 
 # Node 22 + 全局 pnpm
 $env:Path = "$RuntimeRoot\node;" + $env:Path
