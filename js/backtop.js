@@ -1,11 +1,12 @@
-/* ============ backtop.js — 滑到底部出现的小火箭（点击直达顶部 + 尾部粒子喷火） ============
+/* ============ backtop.js — 滑到底部出现的小火箭（点击向上起飞 + 尾部粒子喷火 + 直达顶部） ============
  * 仅「首页 / 历史 / 规律」三页生效：
  *  - 监听 window 滚动，当前视图滚动到底部附近（距底 ≤ 60px）时淡入显示；
- *  - 火箭尺寸刻意做小（44×44 点击热区，火箭本体约 26px 宽），不挡正文；
- *  - 点击后平滑回到顶部，并在火箭尾部用 canvas 粒子特效喷火（火焰 + 火星 + 烟）；
+ *  - 火箭本身很小（无圆形底座，直接浮在页面上），不挡正文；
+ *  - 点击后火箭尾部喷出 canvas 粒子火焰，并整体向上起飞（边飞边淡出），同时页面平滑回到顶部；
+ *  - 粒子始终从「火箭当前喷口位置」发出（起飞时喷口随火箭上移），不会跑到左上角；
  *  - 回到顶部后火箭淡出；切换视图时自动复位隐藏。
  * 与项目现有特效保持同一套习惯：
- *  - 系统「减弱动态效果」时不做粒子动画，仅瞬时跳顶；
+ *  - 系统「减弱动态效果」时不做粒子动画与起飞，仅瞬时跳顶；
  *  - 低端设备（核心数 ≤4 / 内存 ≤3GB）降低粒子数与帧率；
  *  - 原生 WebView 里同样可用（纯 DOM + canvas，无第三方依赖）。
  */
@@ -16,12 +17,16 @@
   var VIEWS = { monitor: 1, history: 1, rules: 1 };
   var MIN_PARTICLES = 26, MAX_PARTICLES = 64;
   var FPS_CAP = 60, LOW = false;
+  var FLY_MS = 640;          // 起飞时长
 
   var btn = null, canvas = null, ctx = null;
   var parts = [], raf = 0, lastT = 0;
   var sprites = null;
   var burning = false;       // 喷火中（粒子发射开关）
   var visible = false;
+  var flying = false;        // 起飞中（此时滚动逻辑不介入）
+  var flyT0 = 0;
+  var flyDrift = 0;
   var scrollTicking = false;
   var vw = 0, vh = 0, dpr = 1;
 
@@ -150,8 +155,21 @@
     btn.classList.remove('on');
     // 等淡出过渡结束再真正隐藏，避免过渡被 display 打断
     setTimeout(function () {
-      if (!visible) btn.hidden = true;
+      if (!visible && !flying) btn.hidden = true;
     }, 220);
+  }
+
+  /** 复位火箭：清掉起飞内联样式并收起（起飞结束 / 切换视图时调用） */
+  function resetRocket() {
+    if (!btn) return;
+    btn.style.transform = '';
+    btn.style.opacity = '';
+    btn.style.pointerEvents = '';
+    btn.classList.remove('flying');
+    btn.classList.remove('on');
+    btn.hidden = true;
+    visible = false;
+    flying = false;
   }
 
   function onScroll() {
@@ -159,6 +177,7 @@
     scrollTicking = true;
     global.requestAnimationFrame(function () {
       scrollTicking = false;
+      if (flying) return;              // 起飞过程中滚动位置在变，由起飞流程收尾
       if (!viewEnabled()) { hide(); return; }
       if (nearBottom()) show(); else hide();
     });
@@ -166,15 +185,15 @@
 
   /* ---------------- 粒子系统 ---------------- */
   function spawnParticle(x, y, power) {
-    // power: 0~1，决定初速度与尺寸（起跳瞬间大、回程渐小）
-    var ang = Math.PI / 2 + rand(-0.42, 0.42);   // 向下喷（+y）
+    // 喷口向下（+y），带一点横向扩散
+    var ang = Math.PI / 2 + rand(-0.4, 0.4);
     var spd = rand(0.9, 2.6) * (0.55 + power * 0.7);
     var type = Math.random();
-    var kind = type < 0.18 ? 'smoke' : (type < 0.6 ? 'hot' : (type < 0.9 ? 'ember' : 'core'));
-    var r = (kind === 'smoke' ? rand(3.2, 6.4) : rand(1.4, 3.4)) * (0.7 + power * 0.5);
+    var kind = type < 0.16 ? 'smoke' : (type < 0.6 ? 'hot' : (type < 0.9 ? 'ember' : 'core'));
+    var r = (kind === 'smoke' ? rand(3.2, 6.0) : rand(1.4, 3.2)) * (0.7 + power * 0.5);
     return {
-      x: x + rand(-2.6, 2.6),
-      y: y + rand(-1.2, 1.2),
+      x: x + rand(-2.2, 2.2),
+      y: y + rand(-1.0, 1.0),
       vx: Math.cos(ang) * spd * rand(0.55, 1.1),
       vy: Math.sin(ang) * spd * rand(0.9, 1.5),
       r: r,
@@ -186,16 +205,21 @@
     };
   }
 
+  /** 当前火箭喷口在视口坐标中的位置；未显示 / 未定位时返回 null（绝不返回 0,0） */
+  function nozzlePos() {
+    if (!btn || btn.hidden || !visible) return null;
+    var rect = btn.getBoundingClientRect();
+    if (!rect.width || !rect.height) return null;
+    return { x: rect.left + rect.width / 2, y: rect.bottom - rect.height * 0.18 };
+  }
+
   function emit(power) {
     if (!sprites) return;
     var n = LOW ? 2 : 3;
     if (parts.length > (LOW ? MIN_PARTICLES : MAX_PARTICLES)) n = 1;
-    // 喷口位置：火箭按钮下沿中心
-    var rect = btn ? btn.getBoundingClientRect() : null;
-    if (!rect) return;
-    var cx = rect.left + rect.width / 2;
-    var cy = rect.bottom - rect.height * 0.18;
-    for (var i = 0; i < n; i++) parts.push(spawnParticle(cx, cy, power));
+    var p = nozzlePos();
+    if (!p) return;                       // 没有可用喷口就不发（避免粒子落在左上角 0,0）
+    for (var i = 0; i < n; i++) parts.push(spawnParticle(p.x, p.y, power));
   }
 
   function drawParticles(dt) {
@@ -221,6 +245,28 @@
     }
     ctx.globalAlpha = 1;
     ctx.globalCompositeOperation = 'source-over';
+  }
+
+  /* ---------------- 主循环：粒子 + 火箭起飞 ---------------- */
+  function easeOutCubic(t) { return 1 - Math.pow(1 - t, 3); }
+
+  function tickFly(ts) {
+    if (!flying || !btn) return;
+    if (!flyT0) flyT0 = ts;
+    var k = Math.min(1, (ts - flyT0) / FLY_MS);
+    var e = easeOutCubic(k);
+    var dy = -150 * e;                         // 向上飞 150px
+    var dx = flyDrift * e;
+    var scale = 1 - 0.12 * e;
+    btn.style.transform = 'translate(' + dx.toFixed(1) + 'px,' + dy.toFixed(1) + 'px) scale(' + scale.toFixed(3) + ')';
+    btn.style.opacity = String(Math.max(0, 1 - k * k));
+    if (k < 1) {
+      global.requestAnimationFrame(tickFly);
+    } else {
+      // 起飞完成：火箭收起（粒子继续把余焰烧完）
+      stopFire();
+      resetRocket();
+    }
   }
 
   function frame(t) {
@@ -254,13 +300,26 @@
     burning = false;   // 让已有粒子自然烧完
   }
 
-  /* ---------------- 点击：回到顶部 ---------------- */
+  /* ---------------- 点击：火箭起飞 + 回到顶部 ---------------- */
+  function flyUp() {
+    if (!btn || flying || !visible) return;
+    var rect = btn.getBoundingClientRect();
+    if (!rect.width && !rect.height) return;
+    flying = true;
+    flyT0 = 0;
+    flyDrift = rand(-10, 10);
+    btn.style.pointerEvents = 'none';
+    btn.classList.add('flying');
+    startFire();
+    global.requestAnimationFrame(tickFly);
+  }
+
   function smoothScrollTop() {
     var startY = global.pageYOffset || document.documentElement.scrollTop || 0;
-    if (startY <= 0) { hide(); return; }
+    if (startY <= 0) { stopFire(); return; }
     if (prefersReduced()) {
       global.scrollTo(0, 0);
-      hide();
+      stopFire();
       return;
     }
     var dur = Math.min(520, 240 + startY * 0.35);
@@ -268,21 +327,23 @@
     function step(ts) {
       if (!t0) t0 = ts;
       var k = Math.min(1, (ts - t0) / dur);
-      var e = 1 - Math.pow(1 - k, 3);       // easeOutCubic
+      var e = easeOutCubic(k);
       global.scrollTo(0, Math.round(startY * (1 - e)));
-      if (k < 1) {
-        global.requestAnimationFrame(step);
-      } else {
-        stopFire();
-        hide();
-      }
+      if (k < 1) global.requestAnimationFrame(step);
     }
     global.requestAnimationFrame(step);
   }
 
   function onRocketClick(e) {
     if (e) { e.preventDefault(); e.stopPropagation(); }
-    startFire();
+    if (flying) return;             // 避免连点重复起飞
+    if (prefersReduced()) {
+      // 减弱动态效果：只瞬时回到顶部，不做起飞与粒子
+      global.scrollTo(0, 0);
+      hide();
+      return;
+    }
+    flyUp();
     smoothScrollTop();
   }
 
@@ -300,14 +361,8 @@
   // 视图切换（底部导航 / 返回）后重新判定：新页是否已滚到底
   global.addEventListener('dm-view-change', function () {
     ensureRocket();
+    if (flying) return;
     onScroll();
-  });
-
-  // 点击按钮后焦点留在按钮上会显示 outline，这里在失去焦点时收起
-  document.addEventListener('click', function (e) {
-    if (btn && e.target !== btn && !btn.contains(e.target)) {
-      // 不强制隐藏，交给滚动逻辑
-    }
   });
 
   if (document.readyState === 'loading') {

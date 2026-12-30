@@ -135,6 +135,8 @@ Web 环境**无法真实读取屏幕内容或绕过目标应用的 FLAG_SECURE �
 
 ## 四、Android APK（已打包）
 
+> **v1.95 已发布（2026-12-30，TOS）**。小火箭体验打磨三处：① 去掉圆形底座 / 圆角 / 外阴影，火箭改为直接浮在页面上（仅保留一圈柔和投影）；② 点击后火焰粒子只从火箭尾部喷口位置发出，并随火箭上移实时跟随，不再跑到屏幕左上角；③ 点击后火箭向上起飞（约 150px、640ms 缓出、轻微横漂与缩小）并渐隐，不再瞬间消失，回到顶部后收起复位；versionCode 195 / versionName 1.95，已覆盖 `mysoft/predict-update.zip` / `predict-update-arm64.zip` / `latest.json`，匿名下载哈希与签名校验通过（证书 `b587331f…`）。
+>
 > **v1.94 已发布（2026-12-30，TOS）**。首页 / 历史 / 规律页滑到页面最底部时，右下角淡入一个小火箭按钮（48×48 热区、火箭本体约 11px 宽），点击后平滑回到顶部，同时从火箭尾部喷出 canvas 粒子火焰（火心 / 火舌 / 火星 / 烟四类精灵，additive 叠加）；回到顶部后火箭淡出，切换到「我的」等其它页不显示；尊重系统「减弱动态效果」，低端设备自动降粒子数与帧率。新增 `js/backtop.js`，`css/style.css` 增加 `#rocketTop` / `#rocketFire` 样式，`js/app.js` 视图切换时广播 `dm-view-change` 重新判定显隐；versionCode 194 / versionName 1.94，已覆盖 `mysoft/predict-update.zip` / `predict-update-arm64.zip` / `latest.json`，匿名下载哈希与签名校验通过（证书 `b587331f…`）。
 >
 > **v1.93 已发布（2026-12-30，TOS）**。规律页「关注模式」的长说明收进标题旁的问号气泡（沿用 `.help-q` + `.q-text` 机制），页面只留一行「三位数字码，多条用英文逗号分隔；详细规则点 ? 查看」，点 ? 弹出完整 206 字规则（含 996 示例与终极6 加权说明）；versionCode 193 / versionName 1.93，已覆盖 `mysoft/predict-update.zip` / `predict-update-arm64.zip` / `latest.json`，匿名下载哈希与签名校验通过（证书 `b587331f…`）。
