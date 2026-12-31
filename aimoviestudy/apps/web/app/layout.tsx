@@ -9,6 +9,7 @@ import { db } from "@repo/db";
 import { notifications, topics, videos } from "@repo/db/schema";
 import { getCurrentUser } from "@/lib/auth";
 import { AppShell, type HotTopic, type ShellUser } from "@/components/app-shell";
+import { skinStylesheet, resolveSkin } from "@/lib/skins";
 
 export const metadata: Metadata = {
   title: "取景 · 学导演，直接用你自己的 AI 工具拍",
@@ -55,14 +56,18 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   const user: ShellUser | null = me
     ? { id: me.id, nickname: me.nickname, email: me.email, avatarUrl: me.avatarUrl, points: me.points, level: me.level }
     : null;
+  // 外观皮肤：登录用户跟着账号走，未登录一律默认（夜场放映）。
+  // 变量表内联在 <head>，data-skin 直接在 html 上渲染，首屏不会闪一下再变色。
+  const skin = resolveSkin(me?.skin);
 
   return (
-    <html lang="zh-CN" suppressHydrationWarning>
+    <html lang="zh-CN" data-skin={skin} suppressHydrationWarning>
       <head>
         <link
           rel="stylesheet"
           href="https://miaoda.feishu.cn/fonts/css2?family=Noto+Serif+SC:wght@500;600;700;900&family=Noto+Sans+SC:wght@300;400;500;700&family=JetBrains+Mono:wght@400;600&display=swap"
         />
+        <style id="skin-vars" dangerouslySetInnerHTML={{ __html: skinStylesheet() }} />
       </head>
       <body>
         <AppShell user={user} hotTopics={hotTopics} unread={unread}>

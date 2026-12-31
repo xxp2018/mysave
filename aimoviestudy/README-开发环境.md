@@ -328,6 +328,17 @@ pnpm --filter @repo/worker exec tsx src/dev/demo-diff.ts
 - 成本看板里的存储口径在 `tos` 模式下自动改成 TOS 前缀统计（`uploads/`、`avatars/`、`profile-covers/`、`shotplans/`），`outputs/` 仍算本地。
 - 验证：`pnpm exec node scripts\check-tos.mjs`（32 项：权限、签发、PUT、commit 校验、302 与 Range、中转兜底、对象存在性、清理）。
 
+### 三·十九、外观皮肤（整站换色）与手机版「我的」入口
+
+原来「皮肤」只有头像那 6 款（`components/avatar-picker.tsx`），`packages/shared/src/tokens.ts` 里的主题皮肤是**死代码**：`data-skin` 没人写，`skinStylesheet()` 没人调，所以点皮肤只会换头像。v47 接上线：
+
+- **变量表**：`packages/shared/src/tokens.ts` 里 3 套免费皮肤（`noir` 夜场放映 / `film` 胶片暖调 / `paper` 极简纸张），每套给全站点真在用的调色板（`--bg / --s1 / --s2 / --s3 / --ink / --ink2 / --ink3 / --line / --line2 / --accent / --accent-2 / --btn-hi / --btn-lo / --gold`）加叠加层三段（`--overlay`、`--accent-rgb`、`--glass`、`--hi`）。
+- **注入**：`apps/web/lib/skins.ts` 把 token 编译成 `html[data-skin="x"]` 的样式块（特异性 0-1-1，压得住 `:root` 的 0-1-0），`app/layout.tsx` 在 `<head>` 内联、并在 `<html>` 上直接写 `data-skin`，首屏就是目标皮肤，不会闪一下再变色。
+- **落库**：`users.skin`（迁移 `0018`），`PATCH /api/auth/me {skin}` 收 code；`/me` 页新增「外观」卡（`components/theme-picker.tsx`），点了先本地打 `data-skin`（立刻变色）再写库，失败回滚。
+- **浅色皮肤不留黑块**：css 里原来写死的 `rgba(244,242,238,…)` / `rgba(255,90,44,…)` / `rgba(255,255,255,0.0x)` / 深色十六进制已批量改成变量（`scripts/refactor-theme-vars.mjs`、`refactor-theme-overlay.mjs`、`refactor-theme-accent.mjs`，一次性脚本，已跑完）。首屏 `.hero` 是「图 + 深色遮罩」，里面的字固定常亮，跟皮肤无关。
+- **手机版导航**：底部 Tab 从「首页/专题/开拍/精选/消息」换成「首页/专题/开拍/精选/**我的**」——手机原来没有「我的」入口（≤600px 会把顶栏图标按钮全收掉）。消息改由顶栏铃铛承担（≤600px 不再隐藏），积分胶囊与「退出」在手机上收进「我的」页。顺带钉死 tabbar 行高（`grid-auto-rows:minmax(0,1fr)`），52px 的开拍键不再把标签顶出条外。
+- 验证：`pnpm exec node scripts\check-theme.mjs`（25 项：选择器、3 套皮肤、即时生效、刷新后仍在、首页/精选/专题跟随、手机 Tab 有「我的」、铃铛在、极简纸张也能整站换色），截图落在 `design\v47-theme-*.png`。
+
 ## 四、验证方式
 
 ```powershell
@@ -335,6 +346,7 @@ pnpm --filter @repo/worker exec tsx src/dev/demo-diff.ts
 .\scripts\e2e-social.ps1       # 双用户互评：得分/水评/重复评/评自己/越权/积分不足/兑换/首页推荐位/删评论回退
 pnpm exec node scripts\check-tos.mjs  # 对象存储直传：签发/上传/入库/302 播放/中转兜底（32 项）
 pnpm exec node scripts\check-upload-direct.mjs  # 创作台真·浏览器直传：塞文件进 input，等 ready，验 302（11 项）
+pnpm exec node scripts\check-theme.mjs  # 外观皮肤整站换色 + 手机底部 Tab「我的」入口（25 项，出 design\v47-*.png）
 pwsh -File scripts\rebuild.ps1 # 停 web → next build → 重启（构建日志 logs\build.log）
 pnpm -r typecheck              # 全仓类型检查
 pnpm --filter @repo/worker exec tsx src/dev/smoke-concat.ts   # 拼接链路单测式冒烟

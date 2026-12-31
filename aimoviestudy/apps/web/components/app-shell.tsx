@@ -278,7 +278,7 @@ export function AppShell({
                   cy="18"
                   r="15"
                   fill="none"
-                  stroke="#E2542F"
+                  style={{ stroke: "var(--accent)" }}
                   strokeWidth="3"
                   strokeLinecap="round"
                   strokeDasharray="94.2"
@@ -357,12 +357,15 @@ export function AppShell({
           {I.reels}
           精选
         </Link>
-        <Link href={user ? "/messages" : "/login"} className={`tab${pathname.startsWith("/messages") ? " on" : ""}`}>
-          <span style={{ position: "relative", display: "inline-flex" }}>
-            {I.msg}
-            {unread > 0 ? <i className="tabdot" aria-hidden /> : null}
-          </span>
-          消息
+        <Link href="/me" className={`tab${pathname.startsWith("/me") ? " on" : ""}`}>
+          {user ? (
+            <span className="tab-ava" aria-hidden>
+              <Avatar nickname={user.nickname} avatarUrl={user.avatarUrl} size={18} />
+            </span>
+          ) : (
+            I.me
+          )}
+          我的
         </Link>
       </nav>
 

@@ -22,15 +22,15 @@
 
   --accent: #FF5A2C;
   --accent-2: #FFB03A;
-  --accent-soft: rgba(255, 90, 44, 0.13);
-  --accent-line: rgba(255, 90, 44, 0.34);
+  --accent-soft: rgba(var(--accent-rgb), 0.13);
+  --accent-line: rgba(var(--accent-rgb), 0.34);
 
   --r: 14px;
   --r-sm: 10px;
 
-  --hi: rgba(255, 255, 255, 0.05);   /* 顶面高光 */
+  --hi: rgba(var(--overlay), 0.05);   /* 顶面高光 */
   --lift: 0 1px 0 var(--hi) inset, 0 24px 48px -40px #000;
-  --glow: 0 10px 30px -16px rgba(255, 90, 44, 0.75);
+  --glow: 0 10px 30px -16px rgba(var(--accent-rgb), 0.75);
 }
 
 /* ---------- 2. 全局底噪与光晕 ---------- */
@@ -102,9 +102,9 @@ body::after {
 }
 
 .topbar {
-  background: rgba(8, 8, 10, 0.66);
+  background: var(--glass);
   border-bottom: 1px solid var(--line);
-  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.04) inset;
+  box-shadow: 0 1px 0 rgba(var(--overlay), 0.04) inset;
 }
 .topbar::after {
   content: "";
@@ -114,11 +114,11 @@ body::after {
   bottom: -1px;
   height: 1px;
   pointer-events: none;
-  background: linear-gradient(90deg, transparent, rgba(255, 90, 44, 0.32), transparent);
+  background: linear-gradient(90deg, transparent, rgba(var(--accent-rgb), 0.32), transparent);
 }
 
 .rail {
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.018), transparent 30%);
+  background: linear-gradient(180deg, rgba(var(--overlay), 0.018), transparent 30%);
   border-right: 1px solid var(--line);
 }
 
@@ -131,9 +131,9 @@ body::after {
 }
 
 .btn-primary {
-  background: linear-gradient(180deg, #FF7546 0%, #EC4A1C 100%);
-  border: 1px solid rgba(255, 138, 100, 0.45);
-  color: #fff;
+  background: linear-gradient(180deg, var(--btn-hi, #FF7546) 0%, var(--btn-lo, #EC4A1C) 100%);
+  border: 1px solid rgba(var(--accent-rgb), 0.45);
+  color: var(--on-accent, #fff);
   box-shadow: 0 1px 0 rgba(255, 255, 255, 0.28) inset, var(--glow);
 }
 .btn-primary:hover {
@@ -145,26 +145,26 @@ body::after {
 }
 
 .btn-ghost {
-  background: rgba(255, 255, 255, 0.045);
+  background: rgba(var(--overlay), 0.045);
   border: 1px solid var(--line2);
   color: var(--ink);
   -webkit-backdrop-filter: blur(10px);
   backdrop-filter: blur(10px);
 }
 .btn-ghost:hover {
-  background: rgba(255, 255, 255, 0.075);
+  background: rgba(var(--overlay), 0.075);
   border-color: rgba(255, 255, 255, 0.24);
 }
 
 /* 左栏「开拍」大按钮单独加强一点 */
 .rail .btn-primary,
 .rail-cta {
-  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.26) inset, 0 12px 32px -18px rgba(255, 90, 44, 0.95);
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.26) inset, 0 12px 32px -18px rgba(var(--accent-rgb), 0.95);
 }
 
 /* ---------- 5. 标签 / chip ---------- */
 .tag {
-  background: rgba(255, 255, 255, 0.035);
+  background: rgba(var(--overlay), 0.035);
   border-color: var(--line2);
   color: var(--ink2);
 }
@@ -172,11 +172,11 @@ body::after {
   color: #FF8A5F;
   border-color: var(--accent-line);
   background: var(--accent-soft);
-  box-shadow: 0 0 0 1px rgba(255, 90, 44, 0.08) inset;
+  box-shadow: 0 0 0 1px rgba(var(--accent-rgb), 0.08) inset;
 }
 
 .chip {
-  background: rgba(255, 255, 255, 0.03);
+  background: rgba(var(--overlay), 0.03);
   border-color: var(--line);
   color: var(--ink2);
   transition: border-color 0.16s, color 0.16s, background 0.16s;
@@ -195,7 +195,7 @@ body::after {
 .lcard,
 .rblock,
 .mirror {
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.035) 0%, rgba(255, 255, 255, 0.006) 46%, transparent 100%),
+  background: linear-gradient(180deg, rgba(var(--overlay), 0.035) 0%, rgba(var(--overlay), 0.006) 46%, transparent 100%),
     var(--s1);
   border: 1px solid var(--line);
   box-shadow: var(--lift);
@@ -210,7 +210,7 @@ body::after {
 .lcard:hover {
   transform: translateY(-3px);
   border-color: var(--accent-line);
-  box-shadow: 0 1px 0 var(--hi) inset, 0 26px 50px -36px #000, 0 0 0 1px rgba(255, 90, 44, 0.10);
+  box-shadow: 0 1px 0 var(--hi) inset, 0 26px 50px -36px #000, 0 0 0 1px rgba(var(--accent-rgb), 0.10);
 }
 
 /* ---------- 6b. 右栏小标题 ---------- */
@@ -229,7 +229,7 @@ body::after {
   height: 4px;
   border-radius: 50%;
   background: var(--accent);
-  box-shadow: 0 0 10px rgba(255, 90, 44, 0.9);
+  box-shadow: 0 0 10px rgba(var(--accent-rgb), 0.9);
 }
 
 /* 封面底部压一层暗角，标题和时间才读得清 */
@@ -249,10 +249,10 @@ body::after {
   transition: background 0.16s, color 0.16s;
 }
 .rail-link:hover {
-  background: rgba(255, 255, 255, 0.045);
+  background: rgba(var(--overlay), 0.045);
 }
 .rail-link.on {
-  background: linear-gradient(90deg, rgba(255, 90, 44, 0.13), rgba(255, 255, 255, 0.02));
+  background: linear-gradient(90deg, rgba(var(--accent-rgb), 0.13), rgba(var(--overlay), 0.02));
   color: var(--ink);
 }
 .rail-link.on::before {
@@ -264,7 +264,7 @@ body::after {
   width: 2px;
   border-radius: 2px;
   background: var(--accent);
-  box-shadow: 0 0 12px rgba(255, 90, 44, 0.85);
+  box-shadow: 0 0 12px rgba(var(--accent-rgb), 0.85);
 }
 .rail-link.on svg {
   color: var(--accent);
@@ -272,18 +272,18 @@ body::after {
 
 .rail-logo .brand-mark,
 .brand-mark {
-  box-shadow: 0 0 18px rgba(255, 90, 44, 0.45);
+  box-shadow: 0 0 18px rgba(var(--accent-rgb), 0.45);
 }
 
 /* 搜索框 */
 .searchbox {
-  background: rgba(255, 255, 255, 0.035);
+  background: rgba(var(--overlay), 0.035);
   border: 1px solid var(--line);
   transition: border-color 0.16s, background 0.16s;
 }
 .searchbox:focus-within {
   border-color: var(--accent-line);
-  background: rgba(255, 255, 255, 0.055);
+  background: rgba(var(--overlay), 0.055);
 }
 
 /* ---------- 8. 首屏 hero ---------- */
@@ -302,18 +302,18 @@ body::after {
   text-shadow: 0 18px 60px rgba(0, 0, 0, 0.65), 0 2px 0 rgba(0, 0, 0, 0.35);
 }
 .hero em {
-  text-shadow: 0 0 40px rgba(255, 90, 44, 0.55);
+  text-shadow: 0 0 40px rgba(var(--accent-rgb), 0.55);
 }
 
 /* 强调字用主色→琥珀的渐变，比纯色更有"热"感 */
 .hero em,
 .topic-hero h1 em {
-  background: linear-gradient(118deg, #FF9A5E 0%, #FF5A2C 52%, #FFB03A 100%);
+  background: linear-gradient(118deg, var(--btn-hi, #FF9A5E) 0%, var(--accent, #FF5A2C) 52%, var(--accent-2, #FFB03A) 100%);
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
   text-shadow: none;
-  filter: drop-shadow(0 6px 26px rgba(255, 90, 44, 0.35));
+  filter: drop-shadow(0 6px 26px rgba(var(--accent-rgb), 0.35));
 }
 
 /* ---------- 9. 区块标题 ---------- */
@@ -333,7 +333,7 @@ body::after {
   margin-right: 10px;
   border-radius: 2px;
   background: linear-gradient(180deg, var(--accent-2), var(--accent));
-  box-shadow: 0 0 12px rgba(255, 90, 44, 0.6);
+  box-shadow: 0 0 12px rgba(var(--accent-rgb), 0.6);
 }
 .sec-sub {
   color: var(--ink3);
@@ -344,10 +344,10 @@ body::after {
 /* ---------- 10. 今日命题卡 ---------- */
 .topic-card {
   background:
-    radial-gradient(120% 110% at 0% 0%, rgba(255, 90, 44, 0.11), transparent 55%),
-    linear-gradient(180deg, #16161C 0%, #0D0D11 100%);
-  border-color: rgba(255, 90, 44, 0.20);
-  box-shadow: 0 1px 0 var(--hi) inset, 0 30px 60px -58px rgba(255, 90, 44, 0.55), 0 24px 48px -44px #000;
+    radial-gradient(120% 110% at 0% 0%, rgba(var(--accent-rgb), 0.11), transparent 55%),
+    linear-gradient(180deg,var(--s2) 0%,var(--s1) 100%);
+  border-color: rgba(var(--accent-rgb), 0.20);
+  box-shadow: 0 1px 0 var(--hi) inset, 0 30px 60px -58px rgba(var(--accent-rgb), 0.55), 0 24px 48px -44px #000;
 }
 .topic-star {
   color: #FF8156;
@@ -357,12 +357,12 @@ body::after {
 /* ---------- 11. 学习路径节点 ---------- */
 .node-dot {
   border-color: var(--line2);
-  background: radial-gradient(120% 120% at 30% 20%, rgba(255, 255, 255, 0.08), transparent 60%), var(--s1);
+  background: radial-gradient(120% 120% at 30% 20%, rgba(var(--overlay), 0.08), transparent 60%), var(--s1);
 }
 .node.now .node-dot {
   background: linear-gradient(180deg, #FF7546, #E2441C);
   border-color: rgba(255, 138, 100, 0.6);
-  box-shadow: 0 0 20px rgba(255, 90, 44, 0.55);
+  box-shadow: 0 0 20px rgba(var(--accent-rgb), 0.55);
   color: #fff;
 }
 .node.done .node-dot {
@@ -396,7 +396,7 @@ body::after {
   margin: 0 auto;
   border: 1px solid var(--line2);
   border-radius: var(--r);
-  box-shadow: 0 40px 70px -50px #000, 0 1px 0 rgba(255, 255, 255, 0.06) inset;
+  box-shadow: 0 40px 70px -50px #000, 0 1px 0 rgba(var(--overlay), 0.06) inset;
   background: #000;
 }
 
@@ -437,15 +437,15 @@ body::after {
 /* ---------- 14. 表单 ---------- */
 .field input,
 .input {
-  background: rgba(255, 255, 255, 0.035);
+  background: rgba(var(--overlay), 0.035);
   border: 1px solid var(--line);
   transition: border-color 0.16s, background 0.16s;
 }
 .field input:focus,
 .input:focus {
   border-color: var(--accent-line);
-  background: rgba(255, 255, 255, 0.055);
-  box-shadow: 0 0 0 3px rgba(255, 90, 44, 0.10);
+  background: rgba(var(--overlay), 0.055);
+  box-shadow: 0 0 0 3px rgba(var(--accent-rgb), 0.10);
 }
 .field input::placeholder,
 .input::placeholder {
@@ -453,7 +453,7 @@ body::after {
 }
 
 .gsearch {
-  background: rgba(255, 255, 255, 0.035);
+  background: rgba(var(--overlay), 0.035);
 }
 .gsearch:focus-within {
   border-color: var(--accent-line);
@@ -463,14 +463,14 @@ body::after {
 .tabbar {
   background: rgba(8, 8, 10, 0.82);
   border-top: 1px solid var(--line);
-  box-shadow: 0 -1px 0 rgba(255, 255, 255, 0.05) inset;
+  box-shadow: 0 -1px 0 rgba(var(--overlay), 0.05) inset;
 }
 .tab.on {
   color: var(--accent);
 }
 
 .sheet {
-  background: linear-gradient(180deg, #16161C, #101014);
+  background: linear-gradient(180deg,var(--s2),var(--s1));
   border-top: 1px solid var(--line2);
   box-shadow: 0 -30px 60px -30px #000;
 }
@@ -554,12 +554,12 @@ body::after {
   align-items: center;
   gap: 8px;
   padding: 7px 0;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+  border-bottom: 1px solid rgba(var(--overlay), 0.05);
   font-size: 12.5px;
   color: var(--ink2);
 }
 .shotrow.flagged {
-  background: linear-gradient(90deg, rgba(255, 90, 44, 0.07), transparent 62%);
+  background: linear-gradient(90deg, rgba(var(--accent-rgb), 0.07), transparent 62%);
 }
 .shotrow .si {
   display: inline-flex;
@@ -574,7 +574,7 @@ body::after {
   font-weight: 600;
 }
 .shotrow.flagged .si {
-  background: rgba(255, 90, 44, 0.18);
+  background: rgba(var(--accent-rgb), 0.18);
   color: var(--accent);
 }
 .shotrow .st,
@@ -633,8 +633,8 @@ body::after {
 }
 .diffbadge.worse {
   color: var(--accent);
-  border-color: rgba(255, 90, 44, 0.42);
-  background: rgba(255, 90, 44, 0.1);
+  border-color: rgba(var(--accent-rgb), 0.42);
+  background: rgba(var(--accent-rgb), 0.1);
 }
 .diffbadge.same {
   color: var(--ink2);
@@ -687,7 +687,7 @@ body::after {
   background: linear-gradient(90deg, rgba(86, 211, 155, 0.06), transparent 62%);
 }
 .diffrow.worse {
-  background: linear-gradient(90deg, rgba(255, 90, 44, 0.07), transparent 62%);
+  background: linear-gradient(90deg, rgba(var(--accent-rgb), 0.07), transparent 62%);
 }
 
 .difftags {
@@ -708,9 +708,9 @@ body::after {
   border: 1px solid rgba(86, 211, 155, 0.28);
 }
 .dtag.bad {
-  background: rgba(255, 90, 44, 0.12);
+  background: rgba(var(--accent-rgb), 0.12);
   color: var(--accent);
-  border: 1px solid rgba(255, 90, 44, 0.3);
+  border: 1px solid rgba(var(--accent-rgb), 0.3);
 }
 
 .planlist {
@@ -726,7 +726,7 @@ body::after {
   padding: 10px 12px;
   border-radius: var(--r-sm);
   border: 1px solid var(--line);
-  background: rgba(255, 255, 255, 0.022);
+  background: rgba(var(--overlay), 0.022);
 }
 .planrow i {
   font-style: normal;
@@ -737,7 +737,7 @@ body::after {
   place-items: center;
   font-size: 11.5px;
   color: #1a1207;
-  background: linear-gradient(180deg, #ffb03a, #ff7546);
+  background: linear-gradient(180deg, var(--accent-2, #FFB03A), var(--btn-hi, #FF7546));
   font-weight: 600;
 }
 .planrow b {
@@ -766,7 +766,7 @@ body::after {
   padding: 7px 10px;
   border-radius: 8px;
   border: 1px solid var(--line);
-  background: rgba(255, 255, 255, 0.024);
+  background: rgba(var(--overlay), 0.024);
   font-size: 12px;
   line-height: 1.7;
 }
@@ -858,8 +858,8 @@ body::after {
   border-color: var(--line2);
 }
 .msgrow.unread {
-  background: linear-gradient(180deg, rgba(255, 90, 44, 0.07), rgba(255, 90, 44, 0.02));
-  border-color: rgba(255, 90, 44, 0.28);
+  background: linear-gradient(180deg, rgba(var(--accent-rgb), 0.07), rgba(var(--accent-rgb), 0.02));
+  border-color: rgba(var(--accent-rgb), 0.28);
 }
 .msgdot {
   flex: none;
@@ -873,7 +873,7 @@ body::after {
 .msgrow.unread .msgdot {
   background: var(--accent);
   border-color: var(--accent);
-  box-shadow: 0 0 0 3px rgba(255, 90, 44, 0.14);
+  box-shadow: 0 0 0 3px rgba(var(--accent-rgb), 0.14);
 }
 .msgbody {
   flex: 1;
@@ -987,9 +987,9 @@ body::after {
   color: var(--ink3, #7f7b74);
 }
 .visopt.on {
-  border-color: rgba(255, 90, 44, 0.55);
-  background: rgba(255, 90, 44, 0.08);
-  box-shadow: inset 0 0 0 1px rgba(255, 90, 44, 0.18);
+  border-color: rgba(var(--accent-rgb), 0.55);
+  background: rgba(var(--accent-rgb), 0.08);
+  box-shadow: inset 0 0 0 1px rgba(var(--accent-rgb), 0.18);
 }
 .visopt.on b {
   color: var(--accent-2);
@@ -1004,7 +1004,7 @@ body::after {
   padding: 9px 12px;
   border: 1px dashed var(--line2);
   border-radius: var(--r-sm, 10px);
-  background: rgba(255, 255, 255, 0.015);
+  background: rgba(var(--overlay), 0.015);
 }
 .visrow-note {
   font-size: 11.5px;
@@ -1040,13 +1040,13 @@ body::after {
   transition: border-color 0.16s ease, color 0.16s ease, background 0.16s ease;
 }
 .followbtn:hover {
-  border-color: var(--accent, #e2542f);
-  color: var(--accent, #e2542f);
+  border-color: var(--accent);
+  color: var(--accent);
 }
 .followbtn.on {
   color: var(--ink2, #b8b4ad);
   border-color: var(--line2, #2a2a2e);
-  background: rgba(255, 255, 255, 0.04);
+  background: rgba(var(--overlay), 0.04);
 }
 .followbtn.on:hover {
   color: var(--ink3, #7f7b74);
@@ -1065,7 +1065,7 @@ body::after {
 .followerr {
   margin-left: 8px;
   font-size: 11.5px;
-  color: #e0a13c;
+  color: var(--gold, #E0A13C);
 }
 
 /* 关注页：一行一条，作者名 + 标题 + 时长 */
@@ -1084,13 +1084,13 @@ body::after {
   padding: 10px;
   border: 1px solid var(--line, #1e1e22);
   border-radius: var(--r-sm, 10px);
-  background: rgba(255, 255, 255, 0.015);
+  background: rgba(var(--overlay), 0.015);
   text-decoration: none;
   color: inherit;
 }
 .fwrow:hover {
   border-color: var(--line2, #2a2a2e);
-  background: rgba(255, 255, 255, 0.03);
+  background: rgba(var(--overlay), 0.03);
 }
 .fwthumb {
   position: relative;
@@ -1098,7 +1098,7 @@ body::after {
   aspect-ratio: 9 / 12;
   border-radius: 8px;
   overflow: hidden;
-  background: #14141a;
+  background: var(--s1);
 }
 .fwthumb img {
   width: 100%;
@@ -1167,7 +1167,7 @@ body::after {
   padding: 5px 10px 5px 6px;
   border: 1px solid var(--line, #1e1e22);
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.02);
+  background: rgba(var(--overlay), 0.02);
 }
 .fauthor-id {
   display: inline-flex;
@@ -1178,7 +1178,7 @@ body::after {
   font-size: 13px;
 }
 .fauthor-id:hover {
-  color: var(--accent, #e2542f);
+  color: var(--accent);
 }
 .fauthor .followbtn {
   height: 24px;
@@ -1197,7 +1197,7 @@ body::after {
   text-decoration: none;
 }
 .statwho-name:hover {
-  color: var(--accent, #e2542f);
+  color: var(--accent);
 }
 
 /* 举报：平时只是一行小字，点开才展开面板 */
@@ -1219,7 +1219,7 @@ body::after {
   text-decoration-color: rgba(127, 123, 116, 0.5);
 }
 .report-toggle:hover {
-  color: var(--accent, #e2542f);
+  color: var(--accent);
 }
 .reportpanel {
   margin-top: 12px;
@@ -1228,7 +1228,7 @@ body::after {
   padding: 12px 14px;
   border: 1px solid var(--line2, #2a2a2e);
   border-radius: var(--r-sm, 10px);
-  background: rgba(255, 255, 255, 0.015);
+  background: rgba(var(--overlay), 0.015);
 }
 .reportreasons {
   display: flex;
@@ -1258,6 +1258,26 @@ body::after {
 }
 .report-err {
   margin: 0;
-  color: #e0a13c;
+  color: var(--gold, #E0A13C);
   font-size: 12px;
+}
+
+/* ============ 手机版顶栏：把「我的」让出的空间腾出来 ============
+   底部 Tab 从「消息」换成「我的」之后，消息入口改由顶栏这颗铃铛承担，
+   所以 ≤600px 不能再把所有 iconbtn 收掉；同时收掉积分胶囊和「退出」按钮
+   （退出在「我的」页里还有一份），顶栏才不会挤成一坨。 */
+@media (max-width: 600px) {
+  .topbar .iconbtn.msgbtn {
+    display: inline-flex;
+  }
+  .topbar .tag.accent,
+  .topbar form .btn {
+    display: none;
+  }
+  .topbar {
+    gap: 6px;
+  }
+  .searchbox {
+    padding: 0 9px;
+  }
 }

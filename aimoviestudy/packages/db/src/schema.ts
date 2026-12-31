@@ -58,6 +58,8 @@ export const users = pgTable(
     // 昵称改过的时刻（需求 F-3.10：30 天只能改 1 次）；null = 从没改过，不受限
     nicknameChangedAt: timestamp("nickname_changed_at", { withTimezone: true }),
     avatarUrl: text("avatar_url"),
+    // 外观皮肤 code（noir 夜场放映 / film 胶片暖调 / paper 极简纸张），null = 默认
+    skin: text("skin"),
     bio: text("bio"),
     // 个人主页背景图（/api/cover/<userId>?v=…），空表示用默认渐变
     coverUrl: text("cover_url"),

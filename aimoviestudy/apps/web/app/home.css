@@ -12,7 +12,7 @@
     padding: 12px 14px;
     border-radius: 10px;
     border: 1px solid var(--line);
-    background: rgba(244, 242, 238, 0.02);
+    background: rgba(var(--overlay), 0.02);
   }
 
   .hp-main {
@@ -42,7 +42,7 @@
   .hp-bar {
     height: 4px;
     border-radius: 999px;
-    background: rgba(244, 242, 238, 0.09);
+    background: rgba(var(--overlay), 0.09);
     overflow: hidden;
   }
 

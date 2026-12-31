@@ -1,11 +1,25 @@
-import { BASE_TOKENS, DEFAULT_SKIN, SKINS, skinVarsCss, baseVarsCss } from "@repo/shared/tokens";
+import { BASE_TOKENS, DEFAULT_SKIN, SKINS, skinVarsCss, baseVarsCss, findSkin } from "@repo/shared/tokens";
 
-/** 把共享 token 编译成 <style> 内容：皮肤只有一处定义（packages/shared/src/tokens.ts） */
+/**
+ * 把共享 token 编译成 <head> 里的 <style>：
+ * 皮肤只有一处定义（packages/shared/src/tokens.ts），这里只负责拼选择器。
+ *
+ * 选择器用 html[data-skin="x"]（特异度 0-1-1）而不是 [data-skin]，是为了压过
+ * proto.css / polish.css 里 :root 的默认调色板（0-1-0）—— 否则谁后加载谁赢，
+ * 表现为「点了皮肤没反应」。
+ */
 export function skinStylesheet(): string {
-  const root = `:root{\n  ${baseVarsCss()}\n}`;
-  const skins = SKINS.map((s) => `[data-skin="${s.code}"]{\n  ${skinVarsCss(s)}\n}`).join("\n");
-  const fallback = SKINS.find((s) => s.code === DEFAULT_SKIN)!;
-  return [root, skins, `:root:not([data-skin]){\n  ${skinVarsCss(fallback)}\n}`].join("\n");
+  const root = `:root{\n  ${baseVarsCss()}\n  color-scheme: dark;\n}`;
+  const skins = SKINS.map((s) => {
+    return `html[data-skin="${s.code}"]{\n  ${skinVarsCss(s)}\n  color-scheme: ${s.tone === "light" ? "light" : "dark"};\n}`;
+  }).join("\n");
+  const fallback = findSkin(DEFAULT_SKIN)!;
+  return [root, skins, `html:not([data-skin]){\n  ${skinVarsCss(fallback)}\n  color-scheme: dark;\n}`].join("\n");
 }
 
-export { SKINS, DEFAULT_SKIN };
+/** 存进数据库的 skin 归一化：认识的码照用，其余（含 null）回默认 */
+export function resolveSkin(code: string | null | undefined): string {
+  return findSkin(code)?.code ?? DEFAULT_SKIN;
+}
+
+export { SKINS, DEFAULT_SKIN, BASE_TOKENS, findSkin };

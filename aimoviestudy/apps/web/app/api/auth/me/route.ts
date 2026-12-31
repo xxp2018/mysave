@@ -3,6 +3,7 @@ import { db } from "@repo/db";
 import { users } from "@repo/db/schema";
 import { getCurrentUser, hashPassword, requireUser, verifyPassword } from "@/lib/auth";
 import { AVATAR_PREFIX, findSkin } from "@/lib/avatar-presets";
+import { findSkin as findThemeSkin } from "@/lib/skins";
 import { removeAvatarFile } from "@/lib/avatar-store";
 import { BadRequest, fail, ok, readJson, toErrorResponse } from "@/lib/http";
 import { STYLES } from "@/content/styles";
@@ -26,6 +27,8 @@ interface PatchBody {
   coverTemplate?: string | null;
   /** 主页可见性（F-3.16）：public | friends */
   profileVisibility?: string;
+  /** 外观皮肤 code：noir / film / paper（见 packages/shared/src/tokens.ts） */
+  skin?: string;
   /** 外链最多 2 条：[{ kind: "site" | "xhs" | "bili", url }]，传空数组表示清空 */
   links?: unknown;
   currentPassword?: string;
@@ -125,6 +128,14 @@ export async function PATCH(req: Request) {
       } else {
         throw new BadRequest("头像参数不对");
       }
+    }
+
+    if (body.skin !== undefined) {
+      // 外观皮肤：只收词表里的 code，非法值直接拒（免得前端一改就整站白底）
+      const code = String(body.skin ?? "").trim().toLowerCase();
+      const skin = findThemeSkin(code);
+      if (!skin) throw new BadRequest("没有这个外观皮肤");
+      patch.skin = skin.code;
     }
 
     if (body.goodAt !== undefined) {

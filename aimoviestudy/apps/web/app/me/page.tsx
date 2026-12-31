@@ -10,6 +10,7 @@ import { safeLinks } from "@/lib/profile-links";
 import { CoverArt } from "@/components/cover-art";
 import { nicknameLock } from "@/lib/nickname";
 import { AvatarPicker } from "@/components/avatar-picker";
+import { ThemePicker } from "@/components/theme-picker";
 import { DeleteAccount } from "@/components/delete-account";
 import { Avatar } from "@/components/avatar";
 
@@ -643,6 +644,14 @@ export default async function MePage() {
             )}
           </div>
         </div>
+      </section>
+
+      <section className="me-sec">
+        <div className="sec-head">
+          <h2 className="sec-title">外观</h2>
+          <span className="sec-sub">换皮肤是整站换色，不只是头像</span>
+        </div>
+        <ThemePicker current={me.skin} />
       </section>
 
       <section className="me-sec">

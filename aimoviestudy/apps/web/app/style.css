@@ -7,9 +7,9 @@
 }
 
 .chip.on {
-  border-color: rgba(226, 84, 47, 0.55);
+  border-color: var(--accent-line);
   color: var(--ink);
-  background: rgba(226, 84, 47, 0.1);
+  background: var(--accent-soft);
 }
 
 .scard {

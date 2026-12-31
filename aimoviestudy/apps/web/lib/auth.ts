@@ -68,6 +68,8 @@ export interface CurrentUser {
   /** 上次改昵称的时间（没改过是 null） */
   nicknameChangedAt: Date | null;
   avatarUrl: string | null;
+  /** 外观皮肤 code（noir / film / paper），null = 默认夜场放映 */
+  skin: string | null;
   bio: string | null;
   coverUrl: string | null;
   coverCrop: string;
@@ -96,6 +98,7 @@ export async function getCurrentUser(): Promise<CurrentUser | null> {
       nickname: users.nickname,
       nicknameChangedAt: users.nicknameChangedAt,
       avatarUrl: users.avatarUrl,
+      skin: users.skin,
       bio: users.bio,
       coverUrl: users.coverUrl,
       coverCrop: users.coverCrop,

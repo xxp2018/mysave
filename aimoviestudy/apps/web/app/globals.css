@@ -100,8 +100,8 @@
 }
 
 .input:focus {
-  border-color: rgba(226, 84, 47, 0.5);
-  background: #1a1a1d;
+  border-color: var(--accent-line);
+  background: var(--s2);
 }
 
 textarea.input {
@@ -142,7 +142,7 @@ textarea.input {
 }
 
 .lcard:hover {
-  border-color: rgba(226, 84, 47, 0.45);
+  border-color: var(--accent-line);
   transform: translateY(-1px);
 }
 
@@ -227,7 +227,7 @@ textarea.input {
   display: flex;
   gap: 12px;
   padding: 14px 0;
-  border-bottom: 1px dashed rgba(244, 242, 238, 0.06);
+  border-bottom: 1px dashed rgba(var(--overlay), 0.06);
 }
 
 .point:last-child {
@@ -279,7 +279,7 @@ textarea.input {
 
 .termchip:hover {
   color: var(--accent);
-  border-color: rgba(226, 84, 47, 0.5);
+  border-color: var(--accent-line);
 }
 
 /* 术语词典 */
@@ -320,7 +320,7 @@ textarea.input {
   font-size: 12.5px;
   line-height: 1.8;
   color: var(--ink3);
-  border-left: 2px solid rgba(226, 84, 47, 0.5);
+  border-left: 2px solid var(--accent-line);
   padding-left: 10px;
   margin-bottom: 10px;
 }
@@ -395,7 +395,7 @@ a.node:hover .node-name {
   width: 100%;
   border-radius: 4px 4px 0 0;
   background: var(--accent);
-  box-shadow: 0 0 22px -6px rgba(255, 90, 44, 0.7);
+  box-shadow: 0 0 22px -6px rgba(var(--accent-rgb), 0.7);
 }
 
 .rbar-w span {
@@ -420,7 +420,7 @@ a.node:hover .node-name {
   font: inherit;
   color: var(--ink);
   cursor: help;
-  text-decoration: underline dotted rgba(226, 84, 47, 0.65);
+  text-decoration: underline dotted var(--accent-line);
   text-underline-offset: 3px;
 }
 
@@ -442,7 +442,7 @@ a.node:hover .node-name {
   padding: 12px 14px;
   border: 1px solid var(--line2);
   border-radius: 10px;
-  background: #141416;
+  background: var(--s1);
   box-shadow: 0 18px 40px rgba(0, 0, 0, 0.55);
   text-align: left;
   white-space: normal;
@@ -517,7 +517,7 @@ a.node:hover .node-name {
 
 .chip.dl.closed {
   color: var(--accent);
-  border-color: rgba(226, 84, 47, 0.4);
+  border-color: var(--accent-line);
   background: var(--accent-soft);
 }
 

@@ -15,21 +15,21 @@
   padding: 0 12px;
   border-radius: 8px;
   border: 1px solid var(--line);
-  background: rgba(244, 242, 238, 0.02);
+  background: rgba(var(--overlay), 0.02);
   color: var(--ink2);
   font-size: 12.5px;
   transition: border-color 0.15s, color 0.15s, background 0.15s;
 }
 
 .react-btn:hover {
-  border-color: rgba(244, 242, 238, 0.24);
+  border-color: rgba(var(--overlay), 0.24);
   color: var(--ink);
 }
 
 .react-btn.on {
-  border-color: rgba(226, 84, 47, 0.5);
-  background: rgba(226, 84, 47, 0.1);
-  color: #ffb59b;
+  border-color: var(--accent-line);
+  background: var(--accent-soft);
+  color: var(--accent);
 }
 
 .react-btn b {
@@ -52,7 +52,7 @@
 .saved-sec {
   margin-bottom: 26px;
   padding-top: 14px;
-  border-top: 1px dashed rgba(244, 242, 238, 0.07);
+  border-top: 1px dashed rgba(var(--overlay), 0.07);
 }
 
 .saved-sec-head {
@@ -85,12 +85,12 @@
   padding: 12px 14px;
   border-radius: 10px;
   border: 1px solid var(--line);
-  background: rgba(244, 242, 238, 0.02);
+  background: rgba(var(--overlay), 0.02);
   transition: border-color 0.15s, transform 0.15s;
 }
 
 .saved-card:hover {
-  border-color: rgba(244, 242, 238, 0.2);
+  border-color: rgba(var(--overlay), 0.2);
 }
 
 .saved-card b {

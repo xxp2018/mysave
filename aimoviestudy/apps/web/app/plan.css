@@ -6,7 +6,7 @@
 .plandiff {
   font-size: var(--text-xs);
   line-height: 1.7;
-  color: #e0a13c;
+  color: var(--gold, #E0A13C);
   padding-bottom: 10px;
   margin-bottom: 10px;
   border-bottom: 1px dashed var(--line);
@@ -40,7 +40,7 @@
   font-size: 11px;
   font-weight: 600;
   color: #1a1207;
-  background: linear-gradient(180deg, #ffb03a, #ff7546);
+  background: linear-gradient(180deg, var(--accent-2, #FFB03A), var(--btn-hi, #FF7546));
 }
 
 .shotrow b {
@@ -63,11 +63,11 @@
 /* ---------- 还没回填的那几镜：虚线 + 待补签 ---------- */
 
 .shotrow.todo b {
-  color: #e0a13c;
+  color: var(--gold, #E0A13C);
 }
 
 .shotrow.todo i {
-  color: #e0a13c;
+  color: var(--gold, #E0A13C);
   background: rgba(224, 161, 60, 0.12);
   border: 1px dashed rgba(224, 161, 60, 0.5);
 }
@@ -81,7 +81,7 @@
   border-radius: 4px;
   border: 1px solid rgba(224, 161, 60, 0.4);
   background: rgba(224, 161, 60, 0.1);
-  color: #e0a13c;
+  color: var(--gold, #E0A13C);
   font-family: var(--sans);
   font-size: 10px;
   font-weight: 400;
@@ -101,7 +101,7 @@
 
 .reshoot.extra {
   border-color: var(--line2);
-  background: rgba(255, 255, 255, 0.022);
+  background: rgba(var(--overlay), 0.022);
 }
 
 .reshoot h4 {
@@ -109,7 +109,7 @@
   font-size: var(--text-xs);
   font-weight: 600;
   letter-spacing: 0.04em;
-  color: #e0a13c;
+  color: var(--gold, #E0A13C);
 }
 
 .reshoot.extra h4 {
