@@ -134,6 +134,12 @@ export default function UploadPage() {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [quota, setQuota] = useState<QuotaInfo | null>(null);
+  // 封面（v59）：默认横屏 16:9 —— 要么指定从成片第几秒抽一帧，要么自己传一张图
+  const [coverTimeSec, setCoverTimeSec] = useState("1");
+  const [coverAsset, setCoverAsset] = useState<{ id: string; url: string; name: string } | null>(null);
+  const [coverBusy, setCoverBusy] = useState(false);
+  const [coverError, setCoverError] = useState<string | null>(null);
+  const coverInputRef = useRef<HTMLInputElement>(null);
   // 交片表单的本地草稿（F-5.11）：分镜稿那块 ShotPlan 自己存，这里只管标题/说明/可见性/风格/四维标签
   const [draft, setDraft] = useState<{ at: number; label: string; clips: number } | null>(null);
   // 首帧不要存：那时 state 还是空的，一存就把上次的草稿抹了
@@ -433,6 +439,48 @@ export default function UploadPage() {
     return sum + Math.max(0, outSec - inSec);
   }, 0);
 
+  /**
+   * 传一张自己的封面图（v59）。单独走 /api/uploads/image：不占视频条数/秒数额度，
+   * 也不进 ffprobe 的视频流校验 —— 服务端只认 jpg/png/webp，出片时统一压成 1280×720。
+   */
+  async function uploadCover(file: File): Promise<void> {
+    setCoverError(null);
+    if (!/^image\/(jpeg|png|webp)$/.test(file.type)) {
+      setCoverError("封面图只收 JPG / PNG / WebP");
+      return;
+    }
+    if (file.size > 8 * 1024 * 1024) {
+      setCoverError("封面图别超过 8MB");
+      return;
+    }
+    setCoverBusy(true);
+    try {
+      const res = await fetch(`/api/uploads/image?filename=${encodeURIComponent(file.name)}`, {
+        method: "POST",
+        headers: { "content-type": file.type },
+        body: file,
+      });
+      const data = (await res.json()) as { ok?: boolean; asset?: { id: string }; error?: string };
+      if (!res.ok || !data.ok || !data.asset) throw new Error(data.error ?? "封面传不上去");
+      setCoverAsset((prev) => {
+        if (prev) URL.revokeObjectURL(prev.url);
+        return { id: data.asset!.id, url: URL.createObjectURL(file), name: file.name };
+      });
+    } catch (err) {
+      setCoverError(err instanceof Error ? err.message : "封面传不上去");
+    } finally {
+      setCoverBusy(false);
+    }
+  }
+
+  function clearCover(): void {
+    setCoverAsset((prev) => {
+      if (prev) URL.revokeObjectURL(prev.url);
+      return null;
+    });
+    if (coverInputRef.current) coverInputRef.current.value = "";
+  }
+
   async function submit() {
     setError(null);
     if (title.trim().length < 2) {
@@ -466,6 +514,9 @@ export default function UploadPage() {
             inSec: r.inSec ? Number(r.inSec) : null,
             outSec: r.outSec ? Number(r.outSec) : null,
           })),
+          // 传了自己的封面图就用图；否则按选的秒数从成片里抽一帧
+          coverAssetId: coverAsset?.id ?? null,
+          coverTimeSec: coverAsset ? null : Number(coverTimeSec) || 1,
         }),
       });
       const data = (await res.json()) as { ok: boolean; videoId?: string; error?: string };
@@ -686,6 +737,91 @@ export default function UploadPage() {
             placeholder="用了什么镜头语言？想表达什么？"
           />
         </label>
+
+        {/* 封面：默认横屏 16:9 —— 指定抽帧秒数，或自己传一张图 */}
+        <div className="stack" style={{ gap: "var(--space-2)" }}>
+          <span className="muted">封面（默认横屏 16:9）</span>
+          <div style={{ display: "flex", gap: 12, alignItems: "flex-start", flexWrap: "wrap" }}>
+            <div
+              style={{
+                flex: "0 0 220px",
+                maxWidth: "100%",
+                aspectRatio: "16 / 9",
+                borderRadius: 10,
+                overflow: "hidden",
+                border: "1px solid var(--line2)",
+                background: "rgba(var(--overlay), .06)",
+                display: "grid",
+                placeItems: "center",
+                textAlign: "center",
+                padding: 8,
+              }}
+            >
+              {coverAsset ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  src={coverAsset.url}
+                  alt="封面预览"
+                  style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }}
+                />
+              ) : (
+                <span className="muted" style={{ fontSize: "var(--text-xs)", lineHeight: 1.5 }}>
+                  出片后从第 {coverTimeSec || "1"} 秒抽一帧
+                  <br />
+                  16:9 · 1280×720
+                </span>
+              )}
+            </div>
+            <div className="stack" style={{ gap: 8, flex: 1, minWidth: 220 }}>
+              <div className="chiprow">
+                <button
+                  type="button"
+                  className="chip"
+                  onClick={() => coverInputRef.current?.click()}
+                  disabled={coverBusy}
+                >
+                  {coverBusy ? "上传中…" : coverAsset ? "换一张封面图" : "上传封面图（选填）"}
+                </button>
+                {coverAsset ? (
+                  <button type="button" className="chip" onClick={clearCover}>
+                    改回自动抽帧
+                  </button>
+                ) : null}
+              </div>
+              <input
+                ref={coverInputRef}
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                hidden
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  if (f) void uploadCover(f);
+                }}
+              />
+              {coverAsset ? null : (
+                <label className="stack" style={{ gap: 6 }}>
+                  <span className="muted" style={{ fontSize: "var(--text-xs)" }}>
+                    从成片第几秒抽一帧（0.5～60 秒，默认 1 秒）
+                  </span>
+                  <input
+                    className="input"
+                    type="number"
+                    min={0.5}
+                    max={60}
+                    step={0.5}
+                    value={coverTimeSec}
+                    onChange={(e) => setCoverTimeSec(e.target.value)}
+                    style={{ maxWidth: 120 }}
+                  />
+                </label>
+              )}
+              {coverError ? <p className="error">{coverError}</p> : null}
+              <span className="muted" style={{ fontSize: "var(--text-xs)" }}>
+                封面统一按 16:9 出（1280×720），信息流卡片上不补黑边。不设就默认从第 1 秒抽一帧；竖屏片子会取画面中间那块。
+              </span>
+            </div>
+          </div>
+        </div>
 
         {error ? <p className="error">{error}</p> : null}
 

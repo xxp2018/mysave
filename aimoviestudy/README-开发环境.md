@@ -455,6 +455,22 @@ M4 那句「用户与内容处置（禁言、下架、封禁）」里，下架�
 - 踩坑两条：① **旧 worker 进程会抢任务** —— `tsx src/index.ts`（非 watch）残留进程跑的是旧代码，横屏片仍出竖屏；查 `Get-CimInstance Win32_Process ... CommandLine -match 'src/index.ts'` 只能看到 watch 那一个，要先按 `worker` 关键字全杀再单起。② 验收脚本自己两处不严谨已修：`.fbfoot` 会抓到诊断卡的说明（给「输出规格」加独立类 `.out-spec` 精确选择），以及竖屏样本原先靠查库取「最新的竖屏片」会取到同一条、现在两个样本都现造。
 - 回归：`check-frame.mjs` **20/20**，`pnpm -r typecheck` 干净，生产构建已重建，web + worker 均已重启（`/api/health` 200 `db:up`）。截图 `design\v58-frame-wide.png`（桌面 16:9，播放器铺到 664 宽）、`design\v58-frame-wide-mobile.png`（手机 16:9）、`design\v58-frame-mobile-portrait.png`（手机 9:16）。
 
+### 三·三十一、封面默认横屏 + 交片时自己设封面（v59）
+
+紧接 v58：播放器能按画幅自适应了，但封面还两处不顺 —— 成片封面裁的是「按画幅双口径」的 360×640 / 640×360，信息流卡位却是 4:5、9:16，横封面进去两侧被裁；用户也没法自己挑封面。用户原话：「封面默认横屏。上传作品的时候可以设置封面！」
+
+- **封面口径统一 16:9**（`apps/worker/src/ffmpeg.ts`）：`COVER_W=1280` / `COVER_H=720`，`coverArgs(video,out,atSec=1)` 改 `scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720` —— 竖屏片取画面**中间**那一横条，不补黑边（黑边在卡位上更难看）。原 `coverArgs(...,canvas)` 的 360×640 / 640×360 双口径作废，`jobs/render.ts` 调用处跟着改成不带 canvas。
+- **交片时设封面**（两条路，任选）：
+  - **抽帧秒数** `coverTimeSec`：0–60 秒、一位小数，`apps/web/app/api/videos/route.ts` 的 `parseCoverTime()` 做 0–60 钳制 + 脏数据回落默认 1 秒（**绝不因封面参数拦交片**），worker 再钳到 `[0, durationSec-0.1]`。
+  - **传自己的图** `coverAssetId`：新接口 `POST /api/uploads/image?filename=cover.jpg`（`apps/web/app/api/uploads/image/route.ts`）只收 `image/jpeg|png|webp`（否则 415）、≤8MB（否则 413），走 `saveUploadStream` + `publishUpload` 落 `videoAssets(kind="cover")`，**不占视频条数/秒数额度**；worker 侧 `coverImageArgs(image,out)` 把用户图同样压成 1280×720。`coverAssetId` 必须是本人名下且 `mime image/*`，否则静默忽略回落抽帧。
+  - 优先级：`payload.coverImageKey`（用户图）> `coverArgs(成片, coverAt)`。
+- **创作台 UI**（`apps/web/app/upload/page.tsx`）：「创作说明」之后新增「封面（默认横屏 16:9）」区块 —— 220px 的 16:9 预览（有图显示图，无图显示「出片后从第 N 秒抽一帧 / 16:9 · 1280×720」）、「上传封面图（选填）」与「改回自动抽帧」按钮、秒数输入（`0.5–60`，`step 0.5`）。提交体带 `coverAssetId` 或 `coverTimeSec`。
+- **卡片位全部改横**（`apps/web/app/proto.css`、`polish.css`）：`.thumb` 4/5→16/9、`.hcard-media` 4/5→16/9、`.reel` 9/16→16/9、`.wcard-media` 4/5→16/9、`.fwthumb` 9/12→16/9；`.hcard` 148px→**200px**，手机（≤600px）收 168px，一屏能露三张。`.me-thumb` 与精选墙本来就是 16/9，没动。
+- **验收**：新增 `scripts/check-video-cover.mjs`（**18 项**）。造 1920×1080 + 1080×1920 两条素材和一张 1200×1200 方图 → 新号投 5 条片，断言：①有封面文件；②③默认封面 1280×720 且 `image/jpeg`；④`coverTimeSec=2.4` 的 md5 与默认**不同**；⑤仍 1280×720；⑥竖屏片封面也是 1280×720；⑦自定义图单独上传落 `kind=cover`/`image/png`；⑧自定义图封面 md5 与两者都不同；⑨方图被压成 1280×720；⑩传 `.txt` 得 415；⑪不存在的 `coverAssetId` 被忽略、回落抽帧且与默认同 md5。再用 CDP 量首页：桌面 `.hcard`/`.reel`/`.thumb` 全部 `ar=1.778`、`imgNatural=[1280,720]`、`object-fit:cover`；手机 390 上 `.hcard` 168 宽、`.reel` ar=1.778。
+- 踩坑：① 命名别撞车 —— 仓库里已有 `scripts/check-cover.mjs`，那是「用户主页背景图上传」的老脚本，新脚本叫 `check-video-cover.mjs`。② `next build` 残留进程（`next ... build` 与 jest-worker 子进程）会一直占着 `.next`，构建/重启时把 `next start` 挤掉，症状是 `/api/health` 直接拒连；重启前先按 `next*build` + `jest-worker` 把这类进程清干净。
+- 回归：`check-video-cover.mjs` **18/18**，`pnpm -r typecheck` 干净，生产构建已重建，web + worker 均已重启（`/api/health` 200 `db:up`）。截图 `design\v59-cover-home.png`（桌面首页三格已是 16:9 横封面）、`design\v59-cover-mobile.png`（手机首页卡片）、`design\v59-cover-upload.png`（创作台封面区块）。
+- 留白：历史作品的封面仍是旧口径（竖屏 360×640 或素材首帧），要统一成 16:9 得另跑一次重刷；`/watch` 顶部海报取的仍是 16:9 封面，竖屏片会出现「海报横、播放器竖」的观感差异，等用户表态再决定要不要给竖屏片单独出一条竖版海报。
+
 ## 四、验证方式
 
 ```powershell
@@ -462,6 +478,7 @@ M4 那句「用户与内容处置（禁言、下架、封禁）」里，下架�
 pnpm exec node scripts\check-diagnosis.mjs  # AI 结构化反馈 v1 输出格式对照（24 项：四段输出 + 镜长曲线 + checks + plan）
 pnpm exec node scripts\check-dispose.mjs   # 用户处置：禁言只掐互动、封禁拦登录+踢会话+作品转 private、解封、audit_logs + 人审队列下架/恢复（31 项）
 pnpm exec node scripts\check-frame.mjs     # 播放器自适应画幅：横屏素材出 1920×1080 / 竖屏出 1080×1920，桌面与手机视口量播放器宽高比（20 项，会现造素材，1–3 分钟）
+pnpm exec node scripts\check-video-cover.mjs # 封面默认横屏：默认抽帧/指定秒数/自定义封面图都出 1280×720，图片上传拒非图片与超限，卡片封面位 16:9（18 项，会现造素材，2–4 分钟）
 .\scripts\e2e-social.ps1       # 双用户互评：得分/水评/重复评/评自己/越权/积分不足/兑换/首页推荐位/删评论回退
 pnpm exec node scripts\check-tos.mjs  # 对象存储直传：签发/上传/入库/302 播放/中转兜底（32 项）
 pnpm exec node scripts\check-upload-direct.mjs  # 创作台真·浏览器直传：塞文件进 input，等 ready，验 302（11 项）

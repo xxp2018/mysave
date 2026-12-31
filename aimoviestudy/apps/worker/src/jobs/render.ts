@@ -6,7 +6,7 @@ import { follows, notifications, renderJobs, users, videoAssets, videos } from "
 import { handleConcat, buildAbr } from "./concat";
 import { analyzeVideo } from "./analyze";
 import { markDone, markFailed, type ClaimedJob } from "../queue";
-import { coverArgs, FFMPEG_BIN, probe, run } from "../ffmpeg";
+import { coverArgs, coverImageArgs, FFMPEG_BIN, probe, run } from "../ffmpeg";
 import { materialize, STORAGE_ROOT } from "../storage";
 
 function relKey(absolute: string): string {
@@ -89,12 +89,20 @@ export async function renderJob(job: ClaimedJob): Promise<void> {
       }
     }
 
-    // 封面：第 1 秒抽帧，缩放裁成 9:16
+    // 封面（v59）：优先用用户上传的封面图（投稿时可设），否则按投稿选的秒数抽一帧；
+    // 两种情况都统一压成 1280×720，卡片 16:9 位才能满幅不补黑边。
+    const coverAt = Math.min(Math.max(Number(job.payload?.coverTimeSec ?? 1) || 1, 0), Math.max(0, info.durationSec - 0.1));
     const coverDir = path.join(STORAGE_ROOT, "covers");
     await fs.mkdir(coverDir, { recursive: true });
     const coverPath = path.join(coverDir, `${job.videoId}.jpg`);
     try {
-      await run(FFMPEG_BIN, coverArgs(result.output, coverPath, result.canvas), 60_000);
+      const coverSource = job.payload?.coverImageKey;
+      if (coverSource) {
+        const imageFile = await materialize(coverSource);
+        await run(FFMPEG_BIN, coverImageArgs(imageFile, coverPath), 60_000);
+      } else {
+        await run(FFMPEG_BIN, coverArgs(result.output, coverPath, coverAt), 60_000);
+      }
     } catch (err) {
       // 封面失败不影响成片发布，只是信息流没有缩略图
       console.warn(`[render] 封面生成失败 ${job.videoId}`, err instanceof Error ? err.message : err);

@@ -30,6 +30,19 @@ interface ComposeBody {
   /** 创作台里写的分镜稿，选填；存进 videos.shot_plan，用来和实际回填的段数对比 */
   shotPlan?: Array<{ size?: string; move?: string; dur?: number | string; action?: string }>;
   clips?: Array<{ assetId?: string; inSec?: number | null; outSec?: number | null }>;
+  /** 封面取帧秒数（v59）：不传按第 1 秒抽一帧 */
+  coverTimeSec?: number | string | null;
+  /** 自定义封面图 assetId（v59）：自己传的图，传了就不抽帧 */
+  coverAssetId?: string | null;
+}
+
+/**
+ * 封面取帧时间：0～60 秒之间的一位小数，脏数据一律落回默认 1 秒（不因为封面参数把交片拦下来）
+ */
+function parseCoverTime(raw: unknown, totalDuration: number): number {
+  const n = typeof raw === "number" ? raw : Number(String(raw ?? "").replace(/[^\d.]/g, ""));
+  if (!Number.isFinite(n) || n <= 0) return Math.min(1, Math.max(0, totalDuration - 0.2));
+  return Math.min(Math.round(n * 10) / 10, Math.max(0, Math.min(60, totalDuration - 0.2)));
 }
 
 /** 分镜稿白名单字段 + 长度上限，避免把任意 JSON 塞进库里 */
@@ -148,6 +161,18 @@ export async function POST(req: Request) {
       throw new BadRequest(`素材总时长 ${Math.round(totalDuration)} 秒，超过 ${LIMITS.maxTotalDurationSec} 秒上限`);
     }
 
+    // 自定义封面图（v59）：必须是自己上传的图片素材，传了就不抽帧；不合法就当没传
+    let coverImage: { id: string; storageKey: string } | null = null;
+    if (body.coverAssetId) {
+      const [asset] = await db
+        .select({ id: videoAssets.id, storageKey: videoAssets.storageKey, mime: videoAssets.mime })
+        .from(videoAssets)
+        .where(and(eq(videoAssets.id, String(body.coverAssetId)), eq(videoAssets.ownerId, user.id)))
+        .limit(1);
+      if (asset && (asset.mime ?? "").startsWith("image/")) coverImage = { id: asset.id, storageKey: asset.storageKey };
+    }
+    const coverTimeSec = parseCoverTime(body.coverTimeSec, totalDuration);
+
     const videoId = await db.transaction(async (tx) => {
       const insertedVideo = await tx
         .insert(videos)
@@ -157,7 +182,8 @@ export async function POST(req: Request) {
           description: body.description?.trim() || null,
           status: "processing",
           visibility,
-          coverAssetId: prepared[0]!.asset.id,
+          // 出片前先拿一张顶上：用户传了封面图就用它，否则先用第一段素材当占位海报
+          coverAssetId: coverImage?.id ?? prepared[0]!.asset.id,
           shotPlan: parseShotPlan(body.shotPlan),
         })
         .returning({ id: videos.id });
@@ -183,6 +209,8 @@ export async function POST(req: Request) {
             inSec: p.inSec,
             outSec: p.outSec,
           })),
+          coverTimeSec,
+          coverImageKey: coverImage?.storageKey ?? null,
         },
       });
 

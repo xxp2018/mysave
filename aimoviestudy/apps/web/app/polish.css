@@ -1199,7 +1199,7 @@ body::after {
 .fwthumb {
   position: relative;
   display: block;
-  aspect-ratio: 9 / 12;
+  aspect-ratio: 16 / 9;
   border-radius: 8px;
   overflow: hidden;
   background: var(--s1);

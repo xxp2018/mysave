@@ -22,6 +22,10 @@ export const LANDSCAPE_CANVAS: Canvas = { w: 1920, h: 1080 };
 /** 宽高比超过这个值就算横屏（1.15 留出 1:1 和轻微方画幅的余地） */
 export const LANDSCAPE_AR = 1.15;
 
+/** 封面固定 16:9（v59：封面默认横屏，卡片位也是 16:9） */
+export const COVER_W = 1280;
+export const COVER_H = 720;
+
 /**
  * 成片画幅由**第一段素材**决定（分镜顺序就是观感顺序）：
  * 第一段是横的就出 1920×1080，是竖的/方的就出 1080×1920。
@@ -273,23 +277,45 @@ export function listFileContent(files: string[]): string {  return files
     .concat("\n");
 }
 
-/** 抽第一帧当封面：1 秒处取一帧，按成片画幅裁成缩略图（竖屏 360×640 / 横屏 640×360） */
-export function coverArgs(videoFile: string, outFile: string, canvas: Canvas = PORTRAIT_CANVAS): string[] {
-  const w = isLandscapeCanvas(canvas) ? 640 : 360;
-  const h = isLandscapeCanvas(canvas) ? 360 : 640;
+/**
+ * 抽帧当封面（v59：**封面默认横屏**）。
+ * 不管成片是 16:9 还是 9:16，封面统一出 1280×720：先等比撑满再中心裁切，
+ * 这样卡片 16:9 位上不会出现黑边，竖屏片也取到画面中间那块内容。
+ * atSec 由投稿时选（默认第 1 秒），越界由调用方收好。
+ */
+export function coverArgs(videoFile: string, outFile: string, atSec = 1): string[] {
   return [
     "-y",
     "-hide_banner",
     "-loglevel",
     "error",
     "-ss",
-    "1",
+    Math.max(0, atSec).toFixed(2),
     "-i",
     videoFile,
     "-frames:v",
     "1",
     "-vf",
-    `scale=${w}:${h}:force_original_aspect_ratio=increase,crop=${w}:${h}`,
+    `scale=${COVER_W}:${COVER_H}:force_original_aspect_ratio=increase,crop=${COVER_W}:${COVER_H}`,
+    "-q:v",
+    "4",
+    outFile,
+  ];
+}
+
+/** 用户自己传的封面图：同样压成 1280×720（撑满 + 中心裁切），不裁人、不留黑边 */
+export function coverImageArgs(imageFile: string, outFile: string): string[] {
+  return [
+    "-y",
+    "-hide_banner",
+    "-loglevel",
+    "error",
+    "-i",
+    imageFile,
+    "-frames:v",
+    "1",
+    "-vf",
+    `scale=${COVER_W}:${COVER_H}:force_original_aspect_ratio=increase,crop=${COVER_W}:${COVER_H}`,
     "-q:v",
     "4",
     outFile,

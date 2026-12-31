@@ -7,7 +7,13 @@ export interface ClaimedJob {
   videoId: string;
   attempts: number;
   maxAttempts: number;
-  payload: { clips?: Array<{ storageKey: string; inSec?: number | null; outSec?: number | null }> } | null;
+  payload: {
+    clips?: Array<{ storageKey: string; inSec?: number | null; outSec?: number | null }>;
+    /** 投稿时选的封面取帧秒数（默认 1 秒） */
+    coverTimeSec?: number | null;
+    /** 投稿时上传的自定义封面图（对象 key），有它就不用抽帧 */
+    coverImageKey?: string | null;
+  } | null;
 }
 
 /**
