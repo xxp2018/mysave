@@ -1,0 +1,331 @@
+/**
+ * 「专题转化按专题拆开」验收（v65）：**看板能回答「哪一期最能带人进作品」**。
+ *
+ * 断三层：
+ * ① 建数据 —— 后台配两期专题、各挂一条作品；
+ * ② 口径 —— 每期的打开 / 点开 / 互评都按人数去重，比例可复算（不是事件条数）；
+ * ③ 呈现 —— 表格按期并排、按打开人数排序、未挂专题的数据不丢、桌面与手机都不溢出。
+ *
+ * 用法：node scripts\check-topic-funnel.mjs
+ * 前置：web 在 3000、PG 已启动。
+ */
+import { spawn, spawnSync } from "node:child_process";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+
+const BASE = "http://127.0.0.1:3000";
+const PASS = "pass12345";
+const PSQL = "D:\\WORK\\doubaorj\\pgsql\\bin\\psql.exe";
+const EDGE = "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe";
+const DB = "daoyan_dev";
+const TMP = "D:\\WORK\\doubaorj\\tmp";
+const PROFILE = `${TMP}\\cdp-profile-topicfunnel`;
+const PORT = 9360;
+const DESIGN = "D:\\WORK\\doubaosoft\\aimoviestudy\\design";
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+const results = [];
+function check(name, ok, extra = "") {
+  results.push({ name, ok, extra });
+  console.log(`${ok ? "PASS" : "FAIL"}  ${name}${extra ? `  ${extra}` : ""}`);
+}
+
+function sql(q) {
+  const r = spawnSync(PSQL, ["-h", "127.0.0.1", "-U", "postgres", "-d", DB, "-t", "-A", "-c", q], {
+    env: { ...process.env, PGPASSWORD: "postgres" },
+    encoding: "utf8",
+  });
+  if (r.status !== 0) throw new Error(`psql 失败: ${r.stderr}`);
+  return r.stdout.replace(/\r/g, "").trim();
+}
+
+function cookieOf(res) {
+  const raw = res.headers.getSetCookie?.() ?? [res.headers.get("set-cookie")];
+  return raw.filter(Boolean).map((c) => c.split(";")[0]).join("; ");
+}
+
+async function register(tag, nickname) {
+  const email = `tf${tag}@test.local`;
+  const res = await fetch(`${BASE}/api/auth/register`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ email, password: PASS, nickname }),
+  });
+  if (!res.ok) throw new Error(`注册失败 ${res.status} ${await res.text()}`);
+  return { email, cookie: cookieOf(res), userId: sql(`select id from users where email='${email}'`) };
+}
+
+async function makeTopic(admin, title, brief) {
+  const res = await fetch(`${BASE}/api/admin/topics`, {
+    method: "POST",
+    headers: { "content-type": "application/json", cookie: admin.cookie },
+    body: JSON.stringify({ title, brief }),
+  });
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok || !json.id) throw new Error(`建专题失败 ${res.status} ${JSON.stringify(json)}`);
+  return json.id;
+}
+
+/** 图文作品：交完即 published，不用等 worker */
+async function makePost(user, title, topicId) {
+  const res = await fetch(`${BASE}/api/posts`, {
+    method: "POST",
+    headers: { "content-type": "application/json", cookie: user.cookie },
+    body: JSON.stringify({
+      kind: "text",
+      title,
+      bodyText: `给单专题转化当靶子的正文，${title}。\n\n凑够四十个字下限，剩下的随便写，别当正经作品看。`,
+      visibility: "public",
+    }),
+  });
+  const json = await res.json();
+  if (!res.ok || !json.videoId) throw new Error(`造作品失败 ${res.status} ${JSON.stringify(json)}`);
+  sql(`update videos set topic_id='${topicId}' where id='${json.videoId}'`);
+  return json.videoId;
+}
+
+async function fire(user, name, { vid, topic, videoId } = {}) {
+  const res = await fetch(`${BASE}/api/events`, {
+    method: "POST",
+    headers: { "content-type": "application/json", ...(user ? { cookie: user.cookie } : {}) },
+    body: JSON.stringify({
+      events: [
+        {
+          name,
+          targetType: name.startsWith("topic") ? "topic" : "video",
+          targetId: videoId,
+          meta: { ...(vid ? { vid } : {}), ...(topic ? { topic } : {}) },
+        },
+      ],
+    }),
+  });
+  if (!res.ok) throw new Error(`打点失败 ${name} ${res.status} ${await res.text()}`);
+}
+
+async function comment(user, videoId, content) {
+  const res = await fetch(`${BASE}/api/videos/${videoId}/comments`, {
+    method: "POST",
+    headers: { "content-type": "application/json", cookie: user.cookie },
+    body: JSON.stringify({ content }),
+  });
+  if (!res.ok) throw new Error(`评论失败 ${res.status} ${await res.text()}`);
+}
+
+let msgId = 0;
+const pending = new Map();
+function send(ws, method, params = {}) {
+  const id = ++msgId;
+  ws.send(JSON.stringify({ id, method, params }));
+  return new Promise((resolve, reject) => pending.set(id, { resolve, reject }));
+}
+
+async function withPage(fn) {
+  mkdirSync(PROFILE, { recursive: true });
+  const child = spawn(
+    EDGE,
+    [
+      "--headless=new", "--disable-gpu", "--no-first-run", "--no-default-browser-check",
+      `--remote-debugging-port=${PORT}`, `--user-data-dir=${PROFILE}`, "--hide-scrollbars", "about:blank",
+    ],
+    { stdio: "ignore" },
+  );
+  try {
+    for (let i = 0; i < 40; i++) {
+      try {
+        const r = await fetch(`http://127.0.0.1:${PORT}/json/version`, { signal: AbortSignal.timeout(800) });
+        if (r.ok) break;
+      } catch {}
+      await sleep(250);
+    }
+    const list = await (await fetch(`http://127.0.0.1:${PORT}/json/list`)).json();
+    const page = list.find((t) => t.type === "page");
+    if (!page) throw new Error("没有 page target");
+    const ws = new WebSocket(page.webSocketDebuggerUrl);
+    await new Promise((res, rej) => { ws.onopen = res; ws.onerror = rej; });
+    ws.onmessage = (ev) => {
+      const m = JSON.parse(ev.data);
+      if (m.id && pending.has(m.id)) {
+        const { resolve, reject } = pending.get(m.id);
+        pending.delete(m.id);
+        m.error ? reject(new Error(JSON.stringify(m.error))) : resolve(m.result);
+      }
+    };
+    await send(ws, "Page.enable");
+    await send(ws, "Runtime.enable");
+    return await fn(ws);
+  } finally {
+    try { child.kill(); } catch {}
+  }
+}
+
+async function evalJs(ws, expression) {
+  const out = await send(ws, "Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true });
+  if (out.exceptionDetails) throw new Error(JSON.stringify(out.exceptionDetails));
+  return out.result.value;
+}
+
+async function loginInPage(ws, user) {
+  const pairs = user.cookie.split("; ").map((kv) => {
+    const [name, ...rest] = kv.split("=");
+    return { name, value: rest.join("="), domain: "127.0.0.1", path: "/" };
+  });
+  await send(ws, "Network.enable");
+  await send(ws, "Network.clearBrowserCookies");
+  await send(ws, "Network.setCookies", { cookies: pairs });
+}
+
+const ROWS_JS = `[...document.querySelectorAll(".db-tp tbody tr")].map((tr) => ({
+  cells: [...tr.children].map((td) => td.textContent.trim()),
+  topic: tr.getAttribute("data-topic") || "",
+}))`;
+
+const tag = String(Date.now()).slice(-6);
+let anonX = null;
+let anonY = null;
+let topicIds = [];
+
+try {
+  const uA = await register(tag, `甲${tag.slice(-4)}`);
+  const uB = await register(`${tag}b`, `乙${tag.slice(-4)}`);
+  const uC = await register(`${tag}c`, `丙${tag.slice(-4)}`);
+  const admin = await register(`${tag}d`, `管${tag.slice(-4)}`);
+  sql(`update users set role='admin' where id='${admin.userId}'`);
+
+  /* ---------- ① 数据 ---------- */
+  const titleA = `甲期${tag}`;
+  const titleB = `乙期${tag}`;
+  const topicA = await makeTopic(admin, titleA, "这一期拿来验单专题转化");
+  const topicB = await makeTopic(admin, titleB, "这一期只有人看，没人点开");
+  topicIds = [topicA, topicB];
+  check("① 后台配了两期专题（甲期 / 乙期）", !!topicA && !!topicB, `${topicA.slice(0, 6)} ${topicB.slice(0, 6)}`);
+
+  const postA = await makePost(uA, `甲期作品${tag}`, topicA);
+  const postB = await makePost(uC, `乙期作品${tag}`, topicB);
+  check(
+    "② 两期各挂一条作品（videos.topic_id 对得上）",
+    sql(`select topic_id from videos where id='${postA}'`) === topicA && sql(`select topic_id from videos where id='${postB}'`) === topicB,
+    "",
+  );
+
+  /* ---------- ② 口径 ---------- */
+  anonX = randomUUID();
+  anonY = randomUUID();
+  // 甲期：3 个人打开（甲、乙、匿名 X），2 个人点开（甲、乙）——评的人必须先点开过，才能进第三步
+  await fire(uA, "topic_view", { topic: topicA });
+  await fire(uB, "topic_view", { topic: topicA });
+  await fire(null, "topic_view", { vid: anonX, topic: topicA });
+  await fire(uA, "topic_open_video", { topic: topicA, videoId: postA });
+  await fire(uB, "topic_open_video", { topic: topicA, videoId: postA });
+  // 乙期：1 个人打开，没人点开
+  await fire(uC, "topic_view", { topic: topicB });
+  // 未挂专题的打开：表格不能把这些数据吞掉
+  await fire(null, "topic_view", { vid: anonY });
+
+  // 乙（打开过甲期的人）在甲期作品下评两条：人数口径只算 1 个人
+  await comment(uB, postA, "第一镜的呼吸声留得好，第二个镜头切得有点早");
+  await comment(uB, postA, "补一句：结尾别再加字幕，干净收更好");
+
+  const html = (await (await fetch(`${BASE}/admin`, { headers: { cookie: admin.cookie } })).text()).replace(
+    /<!--.*?-->/g,
+    "",
+  );
+  const rows = [...html.matchAll(/<tr data-topic="([^"]*)">([\s\S]*?)<\/tr>/g)].map((m) => ({
+    topic: m[1],
+    cells: [...m[2].matchAll(/<td[^>]*>([\s\S]*?)<\/td>/g)].map((c) => c[1].replace(/<[^>]*>/g, "").trim()),
+  }));
+  const rowA = rows.find((r) => r.topic === topicA);
+  const rowB = rows.find((r) => r.topic === topicB);
+  const rowUntagged = rows.find((r) => r.topic === "");
+  console.log("[表格]", JSON.stringify(rows));
+
+  check("③ 甲期行出现且标题对得上", !!rowA && rowA.cells[0] === titleA, rowA?.cells[0] ?? "缺失");
+  check("④ 甲期：打开 3 人 / 点开 2 人 / 互评 1 人", rowA?.cells[1] === "3" && rowA?.cells[2] === "2" && rowA?.cells[3] === "1", JSON.stringify(rowA?.cells));
+  check("⑤ 甲期：打开→点开 66.7%、点开→互评 50%（人数相除）", rowA?.cells[4] === "66.7%" && rowA?.cells[5] === "50%", `${rowA?.cells[4]} / ${rowA?.cells[5]}`);
+  check("⑥ 乙期：打开 1 人、没人点开，比例是 0% 而不是空", rowB?.cells[1] === "1" && rowB?.cells[2] === "0" && rowB?.cells[4] === "0%", JSON.stringify(rowB?.cells));
+  check("⑦ 乙期没有点开的人，「点开→互评」显示 --（无分母）", rowB?.cells[5] === "--", rowB?.cells[5] ?? "缺失");
+  check(
+    "⑧ 同一个人评两条也只算 1 个人（互评按人去重，不是条数）",
+    sql(`select count(*) from comments where video_id='${postA}' and status='pass'`) === "2" && rowA?.cells[3] === "1",
+    `评论条数=${sql(`select count(*) from comments where video_id='${postA}'`)}`,
+  );
+  check("⑨ 没挂专题的打开数据落在「未挂专题」行，没被吞掉", !!rowUntagged && rowUntagged.cells[0] === "未挂专题" && rowUntagged.cells[1] === "1", rowUntagged?.cells[0] ?? "缺失");
+  check("⑩ 按打开人数排序：甲期（3 人）排第一", rows[0]?.topic === topicA, rows.map((r) => `${r.cells[0]}:${r.cells[1]}`).join(" / "));
+
+  const head = [...(html.match(/<thead>[\s\S]*?<\/thead>/) ?? [""])[0].matchAll(/<th[^>]*>([\s\S]*?)<\/th>/g)].map((m) =>
+    m[1].replace(/<[^>]*>/g, "").trim(),
+  );
+  check(
+    "⑪ 表头 6 列：专题 / 打开 / 点开作品 / 点开后互评 / 打开→点开 / 点开→互评",
+    head.join("|") === "专题|打开|点开作品|点开后互评|打开 → 点开|点开 → 互评",
+    head.join("|"),
+  );
+
+  /* ---------- ③ 呈现 ---------- */
+  await withPage(async (ws) => {
+    await loginInPage(ws, admin);
+    await send(ws, "Emulation.setDeviceMetricsOverride", { width: 1280, height: 1200, deviceScaleFactor: 1, mobile: false });
+    await send(ws, "Page.navigate", { url: `${BASE}/admin` });
+    await sleep(2600);
+    const d = await evalJs(ws, `(() => {
+      const wrap = document.querySelector(".db-tp-wrap");
+      return {
+        rows: document.querySelectorAll(".db-tp tbody tr").length,
+        wrapW: Math.round((wrap || {}).getBoundingClientRect?.().width ?? 0),
+        scrollW: document.documentElement.scrollWidth, innerW: innerWidth,
+      };
+    })()`);
+    console.log("[桌面 · /admin]", JSON.stringify(d));
+    check("⑫ 桌面表格画出来了（≥2 行）且不横向溢出", d.rows >= 2 && d.scrollW <= d.innerW + 1, `rows=${d.rows} scrollW=${d.scrollW}`);
+    // 截图要对着表格：它在看板下方，先滚进来再拍，否则截到的是上面几组卡
+    await evalJs(ws, `document.querySelector(".db-tp-wrap").scrollIntoView({ block: "center" }); true`);
+    await sleep(500);
+    const shotD = await send(ws, "Page.captureScreenshot", { format: "png" });
+    writeFileSync(`${DESIGN}\\v65-topic-funnel-desk.png`, Buffer.from(shotD.data, "base64"));
+
+    await send(ws, "Emulation.setDeviceMetricsOverride", { width: 390, height: 900, deviceScaleFactor: 1, mobile: true });
+    await send(ws, "Page.navigate", { url: `${BASE}/admin` });
+    await sleep(2400);
+    const m = await evalJs(ws, `(() => {
+      const wrap = document.querySelector(".db-tp-wrap");
+      const cs = wrap ? getComputedStyle(wrap) : null;
+      return {
+        rows: document.querySelectorAll(".db-tp tbody tr").length,
+        scrollW: document.documentElement.scrollWidth, innerW: innerWidth,
+        overflowX: cs ? cs.overflowX : "none",
+        wrapW: Math.round((wrap || {}).getBoundingClientRect?.().width ?? 0),
+      };
+    })()`);
+    console.log("[手机 · /admin]", JSON.stringify(m));
+    check(
+      "⑬ 手机 390 宽：表格自己横向滚，页面不被撑破",
+      m.rows >= 2 && m.overflowX === "auto" && m.scrollW <= m.innerW + 1,
+      `overflowX=${m.overflowX} scrollW=${m.scrollW}`,
+    );
+    await evalJs(ws, `document.querySelector(".db-tp-wrap").scrollIntoView({ block: "center" }); true`);
+    await sleep(500);
+    const shotM = await send(ws, "Page.captureScreenshot", { format: "png" });
+    writeFileSync(`${DESIGN}\\v65-topic-funnel-mobile.png`, Buffer.from(shotM.data, "base64"));
+  });
+} catch (err) {
+  console.error("FAILED: " + err.message);
+  results.push({ name: "runner", ok: false, extra: err.message });
+} finally {
+  try {
+    const n = sql(`with d as (delete from users where email like 'tf%${tag}%@test.local' returning 1) select count(*) from d`);
+    sql(`delete from events where meta ->> 'vid' in ('${anonX ?? ""}','${anonY ?? ""}')`);
+    // 本脚本建的专题连同打点一起清：留着会在看板里变成「（专题已删除）」的空行
+    if (topicIds.length) {
+      sql(`delete from events where meta ->> 'topic' in ('${topicIds.join("','")}')`);
+      sql(`delete from topics where id in ('${topicIds.join("','")}')`);
+    }
+    // 专题是本脚本建的，跟着删（作品已随账号级联删除，这里只剩壳）
+    sql(`delete from topics where title like '%${tag}'`);
+    console.log(`\n[清理] 删除 ${n} 个测试账号、两期专题、两期打点与匿名访客打点`);
+  } catch (e) {
+    console.log(`\n[清理失败] ${e.message}`);
+  }
+}
+
+const failed = results.filter((x) => !x.ok);
+console.log(`\n${failed.length ? "FAILED" : "ALL PASS"}  ${results.length - failed.length}/${results.length}`);
+process.exit(failed.length ? 1 : 0);

@@ -1,6 +1,6 @@
 import { and, eq, gte, inArray, sql } from "drizzle-orm";
 import { db } from "@repo/db";
-import { comments, events, shotExports, users, videoTags, tags, videos } from "@repo/db/schema";
+import { comments, events, shotExports, topics, users, videoTags, tags, videos } from "@repo/db/schema";
 
 /**
  * /admin 数据看板的数据层。
@@ -42,6 +42,24 @@ export interface Dashboard {
   growth: Metric[];
   /** v64：专题页 → 点作品 → 互评 */
   topic: Metric[];
+  /** v65：把上面这条漏斗拆到单个专题，看哪一期最能带人进作品 */
+  topicRows: TopicRow[];
+}
+
+/** 单个专题的三级人数（v65）。`id` 为 null 表示这些数据没挂专题（历史或手滑） */
+export interface TopicRow {
+  id: string | null;
+  title: string;
+  /** 打开专题页的人数 */
+  viewUV: number;
+  /** 从专题页点开作品的人数 */
+  openUV: number;
+  /** 在这期作品下留过互评的人数 */
+  commentUV: number;
+  /** 打开 → 点开，% */
+  toOpen: number | null;
+  /** 点开 → 互评，% */
+  toComment: number | null;
 }
 
 export interface DauPoint {
@@ -126,6 +144,10 @@ export async function getDashboard(): Promise<Dashboard> {
     topicView,
     topicOpenVideo,
     topicCommentRows,
+    topicViewByT,
+    topicOpenByT,
+    topicCommentByT,
+    topicTitleRows,
   ] =
     await Promise.all([
       peopleOf("home_view", since),
@@ -174,6 +196,36 @@ export async function getDashboard(): Promise<Dashboard> {
         .innerJoin(videos, eq(videos.id, comments.videoId))
         .where(and(eq(comments.status, "pass"), sql`${videos.topicId} is not null`, gte(comments.createdAt, since)))
         .groupBy(comments.userId),
+      // v65 按专题分组的前两步：同一个 meta.topic 下有多少人（空串 = 没挂专题）
+      db
+        .select({
+          t: sql<string>`coalesce(${events.meta} ->> 'topic', '')`,
+          n: sql<number>`count(distinct ${personExpr()})::int`,
+        })
+        .from(events)
+        .where(and(eq(events.name, "topic_view"), gte(events.createdAt, since)))
+        .groupBy(sql`coalesce(${events.meta} ->> 'topic', '')`),
+      // 点开这一步要留下「是谁」：第三步得跟它对上人，不然比例会冒出 700%
+      db
+        .select({
+          t: sql<string>`coalesce(${events.meta} ->> 'topic', '')`,
+          p: personExpr(),
+        })
+        .from(events)
+        .where(and(eq(events.name, "topic_open_video"), gte(events.createdAt, since)))
+        .groupBy(sql`coalesce(${events.meta} ->> 'topic', '')`, personExpr()),
+      // v65 第三步按专题分组：评论落在哪个专题的作品下，就算到哪一期（也留人，好求交集）
+      db
+        .select({
+          t: sql<string>`coalesce(${videos.topicId}, '')`,
+          p: sql<string | null>`${comments.userId}`,
+        })
+        .from(comments)
+        .innerJoin(videos, eq(videos.id, comments.videoId))
+        .where(and(eq(comments.status, "pass"), gte(comments.createdAt, since)))
+        .groupBy(sql`coalesce(${videos.topicId}, '')`, comments.userId),
+      // 专题标题（含已下线/已截止的，数据留存期还要看得懂是哪一期）
+      db.select({ id: topics.id, title: topics.title }).from(topics),
     ]);
 
   const watchOpen = watchOpenRows[0]?.n ?? 0;
@@ -275,6 +327,48 @@ export async function getDashboard(): Promise<Dashboard> {
   const topicCommentHit = [...topicOpenVideo].filter((p) => topicCommenters.has(p)).length;
   const topicToOpen = pct(topicOpenHit, topicUV);
   const topicToComment = pct(topicCommentHit, topicOpenUV);
+
+  // ---- v65 拆到单个专题：三期并排看，才知道哪期命题真的带得动人
+  const titleOf = new Map(topicTitleRows.map((r) => [r.id, r.title]));
+  const viewOfT = new Map(topicViewByT.map((r) => [r.t, r.n]));
+  // 点开与互评都按「人」存一份，第三步必须求交集——直接拿评论人数当分子会算出 700%
+  const openSetOfT = new Map<string, Set<string>>();
+  for (const r of topicOpenByT) {
+    if (typeof r.p !== "string" || !r.p) continue;
+    if (!openSetOfT.has(r.t)) openSetOfT.set(r.t, new Set());
+    openSetOfT.get(r.t)!.add(r.p);
+  }
+  const commenterOfT = new Map<string, Set<string>>();
+  for (const r of topicCommentByT) {
+    if (typeof r.p !== "string" || !r.p) continue;
+    if (!commenterOfT.has(r.t)) commenterOfT.set(r.t, new Set());
+    commenterOfT.get(r.t)!.add(r.p);
+  }
+  const topicKeys = new Set([...viewOfT.keys(), ...openSetOfT.keys(), ...commenterOfT.keys()]);
+  const topicRows: TopicRow[] = [...topicKeys]
+    .map((key) => {
+      const id = key || null;
+      const viewUV = viewOfT.get(key) ?? 0;
+      const openers = openSetOfT.get(key) ?? new Set<string>();
+      const commenters = commenterOfT.get(key) ?? new Set<string>();
+      const openUV = openers.size;
+      const commentUV = [...openers].filter((p) => commenters.has(p)).length;
+      return {
+        id,
+        // 专题被删了、或数据没挂专题：也要给个能读懂的名字，别让表格里出现空主键
+        title: id ? titleOf.get(id) ?? "（专题已删除）" : "未挂专题",
+        viewUV,
+        openUV,
+        commentUV,
+        toOpen: pct(openUV, viewUV),
+        toComment: pct(commentUV, openUV),
+      };
+    })
+    // 三级都是 0 的行没信息量（多半是删号后 user_id 变 null 的历史打点），别放进表格占位
+    .filter((r) => r.viewUV + r.openUV + r.commentUV > 0)
+    // 先看「打开的人多」的期，同人数再比「点开得多」的
+    .sort((a, b) => b.viewUV - a.viewUV || b.openUV - a.openUV || b.commentUV - a.commentUV)
+    .slice(0, 8);
 
   return {
     since,
@@ -435,6 +529,7 @@ export async function getDashboard(): Promise<Dashboard> {
         hint: `从专题页点开作品 ${topicOpenUV} 人，其中 ${topicCommentHit} 人在挂专题的作品下留了互评`,
       },
     ],
+    topicRows,
   };
 }
 
