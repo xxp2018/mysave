@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { L1_CARDS, L2_CARDS, LEVELS } from "@/content/learn";
+import { glossify } from "@/lib/glossify";
 
 export const metadata = { title: "学习路径 · 取景" };
 
@@ -50,7 +51,7 @@ export default function LearnPage() {
               </div>
               <div className="lcard-body">
                 <h3 className="lcard-title">{c.title}</h3>
-                <p className="lcard-lead">{c.lead}</p>
+                <p className="lcard-lead">{glossify(c.lead, { max: 2 })}</p>
                 <div className="lcard-foot">
                   <span>{c.tag}</span>
                   <span>·</span>
@@ -130,7 +131,7 @@ export default function LearnPage() {
               </div>
               <div className="lcard-body">
                 <h3 className="lcard-title">{c.title}</h3>
-                <p className="lcard-lead">{c.lead}</p>
+                <p className="lcard-lead">{glossify(c.lead, { max: 2 })}</p>
                 <div className="lcard-foot">
                   <span>{c.tag}</span>
                   <span>·</span>

@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { DiagnosisResult } from "@repo/shared";
 import { ruleLink } from "@/content/diagnosis-links";
+import { glossify } from "@/lib/glossify";
 
 const SEVERITY_LABEL: Record<string, string> = { high: "影响大", mid: "值得改", low: "小问题" };
 
@@ -31,19 +32,20 @@ export function DiagnosisCard({ result }: { result: DiagnosisResult }) {
           <b>它在结构上是一条什么片</b>
           <span>{shots.length} 镜 · {total.toFixed(1)}s</span>
         </div>
-        <p style={{ margin: "10px 0 0", lineHeight: 1.9, fontSize: 13.5 }}>{result.headline}</p>
+        <p style={{ margin: "10px 0 0", lineHeight: 1.9, fontSize: 13.5 }}>{glossify(result.headline, { max: 2 })}</p>
 
         <div className="rhythm">
           {shots.map((s) => {
             const h = Math.max(8, Math.round((s.dur / maxDur) * 100));
             const alpha = s.luma == null ? 0 : 0.22 + 0.68 * (s.luma / 255);
+            const pct = Math.round(alpha * 100);
             return (
               <div className="rbar-w" key={s.index}>
                 <div
                   className="rbar"
                   style={{
                     height: `${h}%`,
-                    background: s.luma == null ? "var(--s3)" : `rgba(226,84,47,${alpha.toFixed(2)})`,
+                    background: s.luma == null ? "var(--s3)" : `color-mix(in srgb, var(--accent) ${pct}%, transparent)`,
                   }}
                   title={`镜头 ${s.index}：${s.dur}s${s.luma != null ? ` · 亮度 ${s.luma}` : ""}`}
                 />
@@ -67,9 +69,9 @@ export function DiagnosisCard({ result }: { result: DiagnosisResult }) {
                     <b>{p.title}</b>
                     {p.severity === "high" ? <span className="tag accent" style={{ marginLeft: 6 }}>先改这条</span> : null}
                     <br />
-                    <span className="muted">证据：{p.evidence}</span>
+                    <span className="muted">证据：{glossify(p.evidence, { max: 2 })}</span>
                     <br />
-                    <span className="muted">为什么是问题：{p.why}</span>
+                    <span className="muted">为什么是问题：{glossify(p.why, { max: 2 })}</span>
                     <br />
                     <span className="muted" style={{ opacity: 0.7 }}>{SEVERITY_LABEL[p.severity]}</span>
                     {link ? (
@@ -113,7 +115,7 @@ export function DiagnosisCard({ result }: { result: DiagnosisResult }) {
             <div className="fbitem" key={f.action}>
               <i>{`改${i + 1}`}</i>
               <span>
-                {f.action}
+                {glossify(f.action, { max: 1 })}
                 <br />
                 <span className="muted" style={{ opacity: 0.75 }}>针对：{f.forProblem}</span>
               </span>
@@ -196,7 +198,7 @@ export function DiagnosisCard({ result }: { result: DiagnosisResult }) {
           <p style={{ margin: "10px 0 0", lineHeight: 1.9, fontSize: 13.5 }}>
             <b>{result.refFilm.title}</b>　<span className="muted">{result.refFilm.scene}</span>
             <br />
-            <span className="muted">{result.refFilm.why}</span>
+            <span className="muted">{glossify(result.refFilm.why, { max: 1 })}</span>
           </p>
         ) : (
           <p style={{ margin: "10px 0 0", fontSize: 12.5 }} className="muted">
@@ -270,8 +272,8 @@ export function DiagnosisCard({ result }: { result: DiagnosisResult }) {
         )}
 
         <div className="fbfoot">
-          规则版说明：本卡由镜头时长、亮度、明暗差、画面变化量、静音、黑场算出来，只判结构，不做越轴/表演/叙事判断（越轴误报率高，宁可不判）。
-          前后对比与改进计划都已经在免费版里，不额外收费；景别与机位判定（需要看画面里的人和物）留给深度版。
+          规则版说明：本卡由镜头时长、亮度、明暗差、画面变化量、静音、黑场算出来，只判结构，不做{glossify("越轴", { max: 1 })}/表演/叙事判断（越轴误报率高，宁可不判）。
+          前后对比与改进计划都已经在免费版里，不额外收费；{glossify("景别与机位", { max: 2 })}判定（需要看画面里的人和物）留给深度版。
         </div>
       </div>
     </section>

@@ -434,12 +434,10 @@ a.node:hover .node-name {
 }
 
 .term-tip {
-  position: absolute;
-  left: 0;
-  top: calc(100% + 8px);
+  position: fixed;
   z-index: 60;
   display: block;
-  width: min(300px, 82vw);
+  width: min(300px, calc(100vw - 24px));
   padding: 12px 14px;
   border: 1px solid var(--line2);
   border-radius: 10px;
@@ -449,11 +447,7 @@ a.node:hover .node-name {
   white-space: normal;
 }
 
-/* 贴底的词把卡往上翻，免得被视口切掉 */
-.term-tip.above {
-  top: auto;
-  bottom: calc(100% + 8px);
-}
+/* 位置由组件按视口算好（fixed），这里只保留「往上翻」的钩子给脚本与样式复用 */
 
 .tt-head {
   display: flex;
@@ -475,7 +469,7 @@ a.node:hover .node-name {
 .tt-body {
   display: block;
   margin-top: 6px;
-  font-size: var(--text-xs);
+  font-size: 13px;
   line-height: 1.7;
   color: var(--ink2);
 }
@@ -485,7 +479,7 @@ a.node:hover .node-name {
   margin-top: 6px;
   padding-top: 6px;
   border-top: 1px dashed var(--line);
-  font-size: var(--text-xs);
+  font-size: 12.5px;
   line-height: 1.7;
   color: var(--ink3);
 }

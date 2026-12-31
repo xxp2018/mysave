@@ -405,6 +405,15 @@ v52 只存了文字，还剩两件把「断点续作」做完整的事，这次�
 - **壳子不重挂，所以不能只读一次**：`AppShell` 挂在 layout 里，客户端路由切换不会重挂组件 —— 角标要在 `usePathname()` 变化时重算，另外监听 `focus` / `storage` / `visibilitychange`，从创作台改完草稿切回来才跟得上。
 - **不请求服务端**：两个键都在本机，这个角标零后端成本；未登录不渲染（`user` 为假时直接不挂）。
 - 验证：`check-theme.mjs` 94 → **100 项**，先往 localStorage 塞「3 镜稿 + 只传了 1 段」，再断言「首页入口写还差 2 镜」「草稿条写明已传 1 镜」「接着写后镜头列表恢复 1 段 1080×1920」「标题一起回来」「手机开拍钮角标是 2」「清掉后角标与提示条都消失」。截图 `design\v54-home-draft-badge.png`、`v54-upload-resumed-clip.png`、`v54-home-draft-badge-mobile.png`。
+### 三·二十七、术语浮层铺开 + 手机不顶宽（v55）
+
+F-9.1 的浮层早就有了（`lib/glossify.tsx` 把正文里命中的术语换成 `TermTip`），但只挂在知识卡详情页；这次把它铺到「看得见行话」的另外两处，并修掉浮层把手机页面顶宽的真 bug。
+
+- **铺开范围**：`/learn` 列表的卡片摘要（每段最多标 2 个）、诊断卡（`result.headline`、每条问题的证据与原因、每条改法的动作、参考片的 why、卡底那句「不做越轴/不做景别与机位判定」）。两处都是服务端组件，`glossify` 只产出 RSC 元素，前端不多带整份词典。
+- **真 bug：浮层把 390 宽的页面撑到 476**。原来 `.term-tip` 是 `position:absolute` 贴着触发词走，词落在行尾时卡片右半边直接溢出视口；更糟的是**溢出本身会让移动端布局视口跟着变宽**（`window.innerWidth` 390 → 476），所以「先量再夹」的补救也失效 —— 量到的是已经撑开的宽度。
+- **改法**：卡片改成 `position:fixed`，坐标由组件在 `useLayoutEffect` 里按触发词的 `getBoundingClientRect` 算，左右夹进 `[12, innerWidth-12-width]`，上下不够就翻到词的上方。`fixed` 不参与滚动区计算，页面宽度就不再被它带动；首次渲染先 `visibility:hidden` 量尺寸，量完再显形，不会闪一下。
+- **顺带**：滚动也会收起浮层（`fixed` 之后卡片不会跟着词走，留着反而对不上）；正文从 `--text-xs`（11.5px）提到 13px，`看的时候` 那行 12.5px —— 手机上一屏半时小字太吃力。
+- 验证：`check-theme.mjs` 100 → **110 项**，新增 10 项：列表摘要里有浮层、知识卡可点术语 ≥4、点开标题正确、有解释、底部能去 `/glossary`、`aria-expanded` 跟着变、Esc 能收，以及手机三项（点词出卡、卡片 l=78 r=378 落在 390 视口内且 `scrollWidth-clientWidth ≤ 1`、正文字号 13px）。截图 `design\v55-term-tip.png`、`design\v55-term-tip-mobile.png`、`design\v55-learn-list-terms.png`。
 ## 四、验证方式
 
 ```powershell
@@ -412,7 +421,7 @@ v52 只存了文字，还剩两件把「断点续作」做完整的事，这次�
 .\scripts\e2e-social.ps1       # 双用户互评：得分/水评/重复评/评自己/越权/积分不足/兑换/首页推荐位/删评论回退
 pnpm exec node scripts\check-tos.mjs  # 对象存储直传：签发/上传/入库/302 播放/中转兜底（32 项）
 pnpm exec node scripts\check-upload-direct.mjs  # 创作台真·浏览器直传：塞文件进 input，等 ready，验 302（11 项）
-pnpm exec node scripts\check-theme.mjs  # 外观皮肤整站换色 + 会员锁 + 封面版式 8 种 + 手机底部 Tab「我的」+ 创作台草稿 + 一键开拍 + 草稿角标（100 项，出 design\v47-*.png … v54-*.png）
+pnpm exec node scripts\check-theme.mjs  # 外观皮肤整站换色 + 会员锁 + 封面版式 8 种 + 手机底部 Tab「我的」+ 创作台草稿 + 一键开拍 + 草稿角标 + 术语浮层（110 项，出 design\v47-*.png … v55-*.png）
 pwsh -File scripts\rebuild.ps1 # 停 web → next build → 重启（构建日志 logs\build.log）
 pnpm -r typecheck              # 全仓类型检查
 pnpm --filter @repo/worker exec tsx src/dev/smoke-concat.ts   # 拼接链路单测式冒烟

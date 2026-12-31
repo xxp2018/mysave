@@ -733,6 +733,75 @@ try {
     badge: !!document.querySelector(".rail-cta .draft-badge"),
   }))()`);
   check("草稿清掉后角标和提示条都消失", cleanAll.bar === false && cleanAll.badge === false, `bar=${cleanAll.bar} badge=${cleanAll.badge}`);
+  // ---- v55：术语浮层（F-9.1）扩到学习路径列表与诊断卡，并补真点击验收 ----
+  await open(ws, "/learn", 1280, 1000);
+  await sleep(1300);
+  const listTerms = await evalJs(ws, `(() => ({
+    terms: document.querySelectorAll(".lcard-lead .term").length,
+    first: (document.querySelector(".lcard-lead .term") || {}).textContent || "",
+  }))()`);
+  check("学习路径列表摘要里也有术语浮层", listTerms.terms >= 2, `terms=${listTerms.terms} first=${listTerms.first}`);
+  await shoot(ws, "v55-learn-list-terms.png");
+
+  await open(ws, "/learn/l1-1", 1280, 1000);
+  await sleep(1300);
+  const cardTerms = await evalJs(ws, `document.querySelectorAll(".term").length`);
+  check("知识卡正文能点的术语不少于 4 个", cardTerms >= 4, `terms=${cardTerms}`);
+  await evalJs(ws, `(() => { const t = document.querySelector(".term"); if (t) { t.scrollIntoView({ block: "center" }); t.click(); } return 1; })()`);
+  await sleep(600);
+  const tip = await evalJs(ws, `(() => {
+    const tip = document.querySelector(".term-tip");
+    if (!tip) return null;
+    const a = tip.querySelector(".tt-foot a");
+    const body = tip.querySelector(".tt-body");
+    return {
+      head: ((tip.querySelector(".tt-head") || {}).textContent || "").trim(),
+      bodyLen: body ? body.textContent.trim().length : 0,
+      href: a ? a.getAttribute("href") : null,
+      role: tip.getAttribute("role"),
+      aria: (document.querySelector(".term.on") || {}).getAttribute ? document.querySelector(".term.on").getAttribute("aria-expanded") : null,
+    };
+  })()`);
+  check("点一下出浮层，标题就是那个词", !!tip && tip.head.length > 0, `tip=${tip && tip.head}`);
+  check("浮层里有解释（不是空卡）", !!tip && tip.bodyLen > 10, `len=${tip && tip.bodyLen}`);
+  check("浮层底部能去词典", !!tip && tip.href === "/glossary" && tip.role === "tooltip", `href=${tip && tip.href} role=${tip && tip.role}`);
+  check("展开时按钮 aria-expanded=true", !!tip && tip.aria === "true", `aria=${tip && tip.aria}`);
+  await shoot(ws, "v55-term-tip.png");
+  await evalJs(ws, `(() => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); return 1; })()`);
+  await sleep(500);
+  const afterEsc = await evalJs(ws, `!!document.querySelector(".term-tip")`);
+  check("Esc 能收起浮层", afterEsc === false, `open=${afterEsc}`);
+
+  // 手机：点词出卡不能横溢、字不能太小
+  await open(ws, "/learn/l1-1", 390, 900);
+  await sleep(1400);
+  const mClick = await evalJs(ws, `(() => {
+    const t = document.querySelectorAll(".term")[1] || document.querySelector(".term");
+    if (!t) return { clicked: false };
+    t.scrollIntoView({ block: "center" });
+    t.click();
+    return { clicked: true };
+  })()`);
+  await sleep(600);
+  const mTip = await evalJs(ws, `(() => {
+    const tip = document.querySelector(".term-tip");
+    if (!tip) return { open: false };
+    const r = tip.getBoundingClientRect();
+    const body = tip.querySelector(".tt-body");
+    return {
+      open: true,
+      left: Math.round(r.left),
+      right: Math.round(r.right),
+      vw: window.innerWidth,
+      fs: body ? parseFloat(getComputedStyle(body).fontSize) : 0,
+      docOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    };
+  })()`);
+  check("手机上点词也能出浮层", mClick.clicked === true && mTip.open === true, `open=${mTip && mTip.open}`);
+  check("手机浮层不越出屏幕", mTip.open === true && mTip.left >= 0 && mTip.right <= mTip.vw && mTip.docOverflow <= 1, `l=${mTip && mTip.left} r=${mTip && mTip.right} vw=${mTip && mTip.vw}`);
+  check("浮层正文不小于 12px", mTip.open === true && mTip.fs >= 12, `fs=${mTip && mTip.fs}`);
+  await shoot(ws, "v55-term-tip-mobile.png");
+
   // 换回管理员 cookie，继续收尾
   await send(ws, "Network.setCookie", { name: ckName, value: ckVal.join("="), domain: host, path: "/" });  // 收尾：把这台测试账号换回默认 noir、标准版式，别把别人的号改成白底
   const reset = await fetch(`${BASE}/api/auth/me`, {
