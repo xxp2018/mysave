@@ -487,7 +487,37 @@ try {
   check("播放器外观跟着皮肤走（夜场 vs 极简底色不同）", !!shellNoir && !!shellPaper && shellNoir.bgImg !== shellPaper.bgImg, `noir=${shellNoir && shellNoir.bgImg} paper=${shellPaper && shellPaper.bgImg}`);
   check("播放器描边也跟着皮肤走", !!shellNoir && !!shellPaper && shellNoir.edge !== shellPaper.edge, `noir=${shellNoir && shellNoir.edge} paper=${shellPaper && shellPaper.edge}`);
   await shoot(ws, "v50-watch-player-paper.png");
-  // 收尾：把这台测试账号换回默认 noir、标准版式，别把别人的号改成白底
+  // 主页主题（v51）：作者自己的皮肤+纹理要铺在他主页上，而不是跟着访客（看的人）走
+  const HOME = "/u/f3c2da90-a07d-4091-9319-127bbdd31632";
+  await fetch(`${BASE}/api/auth/me`, { method: "PATCH", headers: { "content-type": "application/json", cookie }, body: JSON.stringify({ skin: "paper", bgTexture: "grid" }) });
+  // 用一个「访客」账号去看这位作者的主页：访客自己的皮肤是默认夜场，主页上应该是作者的极简纸
+  await send(ws, "Network.setCookie", { name: fkName, value: fkVal.join("="), domain: host, path: "/" });
+  await open(ws, HOME, 1280, 1100);
+  await sleep(900);
+  const homeTheme = await evalJs(ws, `(() => {
+    const el = document.querySelector(".pskin");
+    const root = document.documentElement;
+    if (!el) return null;
+    const st = getComputedStyle(el);
+    const tex = getComputedStyle(el, "::before");
+    return {
+      viewerSkin: root.dataset.skin,
+      skin: el.dataset.skin,
+      texture: el.dataset.texture,
+      bg: st.backgroundColor,
+      accent: getComputedStyle(el).getPropertyValue("--accent").trim(),
+      texImg: tex.backgroundImage.slice(0, 46),
+      texOpacity: tex.opacity,
+    };
+  })()`);
+  check("主页套上了作者的皮肤容器", !!homeTheme && homeTheme.skin === "paper", `skin=${homeTheme && homeTheme.skin}`);
+  check("访客自己的皮肤没变（整站还是夜场）", !!homeTheme && homeTheme.viewerSkin === "noir", `viewer=${homeTheme && homeTheme.viewerSkin}`);
+  check("主页底色跟着作者的皮肤（极简纸白）", !!homeTheme && homeTheme.bg === "rgb(255, 255, 255)", `bg=${homeTheme && homeTheme.bg}`);
+  check("主页主色也跟着作者皮肤（极简蓝）", !!homeTheme && homeTheme.accent === "#2563EB", `accent=${homeTheme && homeTheme.accent}`);
+  check("主页纹理听作者的（稿纸横线）", !!homeTheme && homeTheme.texture === "grid" && homeTheme.texImg.startsWith("repeating-linear-gradient") && Number(homeTheme.texOpacity) > 0.5, `tex=${homeTheme && homeTheme.texImg} op=${homeTheme && homeTheme.texOpacity}`);
+  await shoot(ws, "v51-profile-paper-grid.png");
+  // 换回管理员 cookie，继续收尾
+  await send(ws, "Network.setCookie", { name: ckName, value: ckVal.join("="), domain: host, path: "/" });  // 收尾：把这台测试账号换回默认 noir、标准版式，别把别人的号改成白底
   const reset = await fetch(`${BASE}/api/auth/me`, {
     method: "PATCH",
     headers: { "content-type": "application/json", cookie },

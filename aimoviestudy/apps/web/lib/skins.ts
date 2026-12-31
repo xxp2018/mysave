@@ -44,6 +44,26 @@ export function skinStylesheet(): string {
   ].join("\n");
 }
 
+/**
+ * 主页主题（需求 15.3.1「个人主页主题与背景纹理」）：
+ * 把同一套皮肤变量挂到页面里的一块容器上，而不是 <html> ——
+ * 这样访客打开作者主页，看到的是作者挑的皮肤和纹理，而不是自己的。
+ * 选择器是容器 + data-skin（0-1-1），跟全局块同特异度，靠"后出现"只在子树里生效。
+ */
+export function profileStylesheet(selector = ".pskin"): string {
+  const skins = SKINS.map((s) => {
+    return `${selector}[data-skin="${s.code}"]{\n  ${skinVarsCss(s)}\n  color-scheme: ${s.tone === "light" ? "light" : "dark"};\n}`;
+  }).join("\n");
+  const textures = TEXTURES.filter((t) => t.vars)
+    .map((t) => {
+      const vars = Object.entries(t.vars ?? {})
+        .map(([k, v]) => `${k}: ${v};`)
+        .join("\n  ");
+      return `${selector}[data-texture="${t.code}"]{\n  ${vars}\n}`;
+    })
+    .join("\n");
+  return [skins, textures].join("\n");
+}
 /** 存进数据库的 skin 归一化：认识的码照用，其余（含 null）回默认 */
 export function resolveSkin(code: string | null | undefined): string {
   return findSkin(code)?.code ?? DEFAULT_SKIN;

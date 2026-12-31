@@ -366,6 +366,17 @@ v49 把 15.3.1 里最后两处「写在需求里但没接上」的补完，顺�
 - **外壳**：`polish.css` 新增 `.playershell`（430px 居中、8px 内衬、`calc(var(--r)+8px)` 大圆角、`background: var(--player-frame)`、`1px solid var(--player-edge)`），`:focus-within` 时叠 `0 0 0 3px var(--player-glow)`；`video.player` 在里面去掉自带描边、`accent-color: var(--accent)` 让系统控件的主色尽量跟皮肤。手机（≤600px）内衬降到 6px。
 - **接线**：`components/hls-player.tsx` 与 `/watch/[id]` 的 mp4 兜底分支都把 `<video className="player">` 包进 `.playershell` —— HLS 和 mp4 两条路外观一致，不会一路有外壳一路没有。
 - 验证：`check-theme.mjs` 68 → **71 项**，新增「外壳存在且里面还是原生 `video.player`」「夜场 vs 极简的外壳底色不同」「描边也跟着皮肤不同」；截图 `design\v50-watch-player-paper.png`。
+### 三·二十三、个人主页主题 + 背景纹理（v51）
+
+15.3.1 的最后一块 —— 以前「皮肤」只作用于 `<html>`，所以**访客打开你的主页，看到的是访客自己的皮肤**，作者挑什么都没用。v51 把主页做成「作者的房间」：
+
+- **作用域变量表**：`lib/skins.ts` 新增 `profileStylesheet(selector = ".pskin")`，把同一批 `SKINS` / `TEXTURES` 编译成 `.pskin[data-skin="x"]` / `.pskin[data-texture="x"]`，跟全局块同特异度、靠"后出现"只在子树里生效。皮肤只有一处定义，页面里多一个作用域不多一份色值。
+- **接线**：`/u/[id]` 多 select 作者的 `skin` / `bgTexture`，整页包一层 `<div className="pskin" data-skin data-texture>` 并内联这份样式；`me.css` 里 `.pskin` 给 `background: var(--bg)`、`::before` 铺 `--texture`（`background-size/opacity` 全走变量）。访客自己的顶栏、侧栏、底部 Tab 仍是自己的皮肤，只有主页这块换脸。
+- **两个必须显式补的继承坑**（都是实测出来的）：
+  1. **颜色不走变量继承**：`body` 的 `color` 早按访客皮肤算成了近白，`.pskin` 只换变量是换不动文字的 —— 必须 `.pskin { color: var(--ink) }`，否则「TA 公开的片子」这种标题变成白字压白纸。
+  2. **封面是固定深色遮罩**：`.me-cover::after` 写死 `rgba(12,12,14,…)`，所以封面里的名字/数据必须常亮。做法是在 `.me-head` 里就地重定义 `--ink/--ink2/--ink3/--line` 四层，里面所有用变量的元素自动翻，不用逐个写死。
+- **顺手修掉的浅色皮肤黑带子**：`.me-tabs` 吸顶条原来写死 `rgba(10,10,11,.82)`，黑白/报纸/极简这些浅色皮肤下变成一条黑带；改成 `var(--glass)`，每套皮肤自带对应玻璃底。
+- 验证：`check-theme.mjs` 76 项，新增「主页套上作者的皮肤容器」「访客自己的皮肤没变（整站还是夜场）」「主页底色/主色跟着作者」「主页纹理听作者的（稿纸横线，`::before` 是 `repeating-linear-gradient` 且 opacity 1）」—— 这一组是**用第二个账号当访客**跑的，真测了"访客看到的不是自己的皮肤"。截图 `design\v51-profile-paper-grid.png`、`design\v51-profile-paper-grid-mobile.png`。
 ## 四、验证方式
 
 ```powershell
@@ -373,7 +384,7 @@ v49 把 15.3.1 里最后两处「写在需求里但没接上」的补完，顺�
 .\scripts\e2e-social.ps1       # 双用户互评：得分/水评/重复评/评自己/越权/积分不足/兑换/首页推荐位/删评论回退
 pnpm exec node scripts\check-tos.mjs  # 对象存储直传：签发/上传/入库/302 播放/中转兜底（32 项）
 pnpm exec node scripts\check-upload-direct.mjs  # 创作台真·浏览器直传：塞文件进 input，等 ready，验 302（11 项）
-pnpm exec node scripts\check-theme.mjs  # 外观皮肤整站换色 + 会员锁 + 封面版式 8 种 + 手机底部 Tab「我的」（71 项，出 design\v47-*.png、v48-*.png、v49-*.png、v50-*.png）
+pnpm exec node scripts\check-theme.mjs  # 外观皮肤整站换色 + 会员锁 + 封面版式 8 种 + 手机底部 Tab「我的」（76 项，出 design\v47-*.png、v48-*.png、v49-*.png、v50-*.png、v51-*.png）
 pwsh -File scripts\rebuild.ps1 # 停 web → next build → 重启（构建日志 logs\build.log）
 pnpm -r typecheck              # 全仓类型检查
 pnpm --filter @repo/worker exec tsx src/dev/smoke-concat.ts   # 拼接链路单测式冒烟

@@ -1022,6 +1022,19 @@
   overflow: hidden;
 }
 
+/*
+ * 封面永远是深色遮罩（.me-cover::after 固定 rgba(12,12,14,…)），
+ * 所以封面里的字必须常亮 —— 不能跟着皮肤变。这里就地重定义 ink 三个层级，
+ * 里面所有用 ink 变量的元素自动跟着翻，不用逐个写死后改。
+ */
+.me-head {
+  --ink: #f4f2ee;
+  --ink2: rgba(244, 242, 238, 0.76);
+  --ink3: rgba(244, 242, 238, 0.62);
+  --line: rgba(244, 242, 238, 0.16);
+  color: var(--ink);
+}
+
 .me-cover {
   position: absolute;
   inset: 0;
@@ -1352,7 +1365,8 @@
   gap: 6px;
   margin: 0 -24px 14px;
   padding: 8px 24px;
-  background: rgba(10, 10, 11, 0.82);
+  /* v51：吸顶 Tab 条原来写死近黑，浅色皮肤下变成黑带子 —— 换成皮肤玻璃底 */
+  background: var(--glass);
   border-bottom: 1px solid var(--line);
   -webkit-backdrop-filter: blur(18px) saturate(140%);
   backdrop-filter: blur(18px) saturate(140%);
@@ -2076,4 +2090,43 @@
   inset: 0;
   border-radius: inherit;
   pointer-events: none;
+}
+/* ---------- v51：个人主页主题 —— 作者自己的皮肤 + 纹理铺在他的主页上 ---------- */
+.pskin {
+  position: relative;
+  isolation: isolate;
+  margin: -6px -4px 0;
+  padding: 18px 18px 10px;
+  border-radius: calc(var(--radius-lg) + 6px);
+  background: var(--bg);
+  /* 变量只换不继承色：body 早就按访客皮肤算好了 color，这里必须显式给一次作者的 --ink */
+  color: var(--ink);
+  box-shadow: inset 0 0 0 1px var(--line), 0 30px 70px -50px #000;
+  overflow: hidden;
+}
+.pskin::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background-image: var(--texture);
+  background-size: var(--texture-size);
+  opacity: var(--texture-opacity);
+  pointer-events: none;
+}
+.pskin-note {
+  margin-left: auto;
+  font-size: 11.5px;
+  letter-spacing: 0.04em;
+  color: var(--ink3);
+}
+@media (max-width: 600px) {
+  .pskin {
+    margin: -6px 0 0;
+    padding: 14px 12px 8px;
+    border-radius: calc(var(--radius-md) + 4px);
+  }
+  .pskin-note {
+    display: none;
+  }
 }

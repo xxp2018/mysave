@@ -10,6 +10,7 @@ import { CoverArt } from "@/components/cover-art";
 import { BlockButton } from "@/components/block-button";
 import { tagLabel } from "@/content/tag-dict";
 import { safeLinks } from "@/lib/profile-links";
+import { profileStylesheet, resolveSkin, resolveTexture, findSkin, findTexture } from "@/lib/skins";
 import "../../me.css";
 
 export const dynamic = "force-dynamic";
@@ -57,6 +58,8 @@ export default async function UserPage({
       tier: users.tier,
       level: users.level,
       profileVisibility: users.profileVisibility,
+      skin: users.skin,
+      bgTexture: users.bgTexture,
       createdAt: users.createdAt,
     })
     .from(users)
@@ -71,6 +74,11 @@ export default async function UserPage({
     .map((s) => s.trim().toUpperCase())
     .filter(Boolean);
   const personLinks = safeLinks(person.links);
+  // 主页主题（v51）：访客看到的是作者自己挑的皮肤 + 纹理，不是自己的
+  const authorSkin = resolveSkin(person.skin);
+  const authorTexture = resolveTexture(person.bgTexture);
+  const authorSkinName = findSkin(authorSkin)?.name ?? authorSkin;
+  const authorTextureName = findTexture(authorTexture)?.name ?? authorTexture;
 
   // 需求 F-3.16：拉黑（双向）与「仅好友可见」都在这道闸口拦下，后面的作品/收藏一律不查
   const blockedEither = !isMe && me
@@ -110,7 +118,8 @@ export default async function UserPage({
 
   if (gated) {
     return (
-      <>
+      <div className="pskin" data-skin={authorSkin} data-texture={authorTexture}>
+        <style dangerouslySetInnerHTML={{ __html: profileStylesheet() }} />
         <div className="crumb">
           <Link href="/">首页</Link>
           <span>/</span>
@@ -150,7 +159,7 @@ export default async function UserPage({
             </Link>
           </div>
         </div>
-      </>
+      </div>
     );
   }
 
@@ -277,11 +286,18 @@ export default async function UserPage({
   const tabHref = (key: "works" | "clips" | "faves") => (key === "works" ? `/u/${person.id}` : `/u/${person.id}?tab=${key}`);
 
   return (
-    <>
+    <div className="pskin" data-skin={authorSkin} data-texture={authorTexture}>
+      <style dangerouslySetInnerHTML={{ __html: profileStylesheet() }} />
       <div className="crumb">
         <Link href="/">首页</Link>
         <span>/</span>
         <span>{isMe ? "我的主页" : "同学主页"}</span>
+        {isMe ? null : (
+          <span className="pskin-note">
+            TA 的主题 · {authorSkinName}
+            {authorTexture === "auto" ? "" : ` · ${authorTextureName}`}
+          </span>
+        )}
       </div>
 
       <div className="me-head">
@@ -510,6 +526,6 @@ export default async function UserPage({
           )}
         </section>
       ) : null}
-    </>
+    </div>
   );
 }
