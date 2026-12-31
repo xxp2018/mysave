@@ -5,6 +5,7 @@ import { follows, users, videos } from "@repo/db/schema";
 import { getCurrentUser } from "@/lib/auth";
 import { Avatar } from "@/components/avatar";
 import { FollowButton } from "@/components/follow-button";
+import { PageViewTrack } from "@/components/page-view-track";
 
 export const dynamic = "force-dynamic";
 
@@ -92,6 +93,7 @@ export default async function FollowingPage() {
 
   return (
     <>
+      <PageViewTrack name="following_view" />
       <div className="crumb">
         <Link href="/">首页</Link>
         <span>/</span>

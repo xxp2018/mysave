@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { CuratedItem } from "@/lib/curated";
+import { track, trackOnce } from "@/lib/track";
 import { Avatar } from "@/components/avatar";
 import { STYLES } from "@/content/styles";
 
@@ -64,6 +65,28 @@ const IconPlay = () => (
 /** 一张精选卡：封面 + 悬停静音预览（跟 LibTV 创作精选一样的观感） */
 function Card({ item }: { item: CuratedItem }) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const cardRef = useRef<HTMLAnchorElement | null>(null);
+
+  // 曝光：卡片进入视口一半以上才算一次，同一张卡一屏只记一次（用于精选→播放的转化率）
+  useEffect(() => {
+    const el = cardRef.current;
+    if (!el) return;
+    const io = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          trackOnce(`imp:${item.id}`, "reels_impression", {
+            targetType: "video",
+            targetId: item.id,
+            meta: { style: item.styleCode ?? null, clipCount: item.clipCount },
+          });
+          io.disconnect();
+        }
+      },
+      { threshold: 0.5 },
+    );
+    io.observe(el);
+    return () => io.disconnect();
+  }, [item.id, item.styleCode, item.clipCount]);
 
   const onEnter = () => {
     const v = videoRef.current;
@@ -83,8 +106,16 @@ function Card({ item }: { item: CuratedItem }) {
 
   return (
     <Link
+      ref={cardRef}
       href={`/watch/${item.id}`}
       className="c-card"
+      onClick={() =>
+        track("reels_click", {
+          targetType: "video",
+          targetId: item.id,
+          meta: { style: item.styleCode ?? null },
+        })
+      }
       onMouseEnter={onEnter}
       onMouseLeave={onLeave}
       aria-label={item.title}

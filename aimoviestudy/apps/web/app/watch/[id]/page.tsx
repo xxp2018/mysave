@@ -12,6 +12,8 @@ import { DiagnosisCard } from "@/components/diagnosis-card";
 import { RediagnoseButton } from "@/components/rediagnose-button";
 import { VisibilityToggle } from "@/components/visibility-toggle";
 import { FollowButton } from "@/components/follow-button";
+import { ReportButton } from "@/components/report-button";
+import { PageViewTrack } from "@/components/page-view-track";
 import { getCurrentUser } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
@@ -135,6 +137,7 @@ export default async function WatchPage({ params }: { params: Promise<{ id: stri
 
   return (
     <>
+      <PageViewTrack name="watch_open" targetId={video.id} />
       <div className="crumb">
         <Link href="/">首页</Link>
         <span>/</span>
@@ -295,6 +298,8 @@ export default async function WatchPage({ params }: { params: Promise<{ id: stri
       ) : null}
 
       <Comments videoId={video.id} initial={commentRows as CommentItem[]} currentUserId={me?.id ?? null} />
+
+      {me ? <ReportButton targetType="video" targetId={video.id} /> : null}
     </>
   );
 }

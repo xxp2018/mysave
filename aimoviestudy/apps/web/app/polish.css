@@ -1199,3 +1199,65 @@ body::after {
 .statwho-name:hover {
   color: var(--accent, #e2542f);
 }
+
+/* 举报：平时只是一行小字，点开才展开面板 */
+.reportbox {
+  margin: 22px 0 6px;
+  padding-top: 14px;
+  border-top: 1px dashed var(--line, #1e1e22);
+}
+.report-toggle {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  color: var(--ink3, #7f7b74);
+  font-size: 11.5px;
+  font-family: inherit;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  text-decoration-color: rgba(127, 123, 116, 0.5);
+}
+.report-toggle:hover {
+  color: var(--accent, #e2542f);
+}
+.reportpanel {
+  margin-top: 12px;
+  display: grid;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--line2, #2a2a2e);
+  border-radius: var(--r-sm, 10px);
+  background: rgba(255, 255, 255, 0.015);
+}
+.reportreasons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.reportreasons .chip {
+  font-size: 12px;
+}
+.reportdetail {
+  width: 100%;
+  resize: vertical;
+  font-size: 13px;
+  line-height: 1.7;
+}
+.reportrow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.report-note {
+  margin: 0;
+  color: var(--ink3, #7f7b74);
+  font-size: 11.5px;
+  line-height: 1.7;
+}
+.report-err {
+  margin: 0;
+  color: #e0a13c;
+  font-size: 12px;
+}

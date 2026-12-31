@@ -487,3 +487,26 @@ export const shotExports = pgTable(
   },
   (t) => [index("shot_exports_user_idx").on(t.userId, t.createdAt)],
 );
+
+/* ---------------------------------------------------------------------------
+ * 前端埋点（第 13 章漏斗的最小落点）
+ *
+ * 只记四类动作：精选曝光、精选点击、关注页打开、播放页打开。
+ * 不建宽表、不做画像：一张 events 就够算「精选→播放」的转化率。
+ * 匿名也记（userId 可空），否则分母只有登录用户，转化率会失真。
+ * ------------------------------------------------------------------------- */
+
+export const events = pgTable(
+  "events",
+  {
+    id: id(),
+    userId: text("user_id").references(() => users.id, { onDelete: "set null" }),
+    // 事件名白名单在 /api/events 里，库里不约束，方便以后加新事件
+    name: text("name").notNull(),
+    targetType: text("target_type"),
+    targetId: text("target_id"),
+    meta: jsonb("meta").$type<Record<string, unknown>>(),
+    createdAt: createdAt(),
+  },
+  (t) => [index("events_name_idx").on(t.name, t.createdAt), index("events_user_idx").on(t.userId, t.createdAt)],
+);
