@@ -6,6 +6,7 @@ import Link from "next/link";
 import { STYLES } from "@/content/styles";
 import { TAG_DIMS, optionsOfDim } from "@/content/tag-dict";
 import { ShotPlan, type ShotDraft } from "@/components/shot-plan";
+import { QuickShoot } from "@/components/quick-shoot";
 import { trackOnce } from "@/lib/track";
 
 interface AssetDto {
@@ -103,6 +104,9 @@ export default function UploadPage() {
   // 四维标签里除视觉之外的三个：题材 B / 技法 C / 情绪 D，各最多选一个
   const [tagPick, setTagPick] = useState<{ B: string; C: string; D: string }>({ B: "", C: "", D: "" });
   const [shotPlan, setShotPlan] = useState<ShotDraft[]>([]);
+  // 一键开拍拆出来的稿：写进分镜稿时换 key 重挂一次 ShotPlan，让它按新稿初始化
+  const [quickPlan, setQuickPlan] = useState<ShotDraft[] | null>(null);
+  const [planKey, setPlanKey] = useState(0);
   // 从播放页「按这份稿补交」跳过来时，带的是上一条片子的分镜稿
   const [fromPlan, setFromPlan] = useState<{ plan: ShotDraft[]; title: string; clips: number } | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -469,12 +473,20 @@ export default function UploadPage() {
 
       <div className="stephead">
         <span className="stepno">1</span>
-        <strong>先拆镜</strong>        <span className="muted">新手建议 1–3 镜、总长 15 秒以内；不写也能直接跳去上传</span>
+        <strong>先拆镜</strong>
+        <span className="muted">新手建议 1–3 镜、总长 15 秒以内；不写也能直接跳去上传</span>
       </div>
+      <QuickShoot
+        onApply={(plan) => {
+          setQuickPlan(plan);
+          setPlanKey((k) => k + 1);
+        }}
+      />
       <ShotPlan
+        key={planKey}
         styleCode={styleCode}
         onChange={setShotPlan}
-        initialPlan={fromPlan?.plan}
+        initialPlan={quickPlan ?? fromPlan?.plan}
         fromTitle={fromPlan?.title}
         fromFilled={fromPlan?.clips}
       />

@@ -445,6 +445,10 @@ body::after {
   color: var(--ink3);
   row-gap: 10px;
 }
+/* 作品页头部的统计行：基线 14px，c4/c7 版式要 0 时用同类名覆盖，不再打 !important */
+.cover-stat {
+  margin-bottom: 14px;
+}
 .statrow b {
   color: var(--ink);
   font-variant-numeric: tabular-nums;
@@ -537,6 +541,17 @@ body::after {
   .hero {
     margin: 0 -16px;
   }
+  /* 内边距收到 16 之后，顶栏与分类条还挂着 -20 的负边距，会左右各顶出 4px（390 宽下整页能横滑） */
+  .topbar {
+    margin: 0 -16px;
+    padding: 0 16px;
+  }
+  .path,
+  .styles {
+    margin: 0 -16px;
+    padding-left: 16px;
+    padding-right: 16px;
+  }
   .sec-title {
     font-size: 19px;
   }
@@ -575,13 +590,15 @@ body::after {
 }
 
 
-/* ---- 19. 逐镜清单（诊断卡第二步：每镜一行账本） ---- */
+/* ---- 19. 逐镜清单（诊断卡第二步：每镜一行账本） ----
+   注意：.shotrow 在 plan.css（分镜稿区）里另有同名 2 列布局，且 plan.css 加载更晚；
+   这里的诊断版必须是 5 列，所以全部挂 .shotlist 父级作用域（0-2-0），两边互不污染 */
 .shotlist {
   margin: 10px 0 2px;
   border-top: 1px solid var(--line);
   font-variant-numeric: tabular-nums;
 }
-.shotrow {
+.shotlist .shotrow {
   display: grid;
   grid-template-columns: 26px 92px 52px 1fr auto;
   align-items: center;
@@ -591,10 +608,10 @@ body::after {
   font-size: 12.5px;
   color: var(--ink2);
 }
-.shotrow.flagged {
+.shotlist .shotrow.flagged {
   background: linear-gradient(90deg, rgba(var(--accent-rgb), 0.07), transparent 62%);
 }
-.shotrow .si {
+.shotlist .shotrow .si {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -606,27 +623,27 @@ body::after {
   font-size: 11px;
   font-weight: 600;
 }
-.shotrow.flagged .si {
+.shotlist .shotrow.flagged .si {
   background: rgba(var(--accent-rgb), 0.18);
   color: var(--accent);
 }
-.shotrow .st,
-.shotrow .sd {
+.shotlist .shotrow .st,
+.shotlist .shotrow .sd {
   color: var(--ink2);
 }
-.shotrow .sm {
+.shotlist .shotrow .sm {
   color: var(--ink2);
   opacity: 0.82;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.shotrow .sf {
+.shotlist .shotrow .sf {
   display: inline-flex;
   gap: 4px;
   flex: none;
 }
-.shotrow .sf em {
+.shotlist .shotrow .sf em {
   font-style: normal;
   font-size: 11px;
   line-height: 18px;
@@ -638,15 +655,15 @@ body::after {
   cursor: help;
 }
 @media (max-width: 600px) {
-  .shotrow {
+  .shotlist .shotrow {
     grid-template-columns: 24px 78px 1fr auto;
     gap: 6px;
     font-size: 12px;
   }
-  .shotrow .sd {
+  .shotlist .shotrow .sd {
     display: none;
   }
-  .shotrow .sm {
+  .shotlist .shotrow .sm {
     font-size: 11.5px;
   }
 }

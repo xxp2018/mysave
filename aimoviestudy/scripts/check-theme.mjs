@@ -564,6 +564,99 @@ try {
   await sleep(1000);
   const cleanBar = await evalJs(ws, `!!document.querySelector(".draftbar")`);
   check("草稿删掉后不再弹条", cleanBar === false);
+  // 一键开拍（v53，需求 F-9.3）：三个空 → 拆出 1–3 镜 → 写进分镜稿，且总长压在 15 秒以内
+  const qsFillJs = `(() => {
+    const inputs = [...document.querySelectorAll(".quickshoot .qs-field input")];
+    if (inputs.length !== 3) return null;
+    const set = (el, v) => {
+      const s = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set;
+      s.call(el, v);
+      el.dispatchEvent(new Event("input", { bubbles: true }));
+    };
+    set(inputs[0], "一个刚下班的男人");
+    set(inputs[1], "便利店门口");
+    set(inputs[2], "想走又不想走");
+    return inputs.map((i) => i.value);
+  })()`;
+  const qsFill = await evalJs(ws, qsFillJs);
+  check("一键开拍给了三个空（谁 / 在哪 / 什么情绪）", Array.isArray(qsFill) && qsFill[0] === "一个刚下班的男人" && qsFill[1] === "便利店门口", `filled=${JSON.stringify(qsFill)}`);
+  const qsMake = await evalJs(ws, `(() => {
+    const btn = [...document.querySelectorAll(".quickshoot button")].find((b) => b.textContent.trim() === "帮我拆分镜");
+    if (!btn) return false;
+    btn.click();
+    return true;
+  })()`);
+  await sleep(500);
+  const qsOut = await evalJs(ws, `(() => {
+    const list = document.querySelector(".qs-list");
+    const head = document.querySelector(".qs-out-head .muted");
+    const steps = document.querySelectorAll(".qs-order li").length;
+    return {
+      rows: list ? list.querySelectorAll("li").length : 0,
+      meta: head ? head.textContent.trim() : null,
+      steps,
+    };
+  })()`);
+  check("三个空能拆出分镜（默认 3 镜）", !!qsMake && qsOut.rows === 3, `rows=${qsOut && qsOut.rows}`);
+  check("拆出来的总长压在 15 秒以内", !!qsOut.meta && /1[0-5] 秒|1[0-5]s/.test(qsOut.meta) && !/合计 1[6-9]/.test(qsOut.meta), `meta=${qsOut && qsOut.meta}`);
+  check("给了「复制 → 生成 → 回来上传」三步", qsOut.steps === 3, `steps=${qsOut && qsOut.steps}`);
+  await shoot(ws, "v53-quick-shoot.png");
+  const qsApply = await evalJs(ws, `(() => {
+    const btn = [...document.querySelectorAll(".quickshoot button")].find((b) => b.textContent.trim() === "写进分镜稿");
+    if (!btn) return false;
+    btn.click();
+    return true;
+  })()`);
+  await sleep(700);
+  const applied = await evalJs(ws, `(() => {
+    const rows = [...document.querySelectorAll(".sp-row")];
+    const acts = rows.map((r) => (r.querySelector('input[placeholder^="这一镜发生什么"]') || {}).value || "");
+    const durs = rows.map((r) => Number((r.querySelector(".sp-dur input") || {}).value || 0));
+    const prompts = rows.map((r) => {
+      const p = r.querySelector(".sp-prompt");
+      const t = p ? p.textContent.trim() : "";
+      return t.startsWith("填了动作") ? "" : t;
+    });
+    return { rows: rows.length, actions: acts, total: durs.reduce((a, b) => a + b, 0), prompts };
+  })()`);
+  check("点「写进分镜稿」后分镜稿变成 3 镜", !!qsApply && applied.rows === 3, `rows=${applied && applied.rows}`);
+  check("三镜的动作都按三个空填好了", applied.actions.length === 3 && applied.actions.every((a) => a.includes("刚下班的男人") || a.includes("便利店门口")), `actions=${JSON.stringify(applied.actions)}`);
+  check("三镜合计 ≤15 秒", applied.total > 0 && applied.total <= 15, `total=${applied && applied.total}`);
+  check("每镜都生成了可复制的那句提示词", applied.prompts.length === 3 && applied.prompts.every((p) => p.length > 10), `prompts=${JSON.stringify(applied.prompts.map((p) => p.slice(0, 12)))}`);
+  // 手机版：三个空要竖排，按钮不能溢出（这是新手在手机上最先看到的东西）
+  await open(ws, "/upload", 390, 900);
+  await sleep(1200);
+  await evalJs(ws, qsFillJs);
+  await evalJs(ws, `(() => {
+    const btn = [...document.querySelectorAll(".quickshoot button")].find((b) => b.textContent.trim() === "帮我拆分镜");
+    if (btn) btn.click();
+    return 1;
+  })()`);
+  await sleep(600);
+  await evalJs(ws, `(() => {
+    const el = document.querySelector(".quickshoot");
+    if (el) el.scrollIntoView({ block: "start" });
+    window.scrollBy(0, -8);
+    return 1;
+  })()`);
+  await sleep(400);
+  const qsMobile = await evalJs(ws, `(() => {
+    const grid = document.querySelector(".qs-grid");
+    const order = document.querySelector(".qs-order");
+    const card = document.querySelector(".quickshoot");
+    return {
+      cols: grid ? getComputedStyle(grid).gridTemplateColumns.split(" ").length : 0,
+      orderCols: order ? getComputedStyle(order).gridTemplateColumns.split(" ").length : 0,
+      overflowX: card ? card.scrollWidth - card.clientWidth : 99,
+      docOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    };
+  })()`);
+  check("手机上三个空竖排（不挤成一行）", qsMobile.cols === 1, `cols=${qsMobile && qsMobile.cols}`);
+  check("手机上三步图示也竖排", qsMobile.orderCols === 1, `orderCols=${qsMobile && qsMobile.orderCols}`);
+  check("手机上不横向溢出", qsMobile.overflowX <= 1 && qsMobile.docOverflow <= 1, `card=${qsMobile && qsMobile.overflowX} doc=${qsMobile && qsMobile.docOverflow}`);
+  await shoot(ws, "v53-quick-shoot-mobile.png");
+  // 清掉这轮留下的两份本地草稿，别污染下次跑的断言
+  await evalJs(ws, `(() => { localStorage.removeItem("qj_upload_meta_v1"); localStorage.removeItem("dy_shotplan_v1"); return 1; })()`);
   // 换回管理员 cookie，继续收尾
   await send(ws, "Network.setCookie", { name: ckName, value: ckVal.join("="), domain: host, path: "/" });  // 收尾：把这台测试账号换回默认 noir、标准版式，别把别人的号改成白底
   const reset = await fetch(`${BASE}/api/auth/me`, {

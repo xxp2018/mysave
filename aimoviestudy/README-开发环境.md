@@ -386,6 +386,16 @@ v49 把 15.3.1 里最后两处「写在需求里但没接上」的补完，顺�
 - **删空就不弹**：五项都空着就把键删掉，不给人一个空壳草稿；交片成功也删，下一条从干净表单开始。
 - **踩到的坑（首帧把草稿抹了）**：保存的 `useEffect` 依赖 `[title, description, …]`，挂载时会**先跑一次**，那时 state 全是空值 —— 700ms 后把刚读到的草稿写成空 → 删掉。表现是「草稿条还在，点接着写却什么都没回填」。修法是一个 `skipFirstSave` ref 把挂载那次整个跳过（不是靠「读过草稿了」的标记，那个在 effect 顺序里已经提前为真）。
 - 验证：`check-theme.mjs` 76 → **83 项**，新增「标题框能输入」「写了标题就自动存进本地草稿」「回来时弹草稿条」「条上有接着写/丢掉两个选择」「点接着写标题填回来」「点完草稿条收起」「草稿清掉后不再弹」——真打字、真刷新、真点击。截图 `design\v52-upload-draft.png`。
+### 三·二十五、一键开拍：三个空拆出分镜（v53）
+
+需求 F-9.3。以前新手进创作台，第一眼是一张空的分镜表（景别/运镜/时长/动作四列），不知道该填什么 —— 这是「10 分钟从 0 交第一支片」最硬的一道门。
+
+- **只问三个空**：谁 / 在哪 / 什么情绪。填完点「帮我拆分镜」，按模板拆出 1 镜 8 秒 / 2 镜 12 秒 / 3 镜 14 秒三档，**总长一定在 15 秒以内**（默认 3 镜：全景固定 5s 交代空间 → 近景推 5s 情绪浮上来 → 特写固定 4s 落点）。
+- **是规则拼装，不调模型**：三个空填进固定句式，稳定、即时、零成本；**提示词不在这里生成** —— 每套工具写法不同（`content/tools.ts` 里 7 种），生成与复制仍交给下面分镜稿那套逻辑，不重复一份。
+- **怎么落进分镜稿**：`QuickShoot` 把稿交给 `/upload`，页面把 `ShotPlan` 的 `key` 加一，让它带着 `initialPlan` 重挂一次。**不能只改 prop** —— `ShotPlan` 里 `applied` 是 ref，挂载后只认一次 initialPlan，改 prop 不会重放。
+- **三步图示**：卡片底部固定三格「在这儿拆好分镜、复制第一镜的提示词 → 切到你常用的 App 生成 → 回来按镜序回填、交片拿诊断」，不占单独页面。
+- **顺带修掉的真 bug**：手机 390 宽下整页能横滑 4px —— `.main` 在 ≤600px 收到 `padding: 0 16px`，但 `.topbar` / `.path` / `.styles` 还挂着 `-20px` 负边距，左右各顶出去 4。在同一个断点里把这几个的负边距改成 `-16px`。这条是脚本先测出来的（`documentElement.scrollWidth - clientWidth` = 4），不是肉眼看出来的。
+- 验证：`check-theme.mjs` 83 → **94 项**，新增「三个空都在（谁/在哪/什么情绪）」「能拆出 3 镜」「总长压在 15 秒内」「给了三步图示」「写进分镜稿后 3 镜且动作都填好」「三镜合计 ≤15 秒」「每镜都生成了可复制提示词」+ 手机三项（三个空竖排、三步竖排、不横向溢出）。截图 `design\v53-quick-shoot.png`、`design\v53-quick-shoot-mobile.png`（390×900）。
 ## 四、验证方式
 
 ```powershell
@@ -393,7 +403,7 @@ v49 把 15.3.1 里最后两处「写在需求里但没接上」的补完，顺�
 .\scripts\e2e-social.ps1       # 双用户互评：得分/水评/重复评/评自己/越权/积分不足/兑换/首页推荐位/删评论回退
 pnpm exec node scripts\check-tos.mjs  # 对象存储直传：签发/上传/入库/302 播放/中转兜底（32 项）
 pnpm exec node scripts\check-upload-direct.mjs  # 创作台真·浏览器直传：塞文件进 input，等 ready，验 302（11 项）
-pnpm exec node scripts\check-theme.mjs  # 外观皮肤整站换色 + 会员锁 + 封面版式 8 种 + 手机底部 Tab「我的」+ 创作台草稿（83 项，出 design\v47-*.png、v48-*.png、v49-*.png、v50-*.png、v51-*.png、v52-*.png）
+pnpm exec node scripts\check-theme.mjs  # 外观皮肤整站换色 + 会员锁 + 封面版式 8 种 + 手机底部 Tab「我的」+ 创作台草稿 + 一键开拍（94 项，出 design\v47-*.png … v53-*.png）
 pwsh -File scripts\rebuild.ps1 # 停 web → next build → 重启（构建日志 logs\build.log）
 pnpm -r typecheck              # 全仓类型检查
 pnpm --filter @repo/worker exec tsx src/dev/smoke-concat.ts   # 拼接链路单测式冒烟

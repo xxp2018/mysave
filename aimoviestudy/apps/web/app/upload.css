@@ -1,5 +1,181 @@
 /* ========== 创作台：三步骨架 + 分镜稿 ========== */
 
+/* 一键开拍：三个空 + 镜数档位 + 拆出来的稿 + 三步图示 */
+.quickshoot {
+  margin-top: var(--space-3);
+  padding: 16px 16px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+.qs-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.qs-head strong {
+  font-family: var(--serif);
+  font-size: 15px;
+  font-weight: 600;
+}
+.qs-head .muted {
+  font-size: var(--text-xs);
+  line-height: 1.6;
+}
+.qs-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-3);
+}
+.qs-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.qs-field span {
+  font-size: var(--text-xs);
+  color: var(--ink2);
+}
+.qs-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+}
+.qs-level {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.qs-lv {
+  border: 1px solid var(--line2);
+  background: rgba(var(--overlay), 0.04);
+  color: var(--ink2);
+  border-radius: 999px;
+  padding: 6px 12px;
+  font-size: var(--text-xs);
+  line-height: 1.4;
+  cursor: pointer;
+}
+.qs-lv:hover {
+  color: var(--ink);
+}
+.qs-lv.on {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+.qs-out {
+  border-top: 1px solid var(--line);
+  padding-top: var(--space-3);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.qs-out-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+.qs-out-head .muted {
+  font-family: var(--mono);
+  font-size: var(--text-xs);
+}
+.qs-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  counter-reset: qs;
+}
+.qs-list li {
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+  font-size: var(--text-sm);
+  line-height: 1.75;
+  color: var(--ink2);
+}
+.qs-list li::before {
+  counter-increment: qs;
+  content: counter(qs);
+  flex: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--mono);
+  font-size: 10.5px;
+  color: var(--accent);
+  border: 1px solid var(--accent-line);
+  transform: translateY(1px);
+}
+.qs-list b {
+  color: var(--ink);
+  font-weight: 500;
+  font-family: var(--mono);
+  font-size: var(--text-xs);
+  white-space: nowrap;
+}
+.qs-tip {
+  margin: 0;
+  font-size: var(--text-xs);
+}
+.qs-order {
+  margin: 0;
+  padding: 10px 0 0;
+  list-style: none;
+  border-top: 1px dashed var(--line);
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-3);
+}
+.qs-order li {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  font-size: var(--text-xs);
+  line-height: 1.65;
+  color: var(--ink2);
+}
+.qs-order b {
+  flex: none;
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--on-accent);
+  background: var(--accent);
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+@media (max-width: 720px) {
+  .qs-grid {
+    grid-template-columns: 1fr;
+  }
+  .qs-order {
+    grid-template-columns: 1fr;
+    gap: 6px;
+  }
+  .qs-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .qs-row .btn {
+    width: 100%;
+  }
+}
+
 /* 草稿条：上次没交完的标题/说明/风格，进来先问一句接着写还是丢掉 */
 .draftbar {
   margin: 18px 0 0;
