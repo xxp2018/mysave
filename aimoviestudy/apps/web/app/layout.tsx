@@ -26,6 +26,7 @@ async function getHotTopics(): Promise<HotTopic[]> {
       })
       .from(topics)
       .leftJoin(videos, and(eq(videos.topicId, topics.id), eq(videos.status, "published")))
+      .where(eq(topics.status, "open"))
       .groupBy(topics.id, topics.title)
       .orderBy(desc(sql`count(${videos.id})`))
       .limit(5);

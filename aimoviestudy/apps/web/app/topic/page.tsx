@@ -11,9 +11,33 @@ function fmtDuration(sec?: number | null): string {
   return `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
 }
 
-async function getTopic() {
+/** rules 里没填的三段约束落回默认口径（F-7.2 由运营配，不配就用文档默认） */
+function ruleOf(rules: Record<string, unknown> | null | undefined, key: "shots" | "duration" | "ratio", fallback: string) {
+  const v = rules?.[key];
+  return typeof v === "string" && v ? v : fallback;
+}
+
+/** 一期待多久：返回 {label, closed} */
+function deadlineOf(deadlineAt: Date | null): { label: string; closed: boolean } {
+  if (!deadlineAt) return { label: "长期有效", closed: false };
+  const ms = deadlineAt.getTime() - Date.now();
+  const closed = ms <= 0;
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const when = `${pad(deadlineAt.getMonth() + 1)}-${pad(deadlineAt.getDate())} ${pad(deadlineAt.getHours())}:${pad(deadlineAt.getMinutes())}`;
+  if (closed) return { label: `${when} 已截止`, closed: true };
+  const hours = ms / 3600 / 1000;
+  if (hours < 1) return { label: `还剩 ${Math.max(1, Math.round(ms / 60000))} 分钟`, closed: false };
+  if (hours < 24) return { label: `还剩 ${Math.round(hours)} 小时 · ${when} 截止`, closed: false };
+  return { label: `还剩 ${Math.floor(hours / 24)} 天 · ${when} 截止`, closed: false };
+}
+
+async function getTopic(id?: string) {
   const today = new Date().toISOString().slice(0, 10);
   try {
+    if (id) {
+      const rows = await db.select().from(topics).where(eq(topics.id, id)).limit(1);
+      if (rows[0]) return rows[0];
+    }
     const rows = await db
       .select()
       .from(topics)
@@ -26,7 +50,26 @@ async function getTopic() {
   }
 }
 
-async function getWall(limit = 24) {
+/** 专题目录：推荐位优先，然后按生效日期倒序；只列在线的 */
+async function getDirectory(limit = 8) {
+  try {
+    return await db
+      .select({
+        id: topics.id,
+        title: topics.title,
+        featuredRank: topics.featuredRank,
+        deadlineAt: topics.deadlineAt,
+      })
+      .from(topics)
+      .where(eq(topics.status, "open"))
+      .orderBy(sql`${topics.featuredRank} asc nulls last`, desc(topics.activeDate), desc(topics.createdAt))
+      .limit(limit);
+  } catch {
+    return [];
+  }
+}
+
+async function getWall(limit = 24, topicId?: string | null) {
   try {
     return await db
       .select({
@@ -41,7 +84,13 @@ async function getWall(limit = 24) {
       })
       .from(videos)
       .innerJoin(users, eq(users.id, videos.authorId))
-      .where(and(eq(videos.status, "published"), eq(videos.visibility, "public")))
+      .where(
+        and(
+          eq(videos.status, "published"),
+          eq(videos.visibility, "public"),
+          topicId ? eq(videos.topicId, topicId) : sql`true`,
+        ),
+      )
       .orderBy(sql`${videos.boostUntil} desc nulls last`, desc(sql`coalesce(${videos.publishedAt}, ${videos.createdAt})`))
       .limit(limit);
   } catch {
@@ -65,9 +114,16 @@ async function getStats() {
   }
 }
 
-export default async function TopicPage() {
-  const [topic, wall, stats] = await Promise.all([getTopic(), getWall(), getStats()]);
+export default async function TopicPage({ searchParams }: { searchParams: Promise<{ t?: string }> }) {
+  const sp = await searchParams;
+  const pickedId = typeof sp?.t === "string" && sp.t ? sp.t : null;
+  const [topic, directory, stats] = await Promise.all([getTopic(pickedId ?? undefined), getDirectory(), getStats()]);
+  // 指定了某一期就只看这一期的同题；没指定就走全站最新
+  const wallTopicId = pickedId ?? null;
+  const wall = await getWall(24, wallTopicId);
   const boostedCount = wall.filter((v) => v.boostUntil && v.boostUntil.getTime() > Date.now()).length;
+  const deadline = deadlineOf(topic?.deadlineAt ?? null);
+  const closed = deadline.closed || topic?.status === "closed";
 
   return (
     <>
@@ -90,9 +146,10 @@ export default async function TopicPage() {
           <span className="chip">
             <b>{topic && topic.isFallback === false ? "当日命题" : "常驻命题"}</b>
           </span>
-          <span className="chip">1～3 个镜头</span>
-          <span className="chip">3～15 秒</span>
-          <span className="chip">1080×1920 竖屏</span>
+          <span className="chip">{ruleOf(topic?.rules as Record<string, unknown> | null, "shots", "1～3 个镜头")}</span>
+          <span className="chip">{ruleOf(topic?.rules as Record<string, unknown> | null, "duration", "3～15 秒")}</span>
+          <span className="chip">{ruleOf(topic?.rules as Record<string, unknown> | null, "ratio", "1080×1920 竖屏")}</span>
+          <span className={`chip dl ${closed ? "closed" : ""}`}>{closed ? "本期已截止" : deadline.label}</span>
         </div>
         <div className="statrow">
           <span>
@@ -109,14 +166,37 @@ export default async function TopicPage() {
           </span>
         </div>
         <div className="row">
-          <Link href="/upload" className="btn btn-primary">
-            我也要交
-          </Link>
+          {closed ? (
+            <span className="btn btn-ghost closed-btn" aria-disabled="true">
+              本期已截止
+            </span>
+          ) : (
+            <Link href="/upload" className="btn btn-primary">
+              我也要交
+            </Link>
+          )}
           <Link href="/reels" className="btn btn-ghost">
             进刷片模式
           </Link>
         </div>
       </div>
+
+      {directory.length > 1 ? (
+        <nav className="topic-dir" aria-label="专题目录">
+          <span className="topic-dir-label">专题目录</span>
+          {directory.map((t) => (
+            <Link
+              key={t.id}
+              href={`/topic?t=${t.id}`}
+              className={`topic-dir-item ${pickedId === t.id ? "on" : ""}`}
+              title={t.featuredRank !== null ? `推荐位 ${t.featuredRank}` : undefined}
+            >
+              {t.featuredRank !== null ? <i>{t.featuredRank}</i> : null}
+              {t.title}
+            </Link>
+          ))}
+        </nav>
+      ) : null}
 
       <section style={{ marginTop: 28 }}>
         <div className="card upload">
@@ -147,7 +227,9 @@ export default async function TopicPage() {
       <section>
         <div className="sec-head">
           <h2 className="sec-title">同题墙</h2>
-          <span className="sec-sub">{wall.length} 条作品 · 推荐位优先</span>
+          <span className="sec-sub">
+            {wall.length} 条作品 · {pickedId ? "只这一期" : "全部专题"} · 推荐位优先
+          </span>
         </div>
 
         <div className="filter">
@@ -160,7 +242,7 @@ export default async function TopicPage() {
         {wall.length === 0 ? (
           <div className="card" style={{ padding: 20 }}>
             <p className="muted" style={{ margin: 0 }}>
-              墙上还空着。你是第一个交的人，后面的人就有参照了。
+              {pickedId ? "这一期还没人交。你是第一个的话，后面的人就有参照了。" : "墙上还空着。你是第一个交的人，后面的人就有参照了。"}
             </p>
           </div>
         ) : (

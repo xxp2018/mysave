@@ -164,12 +164,16 @@ export default async function AdminPage() {
         <p className="adm-lead">
           先看几个数，再看举报队列。下架是「转 private」，内容不删、可恢复，每一步都写进 audit_logs。
         </p>
+        <div className="adm-links">
+          <Link href="/admin/topics" className="btn btn-ghost btn-sm">
+            专题配置 →
+          </Link>
+        </div>
       </div>
 
       <AdminDashboard data={dashboard} />
 
       <CostBoard data={costBoard} />
-
       <AdminModerate reports={reportList} videos={videoList} audits={auditList} />
     </>
   );

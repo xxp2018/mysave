@@ -103,6 +103,10 @@ export const topics = pgTable(
     // 命题生效日期，一天一条；无命题时用兜底常驻题（见 F-2.9）
     activeDate: date("active_date"),
     isFallback: boolean("is_fallback").default(false).notNull(),
+    // 专题配置（F-7.2）：截止时间、推荐位（1–9，越小编排越前；null = 不占推荐位）、上下线
+    deadlineAt: timestamp("deadline_at", { withTimezone: true }),
+    featuredRank: integer("featured_rank"),
+    status: text("status").default("open").notNull(),
     createdBy: text("created_by").references(() => users.id, { onDelete: "set null" }),
     createdAt: createdAt(),
   },

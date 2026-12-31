@@ -509,3 +509,90 @@ a.node:hover .node-name {
   line-height: 1;
   cursor: pointer;
 }
+/* 专题页：截止状态 + 专题目录（F-7.2 的推荐位在这里生效） */
+
+.chip.dl {
+  color: var(--ink2);
+}
+
+.chip.dl.closed {
+  color: var(--accent);
+  border-color: rgba(226, 84, 47, 0.4);
+  background: var(--accent-soft);
+}
+
+.closed-btn {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.topic-dir {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 18px 0 4px;
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+}
+
+.topic-dir-label {
+  margin-right: 4px;
+  color: var(--ink3);
+  font-size: 11.5px;
+  letter-spacing: 0.06em;
+}
+
+.topic-dir-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--ink2);
+  font-size: 12px;
+  text-decoration: none;
+  max-width: 22em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.topic-dir-item:hover {
+  border-color: var(--line2, var(--line));
+  color: var(--ink);
+}
+
+.topic-dir-item.on {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.topic-dir-item i {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 10.5px;
+  font-style: normal;
+  font-weight: 600;
+}
+
+@media (max-width: 719px) {
+  .topic-dir {
+    overflow-x: auto;
+    flex-wrap: nowrap;
+    padding-bottom: 12px;
+  }
+  .topic-dir-item {
+    flex: none;
+    max-width: 15em;
+  }
+}

@@ -302,7 +302,7 @@ export function AppShell({
               <div style={{ fontSize: 12, color: "var(--ink3)" }}>还没有专题，第一条命题正在路上。</div>
             ) : (
               hotTopics.map((t, i) => (
-                <Link key={t.id} href="/topic" className="rrow">
+                <Link key={t.id} href={`/topic?t=${t.id}`} className="rrow">
                   <i>{String(i + 1).padStart(2, "0")}</i>
                   {t.title}
                   <span className="n">{t.count}</span>
