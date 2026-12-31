@@ -8,6 +8,7 @@ import { BadRequest, fail, ok, readJson, toErrorResponse } from "@/lib/http";
 import { STYLES } from "@/content/styles";
 import { TAG_DICT } from "@/content/tag-dict";
 import { isLinkKind } from "@/lib/profile-links";
+import { nicknameLock } from "@/lib/nickname";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -90,7 +91,13 @@ export async function PATCH(req: Request) {
       const nickname = body.nickname.trim();
       if (!nickname) throw new BadRequest("昵称不能空着");
       if (nickname.length > 20) throw new BadRequest("昵称最多 20 个字");
-      patch.nickname = nickname;
+      // 需求 F-3.10：昵称 30 天内只能改 1 次，防冒充；没改过的不受限
+      if (nickname !== me.nickname) {
+        const lock = nicknameLock(me.nicknameChangedAt);
+        if (lock.locked) throw new BadRequest(`昵称 30 天只能改 1 次，还有 ${lock.daysLeft} 天`);
+        patch.nickname = nickname;
+        patch.nicknameChangedAt = new Date();
+      }
     }
 
     if (body.bio !== undefined) {
@@ -152,14 +159,15 @@ export async function PATCH(req: Request) {
       patch.passwordHash = hashPassword(newPassword);
     }
 
-    if (Object.keys(patch).length === 0) throw new BadRequest("没有要改的内容");
+    // 全是原值（比如只把昵称原样提交一次）：按无事发生处理，别报错打扰用户
+    if (Object.keys(patch).length === 0) return ok({ user: me });
     patch.updatedAt = new Date();
 
     const updated = await db
       .update(users)
       .set(patch)
       .where(eq(users.id, me.id))
-      .returning({ id: users.id, nickname: users.nickname, bio: users.bio, avatarUrl: users.avatarUrl, coverUrl: users.coverUrl, coverCrop: users.coverCrop, goodAt: users.goodAt, links: users.links });
+      .returning({ id: users.id, nickname: users.nickname, bio: users.bio, avatarUrl: users.avatarUrl, coverUrl: users.coverUrl, coverCrop: users.coverCrop, goodAt: users.goodAt, links: users.links, nicknameChangedAt: users.nicknameChangedAt });
 
     return ok({ user: updated[0] ?? null });
   } catch (err) {

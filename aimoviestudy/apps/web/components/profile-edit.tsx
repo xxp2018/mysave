@@ -23,6 +23,7 @@ export function ProfileEdit({
   coverUrl,
   coverCrop,
   links,
+  nicknameLockedDays = 0,
 }: {
   nickname: string;
   bio: string;
@@ -30,6 +31,8 @@ export function ProfileEdit({
   coverUrl: string | null;
   coverCrop: string;
   links: { kind: string; url: string }[];
+  /** 昵称冷却还剩几天（>0 表示锁住，需求 F-3.10） */
+  nicknameLockedDays?: number;
 }) {
   const router = useRouter();
 
@@ -223,7 +226,10 @@ export function ProfileEdit({
       <form onSubmit={saveProfile} className="me-form">
         <h3 className="me-form-title">改昵称、简介与擅长风格</h3>
         <div className="field">
-          <label htmlFor="me-nickname">昵称</label>
+          <label htmlFor="me-nickname">
+            昵称
+            {nicknameLockedDays > 0 ? <span className="nk-lock">已锁定 · 还剩 {nicknameLockedDays} 天</span> : null}
+          </label>
           <input
             id="me-nickname"
             value={nk}
@@ -231,7 +237,14 @@ export function ProfileEdit({
             onChange={(e) => setNk(e.target.value)}
             placeholder="别人在片子和互评里看到的名字"
             autoComplete="off"
+            disabled={nicknameLockedDays > 0}
+            aria-describedby="me-nickname-hint"
           />
+          <span className="me-count" id="me-nickname-hint">
+            {nicknameLockedDays > 0
+              ? "昵称 30 天只能改 1 次（防冒充），到点自动解锁；简介和擅长风格随时能改。"
+              : "昵称 30 天只能改 1 次，想好了再动；改完这段时间就不能再改了。"}
+          </span>
         </div>
         <div className="field">
           <label htmlFor="me-bio">一句简介</label>

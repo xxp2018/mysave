@@ -55,6 +55,8 @@ export const users = pgTable(
     email: text("email").notNull(),
     passwordHash: text("password_hash").notNull(),
     nickname: text("nickname").notNull(),
+    // 昵称改过的时刻（需求 F-3.10：30 天只能改 1 次）；null = 从没改过，不受限
+    nicknameChangedAt: timestamp("nickname_changed_at", { withTimezone: true }),
     avatarUrl: text("avatar_url"),
     bio: text("bio"),
     // 个人主页背景图（/api/cover/<userId>?v=…），空表示用默认渐变

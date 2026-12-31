@@ -65,6 +65,8 @@ export interface CurrentUser {
   id: string;
   email: string;
   nickname: string;
+  /** 上次改昵称的时间（没改过是 null） */
+  nicknameChangedAt: Date | null;
   avatarUrl: string | null;
   bio: string | null;
   coverUrl: string | null;
@@ -88,12 +90,13 @@ export async function getCurrentUser(): Promise<CurrentUser | null> {
       id: users.id,
       email: users.email,
       nickname: users.nickname,
+      nicknameChangedAt: users.nicknameChangedAt,
       avatarUrl: users.avatarUrl,
       bio: users.bio,
       coverUrl: users.coverUrl,
       coverCrop: users.coverCrop,
       goodAt: users.goodAt,
-    links: users.links,
+      links: users.links,
       tier: users.tier,
       role: users.role,
       level: users.level,

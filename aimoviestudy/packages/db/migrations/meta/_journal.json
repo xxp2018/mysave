@@ -92,6 +92,13 @@
       "when": 1798697254006,
       "tag": "0012_classy_grey_gargoyle",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1798699920769,
+      "tag": "0013_talented_next_avengers",
+      "breakpoints": true
     }
   ]
 }

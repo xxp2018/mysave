@@ -7,6 +7,7 @@ import { ProfileEdit } from "@/components/profile-edit";
 import { tagLabel } from "@/content/tag-dict";
 import { safeLinks } from "@/lib/profile-links";
 import { CoverArt } from "@/components/cover-art";
+import { nicknameLock } from "@/lib/nickname";
 import { AvatarPicker } from "@/components/avatar-picker";
 import { DeleteAccount } from "@/components/delete-account";
 import { Avatar } from "@/components/avatar";
@@ -683,6 +684,7 @@ export default async function MePage() {
           links={myLinks}
           coverUrl={me.coverUrl ?? null}
           coverCrop={me.coverCrop ?? "center"}
+          nicknameLockedDays={nicknameLock(me.nicknameChangedAt).daysLeft}
         />
           <form action="/api/auth/logout" method="post" className="me-logout">
             <button type="submit" className="btn btn-ghost btn-sm">
