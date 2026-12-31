@@ -92,7 +92,7 @@ async function getBoosted(limit = 3) {
 const PATH_NODES = [
   { state: "done", dot: "✓", name: "看懂\n一个镜头", tag: "L0", href: null },
   { state: "now", dot: "1/5", name: "用镜头\n说话", tag: "L1", href: "/learn" },
-  { state: "lock", dot: "3", name: "画分镜", tag: "L2", href: null },
+  { state: "lock", dot: "3", name: "画分镜", tag: "L2", href: "/learn#l2" },
   { state: "lock", dot: "4", name: "用 AI\n拍出来", tag: "L3", href: null },
   { state: "lock", dot: "5", name: "组叙事", tag: "L4", href: null },
   { state: "lock", dot: "6", name: "形成风格", tag: "L5", href: null },
@@ -255,7 +255,7 @@ export default async function Home() {
           <h2 className="sec-title">学习路径</h2>
           <span className="sec-sub">6 关 · 32 个知识点</span>
           <Link href="/learn" className="sec-more">
-            L1 五张卡已上线
+            L1 五张卡 + L2 三张已上线
             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
               <path d="m9 6 6 6-6 6" />
             </svg>

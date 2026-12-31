@@ -1,16 +1,16 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { L1_CARDS, getCard, getTerm } from "@/content/learn";
+import { ALL_CARDS, cardsOfLevel, getCard, getTerm } from "@/content/learn";
 import { rulesForCard } from "@/content/diagnosis-links";
 
 export function generateStaticParams() {
-  return L1_CARDS.map((c) => ({ slug: c.slug }));
+  return ALL_CARDS.map((c) => ({ slug: c.slug }));
 }
 
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
   const card = getCard(slug);
-  return { title: card ? `${card.title} · L1 知识卡 · 取景` : "知识卡 · 取景" };
+  return { title: card ? `${card.title} · ${card.code.slice(0, 2)} 知识卡 · 取景` : "知识卡 · 取景" };
 }
 
 export default async function CardPage({ params }: { params: Promise<{ slug: string }> }) {
@@ -18,9 +18,13 @@ export default async function CardPage({ params }: { params: Promise<{ slug: str
   const card = getCard(slug);
   if (!card) notFound();
 
-  const idx = L1_CARDS.findIndex((c) => c.slug === card.slug);
-  const prev = idx > 0 ? L1_CARDS[idx - 1] : null;
-  const next = idx < L1_CARDS.length - 1 ? L1_CARDS[idx + 1] : null;
+  // 上一张/下一张只在同一关里走，跨关会让「读完这关」的路径断掉
+  const level = card.code.slice(0, 2);
+  const siblings = cardsOfLevel(level);
+  const idx = siblings.findIndex((c) => c.slug === card.slug);
+  const prev = idx > 0 ? siblings[idx - 1] : null;
+  const next = idx >= 0 && idx < siblings.length - 1 ? siblings[idx + 1] : null;
+  const levelName = level === "L2" ? "L2 画分镜" : "L1 用镜头说话";
 
   return (
     <>
@@ -155,7 +159,7 @@ export default async function CardPage({ params }: { params: Promise<{ slug: str
             </Link>
           ) : (
             <Link href="/learn" className="btn btn-ghost btn-sm">
-              ← 回到 5 张卡
+              ← 回到{levelName}
             </Link>
           )}
           {next ? (
@@ -164,7 +168,7 @@ export default async function CardPage({ params }: { params: Promise<{ slug: str
             </Link>
           ) : (
             <Link href="/upload" className="btn btn-primary btn-sm">
-              去交作业 A1
+              去交作业 {level === "L2" ? "A2 · 8 格分镜稿" : "A1"}
             </Link>
           )}
         </div>

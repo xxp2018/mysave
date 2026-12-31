@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { L1_CARDS, LEVELS } from "@/content/learn";
+import { L1_CARDS, L2_CARDS, LEVELS } from "@/content/learn";
 
 export const metadata = { title: "学习路径 · 取景" };
 
@@ -106,6 +106,77 @@ export default function LearnPage() {
             </Link>
             <Link href="/topic" className="btn btn-ghost">
               先看别人怎么解
+            </Link>
+          </div>
+        </div>
+      </section>
+
+      <section id="l2">
+        <div className="sec-head">
+          <h2 className="sec-title">L2 画分镜</h2>
+          <span className="sec-sub">先上 3 张 · 读完就能拆稿交作业 A2</span>
+        </div>
+        <p className="muted" style={{ maxWidth: "36em", lineHeight: 1.85, marginTop: 0 }}>
+          L1 教你怎么看一个镜头，L2 教你把它写成能拍的东西：一句话拆成镜头、六项要素写全、火柴人也能画分镜。
+          L2-3 空间连续性、L2-4 分镜节奏在写，先学这三张就够交第一份 8 格稿。
+        </p>
+        <div className="lgrid" style={{ marginTop: 14 }}>
+          {L2_CARDS.map((c) => (
+            <Link key={c.slug} href={`/learn/${c.slug}`} className="lcard">
+              <div className="lcard-media">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={c.cover} alt={c.title} />
+                <span className="lcard-code">{c.code}</span>
+              </div>
+              <div className="lcard-body">
+                <h3 className="lcard-title">{c.title}</h3>
+                <p className="lcard-lead">{c.lead}</p>
+                <div className="lcard-foot">
+                  <span>{c.tag}</span>
+                  <span>·</span>
+                  <span>{c.minutes} 分钟</span>
+                  <span>·</span>
+                  <span>{c.points.length} 个要点</span>
+                </div>
+              </div>
+            </Link>
+          ))}
+        </div>
+
+        <div className="card fbcard" style={{ marginTop: 18 }}>
+          <div className="fbhead">
+            <b>出口作业 A2 · 8 格分镜稿</b>
+            <span className="tag accent">不用拍，先交稿</span>
+          </div>
+          <div className="fblist">
+            <div className="fbitem">
+              <i>01</i>
+              <span>
+                <b>8 格，每格六要素写全。</b>
+                景别、机位、运动、时长、画面内容、声音，缺一项就是没写完。
+              </span>
+            </div>
+            <div className="fbitem">
+              <i>02</i>
+              <span>
+                <b>在创作台里画，导出分镜包。</b>
+                每镜自动生成对应工具的提示词，还能导出一张长图给评审看。
+              </span>
+            </div>
+            <div className="fbitem">
+              <i>03</i>
+              <span>
+                <b>交稿后按镜回填成片，拿看片诊断。</b>
+                稿子和成片对不上的地方，正是最该练的地方。
+              </span>
+            </div>
+          </div>
+          <div className="sheet-actions" style={{ marginTop: 12 }}>
+            <Link href="/upload" className="btn btn-primary">
+              去画 8 格
+            </Link>
+            <Link href="/learn/l2-5" className="btn btn-ghost">
+              先学分镜稿画法
             </Link>
           </div>
         </div>

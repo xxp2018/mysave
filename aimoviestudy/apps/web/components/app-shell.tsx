@@ -325,6 +325,9 @@ export function AppShell({
             <Link href="/learn/l1-1" className="rrow">
               先读 L1 五张卡（50 分钟）
             </Link>
+            <Link href="/learn#l2" className="rrow">
+              再读 L2 三张，学画分镜（38 分钟）
+            </Link>
             <Link href="/glossary" className="rrow">
               术语词典：20 个词 3 行讲清
             </Link>
