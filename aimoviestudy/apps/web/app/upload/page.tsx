@@ -32,6 +32,45 @@ const MAX_ASSET_MB = 300;
 const MAX_TOTAL_SEC = 600;
 const MAX_CLIPS = 12;
 
+/** 交片表单的本地草稿：只存文字与选择，不存文件（素材在对象存储里，重传即可） */
+const META_DRAFT_KEY = "qj_upload_meta_v1";
+interface MetaDraft {
+  title: string;
+  description: string;
+  visibility: "public" | "private";
+  styleCode: string;
+  tagPick: { B: string; C: string; D: string };
+  at: number;
+}
+
+function readMetaDraft(): MetaDraft | null {
+  try {
+    const raw = localStorage.getItem(META_DRAFT_KEY);
+    if (!raw) return null;
+    const d = JSON.parse(raw) as Partial<MetaDraft>;
+    if (!d || typeof d.at !== "number") return null;
+    const filled =
+      (d.title ?? "").trim() ||
+      (d.description ?? "").trim() ||
+      (d.styleCode ?? "") ||
+      d.tagPick?.B ||
+      d.tagPick?.C ||
+      d.tagPick?.D;
+    // 什么都没填就别弹「上次写到一半」，那是噪音
+    if (!filled) return null;
+    return {
+      title: d.title ?? "",
+      description: d.description ?? "",
+      visibility: d.visibility === "private" ? "private" : "public",
+      styleCode: d.styleCode ?? "",
+      tagPick: { B: d.tagPick?.B ?? "", C: d.tagPick?.C ?? "", D: d.tagPick?.D ?? "" },
+      at: d.at,
+    };
+  } catch {
+    return null;
+  }
+}
+
 /** 服务端上传风控的额度快照（口径在 lib/quota.ts） */
 interface QuotaInfo {
   maxAssetSec: number;
@@ -44,6 +83,13 @@ interface QuotaInfo {
 function fmtSec(sec: number): string {
   const s = Math.round(sec);
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+}
+
+/** 草稿时间写成 12-30 21:04，别让人盯着时间戳猜 */
+function fmtWhen(ms: number): string {
+  const d = new Date(ms);
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
 }
 
 export default function UploadPage() {
@@ -62,6 +108,10 @@ export default function UploadPage() {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [quota, setQuota] = useState<QuotaInfo | null>(null);
+  // 交片表单的本地草稿（F-5.11）：分镜稿那块 ShotPlan 自己存，这里只管标题/说明/可见性/风格/四维标签
+  const [draft, setDraft] = useState<{ at: number; label: string } | null>(null);
+  // 首帧不要存：那时 state 还是空的，一存就把上次的草稿抹了
+  const skipFirstSave = useRef(true);
 
   // 进页面先问额度：剩几条、剩几分钟，写在上传框上面，别等被拒了才知道
   useEffect(() => {
@@ -78,6 +128,48 @@ export default function UploadPage() {
       alive = false;
     };
   }, []);
+
+  // 草稿回填：进页面先把上次写了一半的东西捞出来，问一句要不要接着写（不自动盖掉当前输入）
+  useEffect(() => {
+    const d = readMetaDraft();
+    if (d) {
+      setDraft({
+        at: d.at,
+        label: d.title.trim() || d.description.trim().slice(0, 16) || "（还没写标题）",
+      });
+    }
+  }, []);
+
+  // 改动就存：700ms 防抖，只存文字与选择，删光了就清掉，省得下次弹一个空壳
+  useEffect(() => {
+    // 挂载那一次跳过：此时 state 全是空值，存下去等于把上次的草稿删了
+    if (skipFirstSave.current) {
+      skipFirstSave.current = false;
+      return;
+    }
+    const timer = setTimeout(() => {
+      const empty =
+        !title.trim() && !description.trim() && !styleCode && !tagPick.B && !tagPick.C && !tagPick.D;
+      try {
+        if (empty) {
+          localStorage.removeItem(META_DRAFT_KEY);
+          return;
+        }
+        const payload: MetaDraft = {
+          title,
+          description,
+          visibility,
+          styleCode,
+          tagPick,
+          at: Date.now(),
+        };
+        localStorage.setItem(META_DRAFT_KEY, JSON.stringify(payload));
+      } catch {
+        // 隐私模式写不进去就算了，不打断交片
+      }
+    }, 700);
+    return () => clearTimeout(timer);
+  }, [title, description, visibility, styleCode, tagPick]);
 
   // 补交入口：/upload?from=<videoId>&style=A9，把旧稿和风格一起带进来
   useEffect(() => {    const qs = new URLSearchParams(window.location.search);
@@ -98,8 +190,33 @@ export default function UploadPage() {
     };
   }, []);
 
-  function patch(key: string, next: Partial<ClipRow>) {
-    setRows((prev) => prev.map((r) => (r.key === key ? { ...r, ...next } : r)));
+  /** 接着写：把草稿填回表单，提示条收起；草稿本身留着，改动继续自动存 */
+  function resumeDraft() {
+    const d = readMetaDraft();
+    if (!d) {
+      setDraft(null);
+      return;
+    }
+    setTitle(d.title);
+    setDescription(d.description);
+    setVisibility(d.visibility);
+    setStyleCode(d.styleCode);
+    setTagPick(d.tagPick);
+    setError(null);
+    setDraft(null);
+  }
+
+  /** 丢掉：本地那份一起删，下次进来不再弹 */
+  function dropDraft() {
+    try {
+      localStorage.removeItem(META_DRAFT_KEY);
+    } catch {
+      // 写不进去也不影响当前这页
+    }
+    setDraft(null);
+  }
+
+  function patch(key: string, next: Partial<ClipRow>) {    setRows((prev) => prev.map((r) => (r.key === key ? { ...r, ...next } : r)));
   }
 
   /**
@@ -304,6 +421,13 @@ export default function UploadPage() {
         setError(data.error ?? "投稿失败");
         return;
       }
+      // 交成功了就把草稿删掉，下一条从干净的表单开始
+      try {
+        localStorage.removeItem(META_DRAFT_KEY);
+      } catch {
+        // 隐私模式删不掉也不影响，落库已经成功
+      }
+      setDraft(null);
       router.push(`/watch/${data.videoId}`);
     } catch {
       setError("网络错误");
@@ -326,10 +450,26 @@ export default function UploadPage() {
         素材单段 ≤ {MAX_ASSET_MB}MB、最多 {MAX_CLIPS} 段。
       </p>
 
+      {draft ? (
+        <div className="draftbar">
+          <span className="draftbar-t">
+            上次写到一半：<b>{draft.label}</b>
+            <span className="muted"> · {fmtWhen(draft.at)} 存的</span>
+          </span>
+          <span className="draftbar-act">
+            <button className="btn btn-primary" onClick={resumeDraft}>
+              接着写
+            </button>
+            <button className="btn btn-ghost" onClick={dropDraft}>
+              丢掉
+            </button>
+          </span>
+        </div>
+      ) : null}
+
       <div className="stephead">
         <span className="stepno">1</span>
-        <strong>先拆镜</strong>
-        <span className="muted">新手建议 1–3 镜、总长 15 秒以内；不写也能直接跳去上传</span>
+        <strong>先拆镜</strong>        <span className="muted">新手建议 1–3 镜、总长 15 秒以内；不写也能直接跳去上传</span>
       </div>
       <ShotPlan
         styleCode={styleCode}
@@ -573,6 +713,10 @@ export default function UploadPage() {
         })}
         <span className="muted" style={{ fontSize: "var(--text-xs)" }}>
           四个维度各一个标签，作品才会被风格馆筛到。少标一个也能交，但筛选时就少了这一路入口。
+        </span>
+
+        <span className="muted" style={{ fontSize: "var(--text-xs)" }}>
+          标题、说明、风格和标签会自己存在这台设备上；关掉页面再回来，顶上会问你要不要接着写。
         </span>
 
         <button className="btn btn-primary" onClick={() => void submit()} disabled={submitting}>

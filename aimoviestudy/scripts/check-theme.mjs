@@ -516,6 +516,54 @@ try {
   check("主页主色也跟着作者皮肤（极简蓝）", !!homeTheme && homeTheme.accent === "#2563EB", `accent=${homeTheme && homeTheme.accent}`);
   check("主页纹理听作者的（稿纸横线）", !!homeTheme && homeTheme.texture === "grid" && homeTheme.texImg.startsWith("repeating-linear-gradient") && Number(homeTheme.texOpacity) > 0.5, `tex=${homeTheme && homeTheme.texImg} op=${homeTheme && homeTheme.texOpacity}`);
   await shoot(ws, "v51-profile-paper-grid.png");
+  // 草稿自动保存（v52，需求 F-5.11 的后半截）：标题/说明/风格写一半关掉页面，回来要能接着写
+  const DRAFT_TITLE = "草稿自测片名 " + Date.now().toString().slice(-5);
+  const setTitleJs = `(() => {
+    const el = document.querySelector('input[placeholder^="例如：他犹豫"]');
+    if (!el) return false;
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set;
+    setter.call(el, ${JSON.stringify(DRAFT_TITLE)});
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+    return true;
+  })()`;
+  await send(ws, "Network.setCookie", { name: ckName, value: ckVal.join("="), domain: host, path: "/" });
+  await open(ws, "/upload", 1280, 1000);
+  await sleep(1200);
+  const typed = await evalJs(ws, setTitleJs);
+  check("创作台标题框能输入（草稿自测前置）", typed === true);
+  await sleep(1100);
+  const savedRaw = await evalJs(ws, `localStorage.getItem("qj_upload_meta_v1")`);
+  check("写了标题就自动存进本地草稿", typeof savedRaw === "string" && savedRaw.includes(DRAFT_TITLE), `raw=${String(savedRaw).slice(0, 60)}`);
+  // 关掉重开（重新导航等于刷新页面），文案要弹出来问一句
+  await open(ws, "/upload", 1280, 1000);
+  await sleep(1200);
+  const barshow = await evalJs(ws, `(() => {
+    const el = document.querySelector(".draftbar");
+    const btns = el ? [...el.querySelectorAll("button")].map((b) => b.textContent.trim()) : [];
+    return { text: el ? el.textContent.trim() : null, btns, hasTitle: el ? el.textContent.includes(${JSON.stringify(DRAFT_TITLE)}) : false };
+  })()`);
+  check("回来时弹出「上次写到一半」草稿条", !!barshow && barshow.hasTitle, `text=${barshow && barshow.text}`);
+  check("草稿条给了接着写 / 丢掉两个选择", !!barshow && barshow.btns.includes("接着写") && barshow.btns.includes("丢掉"), `btns=${JSON.stringify(barshow && barshow.btns)}`);
+  await shoot(ws, "v52-upload-draft.png");
+  const resumed = await evalJs(ws, `(() => {
+    const btn = [...document.querySelectorAll(".draftbar button")].find((b) => b.textContent.trim() === "接着写");
+    if (!btn) return { ok: false };
+    btn.click();
+    return { ok: true };
+  })()`);
+  await sleep(700);
+  const afterResume = await evalJs(ws, `(() => {
+    const el = document.querySelector('input[placeholder^="例如：他犹豫"]');
+    return { value: el ? el.value : null, bar: !!document.querySelector(".draftbar") };
+  })()`);
+  check("点「接着写」标题填回来了", !!resumed.ok && afterResume.value === DRAFT_TITLE, `value=${afterResume.value}`);
+  check("点完草稿条就收起", afterResume.bar === false);
+  // 清干净，别把测试数据留在浏览器里
+  await evalJs(ws, `localStorage.removeItem("qj_upload_meta_v1")`);
+  await open(ws, "/upload", 1280, 1000);
+  await sleep(1000);
+  const cleanBar = await evalJs(ws, `!!document.querySelector(".draftbar")`);
+  check("草稿删掉后不再弹条", cleanBar === false);
   // 换回管理员 cookie，继续收尾
   await send(ws, "Network.setCookie", { name: ckName, value: ckVal.join("="), domain: host, path: "/" });  // 收尾：把这台测试账号换回默认 noir、标准版式，别把别人的号改成白底
   const reset = await fetch(`${BASE}/api/auth/me`, {

@@ -377,6 +377,15 @@ v49 把 15.3.1 里最后两处「写在需求里但没接上」的补完，顺�
   2. **封面是固定深色遮罩**：`.me-cover::after` 写死 `rgba(12,12,14,…)`，所以封面里的名字/数据必须常亮。做法是在 `.me-head` 里就地重定义 `--ink/--ink2/--ink3/--line` 四层，里面所有用变量的元素自动翻，不用逐个写死。
 - **顺手修掉的浅色皮肤黑带子**：`.me-tabs` 吸顶条原来写死 `rgba(10,10,11,.82)`，黑白/报纸/极简这些浅色皮肤下变成一条黑带；改成 `var(--glass)`，每套皮肤自带对应玻璃底。
 - 验证：`check-theme.mjs` 76 项，新增「主页套上作者的皮肤容器」「访客自己的皮肤没变（整站还是夜场）」「主页底色/主色跟着作者」「主页纹理听作者的（稿纸横线，`::before` 是 `repeating-linear-gradient` 且 opacity 1）」—— 这一组是**用第二个账号当访客**跑的，真测了"访客看到的不是自己的皮肤"。截图 `design\v51-profile-paper-grid.png`、`design\v51-profile-paper-grid-mobile.png`。
+### 三·二十四、交片表单的草稿自动保存（v52）
+
+需求 F-5.11「一键开拍 + 草稿自动保存」的后半截：分镜稿那块（`ShotPlan`）早就自己存了，但**标题、说明、可见性、风格、四维标签一刷新就没了**。v52 把这块补上：
+
+- **只存文字与选择，不存文件**：素材已经在对象存储里，存本地没意义；存的是 `{ title, description, visibility, styleCode, tagPick, at }`，键 `qj_upload_meta_v1`，700ms 防抖写入。
+- **回来时问一句，不擅自盖掉**：进页面读到草稿就在标题下面弹一条「上次写到一半：<标题> · 12-31 19:52 存的」，两个按钮「接着写 / 丢掉」。不自动回填，是因为从 `/upload?from=<videoId>` 补交进来时，自动回填会和旧稿打架。
+- **删空就不弹**：五项都空着就把键删掉，不给人一个空壳草稿；交片成功也删，下一条从干净表单开始。
+- **踩到的坑（首帧把草稿抹了）**：保存的 `useEffect` 依赖 `[title, description, …]`，挂载时会**先跑一次**，那时 state 全是空值 —— 700ms 后把刚读到的草稿写成空 → 删掉。表现是「草稿条还在，点接着写却什么都没回填」。修法是一个 `skipFirstSave` ref 把挂载那次整个跳过（不是靠「读过草稿了」的标记，那个在 effect 顺序里已经提前为真）。
+- 验证：`check-theme.mjs` 76 → **83 项**，新增「标题框能输入」「写了标题就自动存进本地草稿」「回来时弹草稿条」「条上有接着写/丢掉两个选择」「点接着写标题填回来」「点完草稿条收起」「草稿清掉后不再弹」——真打字、真刷新、真点击。截图 `design\v52-upload-draft.png`。
 ## 四、验证方式
 
 ```powershell
@@ -384,7 +393,7 @@ v49 把 15.3.1 里最后两处「写在需求里但没接上」的补完，顺�
 .\scripts\e2e-social.ps1       # 双用户互评：得分/水评/重复评/评自己/越权/积分不足/兑换/首页推荐位/删评论回退
 pnpm exec node scripts\check-tos.mjs  # 对象存储直传：签发/上传/入库/302 播放/中转兜底（32 项）
 pnpm exec node scripts\check-upload-direct.mjs  # 创作台真·浏览器直传：塞文件进 input，等 ready，验 302（11 项）
-pnpm exec node scripts\check-theme.mjs  # 外观皮肤整站换色 + 会员锁 + 封面版式 8 种 + 手机底部 Tab「我的」（76 项，出 design\v47-*.png、v48-*.png、v49-*.png、v50-*.png、v51-*.png）
+pnpm exec node scripts\check-theme.mjs  # 外观皮肤整站换色 + 会员锁 + 封面版式 8 种 + 手机底部 Tab「我的」+ 创作台草稿（83 项，出 design\v47-*.png、v48-*.png、v49-*.png、v50-*.png、v51-*.png、v52-*.png）
 pwsh -File scripts\rebuild.ps1 # 停 web → next build → 重启（构建日志 logs\build.log）
 pnpm -r typecheck              # 全仓类型检查
 pnpm --filter @repo/worker exec tsx src/dev/smoke-concat.ts   # 拼接链路单测式冒烟

@@ -1,4 +1,44 @@
 /* ========== 创作台：三步骨架 + 分镜稿 ========== */
+
+/* 草稿条：上次没交完的标题/说明/风格，进来先问一句接着写还是丢掉 */
+.draftbar {
+  margin: 18px 0 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--accent-line);
+  background: var(--accent-soft);
+  font-size: var(--text-sm);
+}
+.draftbar-t {
+  min-width: 0;
+  line-height: 1.7;
+}
+.draftbar-t b {
+  color: var(--ink);
+  font-weight: 500;
+}
+.draftbar-act {
+  display: flex;
+  gap: var(--space-2);
+  flex: none;
+}
+.draftbar-act .btn {
+  padding: 6px 14px;
+  font-size: var(--text-xs);
+}
+@media (max-width: 600px) {
+  .draftbar-act {
+    width: 100%;
+  }
+  .draftbar-act .btn {
+    flex: 1;
+  }
+}
 .stephead {
   display: flex;
   align-items: baseline;
