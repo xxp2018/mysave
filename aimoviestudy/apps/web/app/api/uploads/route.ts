@@ -4,7 +4,8 @@ import { videoAssets } from "@repo/db/schema";
 import { requireUser } from "@/lib/auth";
 import { BadRequest, fail, ok, toErrorResponse } from "@/lib/http";
 import { probeVideo } from "@/lib/probe";
-import { LIMITS, resolveStoragePath, saveUploadStream } from "@/lib/storage";
+import { LIMITS, removeStorageFile, resolveStoragePath, saveUploadStream } from "@/lib/storage";
+import { UPLOAD_QUOTA, durationReason, monthReason, precheckQuota, quotaSnapshot } from "@/lib/quota";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -19,7 +20,7 @@ export async function GET() {
       .where(eq(videoAssets.ownerId, user.id))
       .orderBy(desc(videoAssets.createdAt))
       .limit(50);
-    return ok({ assets: rows });
+    return ok({ assets: rows, quota: { ...UPLOAD_QUOTA, ...(await quotaSnapshot(user.id)) } });
   } catch (err) {
     return toErrorResponse(err);
   }
@@ -32,6 +33,11 @@ export async function GET() {
 export async function POST(req: Request) {
   try {
     const user = await requireUser();
+
+    // 风控第一道：条数/月度额度先说清楚，别让人传完 30MB 才被拒
+    const before = await quotaSnapshot(user.id);
+    const blocked = precheckQuota(before);
+    if (blocked) return fail(blocked, 429, { quota: { ...UPLOAD_QUOTA, ...before } });
 
     const url = new URL(req.url);
     const fileName = url.searchParams.get("filename") ?? "clip.mp4";
@@ -52,13 +58,27 @@ export async function POST(req: Request) {
     try {
       info = await probeVideo(abs);
     } catch (err) {
+      await removeStorageFile(saved.storageKey);
       return fail(`这个文件读不出视频流，可能不是视频或已损坏`, 422, {
         detail: err instanceof Error ? err.message : String(err),
       });
     }
 
     if (info.durationSec <= 0 || info.width <= 0) {
+      await removeStorageFile(saved.storageKey);
       return fail("视频时长为 0 或没有画面，换一个文件试试", 422);
+    }
+
+    // 风控第二道：读完时长才能判断的两条 —— 单条上限、月度总额度
+    const tooLong = durationReason(info.durationSec);
+    if (tooLong) {
+      await removeStorageFile(saved.storageKey);
+      return fail(tooLong, 429, { quota: { ...UPLOAD_QUOTA, ...before } });
+    }
+    const overMonth = monthReason(before, info.durationSec);
+    if (overMonth) {
+      await removeStorageFile(saved.storageKey);
+      return fail(overMonth, 429, { quota: { ...UPLOAD_QUOTA, ...before } });
     }
 
     const inserted = await db
@@ -80,7 +100,14 @@ export async function POST(req: Request) {
       })
       .returning();
 
-    return ok({ asset: inserted[0] });
+    return ok({
+      asset: inserted[0],
+      quota: {
+        ...UPLOAD_QUOTA,
+        todayCount: before.todayCount + 1,
+        monthSec: before.monthSec + info.durationSec,
+      },
+    });
   } catch (err) {
     return toErrorResponse(err);
   }

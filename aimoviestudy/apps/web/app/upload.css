@@ -54,6 +54,25 @@
   color: #e0a13c;
 }
 
+/* 上传额度：写在镜头列表上面，先说清还剩多少，别等人传完才被拒 */
+.cl-quota {
+  margin: 10px 0 0;
+  font-size: var(--text-xs);
+  line-height: 1.6;
+  color: var(--ink3);
+}
+
+.cl-quota b {
+  color: var(--ink);
+  font-weight: 600;
+  font-family: var(--mono);
+}
+
+.cl-quota-why {
+  color: var(--ink3);
+  opacity: 0.72;
+}
+
 /* 旧稿预填提示：说明这一稿是从哪条片子带过来的，别让人以为是本地草稿 */
 .sp-from {
   margin: 8px 0 0;

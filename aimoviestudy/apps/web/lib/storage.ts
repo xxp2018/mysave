@@ -99,3 +99,15 @@ export function resolveStoragePath(storageKey: string): string {
   }
   return absolute;
 }
+
+/**
+ * 删掉一个已落盘的素材文件（上传被额度拦下时要把已经写进去的文件收回来，不然白占磁盘）。
+ * 删不掉不算错误：文件系统偶尔被占用，记在调用方日志里就行。
+ */
+export async function removeStorageFile(storageKey: string): Promise<void> {
+  try {
+    await fsp.rm(resolveStoragePath(storageKey), { force: true });
+  } catch {
+    // 忽略：调用方已经拒绝这次上传，文件残留由清理脚本处理
+  }
+}

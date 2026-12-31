@@ -30,6 +30,15 @@ const MAX_ASSET_MB = 300;
 const MAX_TOTAL_SEC = 600;
 const MAX_CLIPS = 12;
 
+/** 服务端上传风控的额度快照（口径在 lib/quota.ts） */
+interface QuotaInfo {
+  maxAssetSec: number;
+  perDay: number;
+  perMonthSec: number;
+  todayCount: number;
+  monthSec: number;
+}
+
 function fmtSec(sec: number): string {
   const s = Math.round(sec);
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
@@ -48,10 +57,24 @@ export default function UploadPage() {
   const [fromPlan, setFromPlan] = useState<{ plan: ShotDraft[]; title: string; clips: number } | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [quota, setQuota] = useState<QuotaInfo | null>(null);
+
+  // 进页面先问额度：剩几条、剩几分钟，写在上传框上面，别等被拒了才知道
+  useEffect(() => {
+    let alive = true;
+    fetch("/api/uploads")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: { ok?: boolean; quota?: QuotaInfo } | null) => {
+        if (alive && d?.quota) setQuota(d.quota);
+      })
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   // 补交入口：/upload?from=<videoId>&style=A9，把旧稿和风格一起带进来
-  useEffect(() => {
-    const qs = new URLSearchParams(window.location.search);
+  useEffect(() => {    const qs = new URLSearchParams(window.location.search);
     const from = qs.get("from");
     const style = qs.get("style");
     if (style) setStyleCode(style);
@@ -89,11 +112,19 @@ export default function UploadPage() {
       };
       xhr.onload = () => {
         try {
-          const data = JSON.parse(xhr.responseText) as { ok: boolean; asset?: AssetDto; error?: string };
+          const data = JSON.parse(xhr.responseText) as {
+            ok: boolean;
+            asset?: AssetDto;
+            error?: string;
+            quota?: QuotaInfo;
+          };
           if (xhr.status >= 200 && xhr.status < 300 && data.ok && data.asset) {
             patch(key, { status: "ready", progress: 1, asset: data.asset });
+            if (data.quota) setQuota(data.quota);
           } else {
             patch(key, { status: "error", error: data.error ?? `上传失败（${xhr.status}）` });
+            // 被额度拦下时把服务端的最新额度带回来，界面上的「还剩几条」跟着变
+            if (data.quota) setQuota(data.quota);
           }
         } catch {
           patch(key, { status: "error", error: "服务端返回无法解析" });
@@ -232,6 +263,15 @@ export default function UploadPage() {
             合计 {fmtSec(totalSec)} / 上限 {fmtSec(MAX_TOTAL_SEC)}
           </span>
         </div>
+
+        {quota ? (
+          <p className="cl-quota">
+            今天还能传 <b>{Math.max(0, quota.perDay - quota.todayCount)}</b> 条 · 本月还剩{" "}
+            <b>{Math.floor(Math.max(0, quota.perMonthSec - quota.monthSec) / 60)}</b> 分 · 单条上限{" "}
+            {quota.maxAssetSec} 秒
+            <span className="cl-quota-why">（不卖条数，限的是存储与搬运）</span>
+          </p>
+        ) : null}
 
         <div className="divider" />
 
