@@ -1281,7 +1281,7 @@ GET  /api/diagnosis/:job_id
 #### M4 · 能运营（2–3 周）
 
 - [ ] 数据看板（DAU / 投稿率 / 完播率 / 专题转化）+ 专题配置 + 用户与内容处置
-- [ ] 成本看板（ai_cost_log + 存储与 CDN 用量）
+- [x] 成本看板（ai_cost_log + 存储与 CDN 用量）—— 已落：`lib/ai-cost.ts` 台账读写（`recordAiCost` 按 `元/百万 token` 价格表估算，`getCostBoard` 出聚合）+ `POST/GET/DELETE /api/ai/cost`（管理员会话，或 worker 用 `x-cost-token` 对 `AI_COST_TOKEN`；记错可单条删）+ `/admin` 成本看板：4 个 KPI（本月 AI 支出 vs 预算 `AI_COST_MONTH_BUDGET_CNY` 默认 ¥50、深度诊断单次均价 ≤¥0.3、存储占用、每活跃用户月存储成本 <¥0.5）、按场景与按模型的条形排行、近 7 天柱、按目录扫 `STORAGE_ROOT` 的存储构成、最近 20 笔台账明细；CDN 出网量本机量不到，看板里明写「不含 CDN」
 - [x] **合规包**（第 17 章：AI 标识、协议、侵权投诉入口、账号注销）—— 已落：四份法务页 + 播放页与精选卡 AI 标识 + 自助注销 + 人审队列 `/admin`
 - [x] 备份与告警（第 18 章）—— 已落：`scripts/backup.ps1`（dump + sql + 存储清单，保留 7 份，磁盘阈值与 webhook 告警）、`scripts/restore.ps1`（临时库恢复演练）、`运维-备份与告警.md`；**计划任务需管理员权限，当前由手动/外部调度运行**
 - **验收**：可以对外发布，且出问题时你看得见、能兜住。

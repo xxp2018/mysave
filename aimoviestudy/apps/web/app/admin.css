@@ -483,3 +483,273 @@
   }
 }
 
+
+/* ===========================================================
+ * 成本看板：先 4 个数，再看钱花在哪，最后台账明细
+ * =========================================================== */
+
+.cb-sec {
+  margin: 8px 0 40px;
+  padding-top: 4px;
+  border-top: 1px solid var(--line);
+  /* 56px 顶栏 + 16 呼吸：从 /admin#cost 跳进来标题不被压住 */
+  scroll-margin-top: 72px;
+}
+
+.cb-month {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  flex: none;
+  gap: 4px;
+}
+
+.cb-month b {
+  font-size: 30px;
+  font-weight: 600;
+  line-height: 1;
+  font-family: var(--mono, ui-monospace, monospace);
+  font-variant-numeric: tabular-nums;
+}
+
+.cb-month span {
+  color: var(--ink3);
+  font-size: 11.5px;
+  letter-spacing: 0.04em;
+}
+
+.cb-budget {
+  width: 96px;
+  height: 3px;
+  border-radius: 999px;
+  background: rgba(244, 242, 238, 0.08);
+  overflow: hidden;
+}
+
+.cb-budget i {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: #5fd39a;
+}
+
+.cb-budget i.watch {
+  background: #e8b962;
+}
+
+.cb-budget i.bad {
+  background: var(--accent);
+}
+
+.cb-kpis {
+  margin-top: 18px;
+}
+
+.cb-panels {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 22px 26px;
+  margin-top: 26px;
+}
+
+.cb-panel {
+  min-width: 0;
+}
+
+.cb-empty {
+  margin: 0;
+  color: var(--ink3);
+  font-size: 12.5px;
+  line-height: 1.7;
+}
+
+.cb-bars {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.cb-bars li {
+  display: grid;
+  grid-template-columns: 104px minmax(0, 1fr) 66px 96px;
+  align-items: center;
+  gap: 10px;
+  font-size: 12px;
+}
+
+.cb-bl {
+  color: var(--ink2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cb-bl.mono {
+  font-family: var(--mono, ui-monospace, monospace);
+  font-size: 11.5px;
+}
+
+.cb-bt {
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(244, 242, 238, 0.07);
+  overflow: hidden;
+}
+
+.cb-bt i {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--accent);
+  opacity: 0.75;
+}
+
+.cb-store .cb-bt i {
+  background: var(--ink3);
+  opacity: 0.9;
+}
+
+.cb-bars b {
+  font-family: var(--mono, ui-monospace, monospace);
+  font-size: 12px;
+  font-weight: 600;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.cb-bars em {
+  color: var(--ink3);
+  font-size: 11px;
+  font-style: normal;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.cb-days {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 8px;
+  align-items: end;
+  height: 112px;
+  padding-top: 6px;
+}
+
+.cb-day {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  height: 100%;
+  gap: 4px;
+}
+
+.cb-dv {
+  color: var(--ink3);
+  font-size: 10px;
+  font-family: var(--mono, ui-monospace, monospace);
+  white-space: nowrap;
+}
+
+.cb-dcol {
+  display: flex;
+  align-items: flex-end;
+  width: 100%;
+  flex: 1;
+  min-height: 4px;
+  border-radius: 4px 4px 0 0;
+  background: rgba(244, 242, 238, 0.05);
+  overflow: hidden;
+}
+
+.cb-dcol i {
+  display: block;
+  width: 100%;
+  border-radius: 4px 4px 0 0;
+  background: var(--accent);
+  opacity: 0.8;
+}
+
+.cb-dl {
+  color: var(--ink3);
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.cb-table-wrap {
+  margin-top: 30px;
+}
+
+.cb-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.cb-table th {
+  padding: 8px 10px;
+  text-align: left;
+  color: var(--ink3);
+  font-size: 11px;
+  font-weight: 400;
+  letter-spacing: 0.04em;
+  border-bottom: 1px solid var(--line);
+  white-space: nowrap;
+}
+
+.cb-table td {
+  padding: 9px 10px;
+  border-bottom: 1px solid var(--line2, var(--line));
+  color: var(--ink2);
+  white-space: nowrap;
+}
+
+.cb-table .num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.cb-table .mono {
+  font-family: var(--mono, ui-monospace, monospace);
+  font-size: 11.5px;
+}
+
+@media (max-width: 719px) {
+  .cb-month {
+    flex-direction: row;
+    align-items: baseline;
+    gap: 10px;
+  }
+  .cb-month b {
+    font-size: 24px;
+  }
+  .cb-budget {
+    display: none;
+  }
+  .cb-panels {
+    grid-template-columns: 1fr;
+    gap: 20px;
+  }
+  .cb-bars li {
+    grid-template-columns: 66px minmax(0, 1fr) 54px;
+    grid-template-areas: "label bar cost" "label bar meta";
+    row-gap: 2px;
+  }
+  .cb-bars li > .cb-bl {
+    grid-area: label;
+  }
+  .cb-bars li > .cb-bt {
+    grid-area: bar;
+  }
+  .cb-bars li > b {
+    grid-area: cost;
+  }
+  .cb-bars li > em {
+    grid-area: meta;
+  }
+  .cb-table-wrap {
+    overflow-x: auto;
+  }
+}

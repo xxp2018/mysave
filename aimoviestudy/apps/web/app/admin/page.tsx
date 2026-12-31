@@ -6,7 +6,9 @@ import { auditLogs, comments, reports, users, videos } from "@repo/db/schema";
 import { getCurrentUser } from "@/lib/auth";
 import { AdminModerate, type AuditRow, type ReportRow, type VideoRow } from "@/components/admin-moderate";
 import { AdminDashboard } from "@/components/admin-dashboard";
+import { CostBoard } from "@/components/cost-board";
 import { getDashboard } from "@/lib/admin-metrics";
+import { getCostBoard } from "@/lib/ai-cost";
 
 export const metadata = { title: "审核与数据 · 取景" };
 export const dynamic = "force-dynamic";
@@ -32,7 +34,7 @@ export default async function AdminPage() {
   const me = await getCurrentUser();
   if (!me || (me.role !== "admin" && me.role !== "moderator")) notFound();
 
-  const [reportRows, videoRows, auditRows, todayVideos, pendingCount, dashboard] = await Promise.all([
+  const [reportRows, videoRows, auditRows, todayVideos, pendingCount, dashboard, costBoard] = await Promise.all([
     db
       .select({
         id: reports.id,
@@ -79,6 +81,7 @@ export default async function AdminPage() {
       .where(and(gte(videos.createdAt, new Date(new Date().setHours(0, 0, 0, 0))), eq(videos.status, "published"))),
     db.select({ n: sql<number>`count(*)::int` }).from(reports).where(eq(reports.handled, false)),
     getDashboard(),
+    getCostBoard(),
   ]);
 
   // 举报目标的标题/内容：视频取标题，评论取正文
@@ -164,6 +167,8 @@ export default async function AdminPage() {
       </div>
 
       <AdminDashboard data={dashboard} />
+
+      <CostBoard data={costBoard} />
 
       <AdminModerate reports={reportList} videos={videoList} audits={auditList} />
     </>
