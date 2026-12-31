@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { STYLES } from "@/content/styles";
+import { TAG_DIMS, optionsOfDim } from "@/content/tag-dict";
 import { ShotPlan, type ShotDraft } from "@/components/shot-plan";
 
 interface AssetDto {
@@ -52,6 +53,8 @@ export default function UploadPage() {
   const [description, setDescription] = useState("");
   const [visibility, setVisibility] = useState<"public" | "private">("public");
   const [styleCode, setStyleCode] = useState("");
+  // 四维标签里除视觉之外的三个：题材 B / 技法 C / 情绪 D，各最多选一个
+  const [tagPick, setTagPick] = useState<{ B: string; C: string; D: string }>({ B: "", C: "", D: "" });
   const [shotPlan, setShotPlan] = useState<ShotDraft[]>([]);
   // 从播放页「按这份稿补交」跳过来时，带的是上一条片子的分镜稿
   const [fromPlan, setFromPlan] = useState<{ plan: ShotDraft[]; title: string; clips: number } | null>(null);
@@ -201,6 +204,7 @@ export default function UploadPage() {
           description: description.trim() || undefined,
           visibility,
           styleCode: styleCode || undefined,
+          tagCodes: [styleCode, tagPick.B, tagPick.C, tagPick.D].filter(Boolean),
           // 只有真写了动作的分镜才算「规划过」，默认空壳不落库
           shotPlan: shotPlan.some((s) => s.action) ? shotPlan : undefined,
           clips: readyRows.map((r) => ({
@@ -467,6 +471,43 @@ export default function UploadPage() {
             </Link>
           </span>
         </div>
+
+        {/* 四维标签的另外三维：题材 / 技法 / 情绪。一个维度只挂一个，可以不选 */}
+        {(["B", "C", "D"] as const).map((dim) => {
+          const meta = TAG_DIMS.find((d) => d.dim === dim)!;
+          const opts = optionsOfDim(dim);
+          const cur = tagPick[dim];
+          return (
+            <div className="stack" key={dim} style={{ gap: "var(--space-2)" }}>
+              <span className="muted">
+                {meta.label} · {meta.q}（选填，选一个）
+              </span>
+              <div className="chiprow">
+                <button
+                  type="button"
+                  className={`chip${cur === "" ? " on" : ""}`}
+                  onClick={() => setTagPick((p) => ({ ...p, [dim]: "" }))}
+                >
+                  不标注
+                </button>
+                {opts.map((o) => (
+                  <button
+                    key={o.code}
+                    type="button"
+                    className={`chip${cur === o.code ? " on" : ""}`}
+                    onClick={() => setTagPick((p) => ({ ...p, [dim]: cur === o.code ? "" : o.code }))}
+                    title={o.note}
+                  >
+                    {o.code} {o.name}
+                  </button>
+                ))}
+              </div>
+            </div>
+          );
+        })}
+        <span className="muted" style={{ fontSize: "var(--text-xs)" }}>
+          四个维度各一个标签，作品才会被风格馆筛到。少标一个也能交，但筛选时就少了这一路入口。
+        </span>
 
         <button className="btn btn-primary" onClick={() => void submit()} disabled={submitting}>
           {submitting ? "提交中…" : "提交并开始拼接"}

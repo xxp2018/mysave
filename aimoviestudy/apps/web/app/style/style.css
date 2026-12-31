@@ -1,0 +1,179 @@
+/* 风格馆：四维标签筛选器 + 标签卡 + 标签下的作品列表 */
+
+.tg-dims {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-3);
+  margin-top: 4px;
+}
+
+.tg-dim {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 14px 14px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--s1);
+  text-decoration: none;
+  color: inherit;
+  transition: border-color 0.15s, background 0.15s, transform 0.15s;
+}
+
+.tg-dim b {
+  font-size: var(--text-sm);
+  color: var(--ink);
+}
+
+.tg-dim span {
+  font-size: var(--text-xs);
+  color: var(--ink3);
+  line-height: 1.5;
+}
+
+.tg-dim i {
+  margin-top: 4px;
+  font-style: normal;
+  font-size: var(--text-xs);
+  color: var(--ink3);
+}
+
+.tg-dim:hover {
+  border-color: var(--line-strong, var(--line));
+  background: var(--s2);
+}
+
+.tg-dim.on {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.tg-dim.on b,
+.tg-dim.on i {
+  color: var(--accent);
+}
+
+.tg-hint {
+  font-size: var(--text-xs);
+  color: var(--ink3);
+}
+
+/* 标签卡：B/C/D 每个维度 5 张 */
+.tg-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-4);
+}
+
+.tg-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 16px 16px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--s1);
+  text-decoration: none;
+  color: inherit;
+  transition: border-color 0.15s, background 0.15s, transform 0.15s;
+}
+
+.tg-card:hover {
+  border-color: var(--accent);
+  background: var(--s2);
+  transform: translateY(-1px);
+}
+
+.tg-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.tg-code {
+  font-family: var(--mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: var(--text-xs);
+  letter-spacing: 0.06em;
+  color: var(--accent);
+  background: var(--accent-soft);
+  border-radius: 999px;
+  padding: 2px 8px;
+}
+
+.tg-n {
+  font-size: var(--text-xs);
+  color: var(--ink3);
+}
+
+.tg-n.zero {
+  opacity: 0.65;
+}
+
+.tg-name {
+  font-size: var(--text-base);
+  color: var(--ink);
+}
+
+.tg-note {
+  margin: 0;
+  font-size: var(--text-xs);
+  line-height: 1.75;
+  color: var(--ink3);
+}
+
+.tg-go {
+  margin-top: auto;
+  padding-top: 6px;
+  font-size: var(--text-xs);
+  color: var(--accent);
+}
+
+/* 单个标签页 */
+.tg-count-big {
+  font-size: var(--text-sm);
+  color: var(--ink2);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 5px 12px;
+}
+
+.tg-works {
+  margin-top: 8px;
+}
+
+.tg-empty {
+  margin-top: 8px;
+  padding: 28px 22px;
+  border: 1px dashed var(--line);
+  border-radius: var(--radius-md);
+  text-align: center;
+}
+
+.tg-empty-title {
+  margin: 0 0 6px;
+  font-size: var(--text-lg);
+  color: var(--ink);
+}
+
+.tg-empty-body {
+  margin: 0 0 16px;
+  font-size: var(--text-sm);
+  line-height: 1.8;
+  color: var(--ink3);
+}
+
+@media (max-width: 959px) {
+  .tg-dims {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-2);
+  }
+
+  .tg-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-3);
+  }
+
+  .tg-dim {
+    padding: 11px 12px 10px;
+  }
+}

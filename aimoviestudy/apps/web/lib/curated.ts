@@ -42,9 +42,19 @@ export const CURATED_PAGE_SIZE = 24;
 export async function fetchCuratedPage(
   offset = 0,
   limit = CURATED_PAGE_SIZE,
+  filter?: { tagSlugs?: string[] },
 ): Promise<CuratedPage> {
   const safeOffset = Number.isFinite(offset) && offset > 0 ? Math.floor(offset) : 0;
   const safeLimit = Math.min(Math.max(Math.floor(limit) || CURATED_PAGE_SIZE, 1), 60);
+
+  // 风格馆的四维筛选：每个 slug 一条 exists，多个标签就是「同时挂着这几个标签」
+  const tagConds = (filter?.tagSlugs ?? [])
+    .map((s) => s.trim().toLowerCase())
+    .filter(Boolean)
+    .map(
+      (slug) =>
+        sql`exists (select 1 from video_tags vt join tags t on t.id = vt.tag_id where vt.video_id = ${videos.id} and t.slug = ${slug})`,
+    );
 
   const rows = await db
     .select({
@@ -67,7 +77,7 @@ export async function fetchCuratedPage(
     .from(videos)
     .innerJoin(users, eq(users.id, videos.authorId))
     .leftJoin(topics, eq(topics.id, videos.topicId))
-    .where(and(eq(videos.status, "published"), eq(videos.visibility, "public")))
+    .where(and(eq(videos.status, "published"), eq(videos.visibility, "public"), ...tagConds))
     .orderBy(
       sql`${videos.boostUntil} desc nulls last`,
       desc(sql`coalesce(${videos.publishedAt}, ${videos.createdAt})`),

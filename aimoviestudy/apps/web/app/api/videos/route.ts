@@ -12,7 +12,7 @@ import {
 import { requireUser } from "@/lib/auth";
 import { BadRequest, ok, readJson, toErrorResponse } from "@/lib/http";
 import { LIMITS } from "@/lib/storage";
-import { STYLES } from "@/content/styles";
+import { normalizeTagCodes, tagLabel } from "@/content/tag-dict";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -23,6 +23,8 @@ interface ComposeBody {
   visibility?: string;
   /** 风格馆的 code（A1…A14），选填；存成 video_tags 里的一个标签 */
   styleCode?: string;
+  /** 四维标签（A/B/C/D 各最多一个，如 ["A4","B4","C1","D2"]），选填；非法值忽略 */
+  tagCodes?: unknown;
   /** 创作台里写的分镜稿，选填；存进 videos.shot_plan，用来和实际回填的段数对比 */
   shotPlan?: Array<{ size?: string; move?: string; dur?: number | string; action?: string }>;
   clips?: Array<{ assetId?: string; inSec?: number | null; outSec?: number | null }>;
@@ -101,9 +103,12 @@ export async function POST(req: Request) {
 
     const visibility = parseVisibility(body.visibility);
 
-    // 风格标注：只接受风格馆里真实存在的 code，非法值直接忽略（不阻塞交片）
-    const styleRaw = (body.styleCode ?? "").trim().toUpperCase();
-    const style = styleRaw ? STYLES.find((s) => s.code === styleRaw) ?? null : null;
+    // 四维标签：A 视觉 / B 题材 / C 技法 / D 情绪 各最多一个；非法值直接忽略（不阻塞交片）
+    // styleCode 是老入口，合并进 tagCodes 一起写，保证「一个维度一个标签」
+    const tagCodes = normalizeTagCodes([
+      ...(Array.isArray(body.tagCodes) ? body.tagCodes : []),
+      body.styleCode ?? "",
+    ]);
 
     const rawClips = body.clips ?? [];
     if (!rawClips.length) throw new BadRequest("至少选一个镜头");
@@ -178,14 +183,14 @@ export async function POST(req: Request) {
         },
       });
 
-      if (style) {
-        const slug = style.code.toLowerCase();
+      for (const code of tagCodes) {
+        const slug = code.toLowerCase();
         const existing = await tx.select({ id: tagsTable.id }).from(tagsTable).where(eq(tagsTable.slug, slug)).limit(1);
         let tagId = existing[0]?.id;
         if (!tagId) {
           const created = await tx
             .insert(tagsTable)
-            .values({ name: `${style.code} ${style.name}`, slug })
+            .values({ name: tagLabel(code), slug })
             .onConflictDoNothing({ target: tagsTable.slug })
             .returning({ id: tagsTable.id });
           tagId = created[0]?.id;

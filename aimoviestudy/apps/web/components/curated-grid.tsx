@@ -194,12 +194,16 @@ export function CuratedGrid({
   initialHasMore,
   pageSize = 24,
   initialStyle = "",
+  tagSlugs,
 }: {
   initialItems: CuratedItem[];
   initialHasMore: boolean;
   pageSize?: number;
   initialStyle?: string;
+  /** 风格馆标签页用：只列挂着这些标签的片子，续页也带着同样的过滤 */
+  tagSlugs?: string[];
 }) {
+  const tagParam = (tagSlugs ?? []).join(",");
   const [items, setItems] = useState<CuratedItem[]>(initialItems);
   const [hasMore, setHasMore] = useState(initialHasMore);
   const [loading, setLoading] = useState(false);
@@ -217,9 +221,10 @@ export function CuratedGrid({
     setLoading(true);
     setFailed(false);
     try {
-      const res = await fetch(`/api/reels?offset=${items.length}&limit=${pageSize}`, {
-        cache: "no-store",
-      });
+      const res = await fetch(
+        `/api/reels?offset=${items.length}&limit=${pageSize}${tagParam ? `&tag=${encodeURIComponent(tagParam)}` : ""}`,
+        { cache: "no-store" },
+      );
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = (await res.json()) as { items: CuratedItem[]; hasMore: boolean };
       setItems((prev) => {
@@ -234,7 +239,7 @@ export function CuratedGrid({
       busyRef.current = false;
       setLoading(false);
     }
-  }, [hasMore, items.length, pageSize]);
+  }, [hasMore, items.length, pageSize, tagParam]);
 
   useEffect(() => {
     const el = sentinelRef.current;
@@ -282,6 +287,8 @@ export function CuratedGrid({
 
   return (
     <div className="curated">
+      {tagParam ? null : (
+        <>
       <div className="curated-head">
         <div className="curated-lead">
           <h1 className="curated-title">创作精选</h1>
@@ -339,6 +346,8 @@ export function CuratedGrid({
           风格馆 ↗
         </Link>
       </div>
+        </>
+      )}
 
       {list.length === 0 ? (
         items.length === 0 ? (

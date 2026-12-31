@@ -5,6 +5,7 @@ import { db } from "@repo/db";
 import { clips as clipsTable, comments, diagnoses, favorites, follows, likes, renderJobs, tags as tagsTable, users, videoAssets, videoTags, videos } from "@repo/db/schema";
 import type { DiagnosisResult } from "@repo/shared";
 import { STYLES } from "@/content/styles";
+import { dimOfCode, labelOfSlug, type TagDim } from "@/content/tag-dict";
 import { RenderPoller } from "@/components/render-poller";
 import { Comments, type CommentItem } from "@/components/comments";
 import { BoostButton } from "@/components/boost-button";
@@ -104,6 +105,10 @@ export default async function WatchPage({ params }: { params: Promise<{ id: stri
   const styleTag = styleRows
     .map((t) => STYLES.find((s) => s.code.toLowerCase() === t.slug))
     .find((s): s is (typeof STYLES)[number] => Boolean(s)) ?? null;
+  // 另外三维（题材 B / 技法 C / 情绪 D）的标签签，点进去是风格馆的标签页
+  const extraTags = styleRows
+    .map((t) => ({ code: t.slug.toUpperCase(), label: labelOfSlug(t.slug), dim: dimOfCode(t.slug) }))
+    .filter((t): t is { code: string; label: string; dim: TagDim } => !!t.label && !!t.dim && t.dim !== "A");
   // 仅自己可见：除作者本人外，拿着链接也打不开
   if (video.visibility === "private" && me?.id !== video.authorId) notFound();
   const analysis = (diag?.score as unknown as DiagnosisResult | null) ?? null;
@@ -196,6 +201,11 @@ export default async function WatchPage({ params }: { params: Promise<{ id: stri
             {styleTag.code} {styleTag.name}
           </Link>
         ) : null}
+        {extraTags.map((t) => (
+          <Link key={t.code} href={`/style?d=${t.dim}&tag=${t.code.toLowerCase()}`} className="tag">
+            {t.label}
+          </Link>
+        ))}
       </div>
 
       {playable ? (
