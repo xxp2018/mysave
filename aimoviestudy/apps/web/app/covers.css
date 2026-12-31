@@ -1,0 +1,182 @@
+/* ===========================================================
+ * 作品页封面版式（8 种）— 见 apps/web/lib/cover-layouts.ts
+ *
+ * 只改「作品详情页顶部标题区」（.coverhead）的排版，不动视频/不动封面图。
+ * 版式挂在作者身上（users.cover_layout），所有皮肤通用：颜色一律走变量，
+ * 所以 c6 的主色横条在浅色皮肤下自动变成深色字。
+ * 可读性红线：标题任何情况 ≥ 20px，正文/元信息 ≥ 13px。不改字号下限。
+ * =========================================================== */
+
+.coverhead {
+  position: relative;
+  margin: 0 0 14px;
+}
+
+.coverhead-title {
+  font-family: var(--serif);
+  font-size: clamp(22px, 4.6vw, 30px);
+  line-height: 1.35;
+  margin: 0 0 10px;
+}
+
+/* 编号只在 c5 显示 */
+.coverhead-no {
+  display: none;
+  font-family: var(--mono, ui-monospace, monospace);
+  font-size: 11.5px;
+  letter-spacing: 0.12em;
+  color: var(--ink3);
+}
+
+/* ---- c2 大字压边 ---------------------------------------- */
+.coverhead.cov-c2 .coverhead-title {
+  font-size: clamp(30px, 7.2vw, 46px);
+  letter-spacing: -0.015em;
+  line-height: 1.18;
+  margin-bottom: 12px;
+}
+
+/* ---- c3 题签 ------------------------------------------- */
+.coverhead.cov-c3 {
+  text-align: center;
+}
+.coverhead.cov-c3 .coverhead-title {
+  display: inline-block;
+  background: var(--s2);
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-sm);
+  padding: 9px 18px;
+  font-size: clamp(20px, 4.2vw, 26px);
+}
+.coverhead.cov-c3 .ai-note,
+.coverhead.cov-c3 .statrow {
+  justify-content: center;
+}
+.coverhead.cov-c3 .statrow {
+  justify-content: center;
+}
+
+/* ---- c4 双栏 ------------------------------------------- */
+.coverhead.cov-c4 {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 232px;
+  gap: 8px 22px;
+  align-items: start;
+  border-top: 1px solid var(--line2);
+  padding-top: 12px;
+}
+.coverhead.cov-c4 .coverhead-title {
+  grid-column: 1;
+  grid-row: 1 / span 2;
+}
+.coverhead.cov-c4 .ai-note {
+  grid-column: 2;
+  grid-row: 1;
+  margin: 0 0 8px;
+}
+.coverhead.cov-c4 .statrow {
+  grid-column: 2;
+  grid-row: 2;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  margin-bottom: 0 !important;
+}
+
+/* ---- c5 编号票根 ---------------------------------------- */
+.coverhead.cov-c5 {
+  padding-left: 16px;
+  border-left: 1px dashed var(--line2);
+}
+.coverhead.cov-c5 .coverhead-no {
+  display: block;
+  margin-bottom: 6px;
+}
+
+/* ---- c6 主色横条 --------------------------------------- */
+.coverhead.cov-c6 .coverhead-title {
+  display: inline-block;
+  background: var(--accent);
+  color: var(--on-accent);
+  padding: 10px 16px 11px;
+  border-radius: 2px var(--radius-sm) var(--radius-sm) 0;
+  box-shadow: var(--glow);
+  margin-bottom: 12px;
+}
+.coverhead.cov-c6 .ai-note .ai-tag {
+  border-color: rgba(var(--accent-rgb), 0.5);
+  color: var(--accent);
+}
+
+/* ---- c7 细线框 ----------------------------------------- */
+.coverhead.cov-c7 {
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-md);
+  padding: 18px 20px 16px;
+  outline: 1px solid var(--line);
+  outline-offset: 5px;
+  background: var(--s1);
+}
+.coverhead.cov-c7 .statrow {
+  margin-bottom: 0 !important;
+}
+
+/* ---- c8 竖排题名 --------------------------------------- */
+.coverhead.cov-c8 {
+  display: flex;
+  gap: 20px;
+  align-items: flex-start;
+  justify-content: space-between;
+}
+.coverhead.cov-c8 .coverhead-title {
+  writing-mode: vertical-rl;
+  text-orientation: upright;
+  letter-spacing: 0.14em;
+  max-height: 320px;
+  margin: 0;
+  padding-right: 4px;
+  border-right: 1px solid var(--line2);
+  order: 2;
+}
+.coverhead.cov-c8 .ai-note,
+.coverhead.cov-c8 .statrow {
+  order: 1;
+}
+.coverhead.cov-c8 .ai-note {
+  max-width: 30ch;
+}
+
+/* 窄屏保护：竖排只在有横向空间时开，手机上回落到横排并保住字号 */
+@media (max-width: 720px) {
+  .coverhead.cov-c4 {
+    display: block;
+    border-top: none;
+    padding-top: 0;
+  }
+  .coverhead.cov-c4 .statrow {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 14px !important;
+  }
+  .coverhead.cov-c8 {
+    display: block;
+  }
+  .coverhead.cov-c8 .coverhead-title {
+    writing-mode: horizontal-tb;
+    text-orientation: mixed;
+    max-height: none;
+    padding-right: 0;
+    border-right: none;
+    font-size: clamp(22px, 6vw, 28px);
+    letter-spacing: 0;
+  }
+  .coverhead.cov-c7 {
+    padding: 14px 14px 12px;
+    outline-offset: 3px;
+  }
+  .coverhead.cov-c6 .coverhead-title {
+    display: block;
+  }
+}

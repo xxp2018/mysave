@@ -2,13 +2,16 @@
  * 设计 token 与皮肤
  *
  * 皮肤 = 一组 CSS 变量覆盖（html[data-skin] 切换），不是复制一套组件。
- * 首发 3 套（后续 12 个月扩到 12 套），全部 free，tier 字段留着以后分层。
+ * 首发 6 套（3 免费 + 3 会员，见 PRD 15.3.1），12 个月扩到 12 套。
  *
- * 变量分两层：
+ * 变量分三层：
  * 1. 站点真在用的调色板（--bg / --s1 / --s2 / --s3 / --ink… / --line… / --accent…），
  *    名字必须和 apps/web/app/proto.css 的 :root 对齐，否则换皮不生效；
  * 2. 叠加层用的 RGB 三段（--overlay / --accent-rgb）与玻璃底（--glass），
- *    css 里写 rgba(var(--overlay),.08) 才能在浅色皮肤下自动翻成深色描边。
+ *    css 里写 rgba(var(--overlay),.08) 才能在浅色皮肤下自动翻成深色描边；
+ * 3. 质感层（--texture / --texture-opacity / --texture-size）：
+ *    NOISE 那套 SVG 噪点是不透明黑，只有在深色底上才对；浅色皮肤必须给各自的纹理，
+ *    否则整站盖一层灰。所有纹理都是 CSS 背景值，不额外请求图片。
  */
 
 export interface Skin {
@@ -23,6 +26,10 @@ export interface Skin {
   swatch: [string, string, string, string];
   vars: Record<string, string>;
 }
+
+/** 颗粒噪点（原来写在 polish.css 的 body::after 里，改成可被皮肤覆盖） */
+const GRAIN =
+  'url("data:image/svg+xml,%3Csvg xmlns=\'http://www.w3.org/2000/svg\' width=\'140\' height=\'140\'%3E%3Cfilter id=\'n\'%3E%3CfeTurbulence type=\'fractalNoise\' baseFrequency=\'0.85\' numOctaves=\'3\' stitchTiles=\'stitch\'/%3E%3C/filter%3E%3Crect width=\'140\' height=\'140\' filter=\'url(%23n)\'/%3E%3C/svg%3E")';
 
 /** 所有皮肤共用的结构 token（颜色以外的尺寸、圆角、字重等） */
 export const BASE_TOKENS: Record<string, string> = {
@@ -79,6 +86,9 @@ export const SKINS: Skin[] = [
       "--lift": "0 1px 0 rgba(255,255,255,.05) inset, 0 24px 48px -40px #000",
       "--glow": "0 10px 30px -16px rgba(255,90,44,.75)",
       "--on-accent": "#fff",
+      "--texture": GRAIN,
+      "--texture-opacity": ".035",
+      "--texture-size": "140px 140px",
     },
   },
   {
@@ -112,6 +122,10 @@ export const SKINS: Skin[] = [
       "--lift": "0 1px 0 rgba(255,255,255,.6) inset, 0 18px 34px -30px rgba(34,28,20,.45)",
       "--glow": "0 10px 26px -16px rgba(194,65,12,.55)",
       "--on-accent": "#fffaf0",
+      // 胶片：细颗粒 + 极淡的暖色晕，压在纸底上像扫出来的片基
+      "--texture": GRAIN,
+      "--texture-opacity": ".045",
+      "--texture-size": "120px 120px",
     },
   },
   {
@@ -145,6 +159,125 @@ export const SKINS: Skin[] = [
       "--lift": "0 1px 0 rgba(255,255,255,.8) inset, 0 18px 34px -30px rgba(17,19,24,.28)",
       "--glow": "0 10px 26px -16px rgba(37,99,235,.45)",
       "--on-accent": "#fff",
+      // 纸张：28px 一格的稿纸细横线（不用噪点，白底上噪点就是灰）
+      "--texture":
+        "repeating-linear-gradient(0deg, rgba(17,19,24,.028) 0 1px, transparent 1px 28px)",
+      "--texture-opacity": "1",
+      "--texture-size": "auto",
+    },
+  },
+  {
+    code: "mono",
+    name: "黑白",
+    tier: "pro",
+    tone: "dark",
+    pitch: "只剩黑白灰，主色退到最淡，看片时眼睛不被颜色带走",
+    swatch: ["#0D0D0D", "#161616", "#F5F5F5", "#D4D4D4"],
+    vars: {
+      "--bg": "#0D0D0D",
+      "--s1": "#161616",
+      "--s2": "#1D1D1D",
+      "--s3": "#262626",
+      "--ink": "#F5F5F5",
+      "--ink2": "#A3A3A3",
+      "--ink3": "#6B6B6B",
+      "--line": "rgba(245,245,245,.10)",
+      "--line2": "rgba(245,245,245,.20)",
+      "--accent": "#F5F5F5",
+      "--accent-2": "#D4D4D4",
+      "--gold": "#D4D4D4",
+      "--accent-rgb": "245,245,245",
+      "--accent-soft": "rgba(245,245,245,.10)",
+      "--accent-line": "rgba(245,245,245,.30)",
+      "--btn-hi": "#E5E5E5",
+      "--btn-lo": "#C4C4C4",
+      "--overlay": "245,245,245",
+      "--hi": "rgba(255,255,255,.06)",
+      "--glass": "rgba(13,13,13,.88)",
+      "--lift": "0 1px 0 rgba(255,255,255,.06) inset, 0 24px 48px -40px #000",
+      "--glow": "0 10px 30px -16px rgba(245,245,245,.20)",
+      // 按钮是浅灰底，字必须反过来用深色
+      "--on-accent": "#111111",
+      // 黑白：网点（halftone），像印刷网的灰阶
+      "--texture": "radial-gradient(rgba(255,255,255,.10) 1px, transparent 1px)",
+      "--texture-opacity": ".5",
+      "--texture-size": "6px 6px",
+    },
+  },
+  {
+    code: "neon",
+    name: "雨夜霓虹",
+    tier: "pro",
+    tone: "dark",
+    pitch: "湿路面上的洋红与青，主色最冲的一套，适合夜戏与短片封面",
+    swatch: ["#07060F", "#12102A", "#E9E6FF", "#FF3D8A"],
+    vars: {
+      "--bg": "#07060F",
+      "--s1": "#0E0C1A",
+      "--s2": "#151228",
+      "--s3": "#1D1934",
+      "--ink": "#E9E6FF",
+      "--ink2": "#A8A2C9",
+      "--ink3": "#6F6A8F",
+      "--line": "rgba(233,230,255,.10)",
+      "--line2": "rgba(233,230,255,.20)",
+      "--accent": "#FF3D8A",
+      "--accent-2": "#22D3EE",
+      "--gold": "#22D3EE",
+      "--accent-rgb": "255,61,138",
+      "--accent-soft": "rgba(255,61,138,.14)",
+      "--accent-line": "rgba(255,61,138,.36)",
+      "--btn-hi": "#FF6BA6",
+      "--btn-lo": "#D81B60",
+      "--overlay": "233,230,255",
+      "--hi": "rgba(255,255,255,.06)",
+      "--glass": "rgba(7,6,15,.88)",
+      "--lift": "0 1px 0 rgba(255,255,255,.06) inset, 0 24px 48px -40px #000",
+      "--glow": "0 10px 30px -16px rgba(255,61,138,.65)",
+      "--on-accent": "#fff",
+      // 霓虹：左上青色雾 + 右下洋红雾，像远处招牌的反光
+      "--texture":
+        "radial-gradient(45% 32% at 78% -6%, rgba(34,211,238,.12), transparent 70%), radial-gradient(45% 34% at 8% 104%, rgba(255,61,138,.14), transparent 70%)",
+      "--texture-opacity": "1",
+      "--texture-size": "auto",
+    },
+  },
+  {
+    code: "news",
+    name: "报纸",
+    tier: "pro",
+    tone: "light",
+    pitch: "米白新闻纸 + 粗黑线，标题用衬线，像一份自己办的早报",
+    swatch: ["#F4F1EA", "#FFFFFF", "#14130F", "#14130F"],
+    vars: {
+      "--bg": "#F4F1EA",
+      "--s1": "#FFFDF7",
+      "--s2": "#ECE7DC",
+      "--s3": "#E0D9CA",
+      "--ink": "#14130F",
+      "--ink2": "#4A463C",
+      "--ink3": "#7C766B",
+      // 报纸的描边本来就比网站重：一眼能看出"版面"
+      "--line": "rgba(20,19,15,.20)",
+      "--line2": "rgba(20,19,15,.36)",
+      "--accent": "#14130F",
+      "--accent-2": "#8A5A20",
+      "--gold": "#8A5A20",
+      "--accent-rgb": "20,19,15",
+      "--accent-soft": "rgba(20,19,15,.08)",
+      "--accent-line": "rgba(20,19,15,.30)",
+      "--btn-hi": "#2E2C26",
+      "--btn-lo": "#14130F",
+      "--overlay": "20,19,15",
+      "--hi": "rgba(255,255,255,.6)",
+      "--glass": "rgba(244,241,234,.92)",
+      "--lift": "0 1px 0 rgba(255,255,255,.6) inset, 0 16px 30px -28px rgba(20,19,15,.5)",
+      "--glow": "0 10px 26px -16px rgba(20,19,15,.35)",
+      "--on-accent": "#F4F1EA",
+      // 新闻纸：比 film 更粗的颗粒，读起来有纸糙感
+      "--texture": GRAIN,
+      "--texture-opacity": ".06",
+      "--texture-size": "96px 96px",
     },
   },
 ];

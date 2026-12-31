@@ -337,7 +337,18 @@ pnpm --filter @repo/worker exec tsx src/dev/demo-diff.ts
 - **落库**：`users.skin`（迁移 `0018`），`PATCH /api/auth/me {skin}` 收 code；`/me` 页新增「外观」卡（`components/theme-picker.tsx`），点了先本地打 `data-skin`（立刻变色）再写库，失败回滚。
 - **浅色皮肤不留黑块**：css 里原来写死的 `rgba(244,242,238,…)` / `rgba(255,90,44,…)` / `rgba(255,255,255,0.0x)` / 深色十六进制已批量改成变量（`scripts/refactor-theme-vars.mjs`、`refactor-theme-overlay.mjs`、`refactor-theme-accent.mjs`，一次性脚本，已跑完）。首屏 `.hero` 是「图 + 深色遮罩」，里面的字固定常亮，跟皮肤无关。
 - **手机版导航**：底部 Tab 从「首页/专题/开拍/精选/消息」换成「首页/专题/开拍/精选/**我的**」——手机原来没有「我的」入口（≤600px 会把顶栏图标按钮全收掉）。消息改由顶栏铃铛承担（≤600px 不再隐藏），积分胶囊与「退出」在手机上收进「我的」页。顺带钉死 tabbar 行高（`grid-auto-rows:minmax(0,1fr)`），52px 的开拍键不再把标签顶出条外。
-- 验证：`pnpm exec node scripts\check-theme.mjs`（25 项：选择器、3 套皮肤、即时生效、刷新后仍在、首页/精选/专题跟随、手机 Tab 有「我的」、铃铛在、极简纸张也能整站换色），截图落在 `design\v47-theme-*.png`。
+- 验证：`pnpm exec node scripts\check-theme.mjs`（47 项：选择器、6 套皮肤、会员锁、即时生效、刷新后仍在、首页/精选/专题跟随、手机 Tab 有「我的」、铃铛在、质感层跟着皮肤换、8 种封面版式落到作品页、手机上竖排回落），截图落在 `design\v47-theme-*.png` 与 `design\v48-*.png`。
+
+### 三·二十、会员皮肤 / 质感层 / 作品页封面版式 8 种（v48）
+
+v48 把 15.3.1 里「皮肤包含的东西」补齐到能跑的状态：
+
+- **会员皮肤 3 套**：`mono` 黑白 / `neon` 雨夜霓虹 / `news` 报纸，仍在 `packages/shared/src/tokens.ts` 的 `SKINS` 里，`tier: "pro"`。`skinStylesheet()` 遍历 `SKINS`，加一套就自动出 `html[data-skin="…"]` 块，不用改 CSS。
+- **支付没接通时的闸门（两层）**：`PATCH /api/auth/me {skin}` 里 `skin.tier === "pro" && me.tier !== "pro" && me.role !== "admin"` → 403「这是会员皮肤，支付还没接」；前端 `theme-picker.tsx` 对非会员的会员瓦片加 `.locked` 灰色态 + 「会员」角标，点了跳 `/pro` 而不是静默失败。**管理员/会员本人可以换**，方便内测与截图。
+- **质感层（--texture）**：`body::after` 原来写死一层 SVG 噪点（不透明黑，浅色皮肤用它会糊一层灰）。现在改为 `opacity: var(--texture-opacity)` + `background-image: var(--texture)` + `background-size: var(--texture-size)`，每套皮肤给自己的纹理：noir/film/news 用不同密度颗粒，paper 用 28px 一格稿纸细线，mono 用网点（halftone），neon 用青/洋红两团雾。全是 CSS 背景值，不额外请求图片。
+- **作品页封面版式 8 种**：`apps/web/lib/cover-layouts.ts`（`c1` 标准 / `c2` 大字压边 / `c3` 题签 / `c4` 双栏 / `c5` 编号票根 / `c6` 主色横条 / `c7` 细线框 / `c8` 竖排题名），排版规则在 `apps/web/app/covers.css`（类名 `.coverhead.cov-cN`，颜色全走变量，所以 8 种版式在 6 套皮肤下都成立）。挂在**作者**身上（`users.cover_layout`，迁移 `0019`），`/watch/[id]` 按作者的选择渲染，别人打开你的片子看到的就是这个版式；只改顶部标题区，不动视频、不动封面图。窄屏（≤720px）竖排自动回落横排，标题字号任何情况 ≥ 20px。
+- 选择器：`/me` → 「外观」里三组 —— 整站配色·免费、会员皮肤、作品页封面版式·8 种；都是点了先本地生效再 `PATCH`，失败回滚 + 出提示。
+- 验证同上一条命令（47 项，含「普通用户换会员皮肤 403」「乱传版式 400」「票根编号 N° 1234 真的显示」「手机竖排回落」）。
 
 ## 四、验证方式
 
@@ -346,7 +357,7 @@ pnpm --filter @repo/worker exec tsx src/dev/demo-diff.ts
 .\scripts\e2e-social.ps1       # 双用户互评：得分/水评/重复评/评自己/越权/积分不足/兑换/首页推荐位/删评论回退
 pnpm exec node scripts\check-tos.mjs  # 对象存储直传：签发/上传/入库/302 播放/中转兜底（32 项）
 pnpm exec node scripts\check-upload-direct.mjs  # 创作台真·浏览器直传：塞文件进 input，等 ready，验 302（11 项）
-pnpm exec node scripts\check-theme.mjs  # 外观皮肤整站换色 + 手机底部 Tab「我的」入口（25 项，出 design\v47-*.png）
+pnpm exec node scripts\check-theme.mjs  # 外观皮肤整站换色 + 会员锁 + 封面版式 8 种 + 手机底部 Tab「我的」（47 项，出 design\v47-*.png、v48-*.png）
 pwsh -File scripts\rebuild.ps1 # 停 web → next build → 重启（构建日志 logs\build.log）
 pnpm -r typecheck              # 全仓类型检查
 pnpm --filter @repo/worker exec tsx src/dev/smoke-concat.ts   # 拼接链路单测式冒烟

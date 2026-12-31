@@ -32,6 +32,41 @@ const setCookie = login.headers.getSetCookie?.() ?? [login.headers.get("set-cook
 const cookie = setCookie.map((c) => c.split(";")[0]).filter(Boolean).join("; ");
 check("登录拿到 session cookie", cookie.length > 0);
 
+// 1.5) 服务端闸门：非会员 + 非管理员不能把会员皮肤写进库（支付还没接）
+const freeLogin = await fetch(`${BASE}/api/auth/login`, {
+  method: "POST",
+  headers: { "content-type": "application/json" },
+  body: JSON.stringify({ email: "s960427@test.local", password: PASS }),
+});
+const freeCookie = (freeLogin.headers.getSetCookie?.() ?? [freeLogin.headers.get("set-cookie")])
+  .map((c) => c.split(";")[0])
+  .filter(Boolean)
+  .join("; ");
+check("普通用户也登录上了（拿来验权限）", freeCookie.length > 0);
+const proTry = await fetch(`${BASE}/api/auth/me`, {
+  method: "PATCH",
+  headers: { "content-type": "application/json", cookie: freeCookie },
+  body: JSON.stringify({ skin: "mono" }),
+});
+check("普通用户换会员皮肤被拒（403）", proTry.status === 403, `status=${proTry.status}`);
+const freeTry = await fetch(`${BASE}/api/auth/me`, {
+  method: "PATCH",
+  headers: { "content-type": "application/json", cookie: freeCookie },
+  body: JSON.stringify({ skin: "film" }),
+});
+check("普通用户换免费皮肤照样能存", freeTry.ok, `status=${freeTry.status}`);
+await fetch(`${BASE}/api/auth/me`, {
+  method: "PATCH",
+  headers: { "content-type": "application/json", cookie: freeCookie },
+  body: JSON.stringify({ skin: "noir" }),
+});
+const badLayout = await fetch(`${BASE}/api/auth/me`, {
+  method: "PATCH",
+  headers: { "content-type": "application/json", cookie },
+  body: JSON.stringify({ coverLayout: "c99" }),
+});
+check("乱传封面版式被拒（400）", badLayout.status === 400, `status=${badLayout.status}`);
+
 // 2) 起浏览器
 const child = spawn(
   EDGE,
@@ -104,6 +139,24 @@ try {
   const [ckName, ...ckVal] = cookie.split("=");
   await send(ws, "Network.setCookie", { name: ckName, value: ckVal.join("="), domain: host, path: "/" });
 
+  // ---- 先用「普通用户」看一眼：会员瓦片必须是锁定态（管理员视角看不到锁） ----
+  const [fkName, ...fkVal] = freeCookie.split("=");
+  await send(ws, "Network.setCookie", { name: fkName, value: fkVal.join("="), domain: host, path: "/" });
+  await open(ws, "/me", 1280, 1000);
+  const freeView = await evalJs(ws, `(() => ({
+    tiles: document.querySelectorAll(".theme-tile").length,
+    locked: document.querySelectorAll(".theme-tile.locked").length,
+    locks: [...document.querySelectorAll(".theme-lock")].map((x) => x.textContent.trim()),
+    group: [...document.querySelectorAll(".theme-group")].map((x) => x.textContent.trim()),
+  }))()`);
+  check("普通用户也看到 6 套皮肤", freeView.tiles === 6, `tiles=${freeView.tiles}`);
+  check("普通用户：3 套会员皮肤是锁定态", freeView.locked === 3, `locked=${freeView.locked}`);
+  check("锁定瓦片带「会员」角标", freeView.locks.length === 3 && freeView.locks.every((t) => t.includes("会员")), `locks=${freeView.locks.join("|")}`);
+  await evalJs(ws, `(() => { const el = document.querySelector(".theme-picker"); if (el) el.scrollIntoView({ block: "start" }); return 1; })()`);
+  await shoot(ws, "v48-theme-locked-free.png");
+  // 换回管理员 cookie，继续跑主流程
+  await send(ws, "Network.setCookie", { name: ckName, value: ckVal.join("="), domain: host, path: "/" });
+
   // ---- 桌面：我的页，默认皮肤 ----
   await open(ws, "/me", 1280, 1000);
   const before = await evalJs(ws, `(() => {
@@ -111,15 +164,41 @@ try {
     return {
       skin: document.documentElement.dataset.skin,
       tiles: document.querySelectorAll(".theme-tile").length,
+      groups: document.querySelectorAll(".theme-group").length,
+      lockedTiles: document.querySelectorAll(".theme-tile.locked").length,
+      layouts: document.querySelectorAll(".layout-tile").length,
       hasPicker: !!picker,
       bodyBg: getComputedStyle(document.body).backgroundColor,
       inkVar: getComputedStyle(document.documentElement).getPropertyValue("--ink").trim(),
     };
   })()`);
   check("我的页有外观皮肤选择器", before.hasPicker === true);
-  check("3 套皮肤都在", before.tiles === 3, `tiles=${before.tiles}`);
+  // v48：3 免费 + 3 会员；会员对非会员是锁定态
+  check("6 套皮肤都在（3 免费 + 3 会员）", before.tiles === 6, `tiles=${before.tiles}`);
+  check("有皮肤/版式分组标题", before.groups >= 3, `groups=${before.groups}`);
+  check("管理员视角：会员皮肤已解锁（没有锁标）", before.lockedTiles === 0, `locked=${before.lockedTiles}`);
+  check("封面版式 8 种都在", before.layouts === 8, `layouts=${before.layouts}`);
   check("默认皮肤是 noir", before.skin === "noir", `skin=${before.skin}`);
   await shoot(ws, "v47-theme-noir-me.png");
+
+  // 管理员可直接预览会员皮肤（支付没接，服务端只放行会员与管理员）
+  const neonClicked = await evalJs(ws, `(() => {
+    const t = [...document.querySelectorAll(".theme-tile")].find((x) => x.textContent.includes("雨夜霓虹"));
+    if (!t) return "no-tile";
+    t.click();
+    return "ok";
+  })()`);
+  check("点到会员皮肤「雨夜霓虹」", neonClicked === "ok");
+  await sleep(2200);
+  const neon = await evalJs(ws, `(() => ({
+    skin: document.documentElement.dataset.skin,
+    bodyBg: getComputedStyle(document.body).backgroundColor,
+    texture: getComputedStyle(document.body, "::after").backgroundImage.slice(0, 24),
+  }))()`);
+  check("会员皮肤真的切过去了", neon.skin === "neon" && neon.bodyBg === "rgb(7, 6, 15)", `skin=${neon.skin} bg=${neon.bodyBg}`);
+  check("质感层跟着皮肤换（不是一层灰噪点）", String(neon.texture).startsWith("radial-gradient"), `texture=${neon.texture}`);
+  await evalJs(ws, `(() => { const el = document.querySelector(".theme-picker"); if (el) el.scrollIntoView({ block: "center" }); return 1; })()`);
+  await shoot(ws, "v48-theme-neon-me.png");
 
   // ---- 点「胶片暖调」 ----
   const clicked = await evalJs(ws, `(() => {
@@ -228,13 +307,78 @@ try {
   check("手机也能整站换色", paperState.skin === "paper" && paperState.bodyBg === "rgb(255, 255, 255)", `skin=${paperState.skin} bg=${paperState.bodyBg}`);
   await shoot(ws, "v47-theme-mobile-me-paper.png");
 
-  // 收尾：把这台测试账号换回默认 noir，别把别人的号改成白底
+  // ---- 封面版式：选「编号票根」→ 自己的作品页真的换版式 ----
+  const WATCH = "/watch/11111111-1111-4111-8111-111111111111";
+  await open(ws, "/me", 1280, 1000);
+  const pickLayout = async (name) => {
+    const r = await evalJs(ws, `(() => {
+      const t = [...document.querySelectorAll(".layout-tile")].find((x) => x.textContent.includes(${JSON.stringify(name)}));
+      if (!t) return "no-tile";
+      t.click();
+      return "ok";
+    })()`);
+    await sleep(2200);
+    return r;
+  };
+  check("点到版式「编号票根」", (await pickLayout("编号票根")) === "ok");
+  const layoutState = await evalJs(ws, `(() => ({
+    on: (document.querySelector(".layout-tile.on") || {}).textContent ?? null,
+    msg: (document.querySelector(".theme-picker .me-msg") || {}).textContent ?? null,
+  }))()`);
+  check("选中态落在编号票根", String(layoutState.on).includes("编号票根"), `on=${layoutState.on}`);
+  check("版式给了保存提示", String(layoutState.msg).includes("编号票根"), `msg=${layoutState.msg}`);
+  await evalJs(ws, `(() => { const el = document.querySelector(".layout-grid"); if (el) el.scrollIntoView({ block: "center" }); return 1; })()`);
+  await shoot(ws, "v48-me-cover-layouts.png");
+
+  await open(ws, WATCH, 1280, 1000);
+  const c5 = await evalJs(ws, `(() => {
+    const head = document.querySelector(".coverhead");
+    const no = document.querySelector(".coverhead-no");
+    return {
+      cls: head ? head.className : null,
+      noShown: no ? getComputedStyle(no).display !== "none" : false,
+      noText: no ? no.textContent.trim() : null,
+      titleSize: (() => { const t = document.querySelector(".coverhead-title"); return t ? getComputedStyle(t).fontSize : null; })(),
+    };
+  })()`);
+  check("作品页套上了编号票根版式", String(c5.cls).includes("cov-c5"), `cls=${c5.cls}`);
+  check("票根编号显示出来了", c5.noShown === true && /^N°/.test(String(c5.noText)), `no=${c5.noText}`);
+  await shoot(ws, "v48-watch-cover-c5.png");
+
+  // 竖排题名（c8）
+  await open(ws, "/me", 1280, 1000);
+  check("点到版式「竖排题名」", (await pickLayout("竖排题名")) === "ok");
+  await open(ws, WATCH, 1280, 1000);
+  const c8 = await evalJs(ws, `(() => {
+    const head = document.querySelector(".coverhead");
+    const t = document.querySelector(".coverhead-title");
+    return {
+      cls: head ? head.className : null,
+      wm: t ? getComputedStyle(t).writingMode : null,
+      size: t ? getComputedStyle(t).fontSize : null,
+    };
+  })()`);
+  check("作品页换成竖排题名", String(c8.cls).includes("cov-c8") && c8.wm === "vertical-rl", `cls=${c8.cls} wm=${c8.wm}`);
+  check("标题字号没跌破可读下限", parseFloat(c8.size) >= 20, `size=${c8.size}`);
+  await shoot(ws, "v48-watch-cover-c8.png");
+
+  // 手机上也别崩（竖排在窄屏回落横排）
+  await open(ws, WATCH, 390, 900);
+  const c8m = await evalJs(ws, `(() => {
+    const t = document.querySelector(".coverhead-title");
+    return { wm: t ? getComputedStyle(t).writingMode : null, size: t ? getComputedStyle(t).fontSize : null };
+  })()`);
+  check("手机上竖排回落成横排", c8m.wm === "horizontal-tb", `wm=${c8m.wm}`);
+  await shoot(ws, "v48-watch-cover-c8-mobile.png");
+
+
+  // 收尾：把这台测试账号换回默认 noir、标准版式，别把别人的号改成白底
   const reset = await fetch(`${BASE}/api/auth/me`, {
     method: "PATCH",
     headers: { "content-type": "application/json", cookie },
-    body: JSON.stringify({ skin: "noir" }),
+    body: JSON.stringify({ skin: "noir", coverLayout: "c1" }),
   });
-  check("收尾换回 noir", reset.ok, `status=${reset.status}`);
+  check("收尾换回 noir + 标准版式", reset.ok, `status=${reset.status}`);
 
   ws.close();
 } catch (e) {

@@ -68,8 +68,10 @@ export interface CurrentUser {
   /** 上次改昵称的时间（没改过是 null） */
   nicknameChangedAt: Date | null;
   avatarUrl: string | null;
-  /** 外观皮肤 code（noir / film / paper），null = 默认夜场放映 */
+  /** 外观皮肤 code（免费 noir/film/paper，会员 mono/neon/news），null = 默认夜场放映 */
   skin: string | null;
+  /** 作品页封面版式 code（c1–c8），null = 标准版式 */
+  coverLayout: string | null;
   bio: string | null;
   coverUrl: string | null;
   coverCrop: string;
@@ -99,6 +101,7 @@ export async function getCurrentUser(): Promise<CurrentUser | null> {
       nicknameChangedAt: users.nicknameChangedAt,
       avatarUrl: users.avatarUrl,
       skin: users.skin,
+      coverLayout: users.coverLayout,
       bio: users.bio,
       coverUrl: users.coverUrl,
       coverCrop: users.coverCrop,

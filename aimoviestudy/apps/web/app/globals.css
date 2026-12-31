@@ -6,6 +6,7 @@
 @import "./style.css";
 @import "./upload.css";
 @import "./plan.css";
+@import "./covers.css";
 
 /* ===========================================================
  * 兼容层：原型 CSS 提供 .card/.btn/.tag/.field 等；这里补齐

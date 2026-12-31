@@ -11,6 +11,7 @@ import { TAG_DICT } from "@/content/tag-dict";
 import { isLinkKind } from "@/lib/profile-links";
 import { nicknameLock } from "@/lib/nickname";
 import { COVER_TEMPLATE_IDS } from "@/lib/cover-templates";
+import { findCoverLayout } from "@/lib/cover-layouts";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -27,8 +28,10 @@ interface PatchBody {
   coverTemplate?: string | null;
   /** 主页可见性（F-3.16）：public | friends */
   profileVisibility?: string;
-  /** 外观皮肤 code：noir / film / paper（见 packages/shared/src/tokens.ts） */
+  /** 外观皮肤 code：免费 noir/film/paper，会员 mono/neon/news（见 packages/shared/src/tokens.ts） */
   skin?: string;
+  /** 作品页封面版式 code：c1–c8（见 lib/cover-layouts.ts） */
+  coverLayout?: string;
   /** 外链最多 2 条：[{ kind: "site" | "xhs" | "bili", url }]，传空数组表示清空 */
   links?: unknown;
   currentPassword?: string;
@@ -135,7 +138,19 @@ export async function PATCH(req: Request) {
       const code = String(body.skin ?? "").trim().toLowerCase();
       const skin = findThemeSkin(code);
       if (!skin) throw new BadRequest("没有这个外观皮肤");
+      // 会员皮肤（mono/neon/news）：支付还没接，只放行会员本人与管理员预览
+      if (skin.tier === "pro" && me.tier !== "pro" && me.role !== "admin") {
+        return fail("这是会员皮肤，支付还没接", 403);
+      }
       patch.skin = skin.code;
+    }
+
+    if (body.coverLayout !== undefined) {
+      // 作品页封面版式：c1–c8，非法值直接拒
+      const code = String(body.coverLayout ?? "").trim().toLowerCase();
+      const layout = findCoverLayout(code);
+      if (layout.code !== code) throw new BadRequest("没有这个封面版式");
+      patch.coverLayout = layout.code;
     }
 
     if (body.goodAt !== undefined) {

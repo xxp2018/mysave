@@ -134,6 +134,13 @@
       "when": 1798709165905,
       "tag": "0018_clammy_namor",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1798711557120,
+      "tag": "0019_magical_johnny_blaze",
+      "breakpoints": true
     }
   ]
 }

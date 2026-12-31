@@ -19,6 +19,7 @@ import { PageViewTrack } from "@/components/page-view-track";
 import { WatchMeter } from "@/components/watch-meter";
 import { HlsPlayer } from "@/components/hls-player";
 import { getCurrentUser } from "@/lib/auth";
+import { resolveCoverLayout } from "@/lib/cover-layouts";
 
 export const dynamic = "force-dynamic";
 
@@ -32,7 +33,7 @@ export default async function WatchPage({ params }: { params: Promise<{ id: stri
   const { id } = await params;
 
   const rows = await db
-    .select({ video: videos, nickname: users.nickname })
+    .select({ video: videos, nickname: users.nickname, authorCoverLayout: users.coverLayout })
     .from(videos)
     .innerJoin(users, eq(users.id, videos.authorId))
     .where(eq(videos.id, id))
@@ -41,6 +42,9 @@ export default async function WatchPage({ params }: { params: Promise<{ id: stri
   const row = rows[0];
   if (!row) notFound();
   const { video } = row;
+  const coverLayout = resolveCoverLayout(row.authorCoverLayout);
+  // c5「编号票根」的片号：用 id 前 4 位大写，稳定、不用改表
+  const coverNo = String(video.id).replace(/-/g, "").slice(0, 4).toUpperCase();
 
   const [clipRows, jobRows, commentRows, diagRows, activeRows, styleRows, me] = await Promise.all([
     db
@@ -167,45 +171,46 @@ export default async function WatchPage({ params }: { params: Promise<{ id: stri
         <span>作品</span>
       </div>
 
-      <h1 style={{ fontFamily: "var(--serif)", fontSize: "clamp(22px,4.6vw,30px)", lineHeight: 1.35, margin: "0 0 10px" }}>
-        {video.title}
-      </h1>
+      <div className={`coverhead cov-${coverLayout}`}>
+        <span className="coverhead-no">N° {coverNo}</span>
+        <h1 className="coverhead-title">{video.title}</h1>
 
-      <p className="ai-note">
-        <span className="ai-tag">AI 生成</span>
-        本片由作者使用第三方 AI 工具生成，非真人实拍。
-        <Link href="/rules#ai">标识说明</Link>
-      </p>
+        <p className="ai-note">
+          <span className="ai-tag">AI 生成</span>
+          本片由作者使用第三方 AI 工具生成，非真人实拍。
+          <Link href="/rules#ai">标识说明</Link>
+        </p>
 
-      <div className="statrow" style={{ marginBottom: 14 }}>
-        <span>
-          <b>{video.durationSec ? Math.round(video.durationSec) + "s" : "--"}</b>时长
-        </span>
-        <span>
-          <b>{clipRows.length}</b>个镜头
-        </span>
-        <span>
-          <b>{video.commentCount}</b>条互评
-        </span>
-        <span className="statwho">
-          <Link href={`/u/${video.authorId}`} className="statwho-name">
-            {row.nickname}
-          </Link>
-          {me && me.id !== video.authorId ? (
-            <FollowButton userId={video.authorId} initialFollowing={iFollow} />
+        <div className="statrow" style={{ marginBottom: 14 }}>
+          <span>
+            <b>{video.durationSec ? Math.round(video.durationSec) + "s" : "--"}</b>时长
+          </span>
+          <span>
+            <b>{clipRows.length}</b>个镜头
+          </span>
+          <span>
+            <b>{video.commentCount}</b>条互评
+          </span>
+          <span className="statwho">
+            <Link href={`/u/${video.authorId}`} className="statwho-name">
+              {row.nickname}
+            </Link>
+            {me && me.id !== video.authorId ? (
+              <FollowButton userId={video.authorId} initialFollowing={iFollow} />
+            ) : null}
+          </span>
+          {boosted ? <span className="tag accent">★ 推荐位</span> : null}
+          {styleTag ? (
+            <Link href={`/style#${styleTag.code}`} className="tag">
+              {styleTag.code} {styleTag.name}
+            </Link>
           ) : null}
-        </span>
-        {boosted ? <span className="tag accent">★ 推荐位</span> : null}
-        {styleTag ? (
-          <Link href={`/style#${styleTag.code}`} className="tag">
-            {styleTag.code} {styleTag.name}
-          </Link>
-        ) : null}
-        {extraTags.map((t) => (
-          <Link key={t.code} href={`/style?d=${t.dim}&tag=${t.code.toLowerCase()}`} className="tag">
-            {t.label}
-          </Link>
-        ))}
+          {extraTags.map((t) => (
+            <Link key={t.code} href={`/style?d=${t.dim}&tag=${t.code.toLowerCase()}`} className="tag">
+              {t.label}
+            </Link>
+          ))}
+        </div>
       </div>
 
       {playable ? (

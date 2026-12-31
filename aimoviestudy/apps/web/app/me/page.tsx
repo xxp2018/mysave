@@ -651,7 +651,11 @@ export default async function MePage() {
           <h2 className="sec-title">外观</h2>
           <span className="sec-sub">换皮肤是整站换色，不只是头像</span>
         </div>
-        <ThemePicker current={me.skin} />
+        <ThemePicker
+          current={me.skin}
+          coverLayout={me.coverLayout}
+          canUsePro={me.tier === "pro" || me.role === "admin"}
+        />
       </section>
 
       <section className="me-sec">

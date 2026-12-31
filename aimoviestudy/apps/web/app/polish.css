@@ -49,15 +49,20 @@ body::before {
   background: radial-gradient(72% 34% at 50% -8%, rgba(255, 140, 80, 0.075), transparent 70%);
 }
 
-/* 细噪点：只用 3% 不透明度，消除大面积纯色的"塑料感" */
+/* 质感层：噪点/稿纸线/网点/霓虹雾，按皮肤给（见 packages/shared/src/tokens.ts 的 --texture）。
+   深色皮肤的 SVG 噪点是不透明黑，浅色皮肤硬用它只会糊一层灰，所以一律走变量。 */
 body::after {
   content: "";
   position: fixed;
   inset: 0;
   z-index: -1;
   pointer-events: none;
-  opacity: 0.035;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='140' height='140' filter='url(%23n)'/%3E%3C/svg%3E");
+  opacity: var(--texture-opacity, 0.035);
+  background-image: var(
+    --texture,
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='140' height='140' filter='url(%23n)'/%3E%3C/svg%3E")
+  );
+  background-size: var(--texture-size, 140px 140px);
 }
 
 ::selection {
