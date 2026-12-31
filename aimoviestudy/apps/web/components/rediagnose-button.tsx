@@ -37,6 +37,13 @@ export function RediagnoseButton({
       const res = await fetch(`/api/diagnosis/${jobId}`, { cache: "no-store" });
       const data = await res.json();
       if (!res.ok || !data.ok) {
+        // 410 = 这条 job 被更新的一版取代（诊断只留最新一条）：不是失败，刷新就能看到新结论
+        if (res.status === 410 || data.superseded) {
+          setState("done");
+          setNote("已更新（这版被更新的一版取代）");
+          router.refresh();
+          return;
+        }
         setState("failed");
         setErr(data.error ?? "诊断失败");
         return;
@@ -95,7 +102,7 @@ export function RediagnoseButton({
           ? "正在抽帧量指标：切镜、亮度、画面变化量，通常 5–15 秒"
           : note || "免费基础版不限额；同一版本重复诊断不会改结论，但能确认改动有没有生效"}
       </span>
-      {err ? <span style={{ fontSize: 12, color: "#f87171" }}>{err}</span> : null}
+      {err ? <span style={{ fontSize: 12, color: "var(--danger)" }}>{err}</span> : null}
     </div>
   );
 }

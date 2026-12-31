@@ -35,7 +35,9 @@ export async function GET(_req: Request, ctx: { params: Promise<{ jobId: string 
       .limit(1);
 
     const row = rows[0];
-    if (!row) return fail("诊断任务不存在", 404);
+    // 行没了有两种可能：id 写错，或者这条设计上「只留最新一条」被更新的一版取代了。
+    // 后者不能报成「诊断失败」—— 成片其实已经有更新的结论，客户端刷新页面就能看到。
+    if (!row) return fail("这版诊断已被更新的一版取代", 410, { superseded: true });
 
     // 自己的诊断随时能看；别人已发布且公开的成片也允许看（详情页就在展示这份结论）
     const mine = row.ownerId === user.id || row.videoAuthor === user.id;

@@ -1,4 +1,4 @@
-import { and, desc, eq, ne, notInArray } from "drizzle-orm";
+import { and, desc, eq, inArray, ne, notInArray } from "drizzle-orm";
 import { db } from "@repo/db";
 import { diagnoses, topics, videoMetrics, videos } from "@repo/db/schema";
 import type {
@@ -1012,6 +1012,8 @@ export async function analyzeVideo(opts: {
     }
 
     // 诊断只留最新一条给页面用：先删浅版旧行，再写本次结果
+    // 只删**已经结束**的旧行：正在排队/跑的行可能是别人刚点「重新诊断」拿到的 jobId，
+    // 删掉它会让那次轮询 404（界面显示「诊断失败」，其实成片已经有结论了）
     if (opts.diagnosisId) {
       await tx
         .delete(diagnoses)
@@ -1020,6 +1022,7 @@ export async function analyzeVideo(opts: {
             eq(diagnoses.videoId, opts.videoId),
             eq(diagnoses.depth, "shallow"),
             ne(diagnoses.id, opts.diagnosisId),
+            inArray(diagnoses.status, ["done", "failed"]),
           ),
         );
       await tx
@@ -1036,7 +1039,13 @@ export async function analyzeVideo(opts: {
     } else {
       await tx
         .delete(diagnoses)
-        .where(and(eq(diagnoses.videoId, opts.videoId), eq(diagnoses.depth, "shallow")));
+        .where(
+          and(
+            eq(diagnoses.videoId, opts.videoId),
+            eq(diagnoses.depth, "shallow"),
+            inArray(diagnoses.status, ["done", "failed"]),
+          ),
+        );
       await tx.insert(diagnoses).values({
         userId: opts.userId,
         videoId: opts.videoId,

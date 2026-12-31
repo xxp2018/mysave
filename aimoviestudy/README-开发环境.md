@@ -414,10 +414,20 @@ F-9.1 的浮层早就有了（`lib/glossify.tsx` 把正文里命中的术语换�
 - **改法**：卡片改成 `position:fixed`，坐标由组件在 `useLayoutEffect` 里按触发词的 `getBoundingClientRect` 算，左右夹进 `[12, innerWidth-12-width]`，上下不够就翻到词的上方。`fixed` 不参与滚动区计算，页面宽度就不再被它带动；首次渲染先 `visibility:hidden` 量尺寸，量完再显形，不会闪一下。
 - **顺带**：滚动也会收起浮层（`fixed` 之后卡片不会跟着词走，留着反而对不上）；正文从 `--text-xs`（11.5px）提到 13px，`看的时候` 那行 12.5px —— 手机上一屏半时小字太吃力。
 - 验证：`check-theme.mjs` 100 → **110 项**，新增 10 项：列表摘要里有浮层、知识卡可点术语 ≥4、点开标题正确、有解释、底部能去 `/glossary`、`aria-expanded` 跟着变、Esc 能收，以及手机三项（点词出卡、卡片 l=78 r=378 落在 390 视口内且 `scrollWidth-clientWidth ≤ 1`、正文字号 13px）。截图 `design\v55-term-tip.png`、`design\v55-term-tip-mobile.png`、`design\v55-learn-list-terms.png`。
+### 三·二十八、M2 收尾：两条端到端验收 + 撞车假警报（v56）
+
+M2 的最后两条（片段回填 + 服务端拼接、AI 结构化反馈 v1）功能早已在跑，缺的是**能一键复跑的验收**。这次补齐，并修掉验收时撞出来的真 bug。
+
+- **`scripts/e2e-smoke.ps1` 从「跑通打印」升级成「16 项断言」**：真跑 ffmpeg 造 720×1280 3s 与 1080×1920 2s（带音轨）两段，第二段回填 `0.5→2.0`，走真实投稿 → worker 拼接，断言链路每一环：接口总时长 4.5s（服务端按入出点算，不是拿素材原长）→ 成片 4.52s → 归一化 1080×1920 → `clips` 表存住 `0,,` 与 `1,0.5,2` → 成片 h264 + aac 48kHz → Range 返回 206 → 播放页写明「2 段」「裁 0.5s → 2s」。任何一条红，脚本退出码 1。
+- **新增 `scripts/check-diagnosis.mjs`（24 项格式对照）**：造 4 段不等长素材（3.0 / 1.2 / 0.6 / 2.4，故意忽快忽慢），等**自动**浅诊断跑完（F-10.12 人人都有，不抢 POST 免得撞车），再逐条比对 `DiagnosisResult` 的口径：镜头数、每镜 `start/dur`（镜长曲线的数据源）、能复算的平均镜长、headline 里的节奏结论、问题 ≤3 且带「证据 + 为什么 + 严重度」且证据指到镜号/时间码、改法 ≤2 且以动词开头并能对应到问题、参考片三要素、`checks` 逐项打勾、规则 id 可复算、`plan` 有步骤、首版 `diff=null`。脚本末尾主动打印「景别分布 / 命题语义关键词」两项**未落地**的原因（11.8.6 划给深度版），避免格式对照变成自嗨。
+- **顺手修真 bug：诊断行被自己的清理逻辑删掉，界面假报「诊断失败」**。worker 的「只留最新一条」原本会把同片所有浅版行删光，包括**正在排队/跑的**那行 —— 用户点「重新诊断」正好和自动诊断撞车时，`GET /api/diagnosis/<jobId>` 变成 404，前端直接显示「诊断失败」，而成片其实已经有结论了。改法：清理只删 `done` / `failed` 的行；真的被更新的一版取代时接口返回 **410 + `superseded`**，`RediagnoseButton` 把它当「已更新」并 `router.refresh()`，不再显示失败。
+- 顺带记一笔坑：老测试账号有「每天 5 条上传」额度，`check-diagnosis.mjs` 默认**现注册一个新号**，避免被自己的额度挡住（要复用某个号就传第二个参数）。
+- 回归：`check-theme.mjs` 仍 **110/110**，`e2e-smoke.ps1` **16/16**，`check-diagnosis.mjs` **24/24**，`pnpm -r typecheck` 干净，生产构建已重建（web + worker 都已重启）。
 ## 四、验证方式
 
 ```powershell
-.\scripts\e2e-smoke.ps1        # 注册→上传两段→投稿→等出片→校验 Range 播放
+.\scripts\e2e-smoke.ps1        # 片段回填 + 服务端拼接端到端验收（16 项断言：总时长/裁剪/归一化/音轨/Range/播放页）
+pnpm exec node scripts\check-diagnosis.mjs  # AI 结构化反馈 v1 输出格式对照（24 项：四段输出 + 镜长曲线 + checks + plan）
 .\scripts\e2e-social.ps1       # 双用户互评：得分/水评/重复评/评自己/越权/积分不足/兑换/首页推荐位/删评论回退
 pnpm exec node scripts\check-tos.mjs  # 对象存储直传：签发/上传/入库/302 播放/中转兜底（32 项）
 pnpm exec node scripts\check-upload-direct.mjs  # 创作台真·浏览器直传：塞文件进 input，等 ready，验 302（11 项）
