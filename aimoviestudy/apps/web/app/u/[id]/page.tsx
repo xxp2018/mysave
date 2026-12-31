@@ -6,6 +6,8 @@ import { clips, comments, diagnoses, follows, users, videos } from "@repo/db/sch
 import { getCurrentUser } from "@/lib/auth";
 import { Avatar } from "@/components/avatar";
 import { FollowButton } from "@/components/follow-button";
+import { tagLabel } from "@/content/tag-dict";
+import "../../me.css";
 
 export const dynamic = "force-dynamic";
 
@@ -37,6 +39,9 @@ export default async function UserPage({ params }: { params: Promise<{ id: strin
       nickname: users.nickname,
       avatarUrl: users.avatarUrl,
       bio: users.bio,
+      coverUrl: users.coverUrl,
+      coverCrop: users.coverCrop,
+      goodAt: users.goodAt,
       tier: users.tier,
       level: users.level,
       createdAt: users.createdAt,
@@ -48,6 +53,10 @@ export default async function UserPage({ params }: { params: Promise<{ id: strin
   if (!person) notFound();
 
   const isMe = me?.id === person.id;
+  const goodAtCodes = (person.goodAt ?? "")
+    .split(",")
+    .map((s) => s.trim().toUpperCase())
+    .filter(Boolean);
 
   const [works, receivedRows, followRows, followingRows, myFollowRows] = await Promise.all([
     db
@@ -120,6 +129,19 @@ export default async function UserPage({ params }: { params: Promise<{ id: strin
       </div>
 
       <div className="me-head">
+        <div
+          className="me-cover"
+          style={
+            person.coverUrl
+              ? {
+                  backgroundImage: `url(${person.coverUrl})`,
+                  backgroundPosition:
+                    person.coverCrop === "top" ? "center 12%" : person.coverCrop === "bottom" ? "center 88%" : "center 45%",
+                }
+              : undefined
+          }
+          aria-hidden
+        />
         <Avatar nickname={person.nickname} avatarUrl={person.avatarUrl} size={62} ring />
         <div className="me-id">
           <h1 className="me-name">{person.nickname}</h1>
@@ -131,6 +153,16 @@ export default async function UserPage({ params }: { params: Promise<{ id: strin
           <p className="me-bio">
             {person.bio || (isMe ? "还没写简介 —— 回「我的」写一句，别人来这里就能看到你在练什么。" : "这位同学还没写简介。")}
           </p>
+          {goodAtCodes.length ? (
+            <div className="me-goodat">
+              <span className="mg-label">擅长</span>
+              {goodAtCodes.map((c) => (
+                <span key={c} className="mg-chip">
+                  {tagLabel(c)}
+                </span>
+              ))}
+            </div>
+          ) : null}
         </div>
         <div className="me-stats">
           <span>

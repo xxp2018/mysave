@@ -1015,3 +1015,142 @@
   opacity: 0.45;
   cursor: not-allowed;
 }
+
+/* ── 个人主页背景图 + 擅长风格 ─────────────────────────── */
+.me-head {
+  position: relative;
+  overflow: hidden;
+}
+
+.me-cover {
+  position: absolute;
+  inset: 0;
+  background-size: cover;
+  background-position: center 40%;
+  background-repeat: no-repeat;
+  pointer-events: none;
+}
+
+.me-cover::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, rgba(12, 12, 14, 0.42), rgba(12, 12, 14, 0.88));
+}
+
+.me-head > *:not(.me-cover) {
+  position: relative;
+  z-index: 1;
+}
+
+.me-goodat {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.mg-label {
+  font-size: var(--text-xs);
+  color: var(--ink3);
+}
+
+.mg-chip {
+  font-size: var(--text-xs);
+  color: var(--ink2);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 2px 9px;
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.me-goodat-empty {
+  margin: 8px 0 0;
+  font-size: var(--text-xs);
+  color: var(--ink3);
+}
+
+/* 资料页：擅长风格选择器 */
+.goodat {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 4px;
+}
+
+.goodat-row {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+}
+
+.goodat-dim {
+  flex: 0 0 62px;
+  padding-top: 6px;
+  font-size: var(--text-xs);
+  color: var(--ink3);
+  white-space: nowrap;
+}
+
+.chip.dim {
+  opacity: 0.42;
+}
+
+/* 资料页：背景图上传 */
+.cover-edit {
+  display: flex;
+  gap: 14px;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  margin-top: 4px;
+}
+
+.cover-prev {
+  flex: 1 1 260px;
+  min-height: 96px;
+  border: 1px dashed var(--line);
+  border-radius: var(--radius-md);
+  background:
+    radial-gradient(120% 140% at 0% 0%, rgba(226, 84, 47, 0.16), transparent 60%),
+    var(--s2);
+  background-size: cover;
+  background-position: center;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 12px;
+}
+
+.cover-prev span {
+  font-size: var(--text-xs);
+  color: var(--ink3);
+}
+
+.cover-acts {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+@media (max-width: 959px) {
+  .goodat-row {
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .goodat-dim {
+    flex: 0 0 auto;
+    padding-top: 0;
+  }
+}
+
+/* 背景图取景位置 */
+.cover-crop {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-top: 12px;
+}

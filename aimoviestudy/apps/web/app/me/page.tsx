@@ -4,6 +4,7 @@ import { db } from "@repo/db";
 import { clips, comments, diagnoses, follows, shotExports, users, videos } from "@repo/db/schema";
 import { getCurrentUser } from "@/lib/auth";
 import { ProfileEdit } from "@/components/profile-edit";
+import { tagLabel } from "@/content/tag-dict";
 import { AvatarPicker } from "@/components/avatar-picker";
 import { DeleteAccount } from "@/components/delete-account";
 import { Avatar } from "@/components/avatar";
@@ -69,6 +70,11 @@ function pct(n: number, d: number): number {
 
 export default async function MePage() {
   const me = await getCurrentUser();
+  // 擅长风格存的是逗号串，页面上一律按标签字典还原成「A4 韩剧 · 柔光人像」这种写法
+  const goodAtCodes = (me?.goodAt ?? "")
+    .split(",")
+    .map((s) => s.trim().toUpperCase())
+    .filter(Boolean);
 
   if (!me) {
     return (
@@ -246,6 +252,19 @@ export default async function MePage() {
       </div>
 
       <div className="me-head">
+        <div
+          className="me-cover"
+          style={
+            me.coverUrl
+              ? {
+                  backgroundImage: `url(${me.coverUrl})`,
+                  backgroundPosition:
+                    me.coverCrop === "top" ? "center 12%" : me.coverCrop === "bottom" ? "center 88%" : "center 45%",
+                }
+              : undefined
+          }
+          aria-hidden
+        />
         <Avatar nickname={me.nickname} avatarUrl={me.avatarUrl} size={62} ring />
         <div className="me-id">
           <h1 className="me-name">{me.nickname}</h1>
@@ -260,6 +279,18 @@ export default async function MePage() {
             <span>L{me.level}</span>
           </div>
           <p className="me-bio">{me.bio || "还没写简介 —— 在下面写好，别人在互评里就能看到你在练什么。"}</p>
+          {goodAtCodes.length ? (
+            <div className="me-goodat">
+              <span className="mg-label">擅长</span>
+              {goodAtCodes.map((c) => (
+                <span key={c} className="mg-chip">
+                  {tagLabel(c)}
+                </span>
+              ))}
+            </div>
+          ) : (
+            <p className="me-goodat-empty">还没标擅长风格 —— 在下面选 2–4 个，别人点开主页就知道你拍什么路数。</p>
+          )}
         </div>
         <div className="me-stats">
           <span>
@@ -640,7 +671,13 @@ export default async function MePage() {
             </b>
           </div>
           <AvatarPicker avatarUrl={me.avatarUrl} nickname={me.nickname} isPro={me.tier === "pro"} />
-          <ProfileEdit nickname={me.nickname} bio={me.bio ?? ""} />
+          <ProfileEdit
+          nickname={me.nickname}
+          bio={me.bio ?? ""}
+          goodAt={me.goodAt ?? ""}
+          coverUrl={me.coverUrl ?? null}
+          coverCrop={me.coverCrop ?? "center"}
+        />
           <form action="/api/auth/logout" method="post" className="me-logout">
             <button type="submit" className="btn btn-ghost btn-sm">
               退出登录

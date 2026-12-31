@@ -1,0 +1,1 @@
+ALTER TABLE "users" ADD COLUMN "cover_crop" text DEFAULT 'center' NOT NULL;

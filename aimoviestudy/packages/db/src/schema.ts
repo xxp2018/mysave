@@ -57,6 +57,12 @@ export const users = pgTable(
     nickname: text("nickname").notNull(),
     avatarUrl: text("avatar_url"),
     bio: text("bio"),
+    // 个人主页背景图（/api/cover/<userId>?v=…），空表示用默认渐变
+    coverUrl: text("cover_url"),
+    // 背景图取景位置：top / center / bottom。存参数而不是存裁好的图，换视口比例也不会毁构图
+    coverCrop: text("cover_crop").default("center").notNull(),
+    // 擅长风格：四维标签的 code 逗号串（如 "A4,B4,C1"，最多 4 个）
+    goodAt: text("good_at").default("").notNull(),
     role: userRole("role").default("user").notNull(),
     tier: userTier("tier").default("free").notNull(),
     tierExpiresAt: timestamp("tier_expires_at", { withTimezone: true }),

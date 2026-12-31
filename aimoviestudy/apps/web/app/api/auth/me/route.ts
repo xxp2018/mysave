@@ -5,6 +5,8 @@ import { getCurrentUser, hashPassword, requireUser, verifyPassword } from "@/lib
 import { AVATAR_PREFIX, findSkin } from "@/lib/avatar-presets";
 import { removeAvatarFile } from "@/lib/avatar-store";
 import { BadRequest, fail, ok, readJson, toErrorResponse } from "@/lib/http";
+import { STYLES } from "@/content/styles";
+import { TAG_DICT } from "@/content/tag-dict";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -13,8 +15,32 @@ interface PatchBody {
   nickname?: string;
   bio?: string;
   avatar?: string;
+  /** 擅长风格：四维标签 code 数组，最多 4 个；传空数组表示清空 */
+  goodAt?: unknown;
+  /** 背景图取景位置：top / center / bottom */
+  coverCrop?: string;
   currentPassword?: string;
   newPassword?: string;
+}
+
+/** 从四维词表里挑 code：视觉取风格馆、其余取 TAG_DICT，非法值直接拒（资料页不该静默丢用户的选择） */
+function parseGoodAt(raw: unknown): string[] {
+  const list = Array.isArray(raw)
+    ? raw
+    : typeof raw === "string"
+      ? raw.split(",")
+      : [];
+  const out: string[] = [];
+  for (const item of list) {
+    if (typeof item !== "string") continue;
+    const code = item.trim().toUpperCase();
+    if (!code) continue;
+    const ok = STYLES.some((s) => s.code === code) || TAG_DICT.some((t) => t.code === code);
+    if (!ok) throw new BadRequest(`没有 ${code} 这个标签`);
+    if (!out.includes(code)) out.push(code);
+  }
+  if (out.length > 4) throw new BadRequest("擅长风格最多选 4 个");
+  return out;
 }
 
 export async function GET() {
@@ -64,6 +90,16 @@ export async function PATCH(req: Request) {
       }
     }
 
+    if (body.goodAt !== undefined) {
+      patch.goodAt = parseGoodAt(body.goodAt).join(",");
+    }
+
+    if (body.coverCrop !== undefined) {
+      const crop = body.coverCrop.trim();
+      if (!["top", "center", "bottom"].includes(crop)) throw new BadRequest("背景取景位置只能是 top / center / bottom");
+      patch.coverCrop = crop;
+    }
+
     if (body.newPassword !== undefined || body.currentPassword !== undefined) {
       const currentPassword = body.currentPassword ?? "";
       const newPassword = body.newPassword ?? "";
@@ -90,7 +126,7 @@ export async function PATCH(req: Request) {
       .update(users)
       .set(patch)
       .where(eq(users.id, me.id))
-      .returning({ id: users.id, nickname: users.nickname, bio: users.bio, avatarUrl: users.avatarUrl });
+      .returning({ id: users.id, nickname: users.nickname, bio: users.bio, avatarUrl: users.avatarUrl, coverUrl: users.coverUrl, coverCrop: users.coverCrop, goodAt: users.goodAt });
 
     return ok({ user: updated[0] ?? null });
   } catch (err) {

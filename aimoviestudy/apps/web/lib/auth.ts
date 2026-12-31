@@ -67,6 +67,9 @@ export interface CurrentUser {
   nickname: string;
   avatarUrl: string | null;
   bio: string | null;
+  coverUrl: string | null;
+  coverCrop: string;
+  goodAt: string;
   tier: "free" | "pro";
   role: "user" | "moderator" | "admin";
   level: number;
@@ -86,6 +89,9 @@ export async function getCurrentUser(): Promise<CurrentUser | null> {
       nickname: users.nickname,
       avatarUrl: users.avatarUrl,
       bio: users.bio,
+      coverUrl: users.coverUrl,
+      coverCrop: users.coverCrop,
+      goodAt: users.goodAt,
       tier: users.tier,
       role: users.role,
       level: users.level,
