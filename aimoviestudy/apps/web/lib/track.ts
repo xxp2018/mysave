@@ -28,6 +28,9 @@ export type TrackName =
   | "reels_view"
   | "upload_open"
   | "video_submit"
+  // v64 数据看板：专题转化（专题页 → 点作品 → 互评）
+  | "topic_view"
+  | "topic_open_video"
   // v60 刷片流（全屏上下滑）
   | "feed_view"
   | "feed_swipe"

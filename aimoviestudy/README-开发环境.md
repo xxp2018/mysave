@@ -535,6 +535,18 @@ M3 那条写的是「发布作品（视频 / 图集 / 文字）」，此前只�
 - 回归：`check-reports.mjs` **21/21**，`pnpm -r typecheck` 干净，生产构建已重建，web 已重启（`/api/health` 200 `db:up`）。
 - 留白：① 举报人不能撤回举报（后台只能按结案处理）；② 列表只给最近 50 条，没有分页；③ 处理结果不主动推通知（站内通知有 `notifications` 表，接一条「你举报的内容已处理」是下一步可选）。
 
+### 三·三十六、数据看板补齐 DAU 与专题转化（v64）
+
+需求 13 章要的两个口径此前一直是空的：看板只有「首页 4 指标 + 成长漏斗 + 产品健康度」，没有**日活**也没有**专题页往下走的那条路**。v64 把这两个口径按「人数」补齐，且每个数都能用肉眼复算。
+
+- **DAU（`lib/admin-metrics.ts`）**：新增 `dau` 字段（`today / yesterday / avg / peak / series`）。口径是**按北京时间切天**（`created_at at time zone 'Asia/Shanghai'`）再 `count(distinct coalesce(user_id, meta->>'vid'))`——跟「事件条数」不是一回事，同一个人当天来十次只算一次。7 天桶在 JS 里补零（没数据的那天记 0，图上看得出断档，不留假高点），今天那根柱子高亮。
+- **专题转化（三步，同一个人三级都算到）**：①打开专题页 → ②从专题页点开作品 → ③在挂专题的作品下留了互评。前两步靠新埋点 `topic_view` / `topic_open_video`（`components/topic-track.tsx`，`trackOnce` 防 StrictMode 双记；作品卡换成 `TopicWorkLink`，点击时带 `meta.topic`），第三步走库（`comments join videos where topic_id is not null and status='pass'`）——所以不需要设备指纹也能把三级串到同一个人。
+- **看板（`components/admin-dashboard.tsx` + `app/admin.css`）**：分组顺序改成「首页 4 指标 → 活跃与增长（7 根 DAU 柱子 + 今日 DAU / 7 日均活跃两张卡）→ 专题转化 → 成长漏斗 → 产品健康度」。每张卡加了 `data-metric` 属性，验收脚本按属性取数，不靠中文标题猜。柱状图容器定高 62px，柱子用百分比高度撑（父层没有确定高度时百分比会算成 0，踩过）。
+- **验收**：新增 `scripts/check-dashboard.mjs`（**16 项**）：①②③看板能开、DAU 卡与专题转化两个口径都在、分子分母写在卡下面；④⑤造一条挂专题的作品 + 一条互评（状态 pass）；⑥新来 4 个人（2 匿名 + 1 登录 + 1 投稿人）今日活跃正好 +4；⑦7 天桶 7 个数、今天那根 +4、别的天不动；⑧专题页→点作品 分母 +3 人 / 分子 +2 人；⑨点作品→互评 分母 +2 人 / 分子 +1 人；⑩百分比 = 人数相除（不是事件条数）；⑪分组顺序；⑫⑬真浏览器打开专题页与点开同题墙作品各记一笔；⑭⑮桌面 7 根柱子今天高亮、五个分组都在、不溢出；⑯手机 390 宽柱子收得进去、指标卡单列、不溢出。截图 `design\v64-dashboard-desk.png`、`design\v64-dashboard-mobile.png`。
+- 踩坑：① 口径基线的「几个人」要把**投稿人也算上**（`/api/posts` 会给作者写一条 `video_submit`），一开始按 3 个人断言永远差 1。② 页面里不止一个 `.db-gtitle`（成本看板也用这个类名），断言分组数必须限定在 `.db-sec` 内。
+- 回归：`check-dashboard.mjs` **16/16**，`pnpm -r typecheck` 干净，生产构建已重建，web 已重启（`/api/health` 200 `db:up`）。
+- 留白：① DAU 只展示 7 天，没有 30 天窗口与「周同比」；② 专题转化按「全部专题合计」算，没拆到单个专题（要拆得给 `topic_view` 的 `meta.topic` 做分组，接口已带这个字段）；③ 活跃本身不含「打开过哪些页面」的细分，没有留存曲线（需要按天算 cohort，下一步）。
+
 ## 四、验证方式
 
 ```powershell
@@ -547,6 +559,7 @@ pnpm exec node scripts\check-feed.mjs       # 刷片流：时间倒序/偏移分
 pnpm exec node scripts\check-discover.mjs   # 动态流：推荐排序可复算/剔除自己与已关注/关注后从推荐撤下并进关注 tab，桌面与手机两视口（18 项）
 pnpm exec node scripts\check-posts.mjs      # 图文作品：图集 2–12 张按序入库、文字 40–5000 字、越权拦得住；作品页换画法、刷片流与发现流都收得到，桌面与手机两视口（25 项）
 pnpm exec node scripts\check-reports.mjs    # 我的举报：举报能查、重复只记一次、按人隔离；审核下架/判不违规后状态跟着变，桌面与手机两视口（21 项）
+pnpm exec node scripts\check-dashboard.mjs  # 数据看板：DAU 按北京时间切天去重、专题页→点作品→互评 三级人数漏斗可复算，桌面与手机两视口（16 项）
 .\scripts\e2e-social.ps1       # 双用户互评：得分/水评/重复评/评自己/越权/积分不足/兑换/首页推荐位/删评论回退
 pnpm exec node scripts\check-tos.mjs  # 对象存储直传：签发/上传/入库/302 播放/中转兜底（32 项）
 pnpm exec node scripts\check-upload-direct.mjs  # 创作台真·浏览器直传：塞文件进 input，等 ready，验 302（11 项）

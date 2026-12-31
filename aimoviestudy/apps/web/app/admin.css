@@ -464,6 +464,70 @@
   line-height: 1.55;
 }
 
+/* v64 DAU：7 根柱子看趋势，今天的柱子高亮 */
+.db-dau {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 8px;
+  align-items: end;
+  min-height: 118px;
+  margin: 0 0 12px;
+  padding: 12px 14px 10px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--s1);
+}
+
+.db-day {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 5px;
+}
+
+.db-dn {
+  color: var(--ink3);
+  font-size: 11px;
+  font-family: var(--mono, ui-monospace, monospace);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 定高 62px：柱子用百分比高度撑，父层没有确定高度会算成 0（踩过一次） */
+.db-dcol {
+  display: flex;
+  align-items: flex-end;
+  width: 100%;
+  height: 62px;
+  border-radius: 4px 4px 0 0;
+  background: rgba(var(--overlay), 0.05);
+  overflow: hidden;
+}
+
+.db-dcol i {
+  display: block;
+  width: 100%;
+  border-radius: 4px 4px 0 0;
+  background: var(--ink3);
+  opacity: 0.75;
+}
+
+.db-day.on .db-dn {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.db-day.on .db-dcol i {
+  background: var(--accent);
+  opacity: 0.95;
+}
+
+.db-dl {
+  color: var(--ink3);
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+}
+
 @media (max-width: 719px) {
   .db-head {
     flex-direction: column;

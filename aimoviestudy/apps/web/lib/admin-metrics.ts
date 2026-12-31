@@ -36,10 +36,50 @@ export interface Dashboard {
   home: Metric[];
   funnel: Metric[];
   product: Metric[];
+  /** v64：按天去重的活跃人数（7 天） */
+  dau: DauTrend;
+  /** v64：活跃口径的两张卡 */
+  growth: Metric[];
+  /** v64：专题页 → 点作品 → 互评 */
+  topic: Metric[];
+}
+
+export interface DauPoint {
+  /** YYYY-MM-DD（Asia/Shanghai） */
+  date: string;
+  /** MM-DD，横轴用 */
+  label: string;
+  /** 当天去重人数 */
+  n: number;
+}
+
+export interface DauTrend {
+  today: number;
+  yesterday: number;
+  /** 7 日日均（含今天） */
+  avg: number;
+  peak: number;
+  series: DauPoint[];
 }
 
 const pct = (num: number, den: number): number | null => (den > 0 ? Math.round((num / den) * 1000) / 10 : null);
 const fmtPct = (v: number | null): string => (v === null ? "--" : `${v}%`);
+
+/** 一个人怎么认：登录了看 user_id，没登录看 meta.vid（与 peopleOf 同一口径） */
+const personExpr = () => sql<string | null>`coalesce(${events.userId}, ${events.meta} ->> 'vid')`;
+
+const DAY_MS = 24 * 3600 * 1000;
+const SH_TZ = "Asia/Shanghai";
+
+/** 按北京时间切天：看板的「今天」跟用户手机上的日期一致，不跟服务器 UTC 走 */
+function shDayKey(d: Date): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: SH_TZ,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(d);
+}
 
 /** 某个事件在窗口内「有多少人」：登录用户 + 匿名 vid 去重 */
 async function peopleOf(name: string, since: Date): Promise<Set<string>> {
@@ -71,7 +111,22 @@ function downVerdict(value: number | null, target: number): Verdict {
 export async function getDashboard(): Promise<Dashboard> {
   const since = new Date(Date.now() - DAYS * 24 * 3600 * 1000);
 
-  const [homeView, homeScroll, topicClick, uploadClick, reelsClick, reelsView, submit, watchOpenRows, coverRow, reelsFunnel] =
+  const [
+    homeView,
+    homeScroll,
+    topicClick,
+    uploadClick,
+    reelsClick,
+    reelsView,
+    submit,
+    watchOpenRows,
+    coverRow,
+    reelsFunnel,
+    dauRows,
+    topicView,
+    topicOpenVideo,
+    topicCommentRows,
+  ] =
     await Promise.all([
       peopleOf("home_view", since),
       peopleOf("home_scroll", since),
@@ -100,6 +155,25 @@ export async function getDashboard(): Promise<Dashboard> {
         })
         .from(events)
         .where(and(inArray(events.name, ["reels_impression", "reels_click"]), gte(events.createdAt, since))),
+      // v64 DAU：按北京时间切天，每天去重人数（登录 user_id + 匿名 vid）
+      db
+        .select({
+          day: sql<string>`to_char((${events.createdAt} at time zone 'Asia/Shanghai')::date, 'YYYY-MM-DD')`,
+          n: sql<number>`count(distinct ${personExpr()})::int`,
+        })
+        .from(events)
+        .where(gte(events.createdAt, new Date(Date.now() - (DAYS + 1) * DAY_MS)))
+        .groupBy(sql`(${events.createdAt} at time zone 'Asia/Shanghai')::date`),
+      // v64 专题转化前两步：专题页打开的人 / 从专题页点开作品的人
+      peopleOf("topic_view", since),
+      peopleOf("topic_open_video", since),
+      // v64 专题转化第三步：在挂了专题的作品下留过互评（pass）的人
+      db
+        .select({ p: comments.userId })
+        .from(comments)
+        .innerJoin(videos, eq(videos.id, comments.videoId))
+        .where(and(eq(comments.status, "pass"), sql`${videos.topicId} is not null`, gte(comments.createdAt, since)))
+        .groupBy(comments.userId),
     ]);
 
   const watchOpen = watchOpenRows[0]?.n ?? 0;
@@ -177,10 +251,36 @@ export async function getDashboard(): Promise<Dashboard> {
   const density = den ? Math.round(((densityRows[0]?.videos ?? 0) / den) * 10) / 10 : null;
   const ctr = pct(reelsFunnel[0]?.click ?? 0, reelsFunnel[0]?.impression ?? 0);
 
+  // ---- v64 DAU：补齐 7 天桶（没数据的那天记 0，图上看得出断档，不留假高点）
+  const dayMap = new Map(dauRows.map((r) => [r.day, r.n]));
+  const series: DauPoint[] = [];
+  for (let i = DAYS - 1; i >= 0; i -= 1) {
+    const key = shDayKey(new Date(Date.now() - i * DAY_MS));
+    series.push({ date: key, label: key.slice(5), n: dayMap.get(key) ?? 0 });
+  }
+  const dauToday = series[series.length - 1]?.n ?? 0;
+  const dauYesterday = series[series.length - 2]?.n ?? 0;
+  const dauSum = series.reduce((a, p) => a + p.n, 0);
+  const dauAvg = Math.round((dauSum / Math.max(1, series.length)) * 10) / 10;
+  const dauPeak = series.reduce((a, p) => Math.max(a, p.n), 0);
+  const dau = { today: dauToday, yesterday: dauYesterday, avg: dauAvg, peak: dauPeak, series };
+
+  // ---- v64 专题转化：专题页 → 点作品 → 互评（同一个人三级都算到）
+  const topicUV = topicView.size;
+  const topicOpenUV = topicOpenVideo.size;
+  const topicOpenHit = [...topicOpenVideo].filter((p) => topicView.has(p)).length;
+  const topicCommenters = new Set(
+    topicCommentRows.map((r) => r.p).filter((v): v is string => typeof v === "string" && v.length > 0),
+  );
+  const topicCommentHit = [...topicOpenVideo].filter((p) => topicCommenters.has(p)).length;
+  const topicToOpen = pct(topicOpenHit, topicUV);
+  const topicToComment = pct(topicCommentHit, topicOpenUV);
+
   return {
     since,
     days: DAYS,
     homeUV,
+    dau,
     home: [
       {
         key: "to-topic",
@@ -293,6 +393,46 @@ export async function getDashboard(): Promise<Dashboard> {
         ratio: density === null ? null : Math.min(1, density / 15),
         verdict: density === null ? "na" : density >= 15 ? "good" : density >= 12.75 ? "watch" : "bad",
         hint: `${densityRows[0]?.videos ?? 0} 条挂专题的公开作品 ÷ ${den} 个专题`,
+      },
+    ],
+    growth: [
+      {
+        key: "dau-today",
+        label: "今日活跃（DAU）",
+        value: `${dauToday}`,
+        target: "≥ 10 人",
+        ratio: Math.min(1, dauToday / 10),
+        verdict: upVerdict(dauToday, 10),
+        hint: `今日 ${dauToday} 人、昨日 ${dauYesterday} 人（${dauToday - dauYesterday >= 0 ? "+" : ""}${dauToday - dauYesterday}）；人 = 登录用户 + 匿名 vid 去重`,
+      },
+      {
+        key: "dau-avg",
+        label: "7 日均活跃",
+        value: `${dauAvg}`,
+        target: "≥ 8 人",
+        ratio: Math.min(1, dauAvg / 8),
+        verdict: upVerdict(dauAvg, 8),
+        hint: `${series[0]?.label ?? "--"}～${series[series.length - 1]?.label ?? "--"} 每天去重人数的平均，峰值 ${dauPeak} 人`,
+      },
+    ],
+    topic: [
+      {
+        key: "topic-open",
+        label: "专题页 → 点开作品",
+        value: fmtPct(topicToOpen),
+        target: "≥ 30%",
+        ratio: topicToOpen === null ? null : Math.min(1, topicToOpen / 30),
+        verdict: upVerdict(topicToOpen, 30),
+        hint: `打开专题页 ${topicUV} 人，其中 ${topicOpenHit} 人点开了同题墙上的作品`,
+      },
+      {
+        key: "topic-comment",
+        label: "点开作品 → 互评",
+        value: fmtPct(topicToComment),
+        target: "≥ 8%",
+        ratio: topicToComment === null ? null : Math.min(1, topicToComment / 8),
+        verdict: upVerdict(topicToComment, 8),
+        hint: `从专题页点开作品 ${topicOpenUV} 人，其中 ${topicCommentHit} 人在挂专题的作品下留了互评`,
       },
     ],
   };

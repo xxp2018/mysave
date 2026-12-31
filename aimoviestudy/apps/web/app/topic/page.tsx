@@ -2,6 +2,7 @@ import Link from "next/link";
 import { and, desc, eq, gte, sql } from "drizzle-orm";
 import { db } from "@repo/db";
 import { topics, users, videos } from "@repo/db/schema";
+import { TopicViewTrack, TopicWorkLink } from "@/components/topic-track";
 
 export const dynamic = "force-dynamic";
 
@@ -75,6 +76,7 @@ async function getWall(limit = 24, topicId?: string | null) {
       .select({
         id: videos.id,
         title: videos.title,
+        topicId: videos.topicId,
         durationSec: videos.durationSec,
         coverAssetId: videos.coverAssetId,
         commentCount: videos.commentCount,
@@ -127,6 +129,7 @@ export default async function TopicPage({ searchParams }: { searchParams: Promis
 
   return (
     <>
+      <TopicViewTrack topicId={topic?.id ?? pickedId ?? null} />
       <div className="crumb">
         <Link href="/">首页</Link>
         <span>/</span>
@@ -250,7 +253,7 @@ export default async function TopicPage({ searchParams }: { searchParams: Promis
             {wall.map((v) => {
               const boosted = v.boostUntil && v.boostUntil.getTime() > Date.now();
               return (
-                <Link key={v.id} href={`/watch/${v.id}`} className="wcard">
+                <TopicWorkLink key={v.id} href={`/watch/${v.id}`} topicId={v.topicId ?? pickedId} videoId={v.id} className="wcard">
                   <div className="wcard-media">
                     {v.coverAssetId ? (
                       // eslint-disable-next-line @next/next/no-img-element
@@ -273,7 +276,7 @@ export default async function TopicPage({ searchParams }: { searchParams: Promis
                       </span>
                     </div>
                   </div>
-                </Link>
+                </TopicWorkLink>
               );
             })}
           </div>

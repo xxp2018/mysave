@@ -24,6 +24,8 @@ const NAMES = [
   "reels_view",
   "upload_open",
   "video_submit",
+  "topic_view",
+  "topic_open_video",
   "feed_view",
   "feed_swipe",
   "feed_like",
