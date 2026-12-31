@@ -8,6 +8,7 @@ import { Avatar } from "@/components/avatar";
 import { FollowButton } from "@/components/follow-button";
 import { tagLabel } from "@/content/tag-dict";
 import { safeLinks } from "@/lib/profile-links";
+import { coverPosition } from "@/lib/cover-crop";
 import "../../me.css";
 
 export const dynamic = "force-dynamic";
@@ -138,8 +139,7 @@ export default async function UserPage({ params }: { params: Promise<{ id: strin
             person.coverUrl
               ? {
                   backgroundImage: `url(${person.coverUrl})`,
-                  backgroundPosition:
-                    person.coverCrop === "top" ? "center 12%" : person.coverCrop === "bottom" ? "center 88%" : "center 45%",
+                  backgroundPosition: coverPosition(person.coverCrop),
                 }
               : undefined
           }

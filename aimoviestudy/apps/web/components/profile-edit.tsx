@@ -4,6 +4,10 @@ import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 import { TAG_DIMS, optionsOfDim, tagLabel } from "@/content/tag-dict";
 import { LINK_KIND_OPTIONS, type LinkKind } from "@/lib/profile-links";
+import { coverPosition, cropReadout, cropValue, cropY } from "@/lib/cover-crop";
+
+/** 和 lib/cover-crop 的钳位保持一致，前端也要夹一次，免得拖动时算出负数 */
+const clampY = (y: number) => Math.max(0, Math.min(100, y));
 
 type Msg = { tone: "ok" | "err"; text: string } | null;
 
@@ -58,18 +62,57 @@ export function ProfileEdit({
   const [coverMsg, setCoverMsg] = useState<Msg>(null);
   const coverInput = useRef<HTMLInputElement | null>(null);
 
-  /** 三种取景位置：手机竖屏会把两侧裁掉，先选好哪一段是主体 */
+  /** 取景位置：拖拽调纵向百分比，松手才存；键盘上下键每次 5% 也能调 */
+  const dragRef = useRef<{ startY: number; startPos: number; height: number } | null>(null);
+
   async function saveCrop(next: string) {
     const prev = crop;
     setCrop(next);
     setCoverMsg(null);
     try {
       await patch({ coverCrop: next });
-      setCoverMsg({ tone: "ok", text: "取景位置已保存，刷新就能看到" });
+      setCoverMsg({ tone: "ok", text: "取景位置已保存，主页上就是现在预览的样子" });
       router.refresh();
     } catch (err) {
       setCrop(prev);
       setCoverMsg({ tone: "err", text: (err as Error).message });
+    }
+  }
+
+  function onDragStart(e: React.PointerEvent<HTMLDivElement>) {
+    if (!cover) return;
+    const box = e.currentTarget.getBoundingClientRect();
+    dragRef.current = { startY: e.clientY, startPos: cropY(crop), height: box.height || 1 };
+    e.currentTarget.setPointerCapture(e.pointerId);
+  }
+
+  function onDragMove(e: React.PointerEvent<HTMLDivElement>) {
+    const d = dragRef.current;
+    if (!d) return;
+    // 直接操纵手感：手指往上推 = 画面跟着上移 = 露出图片下段（百分比变大）
+    const delta = ((e.clientY - d.startY) / d.height) * 100;
+    setCrop(cropValue(d.startPos - delta));
+  }
+
+  function onDragEnd(e: React.PointerEvent<HTMLDivElement>) {
+    if (!dragRef.current) return;
+    dragRef.current = null;
+    try {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    } catch {
+      // 指针已经释放过就忽略
+    }
+    void saveCrop(cropValue(cropY(crop)));
+  }
+
+  function onCropKey(e: React.KeyboardEvent<HTMLDivElement>) {
+    if (!cover) return;
+    const step = e.shiftKey ? 10 : 5;
+    if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+      e.preventDefault();
+      const next = cropValue(clampY(cropY(crop) + (e.key === "ArrowDown" ? step : -step)));
+      setCrop(next);
+      void saveCrop(next);
     }
   }
 
@@ -283,8 +326,32 @@ export function ProfileEdit({
       <div className="me-form">
         <h3 className="me-form-title">主页背景图</h3>
         <div className="cover-edit">
-          <div className="cover-prev" style={cover ? { backgroundImage: `url(${cover})` } : undefined}>
-            {cover ? null : <span>默认渐变，传一张横向图会更好看</span>}
+          <div
+            className={`cover-prev${cover ? " draggable" : ""}`}
+            style={cover ? { backgroundImage: `url(${cover})`, backgroundPosition: coverPosition(crop) } : undefined}
+            onPointerDown={onDragStart}
+            onPointerMove={onDragMove}
+            onPointerUp={onDragEnd}
+            onPointerCancel={onDragEnd}
+            onKeyDown={onCropKey}
+            role={cover ? "slider" : undefined}
+            tabIndex={cover ? 0 : undefined}
+            aria-label={cover ? "拖动调整背景图取景位置" : undefined}
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={cover ? Math.round(cropY(crop)) : undefined}
+            aria-valuetext={cover ? cropReadout(crop) : undefined}
+          >
+            {cover ? (
+              <>
+                <span className="cover-drag-hint">按住上下拖，挑出主体那一段</span>
+                <span className="cover-y" style={{ top: `${cropY(crop) * 0.6 + 20}%` }}>
+                  取景 {Math.round(cropY(crop))}%
+                </span>
+              </>
+            ) : (
+              <span>默认渐变，传一张横向图会更好看</span>
+            )}
           </div>
           <div className="cover-acts">
             <input
@@ -314,28 +381,26 @@ export function ProfileEdit({
             <span className="me-count">PNG / JPEG / WebP，3MB 以内；入库自动压成 WebP</span>
           </div>
         </div>
+
+        {/* F-3.14：别人看到的样子 —— 桌面 16:9、手机 4:3，拖的同时就变 */}
         {cover ? (
-          <div className="cover-crop">
-            <span className="muted">取景位置</span>
-            <div className="chiprow">
-              {([
-                ["top", "上部"],
-                ["center", "居中"],
-                ["bottom", "下部"],
-              ] as const).map(([k, label]) => (
-                <button
-                  key={k}
-                  type="button"
-                  className={`chip${crop === k ? " on" : ""}`}
-                  onClick={() => void saveCrop(k)}
-                >
-                  {label}
-                </button>
-              ))}
+          <div className="cover-look">
+            <div className="cover-look-item">
+              <div className="cover-look-box desk">
+                <i style={{ backgroundImage: `url(${cover})`, backgroundPosition: coverPosition(crop) }} />
+              </div>
+              <span>桌面 · 16:9</span>
             </div>
-            <span className="muted" style={{ fontSize: "var(--text-xs)" }}>
-              手机竖屏会把两侧裁掉，选主体所在的那一段
-            </span>
+            <div className="cover-look-item">
+              <div className="cover-look-box phone">
+                <i style={{ backgroundImage: `url(${cover})`, backgroundPosition: coverPosition(crop) }} />
+              </div>
+              <span>手机 · 4:3</span>
+            </div>
+            <div className="cover-look-note">
+              <b>{cropReadout(crop)}</b>
+              <span>拖完松手自动保存；手机竖屏两侧会被裁掉，把主体留在中间偏上最稳。</span>
+            </div>
           </div>
         ) : null}
         {coverMsg ? <p className={`me-msg ${coverMsg.tone}`}>{coverMsg.text}</p> : null}

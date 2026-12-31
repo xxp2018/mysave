@@ -120,8 +120,12 @@ export async function PATCH(req: Request) {
     }
 
     if (body.coverCrop !== undefined) {
-      const crop = body.coverCrop.trim();
-      if (!["top", "center", "bottom"].includes(crop)) throw new BadRequest("背景取景位置只能是 top / center / bottom");
+      const crop = body.coverCrop.trim().toLowerCase();
+      // 三段式预设（存量）或拖拽出来的 y0–y100；越界的 y 直接拒，不静默钳
+      const preset = ["top", "center", "bottom"].includes(crop);
+      const dragged = /^y(\d{1,3})$/.exec(crop);
+      if (!preset && !dragged) throw new BadRequest("背景取景位置只能是 top / center / bottom / y0–y100");
+      if (dragged && Number(dragged[1]) > 100) throw new BadRequest("背景取景位置只能是 top / center / bottom / y0–y100");
       patch.coverCrop = crop;
     }
 

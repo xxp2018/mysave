@@ -6,6 +6,7 @@ import { getCurrentUser } from "@/lib/auth";
 import { ProfileEdit } from "@/components/profile-edit";
 import { tagLabel } from "@/content/tag-dict";
 import { safeLinks } from "@/lib/profile-links";
+import { coverPosition } from "@/lib/cover-crop";
 import { AvatarPicker } from "@/components/avatar-picker";
 import { DeleteAccount } from "@/components/delete-account";
 import { Avatar } from "@/components/avatar";
@@ -261,8 +262,7 @@ export default async function MePage() {
             me.coverUrl
               ? {
                   backgroundImage: `url(${me.coverUrl})`,
-                  backgroundPosition:
-                    me.coverCrop === "top" ? "center 12%" : me.coverCrop === "bottom" ? "center 88%" : "center 45%",
+                  backgroundPosition: coverPosition(me.coverCrop),
                 }
               : undefined
           }

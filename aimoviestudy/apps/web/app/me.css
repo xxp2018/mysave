@@ -1146,13 +1146,128 @@
   }
 }
 
-/* 背景图取景位置 */
-.cover-crop {
+/* 背景图取景：拖拽裁切 + 双端实时预览（需求 F-3.11 / F-3.14） */
+.cover-prev {
+  position: relative;
+  overflow: hidden;
+}
+
+.cover-prev.draggable {
+  aspect-ratio: 16 / 9;
+  min-height: 150px;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  border-style: solid;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.06), inset 0 -60px 80px -60px rgba(0, 0, 0, 0.7);
+}
+
+.cover-prev.draggable:active {
+  cursor: grabbing;
+}
+
+.cover-prev.draggable:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.cover-drag-hint {
+  position: absolute;
+  left: 10px;
+  top: 10px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: rgba(12, 13, 16, 0.56);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: #fff;
+  font-size: var(--text-xs);
+  letter-spacing: 0.01em;
+  backdrop-filter: blur(6px);
+  pointer-events: none;
+}
+
+.cover-y {
+  position: absolute;
+  right: 10px;
+  transform: translateY(-50%);
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+  box-shadow: 0 4px 14px rgba(226, 84, 47, 0.4);
+}
+
+.cover-look {
+  display: grid;
+  grid-template-columns: minmax(0, 1.32fr) minmax(0, 1fr);
+  gap: 8px 12px;
+  align-items: start;
+  margin-top: 14px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--s2);
+}
+
+.cover-look-item {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px;
-  margin-top: 12px;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.cover-look-item > span {
+  white-space: nowrap;
+  font-size: var(--text-xs);
+  color: var(--ink3);
+  font-variant-numeric: tabular-nums;
+}
+
+.cover-look-box {
+  position: relative;
+  overflow: hidden;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--s3);
+}
+
+.cover-look-box i {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background-size: cover;
+  background-repeat: no-repeat;
+}
+
+.cover-look-box.desk {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+}
+
+.cover-look-box.phone {
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28);
+}
+
+.cover-look-note {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  grid-column: 1 / -1;
+  margin-top: 2px;
+  font-size: var(--text-xs);
+  color: var(--ink3);
+  line-height: 1.55;
+}
+
+.cover-look-note b {
+  color: var(--ink);
+  font-size: var(--text-sm);
 }
 
 /* 个人主页外链：两块签，颜色比擅长签亮一点，因为它可点 */
@@ -1207,4 +1322,11 @@
 .link-row input {
   flex: 1;
   min-width: 0;
+}
+
+/* 背景图双端预览：窄屏只收窄两块预览，说明文字自然落到下一行 */
+@media (max-width: 719px) {
+  .cover-prev.draggable {
+    min-height: 124px;
+  }
 }
