@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { STYLES } from "@/content/styles";
 
 const SIZES = ["大特写", "特写", "近景", "中景", "中全", "全景", "远景"];
@@ -35,10 +35,25 @@ function styleShell(code: string): { label: string; shell: string } {
   return { label: `${s.code} ${s.name}`, shell: first };
 }
 
-export function ShotPlan({ styleCode, onChange }: { styleCode: string; onChange?: (plan: ShotDraft[]) => void }) {
+export function ShotPlan({
+  styleCode,
+  onChange,
+  initialPlan,
+  fromTitle,
+  fromFilled,
+}: {
+  styleCode: string;
+  onChange?: (plan: ShotDraft[]) => void;
+  /** 来自某条片子的旧稿：给了就优先于本地草稿，用于「按这份稿补交」 */
+  initialPlan?: ShotDraft[];
+  fromTitle?: string;
+  fromFilled?: number;
+}) {
   const [shots, setShots] = useState<Shot[]>(DEFAULT_SHOTS);
   const [loaded, setLoaded] = useState(false);
   const [copied, setCopied] = useState<string | null>(null);
+  const [fromDraft, setFromDraft] = useState(false);
+  const applied = useRef(false);
 
   // 草稿：进来先读回上次没写完的分镜
   useEffect(() => {
@@ -53,6 +68,22 @@ export function ShotPlan({ styleCode, onChange }: { styleCode: string; onChange?
     }
     setLoaded(true);
   }, []);
+
+  // 旧稿预填：比本地草稿更具体，优先级更高（只覆盖这一次，之后照常存草稿）
+  useEffect(() => {
+    if (applied.current || !initialPlan?.length) return;
+    applied.current = true;
+    const next: Shot[] = initialPlan.slice(0, 12).map((s, i) => ({
+      id: `p${Date.now()}-${i}`,
+      size: SIZES.includes(s.size) ? s.size : "中景",
+      move: MOVES.includes(s.move) ? s.move : "固定",
+      dur: String(Math.max(1, Number(s.dur) || 3)),
+      action: s.action ?? "",
+    }));
+    setShots(next);
+    setFromDraft(true);
+    setLoaded(true);
+  }, [initialPlan]);
 
   useEffect(() => {
     if (!loaded) return;
@@ -160,6 +191,12 @@ export function ShotPlan({ styleCode, onChange }: { styleCode: string; onChange?
           {overBudget ? <em className="sp-warn"> · 超过 15 秒，新手先压回 3 镜以内</em> : null}
         </span>
       </div>
+      {fromDraft && fromTitle ? (
+        <p className="sp-from">
+          已按《{fromTitle}》的分镜稿预填 {shots.length} 镜（上次回填了 {fromFilled ?? 0} 段）
+          —— 缺的镜直接在这里补，动作和时长都能改，改完照常交片。
+        </p>
+      ) : null}
 
       <div className="sp-bar" aria-hidden>
         {shots.map((s, i) => {

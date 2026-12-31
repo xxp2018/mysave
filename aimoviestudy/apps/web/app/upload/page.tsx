@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { STYLES } from "@/content/styles";
@@ -44,8 +44,30 @@ export default function UploadPage() {
   const [visibility, setVisibility] = useState<"public" | "private">("public");
   const [styleCode, setStyleCode] = useState("");
   const [shotPlan, setShotPlan] = useState<ShotDraft[]>([]);
+  // 从播放页「按这份稿补交」跳过来时，带的是上一条片子的分镜稿
+  const [fromPlan, setFromPlan] = useState<{ plan: ShotDraft[]; title: string; clips: number } | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  // 补交入口：/upload?from=<videoId>&style=A9，把旧稿和风格一起带进来
+  useEffect(() => {
+    const qs = new URLSearchParams(window.location.search);
+    const from = qs.get("from");
+    const style = qs.get("style");
+    if (style) setStyleCode(style);
+    if (!from) return;
+    let alive = true;
+    fetch(`/api/videos/${encodeURIComponent(from)}/shotplan`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: { ok?: boolean; plan?: ShotDraft[]; title?: string; clips?: number } | null) => {
+        if (!alive || !d?.ok || !Array.isArray(d.plan) || !d.plan.length) return;
+        setFromPlan({ plan: d.plan, title: d.title ?? "上一条片子", clips: Number(d.clips ?? 0) });
+      })
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   function patch(key: string, next: Partial<ClipRow>) {
     setRows((prev) => prev.map((r) => (r.key === key ? { ...r, ...next } : r)));
@@ -189,7 +211,13 @@ export default function UploadPage() {
         <strong>先拆镜</strong>
         <span className="muted">新手建议 1–3 镜、总长 15 秒以内；不写也能直接跳去上传</span>
       </div>
-      <ShotPlan styleCode={styleCode} onChange={setShotPlan} />
+      <ShotPlan
+        styleCode={styleCode}
+        onChange={setShotPlan}
+        initialPlan={fromPlan?.plan}
+        fromTitle={fromPlan?.title}
+        fromFilled={fromPlan?.clips}
+      />
 
       <div className="stephead">
         <span className="stepno">2</span>

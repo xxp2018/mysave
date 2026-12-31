@@ -123,6 +123,26 @@
   color: var(--ink3);
 }
 
+/* 补交入口：只有作者看得到，跟上面的琥珀提示同一视觉语言 */
+.reshoot .reshoot-go {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 12px;
+  height: 34px;
+  padding: 0 14px;
+  font-size: 13px;
+  border-radius: 8px;
+  text-decoration: none;
+}
+
+@media (max-width: 719px) {
+  .reshoot .reshoot-go {
+    width: 100%;
+    justify-content: center;
+  }
+}
+
 @media (max-width: 719px) {
   .planbox {
     padding: 12px 14px;

@@ -215,6 +215,14 @@ export default async function WatchPage({ params }: { params: Promise<{ id: stri
                     ? ` 补齐后全长 ${planTotalSec}s，还在 15 秒以内。`
                     : ` 补齐后全长 ${planTotalSec}s，超过 15 秒了，顺手砍掉一镜更稳。`}
                 </p>
+                {me && me.id === video.authorId ? (
+                  <Link
+                    href={`/upload?from=${video.id}${styleTag ? `&style=${styleTag.code}` : ""}`}
+                    className="btn btn-primary reshoot-go"
+                  >
+                    按这份稿补交 →
+                  </Link>
+                ) : null}
               </div>
             ) : null}
 

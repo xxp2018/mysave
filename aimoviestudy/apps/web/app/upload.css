@@ -54,6 +54,18 @@
   color: #e0a13c;
 }
 
+/* 旧稿预填提示：说明这一稿是从哪条片子带过来的，别让人以为是本地草稿 */
+.sp-from {
+  margin: 8px 0 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border-left: 2px solid var(--accent);
+  background: var(--accent-soft);
+  color: var(--fg-dim);
+  font-size: var(--text-xs);
+  line-height: 1.6;
+}
+
 /* 时长曲线：一眼看出节奏是平还是断 */
 .sp-bar {
   display: flex;
