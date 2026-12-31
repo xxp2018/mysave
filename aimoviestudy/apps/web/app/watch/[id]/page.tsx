@@ -117,6 +117,9 @@ export default async function WatchPage({ params }: { params: Promise<{ id: stri
     : [];
   const planTotalSec = plan.reduce((sum, s) => sum + s.dur, 0);
   const planDelta = plan.length - clipRows.length;
+  // 回填是按镜序接的，所以"差的镜"就是稿子里排在后面的那几镜
+  const missingSec =
+    planDelta > 0 ? plan.slice(clipRows.length).reduce((sum, s) => sum + s.dur, 0) : 0;
 
   return (
     <>
@@ -185,20 +188,44 @@ export default async function WatchPage({ params }: { params: Promise<{ id: stri
               {planDelta === 0
                 ? `规划 ${plan.length} 镜，回填 ${clipRows.length} 段 —— 跟计划一致`
                 : planDelta > 0
-                  ? `规划 ${plan.length} 镜，回填 ${clipRows.length} 段 —— 少 ${planDelta} 镜（是没拍，还是没回填？）`
-                  : `规划 ${plan.length} 镜，回填 ${clipRows.length} 段 —— 比计划多 ${-planDelta} 段`}
+                ? `规划 ${plan.length} 镜，回填 ${clipRows.length} 段 —— 少 ${planDelta} 镜，标「待补」的还没回填`
+                : `规划 ${plan.length} 镜，回填 ${clipRows.length} 段 —— 比计划多 ${-planDelta} 段`}
             </div>
             {plan.map((s, i) => (
-              <div key={i} className="shotrow">
+              <div key={i} className={`shotrow${i >= clipRows.length ? " todo" : ""}`}>
                 <i>{String(i + 1).padStart(2, "0")}</i>
                 <span>
                   <b>
                     {s.size || "未写景别"} · {s.move || "未写运镜"} · {s.dur}s
+                    {i >= clipRows.length ? <span className="todo-tag">待补</span> : null}
                   </b>
                   <em>{s.action || "（这一镜没写动作）"}</em>
                 </span>
               </div>
             ))}
+
+            {planDelta > 0 ? (
+              <div className="reshoot">
+                <h4>
+                  还差 {planDelta} 镜 · 合计 {missingSec}s
+                </h4>
+                <p>
+                  上面标「待补」的就是没回填的镜。补完按镜序接到片尾再交一次；不打算补，就把稿子里这几镜删掉 —— 成片是什么，诊断就按什么算，稿子留着只会让两边对不上。
+                  {planTotalSec <= 15
+                    ? ` 补齐后全长 ${planTotalSec}s，还在 15 秒以内。`
+                    : ` 补齐后全长 ${planTotalSec}s，超过 15 秒了，顺手砍掉一镜更稳。`}
+                </p>
+              </div>
+            ) : null}
+
+            {planDelta < 0 ? (
+              <div className="reshoot extra">
+                <h4>多出 {-planDelta} 段计划外素材</h4>
+                <p>
+                  稿子只写了 {plan.length} 镜，实际切了 {clipRows.length} 段。想留下就把这几段补进分镜稿（创作台草稿还在你浏览器里）；不想留，下次剪的时候先按稿子过一遍。
+                </p>
+              </div>
+            ) : null}
           </div>
         </section>
       ) : null}
