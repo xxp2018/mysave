@@ -73,6 +73,8 @@ export interface CurrentUser {
   coverCrop: string;
   /** 现成背景模板 id（t01–t12），null = 用自己的图 */
   coverTemplate: string | null;
+  /** 主页可见性：public = 谁都能看；friends = 仅互关好友 */
+  profileVisibility: string;
   goodAt: string;
   links: { kind: string; url: string }[];
   tier: "free" | "pro";
@@ -98,6 +100,7 @@ export async function getCurrentUser(): Promise<CurrentUser | null> {
       coverUrl: users.coverUrl,
       coverCrop: users.coverCrop,
       coverTemplate: users.coverTemplate,
+      profileVisibility: users.profileVisibility,
       goodAt: users.goodAt,
       links: users.links,
       tier: users.tier,

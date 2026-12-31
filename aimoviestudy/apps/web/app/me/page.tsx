@@ -694,6 +694,7 @@ export default async function MePage() {
           coverUrl={me.coverUrl ?? null}
           coverCrop={me.coverCrop ?? "center"}
           coverTemplate={me.coverTemplate ?? null}
+          profileVisibility={me.profileVisibility}
           nicknameLockedDays={nicknameLock(me.nicknameChangedAt).daysLeft}
         />
           <form action="/api/auth/logout" method="post" className="me-logout">

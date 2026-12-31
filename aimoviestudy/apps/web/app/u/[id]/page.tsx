@@ -1,12 +1,13 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, or, sql } from "drizzle-orm";
 import { db } from "@repo/db";
-import { clips, comments, diagnoses, favorites, follows, shotExports, users, videos } from "@repo/db/schema";
+import { blocks, clips, comments, diagnoses, favorites, follows, shotExports, users, videos } from "@repo/db/schema";
 import { getCurrentUser } from "@/lib/auth";
 import { Avatar } from "@/components/avatar";
 import { FollowButton } from "@/components/follow-button";
 import { CoverArt } from "@/components/cover-art";
+import { BlockButton } from "@/components/block-button";
 import { tagLabel } from "@/content/tag-dict";
 import { safeLinks } from "@/lib/profile-links";
 import "../../me.css";
@@ -55,6 +56,7 @@ export default async function UserPage({
       links: users.links,
       tier: users.tier,
       level: users.level,
+      profileVisibility: users.profileVisibility,
       createdAt: users.createdAt,
     })
     .from(users)
@@ -69,6 +71,88 @@ export default async function UserPage({
     .map((s) => s.trim().toUpperCase())
     .filter(Boolean);
   const personLinks = safeLinks(person.links);
+
+  // 需求 F-3.16：拉黑（双向）与「仅好友可见」都在这道闸口拦下，后面的作品/收藏一律不查
+  const blockedEither = !isMe && me
+    ? (
+        await db
+          .select({ userId: blocks.userId })
+          .from(blocks)
+          .where(
+            or(
+              and(eq(blocks.userId, me.id), eq(blocks.blockedId, person.id)),
+              and(eq(blocks.userId, person.id), eq(blocks.blockedId, me.id)),
+            ),
+          )
+          .limit(1)
+      ).length > 0
+    : false;
+
+  // 好友 = 互关；自己看自己永远放行
+  let mutual = false;
+  let iFollowForGate = false;
+  if (!isMe && me && !blockedEither) {
+    const pair = await db
+      .select({ followerId: follows.followerId, followeeId: follows.followeeId })
+      .from(follows)
+      .where(
+        or(
+          and(eq(follows.followerId, me.id), eq(follows.followeeId, person.id)),
+          and(eq(follows.followerId, person.id), eq(follows.followeeId, me.id)),
+        ),
+      );
+    mutual = pair.length === 2;
+    iFollowForGate = pair.some((f) => f.followerId === me.id);
+  }
+
+  const friendsOnly = person.profileVisibility === "friends" && !isMe;
+  const gated = blockedEither ? "blocked" : friendsOnly && !mutual ? "friends" : null;
+
+  if (gated) {
+    return (
+      <>
+        <div className="crumb">
+          <Link href="/">首页</Link>
+          <span>/</span>
+          <span>同学主页</span>
+        </div>
+        <div className="gate">
+          <div className="gate-face">
+            <Avatar nickname={person.nickname} avatarUrl={person.avatarUrl} size={56} ring />
+            <div>
+              <h1 className="me-name">{person.nickname}</h1>
+              <span className="gate-sub">
+                {gated === "blocked" ? "这位同学的主页现在看不到" : "TA 把主页设成了仅好友可见"}
+              </span>
+            </div>
+          </div>
+          <p className="gate-note">
+            {gated === "blocked"
+              ? "拉黑是双向的：你们互相都看不到对方的主页和作品。想恢复就解除拉黑。"
+              : mutual
+                ? "你们已经是互关好友，刷新一下就能看。"
+                : "互关之后才能看到 TA 的作品、分镜和收藏。先关注一下，等对方回关。"}
+          </p>
+          <div className="gate-acts">
+            {me && !isMe ? (
+              gated === "friends" ? (
+                <FollowButton userId={person.id} initialFollowing={iFollowForGate} />
+              ) : (
+                <BlockButton userId={person.id} initialBlocked={true} />
+              )
+            ) : (
+              <Link href="/login" className="btn btn-ghost btn-sm">
+                登录后查看
+              </Link>
+            )}
+            <Link href="/" className="btn btn-ghost btn-sm">
+              回首页
+            </Link>
+          </div>
+        </div>
+      </>
+    );
+  }
 
   const [works, receivedRows, followRows, followingRows, myFollowRows] = await Promise.all([
     db
@@ -258,7 +342,10 @@ export default async function UserPage({
         <div className="me-hint me-hint-row">
           <span>认真评一条（≥10 字）能帮 TA 改下一版，也给你攒 1 分；3 分换 1 次推荐位。</span>
           {me ? (
-            <FollowButton userId={person.id} initialFollowing={iFollow} />
+            <span className="me-hint-acts">
+              <FollowButton userId={person.id} initialFollowing={iFollow} />
+              <BlockButton userId={person.id} initialBlocked={false} />
+            </span>
           ) : (
             <Link href="/login" className="btn btn-ghost btn-sm">
               登录后关注

@@ -24,6 +24,7 @@ export function ProfileEdit({
   coverUrl,
   coverCrop,
   coverTemplate,
+  profileVisibility = "public",
   links,
   nicknameLockedDays = 0,
 }: {
@@ -34,6 +35,8 @@ export function ProfileEdit({
   coverCrop: string;
   /** 现成背景模板 id（需求 F-3.15），用了模板就以它为准 */
   coverTemplate?: string | null;
+  /** 主页可见性（需求 F-3.16）：public 谁都能看 / friends 仅互关好友 */
+  profileVisibility?: string;
   links: { kind: string; url: string }[];
   /** 昵称冷却还剩几天（>0 表示锁住，需求 F-3.10） */
   nicknameLockedDays?: number;
@@ -66,6 +69,7 @@ export function ProfileEdit({
   const [cover, setCover] = useState<string | null>(coverUrl);
   const [crop, setCrop] = useState(coverCrop || "center");
   const [tpl, setTpl] = useState<string | null>(coverTemplate ?? null);
+  const [visibility, setVisibility] = useState(profileVisibility === "friends" ? "friends" : "public");
   const [coverBusy, setCoverBusy] = useState(false);
   const [coverMsg, setCoverMsg] = useState<Msg>(null);
   const coverInput = useRef<HTMLInputElement | null>(null);
@@ -78,6 +82,24 @@ export function ProfileEdit({
     : cover
       ? { backgroundImage: `url(${cover})`, backgroundPosition: coverPosition(crop) }
       : undefined;
+
+  /** 主页可见性（需求 F-3.16）：点了立刻生效，不用等「保存资料」 */
+  async function pickVisibility(next: "public" | "friends") {
+    const prev = visibility;
+    setVisibility(next);
+    setCoverMsg(null);
+    try {
+      await patch({ profileVisibility: next });
+      setCoverMsg({
+        tone: "ok",
+        text: next === "public" ? "主页已设为公开，谁都能看" : "主页已设为仅好友可见，只有互关的人能看",
+      });
+      router.refresh();
+    } catch (err) {
+      setVisibility(prev);
+      setCoverMsg({ tone: "err", text: (err as Error).message });
+    }
+  }
 
   /** 一键套现成模板（需求 F-3.15）：点了就存，不用再点保存 */
   async function pickTemplate(id: string | null) {
@@ -504,6 +526,39 @@ export function ProfileEdit({
           </div>
         </div>
         {coverMsg ? <p className={`me-msg ${coverMsg.tone}`}>{coverMsg.text}</p> : null}
+      </div>
+
+      {/* F-3.16：主页可见性 —— 公开 / 仅互关好友 */}
+      <div className="me-form">
+        <h3 className="me-form-title">主页可见性</h3>
+        <div className="vis-pick">
+          <div className="tpl-pick-head">
+            <b>谁能看我的主页</b>
+            <span>只影响公开主页，作品详情页和评论不受影响</span>
+          </div>
+          <div className="vis-row" role="radiogroup" aria-label="主页可见性">
+            <button
+              type="button"
+              role="radio"
+              aria-checked={visibility === "public"}
+              className={`vis-card${visibility === "public" ? " on" : ""}`}
+              onClick={() => void pickVisibility("public")}
+            >
+              <b>公开</b>
+              <span>登录的人都能看，适合攒作品集、求互评</span>
+            </button>
+            <button
+              type="button"
+              role="radio"
+              aria-checked={visibility === "friends"}
+              className={`vis-card${visibility === "friends" ? " on" : ""}`}
+              onClick={() => void pickVisibility("friends")}
+            >
+              <b>仅好友可见</b>
+              <span>只有互关的人能看到作品、分镜和收藏</span>
+            </button>
+          </div>
+        </div>
       </div>
 
       <form onSubmit={savePassword} className="me-form">

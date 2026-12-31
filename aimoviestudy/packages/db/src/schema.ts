@@ -67,6 +67,8 @@ export const users = pgTable(
     coverTemplate: text("cover_template"),
     // 擅长风格：四维标签的 code 逗号串（如 "A4,B4,C1"，最多 4 个）
     goodAt: text("good_at").default("").notNull(),
+    // 主页可见性（需求 F-3.16）：public 谁都能看；friends 只有互关好友能看
+    profileVisibility: text("profile_visibility").default("public").notNull(),
     // 外链最多 2 条：存 [{ kind: "site" | "xhs" | "bili", url }]，kind 决定显示什么标题
     links: jsonb("links").$type<{ kind: string; url: string }[]>(),
     role: userRole("role").default("user").notNull(),

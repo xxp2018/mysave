@@ -24,6 +24,8 @@ interface PatchBody {
   coverCrop?: string;
   /** 现成背景模板 id（t01–t12）；传 null 或空串回到自己的图 */
   coverTemplate?: string | null;
+  /** 主页可见性（F-3.16）：public | friends */
+  profileVisibility?: string;
   /** 外链最多 2 条：[{ kind: "site" | "xhs" | "bili", url }]，传空数组表示清空 */
   links?: unknown;
   currentPassword?: string;
@@ -139,6 +141,12 @@ export async function PATCH(req: Request) {
       patch.coverCrop = crop;
     }
 
+    if (body.profileVisibility !== undefined) {
+      const v = String(body.profileVisibility).trim().toLowerCase();
+      if (v !== "public" && v !== "friends") throw new BadRequest("主页可见性只能是公开或仅好友可见");
+      patch.profileVisibility = v;
+    }
+
     if (body.coverTemplate !== undefined) {
       // 一键套模板（需求 F-3.15）：只收词表里的 id，清空就置 null
       const raw = body.coverTemplate;
@@ -184,7 +192,7 @@ export async function PATCH(req: Request) {
       .update(users)
       .set(patch)
       .where(eq(users.id, me.id))
-      .returning({ id: users.id, nickname: users.nickname, bio: users.bio, avatarUrl: users.avatarUrl, coverUrl: users.coverUrl, coverCrop: users.coverCrop, goodAt: users.goodAt, links: users.links, nicknameChangedAt: users.nicknameChangedAt, coverTemplate: users.coverTemplate });
+      .returning({ id: users.id, nickname: users.nickname, bio: users.bio, avatarUrl: users.avatarUrl, coverUrl: users.coverUrl, coverCrop: users.coverCrop, goodAt: users.goodAt, links: users.links, nicknameChangedAt: users.nicknameChangedAt, coverTemplate: users.coverTemplate, profileVisibility: users.profileVisibility });
 
     return ok({ user: updated[0] ?? null });
   } catch (err) {
