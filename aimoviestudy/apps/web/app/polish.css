@@ -296,11 +296,12 @@ body::after {
   border-radius: 0 0 18px 18px;
   border-bottom: 1px solid var(--line);
 }
+/* 暖光 radial 跟着图走：现图银幕光在右中（重心约 68%,58%），旧图的左上位置已失配 */
 .hero-media::after {
   content: "";
   position: absolute;
   inset: 0;
-  background: radial-gradient(62% 55% at 24% 30%, rgba(255, 122, 62, 0.16), transparent 68%);
+  background: radial-gradient(62% 55% at 68% 56%, rgba(255, 122, 62, 0.16), transparent 68%);
   pointer-events: none;
 }
 .hero h1 {
@@ -403,6 +404,33 @@ body::after {
   border-radius: var(--r);
   box-shadow: 0 40px 70px -50px #000, 0 1px 0 rgba(var(--overlay), 0.06) inset;
   background: #000;
+}
+
+/* v50：播放器外观也是皮肤的一部分 —— 外壳底色 / 描边 / 聚焦发光三件套全走变量 */
+.playershell {
+  max-width: 430px;
+  margin: 0 auto;
+  padding: 8px;
+  border: 1px solid var(--player-edge);
+  border-radius: calc(var(--r) + 8px);
+  background: var(--player-frame);
+  box-shadow: 0 40px 70px -52px #000;
+}
+.playershell .player {
+  max-width: none;
+  margin: 0;
+  border: 0;
+  border-radius: var(--r);
+  accent-color: var(--accent);
+}
+.playershell:focus-within {
+  box-shadow: 0 0 0 3px var(--player-glow), 0 40px 70px -52px #000;
+}
+@media (max-width: 600px) {
+  .playershell {
+    padding: 6px;
+    border-radius: calc(var(--r) + 6px);
+  }
 }
 
 .crumb {

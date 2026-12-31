@@ -233,14 +233,16 @@ export default async function WatchPage({ params }: { params: Promise<{ id: stri
             poster={video.coverAssetId ? `/api/media/${video.coverAssetId}` : undefined}
           />
         ) : (
-          <video
-            className="player"
-            controls
-            playsInline
-            preload="metadata"
-            poster={video.coverAssetId ? `/api/media/${video.coverAssetId}` : undefined}
-            src={`/api/media/${video.outputAssetId}`}
-          />
+          <div className="playershell">
+            <video
+              className="player"
+              controls
+              playsInline
+              preload="metadata"
+              poster={video.coverAssetId ? `/api/media/${video.coverAssetId}` : undefined}
+              src={`/api/media/${video.outputAssetId}`}
+            />
+          </div>
         )
       ) : (
         <RenderPoller videoId={video.id} initialJob={job ? { status: job.status, error: job.error } : null} />

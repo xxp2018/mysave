@@ -77,15 +77,17 @@ export function HlsPlayer({
 
   return (
     <>
-      <video
-        ref={videoRef}
-        className={className ?? "player"}
-        controls
-        playsInline
-        preload="metadata"
-        poster={poster}
-        src={mode === "mp4" ? fallback : undefined}
-      />
+      <div className="playershell">
+        <video
+          ref={videoRef}
+          className={className ?? "player"}
+          controls
+          playsInline
+          preload="metadata"
+          poster={poster}
+          src={mode === "mp4" ? fallback : undefined}
+        />
+      </div>
       {levels.length > 1 ? (
         <p className="abr-hint">
           自适应 {levels.length} 档：{levels.join(" / ")} · 播放器会按网速自己选

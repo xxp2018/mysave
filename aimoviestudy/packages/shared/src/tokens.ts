@@ -86,6 +86,10 @@ export const SKINS: Skin[] = [
       "--lift": "0 1px 0 rgba(255,255,255,.05) inset, 0 24px 48px -40px #000",
       "--glow": "0 10px 30px -16px rgba(255,90,44,.75)",
       "--on-accent": "#fff",
+      /* 播放器外观（v50）：皮肤维度 —— 外壳底色 / 描边 / 聚焦发光 */
+      "--player-frame": "linear-gradient(180deg, #141416, #0A0A0B)",
+      "--player-edge": "rgba(244,242,238,.10)",
+      "--player-glow": "rgba(255,90,44,.22)",
       "--texture": GRAIN,
       "--texture-opacity": ".035",
       "--texture-size": "140px 140px",
@@ -122,6 +126,10 @@ export const SKINS: Skin[] = [
       "--lift": "0 1px 0 rgba(255,255,255,.6) inset, 0 18px 34px -30px rgba(34,28,20,.45)",
       "--glow": "0 10px 26px -16px rgba(194,65,12,.55)",
       "--on-accent": "#fffaf0",
+      /* 播放器外观（v50）：皮肤维度 —— 外壳底色 / 描边 / 聚焦发光 */
+      "--player-frame": "linear-gradient(180deg, #FFFDF6, #EFE4D2)",
+      "--player-edge": "rgba(34,28,20,.16)",
+      "--player-glow": "rgba(194,65,12,.20)",
       // 胶片：细颗粒 + 极淡的暖色晕，压在纸底上像扫出来的片基
       "--texture": GRAIN,
       "--texture-opacity": ".045",
@@ -159,6 +167,10 @@ export const SKINS: Skin[] = [
       "--lift": "0 1px 0 rgba(255,255,255,.8) inset, 0 18px 34px -30px rgba(17,19,24,.28)",
       "--glow": "0 10px 26px -16px rgba(37,99,235,.45)",
       "--on-accent": "#fff",
+      /* 播放器外观（v50）：皮肤维度 —— 外壳底色 / 描边 / 聚焦发光 */
+      "--player-frame": "linear-gradient(180deg, #FFFFFF, #F5F6F8)",
+      "--player-edge": "rgba(17,19,24,.14)",
+      "--player-glow": "rgba(37,99,235,.20)",
       // 纸张：28px 一格的稿纸细横线（不用噪点，白底上噪点就是灰）
       "--texture":
         "repeating-linear-gradient(0deg, rgba(17,19,24,.028) 0 1px, transparent 1px 28px)",
@@ -198,6 +210,10 @@ export const SKINS: Skin[] = [
       "--glow": "0 10px 30px -16px rgba(245,245,245,.20)",
       // 按钮是浅灰底，字必须反过来用深色
       "--on-accent": "#111111",
+      /* 播放器外观（v50）：皮肤维度 —— 外壳底色 / 描边 / 聚焦发光 */
+      "--player-frame": "linear-gradient(180deg, #1D1D1D, #0D0D0D)",
+      "--player-edge": "rgba(245,245,245,.14)",
+      "--player-glow": "rgba(245,245,245,.20)",
       // 黑白：网点（halftone），像印刷网的灰阶
       "--texture": "radial-gradient(rgba(255,255,255,.10) 1px, transparent 1px)",
       "--texture-opacity": ".5",
@@ -235,6 +251,10 @@ export const SKINS: Skin[] = [
       "--lift": "0 1px 0 rgba(255,255,255,.06) inset, 0 24px 48px -40px #000",
       "--glow": "0 10px 30px -16px rgba(255,61,138,.65)",
       "--on-accent": "#fff",
+      /* 播放器外观（v50）：皮肤维度 —— 外壳底色 / 描边 / 聚焦发光 */
+      "--player-frame": "linear-gradient(180deg, #151228, #07060F)",
+      "--player-edge": "rgba(233,230,255,.14)",
+      "--player-glow": "rgba(255,61,138,.26)",
       // 霓虹：左上青色雾 + 右下洋红雾，像远处招牌的反光
       "--texture":
         "radial-gradient(45% 32% at 78% -6%, rgba(34,211,238,.12), transparent 70%), radial-gradient(45% 34% at 8% 104%, rgba(255,61,138,.14), transparent 70%)",
@@ -274,6 +294,10 @@ export const SKINS: Skin[] = [
       "--lift": "0 1px 0 rgba(255,255,255,.6) inset, 0 16px 30px -28px rgba(20,19,15,.5)",
       "--glow": "0 10px 26px -16px rgba(20,19,15,.35)",
       "--on-accent": "#F4F1EA",
+      /* 播放器外观（v50）：皮肤维度 —— 外壳底色 / 描边 / 聚焦发光 */
+      "--player-frame": "linear-gradient(180deg, #FFFDF7, #ECE7DC)",
+      "--player-edge": "rgba(20,19,15,.28)",
+      "--player-glow": "rgba(20,19,15,.16)",
       // 新闻纸：比 film 更粗的颗粒，读起来有纸糙感
       "--texture": GRAIN,
       "--texture-opacity": ".06",

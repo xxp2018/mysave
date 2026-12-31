@@ -467,6 +467,26 @@ try {
   await open(ws, "/me", 1280, 1000);
   await evalJs(ws, `(() => { const el = document.querySelector(".theme-picker"); if (el) el.scrollIntoView({ block: "start" }); return 1; })()`);
   await shoot(ws, "v49-me-mono.png");
+  // 播放器外观（v50）：也是皮肤的一部分 —— 外壳底色/描边要看皮肤的脸色变
+  const WATCH_SHELL = "/watch/11111111-1111-4111-8111-111111111111";
+  const readShell = `(() => {
+    const el = document.querySelector(".playershell");
+    if (!el) return null;
+    const st = getComputedStyle(el);
+    return { bgImg: st.backgroundImage.slice(0, 40), edge: st.borderTopColor, video: !!el.querySelector("video.player") };
+  })()`;
+  await fetch(`${BASE}/api/auth/me`, { method: "PATCH", headers: { "content-type": "application/json", cookie }, body: JSON.stringify({ skin: "noir" }) });
+  await open(ws, WATCH_SHELL, 1280, 1000);
+  await sleep(900);
+  const shellNoir = await evalJs(ws, readShell);
+  await fetch(`${BASE}/api/auth/me`, { method: "PATCH", headers: { "content-type": "application/json", cookie }, body: JSON.stringify({ skin: "paper" }) });
+  await open(ws, WATCH_SHELL, 1280, 1000);
+  await sleep(900);
+  const shellPaper = await evalJs(ws, readShell);
+  check("播放器外壳出现了（里面还是原生 video.player）", !!shellNoir && shellNoir.video);
+  check("播放器外观跟着皮肤走（夜场 vs 极简底色不同）", !!shellNoir && !!shellPaper && shellNoir.bgImg !== shellPaper.bgImg, `noir=${shellNoir && shellNoir.bgImg} paper=${shellPaper && shellPaper.bgImg}`);
+  check("播放器描边也跟着皮肤走", !!shellNoir && !!shellPaper && shellNoir.edge !== shellPaper.edge, `noir=${shellNoir && shellNoir.edge} paper=${shellPaper && shellPaper.edge}`);
+  await shoot(ws, "v50-watch-player-paper.png");
   // 收尾：把这台测试账号换回默认 noir、标准版式，别把别人的号改成白底
   const reset = await fetch(`${BASE}/api/auth/me`, {
     method: "PATCH",
