@@ -5,6 +5,7 @@ import { clips, comments, diagnoses, follows, shotExports, users, videos } from 
 import { getCurrentUser } from "@/lib/auth";
 import { ProfileEdit } from "@/components/profile-edit";
 import { tagLabel } from "@/content/tag-dict";
+import { safeLinks } from "@/lib/profile-links";
 import { AvatarPicker } from "@/components/avatar-picker";
 import { DeleteAccount } from "@/components/delete-account";
 import { Avatar } from "@/components/avatar";
@@ -75,6 +76,8 @@ export default async function MePage() {
     .split(",")
     .map((s) => s.trim().toUpperCase())
     .filter(Boolean);
+  // 外链存的是 [{kind,url}]，渲染前统一洗一遍（只放行 http(s)、最多 2 条）
+  const myLinks = safeLinks(me?.links);
 
   if (!me) {
     return (
@@ -291,6 +294,15 @@ export default async function MePage() {
           ) : (
             <p className="me-goodat-empty">还没标擅长风格 —— 在下面选 2–4 个，别人点开主页就知道你拍什么路数。</p>
           )}
+          {myLinks.length ? (
+            <div className="me-links">
+              {myLinks.map((l) => (
+                <a key={l.kind} className="ml-chip" href={l.url} target="_blank" rel="noopener noreferrer nofollow ugc">
+                  {l.label} ↗
+                </a>
+              ))}
+            </div>
+          ) : null}
         </div>
         <div className="me-stats">
           <span>
@@ -675,6 +687,7 @@ export default async function MePage() {
           nickname={me.nickname}
           bio={me.bio ?? ""}
           goodAt={me.goodAt ?? ""}
+          links={myLinks}
           coverUrl={me.coverUrl ?? null}
           coverCrop={me.coverCrop ?? "center"}
         />

@@ -7,6 +7,7 @@ import { getCurrentUser } from "@/lib/auth";
 import { Avatar } from "@/components/avatar";
 import { FollowButton } from "@/components/follow-button";
 import { tagLabel } from "@/content/tag-dict";
+import { safeLinks } from "@/lib/profile-links";
 import "../../me.css";
 
 export const dynamic = "force-dynamic";
@@ -42,6 +43,7 @@ export default async function UserPage({ params }: { params: Promise<{ id: strin
       coverUrl: users.coverUrl,
       coverCrop: users.coverCrop,
       goodAt: users.goodAt,
+      links: users.links,
       tier: users.tier,
       level: users.level,
       createdAt: users.createdAt,
@@ -57,6 +59,7 @@ export default async function UserPage({ params }: { params: Promise<{ id: strin
     .split(",")
     .map((s) => s.trim().toUpperCase())
     .filter(Boolean);
+  const personLinks = safeLinks(person.links);
 
   const [works, receivedRows, followRows, followingRows, myFollowRows] = await Promise.all([
     db
@@ -160,6 +163,15 @@ export default async function UserPage({ params }: { params: Promise<{ id: strin
                 <span key={c} className="mg-chip">
                   {tagLabel(c)}
                 </span>
+              ))}
+            </div>
+          ) : null}
+          {personLinks.length ? (
+            <div className="me-links">
+              {personLinks.map((l) => (
+                <a key={l.kind} className="ml-chip" href={l.url} target="_blank" rel="noopener noreferrer nofollow ugc">
+                  {l.label} ↗
+                </a>
               ))}
             </div>
           ) : null}

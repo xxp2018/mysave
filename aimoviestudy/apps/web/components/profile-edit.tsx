@@ -3,24 +3,29 @@
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 import { TAG_DIMS, optionsOfDim, tagLabel } from "@/content/tag-dict";
+import { LINK_KIND_OPTIONS, type LinkKind } from "@/lib/profile-links";
 
 type Msg = { tone: "ok" | "err"; text: string } | null;
 
 const GOOD_AT_MAX = 4;
 
-/** 「我的」页里的三块编辑：昵称 + 简介 + 擅长风格 / 背景图 / 改密码 */
+type LinkDraft = { kind: LinkKind; url: string };
+
+/** 「我的」页里的三块编辑：昵称 + 简介 + 擅长风格 + 外链 / 背景图 / 改密码 */
 export function ProfileEdit({
   nickname,
   bio,
   goodAt,
   coverUrl,
   coverCrop,
+  links,
 }: {
   nickname: string;
   bio: string;
   goodAt: string;
   coverUrl: string | null;
   coverCrop: string;
+  links: { kind: string; url: string }[];
 }) {
   const router = useRouter();
 
@@ -34,6 +39,18 @@ export function ProfileEdit({
   );
   const [savingProfile, setSavingProfile] = useState(false);
   const [profileMsg, setProfileMsg] = useState<Msg>(null);
+
+  // 外链固定两个槽位：空槽位提交时过滤掉，用户不用学「加一条」这种操作
+  const [linkSlots, setLinkSlots] = useState<LinkDraft[]>(() => {
+    const filled = links.filter((l) => l.url && l.kind).map((l) => ({ kind: l.kind as LinkKind, url: l.url }));
+    const slots = [...filled];
+    while (slots.length < 2) slots.push({ kind: slots.length === 0 ? "site" : "xhs", url: "" });
+    return slots.slice(0, 2);
+  });
+
+  function setSlot(i: number, patch: Partial<LinkDraft>) {
+    setLinkSlots((prev) => prev.map((s, idx) => (idx === i ? { ...s, ...patch } : s)));
+  }
 
   const [cover, setCover] = useState<string | null>(coverUrl);
   const [crop, setCrop] = useState(coverCrop || "center");
@@ -86,8 +103,13 @@ export function ProfileEdit({
     setProfileMsg(null);
     setSavingProfile(true);
     try {
-      await patch({ nickname: nk, bio: bd, goodAt: tags });
-      setProfileMsg({ tone: "ok", text: "已保存，主页上的名字和擅长风格跟着变了" });
+      await patch({
+        nickname: nk,
+        bio: bd,
+        goodAt: tags,
+        links: linkSlots.filter((s) => s.url.trim()).map((s) => ({ kind: s.kind, url: s.url.trim() })),
+      });
+      setProfileMsg({ tone: "ok", text: "已保存，主页上的名字、擅长风格和外链跟着变了" });
       router.refresh();
     } catch (err) {
       setProfileMsg({ tone: "err", text: (err as Error).message });
@@ -212,6 +234,38 @@ export function ProfileEdit({
           <span className="muted" style={{ fontSize: "var(--text-xs)" }}>
             已选 {tags.length}/{GOOD_AT_MAX}
             {tags.length ? `：${tags.map(tagLabel).join("、")}` : "（还没选）"}
+          </span>
+        </div>
+
+        <div className="field">
+          <label>外链（最多 2 条，主页上显示成可点的签）</label>
+          <div className="links-edit">
+            {linkSlots.map((slot, i) => (
+              <div className="link-row" key={i}>
+                <select
+                  value={slot.kind}
+                  onChange={(e) => setSlot(i, { kind: e.target.value as LinkKind })}
+                  aria-label={`第 ${i + 1} 条外链的去处`}
+                >
+                  {LINK_KIND_OPTIONS.map((o) => (
+                    <option key={o.kind} value={o.kind}>
+                      {o.label}
+                    </option>
+                  ))}
+                </select>
+                <input
+                  value={slot.url}
+                  onChange={(e) => setSlot(i, { url: e.target.value })}
+                  placeholder="https://…（不填就不显示）"
+                  inputMode="url"
+                  autoComplete="off"
+                  aria-label={`第 ${i + 1} 条外链地址`}
+                />
+              </div>
+            ))}
+          </div>
+          <span className="muted" style={{ fontSize: "var(--text-xs)" }}>
+            只收 http(s) 地址；填了但地址不完整会存不上，不会静默丢掉。
           </span>
         </div>
 

@@ -63,6 +63,8 @@ export const users = pgTable(
     coverCrop: text("cover_crop").default("center").notNull(),
     // 擅长风格：四维标签的 code 逗号串（如 "A4,B4,C1"，最多 4 个）
     goodAt: text("good_at").default("").notNull(),
+    // 外链最多 2 条：存 [{ kind: "site" | "xhs" | "bili", url }]，kind 决定显示什么标题
+    links: jsonb("links").$type<{ kind: string; url: string }[]>(),
     role: userRole("role").default("user").notNull(),
     tier: userTier("tier").default("free").notNull(),
     tierExpiresAt: timestamp("tier_expires_at", { withTimezone: true }),

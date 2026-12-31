@@ -70,6 +70,7 @@ export interface CurrentUser {
   coverUrl: string | null;
   coverCrop: string;
   goodAt: string;
+  links: { kind: string; url: string }[];
   tier: "free" | "pro";
   role: "user" | "moderator" | "admin";
   level: number;
@@ -92,6 +93,7 @@ export async function getCurrentUser(): Promise<CurrentUser | null> {
       coverUrl: users.coverUrl,
       coverCrop: users.coverCrop,
       goodAt: users.goodAt,
+    links: users.links,
       tier: users.tier,
       role: users.role,
       level: users.level,
@@ -102,7 +104,9 @@ export async function getCurrentUser(): Promise<CurrentUser | null> {
     .where(and(eq(sessions.tokenHash, digest(token)), gt(sessions.expiresAt, new Date())))
     .limit(1);
 
-  return rows[0] ?? null;
+    // 老账号没有外链，读出来一律给空数组，页面不用处处判 null
+    const row = rows[0];
+    return row ? { ...row, links: row.links ?? [] } : null;
 }
 
 export class Unauthorized extends Error {

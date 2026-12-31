@@ -1154,3 +1154,57 @@
   gap: 10px;
   margin-top: 12px;
 }
+
+/* 个人主页外链：两块签，颜色比擅长签亮一点，因为它可点 */
+.me-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.ml-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 10px;
+  border: 1px solid rgba(226, 84, 47, 0.34);
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: var(--text-xs);
+  text-decoration: none;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.ml-chip:hover {
+  background: rgba(226, 84, 47, 0.2);
+  border-color: rgba(226, 84, 47, 0.55);
+}
+
+/* 资料页里的两条外链输入：下拉定去处，输入框填地址 */
+.links-edit {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.link-row {
+  display: flex;
+  gap: 8px;
+}
+
+.link-row select {
+  flex: 0 0 108px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--s1);
+  color: var(--ink);
+  font-size: var(--text-sm);
+}
+
+.link-row input {
+  flex: 1;
+  min-width: 0;
+}

@@ -7,6 +7,7 @@ import { removeAvatarFile } from "@/lib/avatar-store";
 import { BadRequest, fail, ok, readJson, toErrorResponse } from "@/lib/http";
 import { STYLES } from "@/content/styles";
 import { TAG_DICT } from "@/content/tag-dict";
+import { isLinkKind } from "@/lib/profile-links";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -19,6 +20,8 @@ interface PatchBody {
   goodAt?: unknown;
   /** 背景图取景位置：top / center / bottom */
   coverCrop?: string;
+  /** 外链最多 2 条：[{ kind: "site" | "xhs" | "bili", url }]，传空数组表示清空 */
+  links?: unknown;
   currentPassword?: string;
   newPassword?: string;
 }
@@ -40,6 +43,28 @@ function parseGoodAt(raw: unknown): string[] {
     if (!out.includes(code)) out.push(code);
   }
   if (out.length > 4) throw new BadRequest("擅长风格最多选 4 个");
+  return out;
+}
+
+/**
+ * 外链：最多 2 条，只收 http(s)，同一种去处不能挂两条。
+ * 存 kind 不存标题 —— 标题文案归前端，运营想改成「作品集」「主页」都不用动数据。
+ */
+function parseLinks(raw: unknown): { kind: string; url: string }[] {
+  if (!Array.isArray(raw)) throw new BadRequest("外链要传数组");
+  const out: { kind: string; url: string }[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== "object") continue;
+    const kind = String((item as { kind?: unknown }).kind ?? "").trim().toLowerCase();
+    const url = String((item as { url?: unknown }).url ?? "").trim();
+    if (!kind && !url) continue; // 空行直接忽略，用户没填
+    if (!isLinkKind(kind)) throw new BadRequest("外链只能选个人站 / 小红书 / B站");
+    if (!/^https?:\/\/[^\s]+$/i.test(url)) throw new BadRequest("外链要写完整的 http(s) 地址");
+    if (url.length > 200) throw new BadRequest("外链太长了，200 字符以内");
+    if (out.some((l) => l.kind === kind)) throw new BadRequest("同一种外链只能挂 1 条");
+    out.push({ kind, url });
+  }
+  if (out.length > 2) throw new BadRequest("外链最多 2 条");
   return out;
 }
 
@@ -100,6 +125,10 @@ export async function PATCH(req: Request) {
       patch.coverCrop = crop;
     }
 
+    if (body.links !== undefined) {
+      patch.links = parseLinks(body.links);
+    }
+
     if (body.newPassword !== undefined || body.currentPassword !== undefined) {
       const currentPassword = body.currentPassword ?? "";
       const newPassword = body.newPassword ?? "";
@@ -126,7 +155,7 @@ export async function PATCH(req: Request) {
       .update(users)
       .set(patch)
       .where(eq(users.id, me.id))
-      .returning({ id: users.id, nickname: users.nickname, bio: users.bio, avatarUrl: users.avatarUrl, coverUrl: users.coverUrl, coverCrop: users.coverCrop, goodAt: users.goodAt });
+      .returning({ id: users.id, nickname: users.nickname, bio: users.bio, avatarUrl: users.avatarUrl, coverUrl: users.coverUrl, coverCrop: users.coverCrop, goodAt: users.goodAt, links: users.links });
 
     return ok({ user: updated[0] ?? null });
   } catch (err) {
