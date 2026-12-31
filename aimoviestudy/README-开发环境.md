@@ -469,7 +469,8 @@ M4 那句「用户与内容处置（禁言、下架、封禁）」里，下架�
 - **验收**：新增 `scripts/check-video-cover.mjs`（**18 项**）。造 1920×1080 + 1080×1920 两条素材和一张 1200×1200 方图 → 新号投 5 条片，断言：①有封面文件；②③默认封面 1280×720 且 `image/jpeg`；④`coverTimeSec=2.4` 的 md5 与默认**不同**；⑤仍 1280×720；⑥竖屏片封面也是 1280×720；⑦自定义图单独上传落 `kind=cover`/`image/png`；⑧自定义图封面 md5 与两者都不同；⑨方图被压成 1280×720；⑩传 `.txt` 得 415；⑪不存在的 `coverAssetId` 被忽略、回落抽帧且与默认同 md5。再用 CDP 量首页：桌面 `.hcard`/`.reel`/`.thumb` 全部 `ar=1.778`、`imgNatural=[1280,720]`、`object-fit:cover`；手机 390 上 `.hcard` 168 宽、`.reel` ar=1.778。
 - 踩坑：① 命名别撞车 —— 仓库里已有 `scripts/check-cover.mjs`，那是「用户主页背景图上传」的老脚本，新脚本叫 `check-video-cover.mjs`。② `next build` 残留进程（`next ... build` 与 jest-worker 子进程）会一直占着 `.next`，构建/重启时把 `next start` 挤掉，症状是 `/api/health` 直接拒连；重启前先按 `next*build` + `jest-worker` 把这类进程清干净。
 - 回归：`check-video-cover.mjs` **18/18**，`pnpm -r typecheck` 干净，生产构建已重建，web + worker 均已重启（`/api/health` 200 `db:up`）。截图 `design\v59-cover-home.png`（桌面首页三格已是 16:9 横封面）、`design\v59-cover-mobile.png`（手机首页卡片）、`design\v59-cover-upload.png`（创作台封面区块）。
-- 留白：历史作品的封面仍是旧口径（竖屏 360×640 或素材首帧），要统一成 16:9 得另跑一次重刷；`/watch` 顶部海报取的仍是 16:9 封面，竖屏片会出现「海报横、播放器竖」的观感差异，等用户表态再决定要不要给竖屏片单独出一条竖版海报。
+- 历史封面重刷：`apps/worker/src/dev/refresh-covers.ts` —— 把已发布成片的封面按新口径重抽一次（输出仍是 `covers/<videoId>.jpg`，即 `videoAssets` 里 cover 那条的 `storageKey`，**不用改库**，页面刷新即生效）。本次跑了 **30/30 成功**，全部 1280×720；抽帧秒数钳到 `[0, duration-0.1]`（比 1 秒还短的片子自动落到 0 秒）。只处理本地有成片 mp4 的条目，不去 TOS 拉整条片子。用法：`pnpm --filter @repo/worker exec tsx src/dev/refresh-covers.ts [--dry] [--at 3] [<videoId>]`。
+- 留白：① `/watch` 顶部海报取的是 16:9 封面，竖屏片会出现「海报横、播放器竖」的观感差异 —— **已定：不做竖版海报**（按用户决定）；② 历史作品的封面已按上面的脚本统一成 16:9，新投稿走 v59 的抽帧/自传图。
 
 ## 四、验证方式
 
@@ -488,6 +489,7 @@ pnpm -r typecheck              # 全仓类型检查
 pnpm --filter @repo/worker exec tsx src/dev/smoke-concat.ts   # 拼接链路单测式冒烟
 pnpm --filter @repo/worker exec tsx src/dev/smoke-diagnose.ts # 诊断规则冒烟（造 4 段片验 11 条规则）
 pnpm --filter @repo/worker exec tsx src/dev/analyze-backfill.ts # 给历史成片补跑浅诊断
+pnpm --filter @repo/worker exec tsx src/dev/refresh-covers.ts   # 把历史成片封面按 v59 口径（16:9 1280×720）重抽；--dry 只列清单、--at 3 换抽帧秒数、带 videoId 只刷一条
 pnpm --filter @repo/worker exec tsx src/dev/demo-diff.ts      # 造两版演示片，验证"这一版比上一版 + 下一步改什么"
 D:\WORK\doubaorj\node\node.exe scripts\shot-mobile.mjs <url> <out.png> 390 844  # 手机尺寸截图（真视口）
 D:\WORK\doubaorj\node\node.exe scripts\shot-mobile.mjs <url> <out.png> 1280 1100 ".shotlist" -170  # 滚到某个元素再截（第 7 个参数是额外的竖向偏移）
