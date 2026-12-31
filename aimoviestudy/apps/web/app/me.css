@@ -1330,3 +1330,156 @@
     min-height: 124px;
   }
 }
+/* ---------- 背景图图层：外层裁切 + 内层视差（需求 F-3.12） ---------- */
+.mc-art {
+  position: absolute;
+  inset: 0;
+  display: block;
+  background-size: cover;
+  background-repeat: no-repeat;
+  transform: scale(1.08);
+  transform-origin: 50% 40%;
+  will-change: transform;
+}
+
+/* ---------- 主页三 Tab：吸顶 + 计数（需求 F-3.12） ---------- */
+.me-tabs {
+  position: sticky;
+  top: 56px; /* 让开 .topbar 的 56px，否则吸上去会被顶栏压住 */
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 -24px 14px;
+  padding: 8px 24px;
+  background: rgba(10, 10, 11, 0.82);
+  border-bottom: 1px solid var(--line);
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+  backdrop-filter: blur(18px) saturate(140%);
+}
+
+.me-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  color: var(--ink3);
+  font-size: var(--text-sm);
+  transition: background 0.16s ease, color 0.16s ease, border-color 0.16s ease;
+}
+
+.me-tab b {
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: rgba(244, 242, 238, 0.08);
+  color: var(--ink3);
+}
+
+.me-tab:hover {
+  background: rgba(244, 242, 238, 0.05);
+  color: var(--ink);
+}
+
+.me-tab.on {
+  background: var(--accent-soft);
+  border-color: rgba(226, 84, 47, 0.34);
+  color: var(--accent);
+}
+
+.me-tab.on b {
+  background: rgba(226, 84, 47, 0.18);
+  color: var(--accent);
+}
+
+.me-tabs-hint {
+  margin-left: auto;
+  font-size: var(--text-xs);
+  color: var(--ink3);
+  white-space: nowrap;
+}
+
+/* ---------- 分镜 Tab：导出记录一行一条 ---------- */
+.me-shots {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid var(--line);
+}
+
+.me-shot {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 11px 2px;
+  border-bottom: 1px solid var(--line);
+}
+
+.ms-style {
+  flex: none;
+  min-width: 58px;
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: var(--accent-soft);
+  border: 1px solid rgba(226, 84, 47, 0.28);
+  color: var(--accent);
+  font-size: 11px;
+  font-weight: 700;
+  text-align: center;
+}
+
+.ms-main {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  flex: 1;
+}
+
+.ms-main b {
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
+.ms-main .dim {
+  font-size: var(--text-xs);
+  color: var(--ink3);
+}
+
+.ms-time {
+  flex: none;
+  font-size: var(--text-xs);
+  color: var(--ink3);
+  font-variant-numeric: tabular-nums;
+}
+
+.me-note {
+  margin: 12px 0 0;
+  font-size: var(--text-xs);
+  color: var(--ink3);
+  line-height: 1.7;
+}
+
+@media (max-width: 719px) {
+  .me-tabs {
+    margin: 0 -14px 12px;
+    padding: 8px 14px;
+    gap: 4px;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .me-tab {
+    padding: 0 10px;
+    flex: none;
+  }
+
+  .me-tabs-hint {
+    display: none;
+  }
+}

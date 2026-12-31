@@ -6,7 +6,7 @@ import { getCurrentUser } from "@/lib/auth";
 import { ProfileEdit } from "@/components/profile-edit";
 import { tagLabel } from "@/content/tag-dict";
 import { safeLinks } from "@/lib/profile-links";
-import { coverPosition } from "@/lib/cover-crop";
+import { CoverArt } from "@/components/cover-art";
 import { AvatarPicker } from "@/components/avatar-picker";
 import { DeleteAccount } from "@/components/delete-account";
 import { Avatar } from "@/components/avatar";
@@ -256,18 +256,11 @@ export default async function MePage() {
       </div>
 
       <div className="me-head">
-        <div
-          className="me-cover"
-          style={
-            me.coverUrl
-              ? {
-                  backgroundImage: `url(${me.coverUrl})`,
-                  backgroundPosition: coverPosition(me.coverCrop),
-                }
-              : undefined
-          }
-          aria-hidden
-        />
+        {me.coverUrl ? (
+          <CoverArt url={me.coverUrl} crop={me.coverCrop} />
+        ) : (
+          <div className="me-cover" aria-hidden />
+        )}
         <Avatar nickname={me.nickname} avatarUrl={me.avatarUrl} size={62} ring />
         <div className="me-id">
           <h1 className="me-name">{me.nickname}</h1>

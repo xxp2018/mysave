@@ -2,13 +2,13 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { db } from "@repo/db";
-import { clips, comments, diagnoses, follows, users, videos } from "@repo/db/schema";
+import { clips, comments, diagnoses, favorites, follows, shotExports, users, videos } from "@repo/db/schema";
 import { getCurrentUser } from "@/lib/auth";
 import { Avatar } from "@/components/avatar";
 import { FollowButton } from "@/components/follow-button";
+import { CoverArt } from "@/components/cover-art";
 import { tagLabel } from "@/content/tag-dict";
 import { safeLinks } from "@/lib/profile-links";
-import { coverPosition } from "@/lib/cover-crop";
 import "../../me.css";
 
 export const dynamic = "force-dynamic";
@@ -31,8 +31,15 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
 }
 
 /** 公开主页：只放公开已发布的作品，私密片和邮箱一律不出现 */
-export default async function UserPage({ params }: { params: Promise<{ id: string }> }) {
+export default async function UserPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ id: string }>;
+  searchParams: Promise<{ tab?: string }>;
+}) {
   const { id } = await params;
+  const { tab: tabRaw } = await searchParams;
   const me = await getCurrentUser();
 
   const rows = await db
@@ -124,6 +131,60 @@ export default async function UserPage({ params }: { params: Promise<{ id: strin
   }
   const received = Number(receivedRows[0]?.n ?? 0);
 
+  // 三个 Tab（需求 F-3.12）：作品 / 分镜 / 收藏。收藏是私人的，只给本人看
+  const tab: "works" | "clips" | "faves" = tabRaw === "clips" ? "clips" : tabRaw === "faves" ? "faves" : "works";
+  const shotTotal = [...clipMap.values()].reduce((a, b) => a + b, 0);
+
+  const [exportRows, exportCountRows, favCountRows, favRows] = await Promise.all([
+    db
+      .select({
+        id: shotExports.id,
+        styleCode: shotExports.styleCode,
+        shots: shotExports.shots,
+        totalSec: shotExports.totalSec,
+        createdAt: shotExports.createdAt,
+      })
+      .from(shotExports)
+      .where(eq(shotExports.userId, person.id))
+      .orderBy(desc(shotExports.createdAt))
+      .limit(20),
+    db.select({ n: sql<number>`count(*)::int` }).from(shotExports).where(eq(shotExports.userId, person.id)),
+    isMe
+      ? db.select({ n: sql<number>`count(*)::int` }).from(favorites).where(eq(favorites.userId, person.id))
+      : Promise.resolve([] as { n: number }[]),
+    isMe && tab === "faves"
+      ? db
+          .select({
+            id: videos.id,
+            title: videos.title,
+            coverAssetId: videos.coverAssetId,
+            durationSec: videos.durationSec,
+            visibility: videos.visibility,
+            status: videos.status,
+            savedAt: favorites.createdAt,
+          })
+          .from(favorites)
+          .innerJoin(videos, eq(videos.id, favorites.videoId))
+          .where(eq(favorites.userId, person.id))
+          .orderBy(desc(favorites.createdAt))
+          .limit(30)
+      : Promise.resolve(
+          [] as {
+            id: string;
+            title: string;
+            coverAssetId: string | null;
+            durationSec: number | null;
+            visibility: string;
+            status: string;
+            savedAt: Date;
+          }[],
+        ),
+  ]);
+
+  const exportCount = Number(exportCountRows[0]?.n ?? 0);
+  const favCount = Number(favCountRows[0]?.n ?? 0);
+  const tabHref = (key: "works" | "clips" | "faves") => (key === "works" ? `/u/${person.id}` : `/u/${person.id}?tab=${key}`);
+
   return (
     <>
       <div className="crumb">
@@ -133,18 +194,11 @@ export default async function UserPage({ params }: { params: Promise<{ id: strin
       </div>
 
       <div className="me-head">
-        <div
-          className="me-cover"
-          style={
-            person.coverUrl
-              ? {
-                  backgroundImage: `url(${person.coverUrl})`,
-                  backgroundPosition: coverPosition(person.coverCrop),
-                }
-              : undefined
-          }
-          aria-hidden
-        />
+        {person.coverUrl ? (
+          <CoverArt url={person.coverUrl} crop={person.coverCrop} />
+        ) : (
+          <div className="me-cover" aria-hidden />
+        )}
         <Avatar nickname={person.nickname} avatarUrl={person.avatarUrl} size={62} ring />
         <div className="me-id">
           <h1 className="me-name">{person.nickname}</h1>
@@ -210,53 +264,161 @@ export default async function UserPage({ params }: { params: Promise<{ id: strin
         </div>
       )}
 
-      <section className="me-sec">
-        <div className="sec-head">
-          <h2 className="sec-title">{isMe ? "我公开的片子" : "TA 公开的片子"}</h2>
-          <span className="sec-sub">{works.length} 条 · 按发布时间倒序</span>
-        </div>
+      <nav className="me-tabs" aria-label="主页分区">
+        <Link href={tabHref("works")} className={`me-tab${tab === "works" ? " on" : ""}`} aria-current={tab === "works" ? "page" : undefined}>
+          作品 <b>{works.length}</b>
+        </Link>
+        <Link href={tabHref("clips")} className={`me-tab${tab === "clips" ? " on" : ""}`} aria-current={tab === "clips" ? "page" : undefined}>
+          分镜 <b>{shotTotal}</b>
+        </Link>
+        <Link href={tabHref("faves")} className={`me-tab${tab === "faves" ? " on" : ""}`} aria-current={tab === "faves" ? "page" : undefined}>
+          收藏 <b>{isMe ? favCount : "私"}</b>
+        </Link>
+        <span className="me-tabs-hint">
+          {tab === "clips" ? `分镜包 ${exportCount} 份` : tab === "faves" ? (isMe ? "只有你自己看得到" : "收藏是私人抽屉") : "按发布时间倒序"}
+        </span>
+      </nav>
 
-        {works.length === 0 ? (
-          <div className="card" style={{ padding: 18 }}>
-            <p className="muted" style={{ margin: 0, lineHeight: 1.85 }}>
-              {isMe ? "还没有公开的片子。交一条、可见性设成公开，这里就出来了。" : "TA 还没有公开的片子。"}
-            </p>
+      {tab === "works" ? (
+        <section className="me-sec">
+          <div className="sec-head">
+            <h2 className="sec-title">{isMe ? "我公开的片子" : "TA 公开的片子"}</h2>
+            <span className="sec-sub">{works.length} 条 · 按发布时间倒序</span>
           </div>
-        ) : (
-          <ul className="me-list">
-            {works.map((w) => (
-              <li key={w.id}>
-                <Link href={`/watch/${w.id}`} className="me-row">
-                  <span className="me-thumb">
-                    {w.coverAssetId ? (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img src={`/api/media/${w.coverAssetId}`} alt="" loading="lazy" />
-                    ) : (
-                      <span className="me-thumb-none">无封面</span>
-                    )}
-                    <span className="me-thumb-dur">{fmtDuration(w.durationSec)}</span>
-                  </span>
-                  <span className="me-main">
-                    <span className="me-title">{w.title}</span>
-                    <span className="me-line dim">
-                      <i className="me-badge">{clipMap.get(w.id) ?? 0} 镜</i>
-                      <span>·</span>
-                      {diagMap.has(w.id) ? `诊断 · ${diagMap.get(w.id)} 条待改` : "未诊断"}
-                      <span>·</span>
-                      {fmtDate(w.publishedAt ?? w.createdAt)}
+
+          {works.length === 0 ? (
+            <div className="card" style={{ padding: 18 }}>
+              <p className="muted" style={{ margin: 0, lineHeight: 1.85 }}>
+                {isMe ? "还没有公开的片子。交一条、可见性设成公开，这里就出来了。" : "TA 还没有公开的片子。"}
+              </p>
+            </div>
+          ) : (
+            <ul className="me-list">
+              {works.map((w) => (
+                <li key={w.id}>
+                  <Link href={`/watch/${w.id}`} className="me-row">
+                    <span className="me-thumb">
+                      {w.coverAssetId ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img src={`/api/media/${w.coverAssetId}`} alt="" loading="lazy" />
+                      ) : (
+                        <span className="me-thumb-none">无封面</span>
+                      )}
+                      <span className="me-thumb-dur">{fmtDuration(w.durationSec)}</span>
                     </span>
+                    <span className="me-main">
+                      <span className="me-title">{w.title}</span>
+                      <span className="me-line dim">
+                        <i className="me-badge">{clipMap.get(w.id) ?? 0} 镜</i>
+                        <span>·</span>
+                        {diagMap.has(w.id) ? `诊断 · ${diagMap.get(w.id)} 条待改` : "未诊断"}
+                        <span>·</span>
+                        {fmtDate(w.publishedAt ?? w.createdAt)}
+                      </span>
+                    </span>
+                    <span className="me-go" aria-hidden>
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                        <path d="m9 6 6 6-6 6" />
+                      </svg>
+                    </span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      ) : null}
+
+      {tab === "clips" ? (
+        <section className="me-sec">
+          <div className="sec-head">
+            <h2 className="sec-title">分镜</h2>
+            <span className="sec-sub">
+              作品里共 {shotTotal} 镜 · 导出过 {exportCount} 份分镜包
+            </span>
+          </div>
+          {exportRows.length === 0 ? (
+            <div className="card" style={{ padding: 18 }}>
+              <p className="muted" style={{ margin: 0, lineHeight: 1.85 }}>
+                {isMe
+                  ? "还没导出过分镜包。看片诊断完、进「分镜」把待改的点拆成镜头，就能导出一份。"
+                  : "TA 还没导出过分镜包。"}
+              </p>
+            </div>
+          ) : (
+            <ul className="me-shots">
+              {exportRows.map((x) => (
+                <li key={x.id} className="me-shot">
+                  <span className="ms-style">{x.styleCode ?? "通用"}</span>
+                  <span className="ms-main">
+                    <b>{x.shots} 镜</b>
+                    <span className="dim">合计 {x.totalSec} 秒 · 平均 {x.shots ? Math.round(x.totalSec / x.shots) : 0} 秒/镜</span>
                   </span>
-                  <span className="me-go" aria-hidden>
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                      <path d="m9 6 6 6-6 6" />
-                    </svg>
-                  </span>
-                </Link>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
+                  <span className="ms-time">{fmtDate(x.createdAt)}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+          {shotTotal > 0 ? (
+            <p className="me-note">
+              镜头明细在各片的观看页里 —— 分镜是按片子组织的，这里只汇总导出记录。
+            </p>
+          ) : null}
+        </section>
+      ) : null}
+
+      {tab === "faves" ? (
+        <section className="me-sec">
+          <div className="sec-head">
+            <h2 className="sec-title">收藏</h2>
+            <span className="sec-sub">{isMe ? `${favCount} 条 · 只有你自己看得到` : "私人抽屉"}</span>
+          </div>
+          {!isMe ? (
+            <div className="card" style={{ padding: 18 }}>
+              <p className="muted" style={{ margin: 0, lineHeight: 1.85 }}>
+                收藏是给自己攒的片单，别人看不到。想看片子直接翻「{works.length} 条公开作品」那一栏。
+              </p>
+            </div>
+          ) : favRows.length === 0 ? (
+            <div className="card" style={{ padding: 18 }}>
+              <p className="muted" style={{ margin: 0, lineHeight: 1.85 }}>
+                还没收藏。刷片时点收藏，好的构图就留在这里当参考。
+              </p>
+            </div>
+          ) : (
+            <ul className="me-list">
+              {favRows.map((w) => (
+                <li key={w.id}>
+                  <Link href={`/watch/${w.id}`} className="me-row">
+                    <span className="me-thumb">
+                      {w.coverAssetId ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img src={`/api/media/${w.coverAssetId}`} alt="" loading="lazy" />
+                      ) : (
+                        <span className="me-thumb-none">无封面</span>
+                      )}
+                      <span className="me-thumb-dur">{fmtDuration(w.durationSec)}</span>
+                    </span>
+                    <span className="me-main">
+                      <span className="me-title">{w.title}</span>
+                      <span className="me-line dim">
+                        {w.status !== "published" ? <i className="me-badge">未发布</i> : null}
+                        {w.visibility !== "public" ? <i className="me-badge">私密</i> : null}
+                        <span>收藏于 {fmtDate(w.savedAt)}</span>
+                      </span>
+                    </span>
+                    <span className="me-go" aria-hidden>
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                        <path d="m9 6 6 6-6 6" />
+                      </svg>
+                    </span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      ) : null}
     </>
   );
 }
