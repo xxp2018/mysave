@@ -284,6 +284,83 @@ export const SKINS: Skin[] = [
 
 export const DEFAULT_SKIN = SKINS[0]!.code;
 
+/**
+ * 背景纹理（需求 15.3.1：皮肤包含「个人主页主题与背景纹理」）
+ *
+ * 皮肤自带一种纹理，这里让用户再单独挑一层盖上去：
+ * auto = 跟随皮肤；none = 关掉；其余是 5 种质感。都只是 CSS 背景值，不发请求。
+ */
+export interface Texture {
+  code: string;
+  name: string;
+  pitch: string;
+  /** null = 跟随皮肤（不覆盖任何变量） */
+  vars: Record<string, string> | null;
+}
+
+export const TEXTURES: Texture[] = [
+  { code: "auto", name: "跟随皮肤", pitch: "用这套皮肤自带的那层质感，最省心", vars: null },
+  {
+    code: "none",
+    name: "纯色",
+    pitch: "完全关掉纹理，适合喜欢绝对干净的",
+    vars: { "--texture": "none", "--texture-opacity": "0", "--texture-size": "auto" },
+  },
+  {
+    code: "grain",
+    name: "颗粒",
+    pitch: "35mm 片基的细噪点，压住大面积纯色",
+    vars: { "--texture": GRAIN, "--texture-opacity": ".05", "--texture-size": "120px 120px" },
+  },
+  {
+    code: "grid",
+    name: "稿纸",
+    pitch: "28px 一格横线，写分镜稿时最像纸",
+    vars: {
+      "--texture": "repeating-linear-gradient(0deg, rgba(var(--overlay),.05) 0 1px, transparent 1px 28px)",
+      "--texture-opacity": "1",
+      "--texture-size": "auto",
+    },
+  },
+  {
+    code: "dots",
+    name: "网点",
+    pitch: "印刷网点，黑白皮肤配它最对味",
+    vars: {
+      "--texture": "radial-gradient(rgba(var(--overlay),.14) 1px, transparent 1px)",
+      "--texture-opacity": ".55",
+      "--texture-size": "6px 6px",
+    },
+  },
+  {
+    code: "glow",
+    name: "双色光晕",
+    pitch: "左上主色雾 + 右下副色雾，像远处招牌",
+    vars: {
+      "--texture":
+        "radial-gradient(45% 30% at 80% -6%, rgba(var(--accent-rgb),.16), transparent 70%), radial-gradient(42% 30% at 6% 104%, rgba(var(--overlay),.08), transparent 70%)",
+      "--texture-opacity": "1",
+      "--texture-size": "auto",
+    },
+  },
+  {
+    code: "diag",
+    name: "斜纹",
+    pitch: "45° 细斜纹，像老电视的扫描线",
+    vars: {
+      "--texture": "repeating-linear-gradient(45deg, rgba(var(--overlay),.045) 0 1px, transparent 1px 6px)",
+      "--texture-opacity": "1",
+      "--texture-size": "auto",
+    },
+  },
+];
+
+export const DEFAULT_TEXTURE = "auto";
+
+export function findTexture(code: string | null | undefined): Texture | undefined {
+  return TEXTURES.find((t) => t.code === code);
+}
+
 export function findSkin(code: string | null | undefined): Skin | undefined {
   return SKINS.find((s) => s.code === code);
 }

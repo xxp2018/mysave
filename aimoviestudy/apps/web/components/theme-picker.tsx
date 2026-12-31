@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { SKINS, resolveSkin } from "@/lib/skins";
 import { COVER_LAYOUTS, resolveCoverLayout } from "@/lib/cover-layouts";
+import { TEXTURES, resolveTexture } from "@/lib/skins";
 
 type Msg = { tone: "ok" | "err"; text: string } | null;
 
@@ -17,15 +18,18 @@ type Msg = { tone: "ok" | "err"; text: string } | null;
 export function ThemePicker({
   current,
   coverLayout,
+  bgTexture,
   canUsePro,
 }: {
   current: string | null;
   coverLayout: string | null;
+  bgTexture: string | null;
   canUsePro: boolean;
 }) {
   const router = useRouter();
   const [active, setActive] = useState(() => resolveSkin(current));
   const [layout, setLayout] = useState(() => resolveCoverLayout(coverLayout));
+  const [texture, setTexture] = useState(() => resolveTexture(bgTexture));
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<Msg>(null);
 
@@ -86,6 +90,25 @@ export function ThemePicker({
     if (okNow) setMsg({ tone: "ok", text: "作品页封面换成「" + next.name + "」了" });
   }
 
+  async function pickTexture(code: string) {
+    if (busy || code === texture) return;
+    const next = TEXTURES.find((t) => t.code === code);
+    if (!next) return;
+    const prev = texture;
+    const html = document.documentElement;
+    const okNow = await save(
+      { bgTexture: code },
+      () => {
+        html.dataset.texture = code;
+        setTexture(code);
+      },
+      () => {
+        html.dataset.texture = prev;
+        setTexture(prev);
+      },
+    );
+    if (okNow) setMsg({ tone: "ok", text: "背景纹理换成「" + next.name + "」了" });
+  }
   const free = SKINS.filter((s) => s.tier !== "pro");
   const pro = SKINS.filter((s) => s.tier === "pro");
 
@@ -166,6 +189,43 @@ export function ThemePicker({
         {canUsePro ? null : "会员皮肤要等支付接通，现在先免费那 3 套。"}
       </p>
 
+      <h3 className="theme-group">背景纹理 · 可单独挑</h3>
+      <div className="theme-grid">
+        {TEXTURES.map((t) => {
+          const on = t.code === texture;
+          return (
+            <button
+              key={t.code}
+              type="button"
+              className={"theme-tile tex-tile" + (on ? " on" : "")}
+              onClick={() => void pickTexture(t.code)}
+              disabled={busy}
+              aria-pressed={on}
+            >
+              <span className="theme-shot" aria-hidden>
+                <span
+                  className="tex-layer"
+                  style={{
+                    backgroundImage: t.vars?.["--texture"] ?? "none",
+                    backgroundSize: t.vars?.["--texture-size"] ?? "auto",
+                    opacity: t.vars?.["--texture-opacity"] ?? "0",
+                  }}
+                />
+              </span>
+              <span className="theme-meta">
+                <b>
+                  {t.name}
+                  {on ? <i className="theme-on-tag">在用</i> : null}
+                </b>
+                <em>{t.pitch}</em>
+              </span>
+            </button>
+          );
+        })}
+      </div>
+      <p className="theme-note">
+        纹理是盖在整站背景上的一层质感，跟皮肤分开挑：「跟随皮肤」用手感最配的那层，也可以直接关掉。
+      </p>
       <h3 className="theme-group">作品页封面版式 · 8 种</h3>
       <div className="layout-grid">
         {COVER_LAYOUTS.map((c) => {

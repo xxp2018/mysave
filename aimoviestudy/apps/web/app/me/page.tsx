@@ -654,6 +654,7 @@ export default async function MePage() {
         <ThemePicker
           current={me.skin}
           coverLayout={me.coverLayout}
+          bgTexture={me.bgTexture}
           canUsePro={me.tier === "pro" || me.role === "admin"}
         />
       </section>

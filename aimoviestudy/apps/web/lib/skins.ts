@@ -1,4 +1,14 @@
-import { BASE_TOKENS, DEFAULT_SKIN, SKINS, skinVarsCss, baseVarsCss, findSkin } from "@repo/shared/tokens";
+import {
+  BASE_TOKENS,
+  DEFAULT_SKIN,
+  DEFAULT_TEXTURE,
+  SKINS,
+  TEXTURES,
+  skinVarsCss,
+  baseVarsCss,
+  findSkin,
+  findTexture,
+} from "@repo/shared/tokens";
 
 /**
  * 把共享 token 编译成 <head> 里的 <style>：
@@ -7,14 +17,31 @@ import { BASE_TOKENS, DEFAULT_SKIN, SKINS, skinVarsCss, baseVarsCss, findSkin } 
  * 选择器用 html[data-skin="x"]（特异度 0-1-1）而不是 [data-skin]，是为了压过
  * proto.css / polish.css 里 :root 的默认调色板（0-1-0）—— 否则谁后加载谁赢，
  * 表现为「点了皮肤没反应」。
+ *
+ * 纹理块（html[data-texture="x"]）与皮肤块同特异度，所以必须排在其后：
+ * 用户单独挑了纹理就要盖掉皮肤自带那一层。
  */
 export function skinStylesheet(): string {
   const root = `:root{\n  ${baseVarsCss()}\n  color-scheme: dark;\n}`;
   const skins = SKINS.map((s) => {
     return `html[data-skin="${s.code}"]{\n  ${skinVarsCss(s)}\n  color-scheme: ${s.tone === "light" ? "light" : "dark"};\n}`;
   }).join("\n");
+  // auto 不产出任何规则：跟随皮肤自带纹理
+  const textures = TEXTURES.filter((t) => t.vars)
+    .map((t) => {
+      const vars = Object.entries(t.vars ?? {})
+        .map(([k, v]) => `${k}: ${v};`)
+        .join("\n  ");
+      return `html[data-texture="${t.code}"]{\n  ${vars}\n}`;
+    })
+    .join("\n");
   const fallback = findSkin(DEFAULT_SKIN)!;
-  return [root, skins, `html:not([data-skin]){\n  ${skinVarsCss(fallback)}\n  color-scheme: dark;\n}`].join("\n");
+  return [
+    root,
+    skins,
+    textures,
+    `html:not([data-skin]){\n  ${skinVarsCss(fallback)}\n  color-scheme: dark;\n}`,
+  ].join("\n");
 }
 
 /** 存进数据库的 skin 归一化：认识的码照用，其余（含 null）回默认 */
@@ -22,4 +49,9 @@ export function resolveSkin(code: string | null | undefined): string {
   return findSkin(code)?.code ?? DEFAULT_SKIN;
 }
 
-export { SKINS, DEFAULT_SKIN, BASE_TOKENS, findSkin };
+/** 存进数据库的纹理归一化：认识的码照用，其余（含 null）回「跟随皮肤」 */
+export function resolveTexture(code: string | null | undefined): string {
+  return findTexture(code)?.code ?? DEFAULT_TEXTURE;
+}
+
+export { SKINS, TEXTURES, DEFAULT_SKIN, DEFAULT_TEXTURE, BASE_TOKENS, findSkin, findTexture };

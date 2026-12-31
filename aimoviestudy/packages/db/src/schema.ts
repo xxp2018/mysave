@@ -62,6 +62,8 @@ export const users = pgTable(
     skin: text("skin"),
     // 作品页封面版式 code（c1~c8，见 apps/web/lib/cover-layouts.ts），null = 标准版式
     coverLayout: text("cover_layout"),
+    // 背景纹理 code（auto 跟随皮肤 / none / grain / grid / dots / glow / diag），null = auto
+    bgTexture: text("bg_texture"),
     bio: text("bio"),
     // 个人主页背景图（/api/cover/<userId>?v=…），空表示用默认渐变
     coverUrl: text("cover_url"),

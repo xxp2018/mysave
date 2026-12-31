@@ -350,6 +350,14 @@ v48 把 15.3.1 里「皮肤包含的东西」补齐到能跑的状态：
 - 选择器：`/me` → 「外观」里三组 —— 整站配色·免费、会员皮肤、作品页封面版式·8 种；都是点了先本地生效再 `PATCH`，失败回滚 + 出提示。
 - 验证同上一条命令（47 项，含「普通用户换会员皮肤 403」「乱传版式 400」「票根编号 N° 1234 真的显示」「手机竖排回落」）。
 
+### 三·二十一、`/pro` 皮肤墙 + 背景纹理可单独挑 + 浅主色皮肤对比度修复（v49）
+
+v49 把 15.3.1 里最后两处「写在需求里但没接上」的补完，顺手修掉改皮肤时暴露的可读性 bug：
+
+- **`/pro` 皮肤墙**：`apps/web/components/skin-wall.tsx`（client）横滑 6 张 `.skinwall-card`（`scroll-snap`），卡内用几条色块拼迷你界面（底色/面/主色/字色），一眼看出这套皮肤长什么样。点**免费**卡 → 先 `document.documentElement.dataset.skin = code` 立刻变色，再 `PATCH /api/auth/me {skin}`，成功 `router.refresh()`，失败回滚 + `.skinwall-msg` 提示；点**会员**卡（非会员非管理员）→ 只回一句「支付还没接通」，不假装能买。进页面 `useEffect` 把「在用」那张滚到眼前（默认停第 1 张会让人以为自己是夜场放映）。会员 3 套**恒带「会员」签**（管理员解锁也不会被标成免费），免费套在非选中时带虚线「免费」签。`app/pro/page.tsx` 改成 `async`（`getCurrentUser()` 算 `canUsePro`），原「会员皮肤」段改名「会员头像」避免混淆。
+- **背景纹理单独可挑**：`packages/shared/src/tokens.ts` 新增 `TEXTURES` 7 项 —— `auto` 跟随皮肤 / `none` 纯色 / `grain` 颗粒 / `grid` 稿纸 28px / `dots` 网点 / `glow` 双色光晕 / `diag` 45° 斜纹。`lib/skins.ts` 把 `html[data-texture="x"]` 块排在皮肤块**之后**（同特异度 0-1-1，靠顺序覆盖），`auto` 不产出规则。`layout.tsx` 写 `data-texture`，`users.bg_texture` 落库（迁移 `0020`），`PATCH /api/auth/me {bgTexture}` 非法回 400。`/me` 的「外观」多一组「背景纹理 · 可单独挑」，7 个瓦片用内联 `backgroundImage/background-size/opacity` 做真预览。
+- **对比度 bug（改皮肤时暴露）**：黑白皮肤 `--accent:#F5F5F5` 近白，导致所有「贴在主色底上的 `color:#fff`」变成白字压白底 —— `.rail-cta`「开拍」几乎看不见、`.badge` 消息红点、`.cam-btn`、`.btn-primary`、`.node.now .node-dot`、`.c-chip.boost`、`.cover-y`、`::selection` 全中。统一改成 `var(--on-accent)`（每套皮肤各给一个：浅主色给深字、深主色给白字）。**约定：以后凡是主色底上的字，一律 `var(--on-accent)`，禁止写死 `#fff`。**
+- 验证：`check-theme.mjs` 47 → **68 项**，新增「`/pro` 见 6 卡 + 3 锁定」「会员 3 套恒带会员签」「管理员点「黑白」就地换色」「7 个纹理瓦片」「点网点 → `data-texture=dots` 且 `body::after` 是 radial-gradient」「点纯色 → opacity 0」「黑白皮肤下开拍键字色 ≠ 底色」；截图 `design\v49-*.png`（4 张）。
 ## 四、验证方式
 
 ```powershell
@@ -357,7 +365,7 @@ v48 把 15.3.1 里「皮肤包含的东西」补齐到能跑的状态：
 .\scripts\e2e-social.ps1       # 双用户互评：得分/水评/重复评/评自己/越权/积分不足/兑换/首页推荐位/删评论回退
 pnpm exec node scripts\check-tos.mjs  # 对象存储直传：签发/上传/入库/302 播放/中转兜底（32 项）
 pnpm exec node scripts\check-upload-direct.mjs  # 创作台真·浏览器直传：塞文件进 input，等 ready，验 302（11 项）
-pnpm exec node scripts\check-theme.mjs  # 外观皮肤整站换色 + 会员锁 + 封面版式 8 种 + 手机底部 Tab「我的」（47 项，出 design\v47-*.png、v48-*.png）
+pnpm exec node scripts\check-theme.mjs  # 外观皮肤整站换色 + 会员锁 + 封面版式 8 种 + 手机底部 Tab「我的」（68 项，出 design\v47-*.png、v48-*.png、v49-*.png）
 pwsh -File scripts\rebuild.ps1 # 停 web → next build → 重启（构建日志 logs\build.log）
 pnpm -r typecheck              # 全仓类型检查
 pnpm --filter @repo/worker exec tsx src/dev/smoke-concat.ts   # 拼接链路单测式冒烟

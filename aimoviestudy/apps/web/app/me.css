@@ -1193,7 +1193,7 @@
   padding: 2px 8px;
   border-radius: 6px;
   background: var(--accent);
-  color: #fff;
+  color: var(--on-accent);
   font-size: 11px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
@@ -2064,4 +2064,16 @@
 @media (max-width: 600px) {
   .layout-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .layout-shot { height: 54px; }
+}
+
+/* ---- 背景纹理瓦片（v49） ----------------------------------------- */
+.tex-tile .theme-shot {
+  background: var(--bg);
+  border: 1px solid var(--line);
+}
+.tex-layer {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
 }

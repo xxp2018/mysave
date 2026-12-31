@@ -3,7 +3,7 @@ import { db } from "@repo/db";
 import { users } from "@repo/db/schema";
 import { getCurrentUser, hashPassword, requireUser, verifyPassword } from "@/lib/auth";
 import { AVATAR_PREFIX, findSkin } from "@/lib/avatar-presets";
-import { findSkin as findThemeSkin } from "@/lib/skins";
+import { findSkin as findThemeSkin, findTexture } from "@/lib/skins";
 import { removeAvatarFile } from "@/lib/avatar-store";
 import { BadRequest, fail, ok, readJson, toErrorResponse } from "@/lib/http";
 import { STYLES } from "@/content/styles";
@@ -32,6 +32,8 @@ interface PatchBody {
   skin?: string;
   /** 作品页封面版式 code：c1–c8（见 lib/cover-layouts.ts） */
   coverLayout?: string;
+  /** 背景纹理 code：auto/none/grain/grid/dots/glow/diag（见 packages/shared/src/tokens.ts） */
+  bgTexture?: string;
   /** 外链最多 2 条：[{ kind: "site" | "xhs" | "bili", url }]，传空数组表示清空 */
   links?: unknown;
   currentPassword?: string;
@@ -143,6 +145,14 @@ export async function PATCH(req: Request) {
         return fail("这是会员皮肤，支付还没接", 403);
       }
       patch.skin = skin.code;
+    }
+
+    if (body.bgTexture !== undefined) {
+      // 背景纹理：只收词表里的 code，auto 表示跟随皮肤
+      const code = String(body.bgTexture ?? "").trim().toLowerCase();
+      const tex = findTexture(code);
+      if (!tex) throw new BadRequest("没有这个背景纹理");
+      patch.bgTexture = tex.code === "auto" ? null : tex.code;
     }
 
     if (body.coverLayout !== undefined) {

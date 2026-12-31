@@ -1,5 +1,7 @@
 import Link from "next/link";
 import { AVATAR_SKINS } from "@/lib/avatar-presets";
+import { getCurrentUser } from "@/lib/auth";
+import { SkinWall } from "@/components/skin-wall";
 
 export const metadata = { title: "会员 · 取景" };
 
@@ -35,8 +37,10 @@ const FAQ = [
   },
 ];
 
-export default function ProPage() {
+export default async function ProPage() {
   const proSkins = AVATAR_SKINS.filter((s) => s.pro);
+  const me = await getCurrentUser();
+  const canUsePro = !!me && (me.tier === "pro" || me.role === "admin");
 
   return (
     <>
@@ -110,7 +114,15 @@ export default function ProPage() {
 
       <section style={{ marginTop: 32 }}>
         <div className="sec-head">
-          <h2 className="sec-title">会员皮肤</h2>
+          <h2 className="sec-title">整站皮肤</h2>
+          <span className="sec-sub">6 套 · 免费 3 + 会员 3 · 点一下就地换色</span>
+        </div>
+        <SkinWall current={me?.skin ?? null} canUsePro={canUsePro} />
+      </section>
+
+      <section style={{ marginTop: 32 }}>
+        <div className="sec-head">
+          <h2 className="sec-title">会员头像</h2>
           <span className="sec-sub">{proSkins.length} 款 · 头像用纯 CSS 渐变，不占存储</span>
         </div>
         <div className="pro-skins">

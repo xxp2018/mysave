@@ -174,7 +174,7 @@ body::after {
   color: var(--ink2);
 }
 .tag.accent {
-  color: #FF8A5F;
+  color: var(--accent);
   border-color: var(--accent-line);
   background: var(--accent-soft);
   box-shadow: 0 0 0 1px rgba(var(--accent-rgb), 0.08) inset;
@@ -365,10 +365,10 @@ body::after {
   background: radial-gradient(120% 120% at 30% 20%, rgba(var(--overlay), 0.08), transparent 60%), var(--s1);
 }
 .node.now .node-dot {
-  background: linear-gradient(180deg, #FF7546, #E2441C);
-  border-color: rgba(255, 138, 100, 0.6);
+  background: linear-gradient(180deg, var(--btn-hi), var(--btn-lo));
+  border-color: rgba(var(--accent-rgb), 0.5);
   box-shadow: 0 0 20px rgba(var(--accent-rgb), 0.55);
-  color: #fff;
+  color: var(--on-accent);
 }
 .node.done .node-dot {
   background: var(--s3);
@@ -839,7 +839,7 @@ body::after {
 }
 .rail-link .cnt.unread-dot {
   background: var(--accent);
-  color: #fff;
+  color: var(--on-accent);
   font-weight: 700;
   letter-spacing: 0;
 }

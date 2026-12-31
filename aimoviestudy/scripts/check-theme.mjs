@@ -144,16 +144,31 @@ try {
   await send(ws, "Network.setCookie", { name: fkName, value: fkVal.join("="), domain: host, path: "/" });
   await open(ws, "/me", 1280, 1000);
   const freeView = await evalJs(ws, `(() => ({
-    tiles: document.querySelectorAll(".theme-tile").length,
-    locked: document.querySelectorAll(".theme-tile.locked").length,
+    tiles: document.querySelectorAll(".theme-tile:not(.tex-tile)").length,
+    locked: document.querySelectorAll(".theme-tile.locked:not(.tex-tile)").length,
     locks: [...document.querySelectorAll(".theme-lock")].map((x) => x.textContent.trim()),
+    textures: document.querySelectorAll(".tex-tile").length,
     group: [...document.querySelectorAll(".theme-group")].map((x) => x.textContent.trim()),
   }))()`);
   check("普通用户也看到 6 套皮肤", freeView.tiles === 6, `tiles=${freeView.tiles}`);
   check("普通用户：3 套会员皮肤是锁定态", freeView.locked === 3, `locked=${freeView.locked}`);
   check("锁定瓦片带「会员」角标", freeView.locks.length === 3 && freeView.locks.every((t) => t.includes("会员")), `locks=${freeView.locks.join("|")}`);
+  check("背景纹理 7 个选项都在", freeView.textures === 7, `textures=${freeView.textures}`);
   await evalJs(ws, `(() => { const el = document.querySelector(".theme-picker"); if (el) el.scrollIntoView({ block: "start" }); return 1; })()`);
   await shoot(ws, "v48-theme-locked-free.png");
+
+  // 普通用户在会员页：皮肤墙 6 套、会员卡锁 3 张
+  await open(ws, "/pro", 1280, 1000);
+  const wallFree = await evalJs(ws, `(() => ({
+    cards: document.querySelectorAll(".skinwall-card").length,
+    locked: document.querySelectorAll(".skinwall-card.locked").length,
+    tags: [...document.querySelectorAll(".skinwall-tag")].map((x) => x.textContent.trim()),
+  }))()`);
+  check("会员页皮肤墙有 6 套", wallFree.cards === 6, `cards=${wallFree.cards}`);
+  check("普通用户：皮肤墙里会员卡锁定", wallFree.locked === 3, `locked=${wallFree.locked}`);
+  check("皮肤墙标了免费/会员", wallFree.tags.filter((t) => t === "会员").length === 3 && wallFree.tags.filter((t) => t === "免费" || t === "在用").length === 3, `tags=${wallFree.tags.join("|")}`);
+  await evalJs(ws, `(() => { const el = document.querySelector(".skinwall"); if (el) el.scrollIntoView({ block: "center" }); return 1; })()`);
+  await shoot(ws, "v49-pro-skinwall-free.png");
   // 换回管理员 cookie，继续跑主流程
   await send(ws, "Network.setCookie", { name: ckName, value: ckVal.join("="), domain: host, path: "/" });
 
@@ -163,9 +178,11 @@ try {
     const picker = document.querySelector(".theme-picker");
     return {
       skin: document.documentElement.dataset.skin,
-      tiles: document.querySelectorAll(".theme-tile").length,
+      tiles: document.querySelectorAll(".theme-tile:not(.tex-tile)").length,
       groups: document.querySelectorAll(".theme-group").length,
-      lockedTiles: document.querySelectorAll(".theme-tile.locked").length,
+      lockedTiles: document.querySelectorAll(".theme-tile.locked:not(.tex-tile)").length,
+      textures: document.querySelectorAll(".tex-tile").length,
+      dataTexture: document.documentElement.dataset.texture,
       layouts: document.querySelectorAll(".layout-tile").length,
       hasPicker: !!picker,
       bodyBg: getComputedStyle(document.body).backgroundColor,
@@ -177,6 +194,8 @@ try {
   check("6 套皮肤都在（3 免费 + 3 会员）", before.tiles === 6, `tiles=${before.tiles}`);
   check("有皮肤/版式分组标题", before.groups >= 3, `groups=${before.groups}`);
   check("管理员视角：会员皮肤已解锁（没有锁标）", before.lockedTiles === 0, `locked=${before.lockedTiles}`);
+  check("管理员也看到 7 个纹理选项", before.textures === 7, `textures=${before.textures}`);
+  check("默认纹理是「跟随皮肤」", before.dataTexture === "auto", `texture=${before.dataTexture}`);
   check("封面版式 8 种都在", before.layouts === 8, `layouts=${before.layouts}`);
   check("默认皮肤是 noir", before.skin === "noir", `skin=${before.skin}`);
   await shoot(ws, "v47-theme-noir-me.png");
@@ -372,11 +391,87 @@ try {
   await shoot(ws, "v48-watch-cover-c8-mobile.png");
 
 
+  // ---- 背景纹理：网点 / 纯色 / 跟随皮肤 ----
+  await open(ws, "/me", 1280, 1000);
+  const pickTex = async (name) => {
+    const r = await evalJs(ws, `(() => {
+      const t = [...document.querySelectorAll(".tex-tile")].find((x) => x.textContent.includes(${JSON.stringify(name)}));
+      if (!t) return "no-tile";
+      t.click();
+      return "ok";
+    })()`);
+    await sleep(2200);
+    return r;
+  };
+  const texState = () => evalJs(ws, `(() => {
+    const after = getComputedStyle(document.body, "::after");
+    return {
+      tex: document.documentElement.dataset.texture,
+      img: after.backgroundImage.slice(0, 32),
+      op: after.opacity,
+      msg: (document.querySelector(".theme-picker .me-msg") || {}).textContent ?? null,
+    };
+  })()`);
+
+  check("点到纹理「网点」", (await pickTex("网点")) === "ok");
+  const dotsState = await texState();
+  check("背景纹理真的换成网点", dotsState.tex === "dots" && String(dotsState.img).includes("radial-gradient"), `tex=${dotsState.tex} img=${dotsState.img}`);
+  check("纹理换了有提示", String(dotsState.msg).includes("网点"), `msg=${dotsState.msg}`);
+
+  check("点到纹理「纯色」", (await pickTex("纯色")) === "ok");
+  const noneState = await texState();
+  check("纯色 = 纹理全关掉", noneState.tex === "none" && parseFloat(noneState.op) === 0, `tex=${noneState.tex} op=${noneState.op}`);
+  await evalJs(ws, `(() => { const el = document.querySelectorAll(".theme-group")[2]; if (el) el.scrollIntoView({ block: "start" }); return 1; })()`);
+  await shoot(ws, "v49-me-textures.png");
+
+  check("点回「跟随皮肤」", (await pickTex("跟随皮肤")) === "ok");
+  const autoState = await texState();
+  check("跟随皮肤 = data-texture 回到 auto", autoState.tex === "auto", `tex=${autoState.tex}`);
+
+  // ---- 会员页：点皮肤卡就地换色（管理员能点会员卡） ----
+  await open(ws, "/pro", 1280, 1000);
+  const wall = await evalJs(ws, `(() => ({
+    cards: document.querySelectorAll(".skinwall-card").length,
+    locked: document.querySelectorAll(".skinwall-card.locked").length,
+    tags: [...document.querySelectorAll(".skinwall-tag")].map((x) => x.textContent.trim()),
+  }))()`);
+  check("会员页皮肤墙 6 套（管理员视角无锁）", wall.cards === 6 && wall.locked === 0, `cards=${wall.cards} locked=${wall.locked}`);
+  check("会员 3 套始终带「会员」签（不会因为解锁被标成免费）", wall.tags.filter((t) => t === "会员").length === 3, `tags=${wall.tags.join("|")}`);
+  const wallClick = await evalJs(ws, `(() => {
+    const t = [...document.querySelectorAll(".skinwall-card")].find((x) => x.textContent.includes("黑白"));
+    if (!t) return "no-card";
+    t.click();
+    return "ok";
+  })()`);
+  check("点到皮肤墙上的「黑白」", wallClick === "ok");
+  await sleep(2400);
+  const wallState = await evalJs(ws, `(() => ({
+    skin: document.documentElement.dataset.skin,
+    msg: (document.querySelector(".skinwall-msg") || {}).textContent ?? null,
+    on: (document.querySelector(".skinwall-card.on") || {}).textContent ?? null,
+  }))()`);
+  check("会员页点一下就地换色（不用跳去我的）", wallState.skin === "mono", `skin=${wallState.skin}`);
+  check("皮肤墙给了反馈", String(wallState.msg).includes("黑白"), `msg=${wallState.msg}`);
+  check("皮肤墙选中态跟着走", String(wallState.on).includes("黑白"), `on=${wallState.on}`);
+  // 黑白皮肤主色接近白：贴在主色上的字必须自动翻成深色，不能白字压白底
+  const monoContrast = await evalJs(ws, `(() => {
+    const read = (sel) => { const el = document.querySelector(sel); if (!el) return null; const st = getComputedStyle(el); return { color: st.color, bg: st.backgroundColor, bgImg: st.backgroundImage.slice(0, 24) }; };
+    return { cta: read(".rail-cta"), badge: read(".badge"), cam: read(".cam-btn") };
+  })()`);
+  const sameColor = (x) => !!x && x.color === x.bg;
+  check("黑白皮肤：开拍按钮字色不跟底色一样", monoContrast.cta && !sameColor(monoContrast.cta), `cta=${JSON.stringify(monoContrast.cta)}`);
+  check("黑白皮肤：消息红点可读", monoContrast.badge ? !sameColor(monoContrast.badge) : true, `badge=${JSON.stringify(monoContrast.badge)}`);
+  await evalJs(ws, `(() => { const el = document.querySelector(".skinwall"); if (el) el.scrollIntoView({ block: "center" }); return 1; })()`);
+  await shoot(ws, "v49-pro-skinwall-admin.png");
+  // 顺手留一张黑白皮肤的「我的」页，肉眼确认浅主色皮肤的字色都翻过来了
+  await open(ws, "/me", 1280, 1000);
+  await evalJs(ws, `(() => { const el = document.querySelector(".theme-picker"); if (el) el.scrollIntoView({ block: "start" }); return 1; })()`);
+  await shoot(ws, "v49-me-mono.png");
   // 收尾：把这台测试账号换回默认 noir、标准版式，别把别人的号改成白底
   const reset = await fetch(`${BASE}/api/auth/me`, {
     method: "PATCH",
     headers: { "content-type": "application/json", cookie },
-    body: JSON.stringify({ skin: "noir", coverLayout: "c1" }),
+    body: JSON.stringify({ skin: "noir", coverLayout: "c1", bgTexture: "auto" }),
   });
   check("收尾换回 noir + 标准版式", reset.ok, `status=${reset.status}`);
 

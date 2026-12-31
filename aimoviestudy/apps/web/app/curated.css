@@ -311,7 +311,7 @@
 .c-chip.boost {
   background: rgba(var(--accent-rgb), 0.86);
   border-color: rgba(255, 255, 255, 0.22);
-  color: #fff;
+  color: var(--on-accent);
 }
 
 .c-pill {
@@ -471,7 +471,7 @@
   font-style: normal;
   font-size: 8.5px;
   font-weight: 700;
-  color: #fff;
+  color: var(--on-accent);
   background: var(--accent);
 }
 

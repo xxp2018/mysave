@@ -72,6 +72,8 @@ export interface CurrentUser {
   skin: string | null;
   /** 作品页封面版式 code（c1–c8），null = 标准版式 */
   coverLayout: string | null;
+  /** 背景纹理 code（auto/none/grain/grid/dots/glow/diag），null = 跟随皮肤 */
+  bgTexture: string | null;
   bio: string | null;
   coverUrl: string | null;
   coverCrop: string;
@@ -102,6 +104,7 @@ export async function getCurrentUser(): Promise<CurrentUser | null> {
       avatarUrl: users.avatarUrl,
       skin: users.skin,
       coverLayout: users.coverLayout,
+      bgTexture: users.bgTexture,
       bio: users.bio,
       coverUrl: users.coverUrl,
       coverCrop: users.coverCrop,

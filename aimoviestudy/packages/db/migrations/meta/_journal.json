@@ -141,6 +141,13 @@
       "when": 1798711557120,
       "tag": "0019_magical_johnny_blaze",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1798712360863,
+      "tag": "0020_damp_harpoon",
+      "breakpoints": true
     }
   ]
 }
