@@ -1,0 +1,46 @@
+name: CI
+
+on:
+  push:
+    branches: [data-monitor-dashboard, main, master]
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      # 1) 纯静态脚本语法检查（不依赖浏览器/Android SDK）
+      - name: Syntax check
+        run: |
+          for f in js/*.js; do node --check "$f"; done
+          node --check build-sync.js
+          node --check sw.js
+
+      # 2) 不依赖 Playwright/Chrome 的回归测试（纯 Node + 可直接编译运行的 Java 状态机）
+      #    依赖浏览器的用例见 tests/run.js（本地 npm test）；CI 里只跑环境无关的这批。
+      - name: Node / Java regression tests
+        run: |
+          for f in \
+            tests/backup-validation.test.js \
+            tests/issue-guard.test.js \
+            tests/issue-sequence.test.js \
+            tests/v164-issue-gate-java.test.js \
+            tests/v165-countdown-gate-java.test.js \
+            tests/v167-countdown-wrap.test.js \
+            tests/v169-merge-import.test.js \
+            tests/v185-no-white-flash.test.js \
+            tests/v187-native-overlay-fallback.test.js \
+            tests/version-consistency.test.js
+          do
+            echo "===== $f ====="
+            node "$f"
+          done

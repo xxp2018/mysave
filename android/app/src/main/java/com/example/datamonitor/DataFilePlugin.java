@@ -12,6 +12,7 @@ import android.os.Environment;
 import android.os.ParcelFileDescriptor;
 import android.provider.OpenableColumns;
 import android.provider.Settings;
+import android.util.Base64;
 import android.util.Log;
 
 import com.getcapacitor.JSArray;
@@ -72,6 +73,7 @@ public class DataFilePlugin extends Plugin {
     private PluginCall pendingExport;
     private PluginCall pendingImport;
     private String pendingExportContent;
+    private boolean pendingExportBase64;
 
     /** 外部 App 通过 ACTION_SEND / ACTION_VIEW 分享过来的文件 URI（由 MainActivity 写入） */
     private static String pendingShareUri;
@@ -117,9 +119,12 @@ public class DataFilePlugin extends Plugin {
         if (content == null) { call.reject("缺少导出内容"); return; }
         String fileName = call.getString("fileName", "backup.json");
         String mime = call.getString("mimeType", "application/json");
+        Boolean b64Arg = call.getBoolean("encodingBase64", false);
+        boolean isBase64 = b64Arg != null && b64Arg;
 
         pendingExport = call;
         pendingExportContent = content;
+        pendingExportBase64 = isBase64;
         Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
         intent.addCategory(Intent.CATEGORY_OPENABLE);
         intent.setType(mime);
@@ -162,14 +167,17 @@ public class DataFilePlugin extends Plugin {
             }
             final Uri uri = data.getData();
             final String content = pendingExportContent;
+            final boolean isBase64 = pendingExportBase64;
             pendingExportContent = null;
+            pendingExportBase64 = false;
             new Thread(new Runnable() {
                 @Override public void run() {
                     try {
                         OutputStream os = getBridge().getContext().getContentResolver().openOutputStream(uri);
                         if (os == null) { call.reject("无法打开文件写入流"); return; }
                         try {
-                            os.write(content.getBytes("UTF-8"));
+                            if (isBase64) os.write(Base64.decode(content, Base64.DEFAULT));
+                            else os.write(content.getBytes("UTF-8"));
                             os.flush();
                         } finally { os.close(); }
                         JSObject r = new JSObject();

@@ -775,7 +775,8 @@
     $('historyBody').innerHTML = shown.map(function (r) {
       var resLabel = r.abnormal ? '异常' : Stats.RESULT[r.result].label;
       var resCls = r.abnormal ? 'abnormal' : r.result;
-      var srcLabel = ({ screen: '屏幕', manual: '手动' })[r.source] || r.source;
+      var srcLabel = ({ screen: '屏幕', manual: '手动' })[r.source] || r.source || '-';
+      var rid = escapeHtml(r.id || '');
       return '<tr>' +
         '<td>' + escapeHtml(r.issue || '-') + '</td>' +
         '<td>' + Engine.fmtTime(r.time) + '</td>' +
@@ -784,8 +785,12 @@
         '<td><span class="tag ' + resCls + '">' + resLabel + '</span></td>' +
         '<td>' + srcLabel + '</td>' +
         '<td>' + (r.abnormal ? '<span class="tag abnormal">需核对</span>' : '<span class="tag ok">正常</span>') + '</td>' +
+        '<td><div class="hist-ops">' +
+          '<button class="hist-op" type="button" data-op="edit" data-rid="' + rid + '">编辑</button>' +
+          '<button class="hist-op danger" type="button" data-op="del" data-rid="' + rid + '">删除</button>' +
+        '</div></td>' +
         '</tr>';
-    }).join('') || '<tr><td colspan="7"><div class="history-empty">' +
+    }).join('') || '<tr><td colspan="8"><div class="history-empty">' +
       '<img class="he-avatar" src="assets/cast/action.png" alt="" aria-hidden="true">' +
       '<div class="he-title">还没有收集到记录</div>' +
       '<p class="he-desc">先框选目标数字、点「开始」，采到第一期就会自动出现在这里。</p>' +
@@ -800,6 +805,371 @@
       '</b> · 蓝大 <b>' + st.counts.blueBig + '</b> · 和局 <b>' + st.counts.tie +
       '</b> · 终极6 <b>' + st.counts.ultimate6 + '</b> · 异常 <b>' + abn + '</b>';
     $('btnLoadMore').style.display = recs.length > historyLimit ? '' : 'none';
+  }
+
+  /* ---------------- 历史记录：编辑 / 删除 / 补录 / 撤销 ---------------- */
+  var recEditState = { mode: 'edit', rid: '' };
+  var undoState = null, undoTimer = 0;
+
+  /** 旧数据 / 外部导入可能没有 id：补一个，供行内编辑、删除定位用 */
+  function ensureRecordIds() {
+    var recs = Store.state.records || [];
+    var changed = false;
+    recs.forEach(function (r) {
+      if (r && !r.id) {
+        r.id = 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+        changed = true;
+      }
+    });
+    if (changed) Store.save();
+  }
+
+  function pad2(n) { return n < 10 ? '0' + n : '' + n; }
+
+  /** 时间戳 → datetime-local 输入框值（本地时区） */
+  function toLocalInput(ms) {
+    var d = new Date(ms || Date.now());
+    return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()) +
+      'T' + pad2(d.getHours()) + ':' + pad2(d.getMinutes()) + ':' + pad2(d.getSeconds());
+  }
+
+  /** datetime-local 输入框值 → 时间戳（按本地时区解析，无效返回 NaN） */
+  function fromLocalInput(v) {
+    var m = String(v || '').match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?/);
+    if (!m) return NaN;
+    var d = new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +(m[6] || 0));
+    var t = d.getTime();
+    return isFinite(t) ? t : NaN;
+  }
+
+  function fillDigitOptions() {
+    var b = $('recEditBlue'), r = $('recEditRed');
+    if (!b || !r || b.options.length) return;
+    var html = '';
+    for (var i = 0; i <= 9; i++) html += '<option value="' + i + '">' + i + '</option>';
+    b.innerHTML = html;
+    r.innerHTML = html;
+  }
+
+  /** 插入记录后，两套预测的 pending.afterIndex 若在插入点之后则顺延，避免结算错位 */
+  function adjustPendingForInsert(idx) {
+    ['prediction', 'aiPrediction'].forEach(function (k) {
+      var p = Store.state[k] && Store.state[k].pending;
+      if (p && typeof p.afterIndex === 'number' && idx <= p.afterIndex) p.afterIndex++;
+    });
+  }
+
+  /** 删除记录后：目标在待结算记录之前时下标前移；删的正是待结算记录本身则下标不动（下一条顶上） */
+  function adjustPendingForDelete(idx) {
+    ['prediction', 'aiPrediction'].forEach(function (k) {
+      var p = Store.state[k] && Store.state[k].pending;
+      if (p && typeof p.afterIndex === 'number' && idx < p.afterIndex) p.afterIndex--;
+    });
+  }
+
+  function refreshRulesIfActive() {
+    var rv = $('view-rules');
+    if (rv && rv.classList.contains('active')) {
+      try { renderPatterns(); } catch (e) { console.warn('renderPatterns after edit failed', e); }
+    }
+  }
+
+  function closeRecordEdit() {
+    var ov = $('recordEditOverlay');
+    if (ov) ov.hidden = true;
+    BackNav.remove('recordEdit');
+  }
+
+  /** 打开编辑弹层：rec 为空 = 补录模式，否则编辑该条记录 */
+  function openRecordEdit(rec) {
+    fillDigitOptions();
+    var ov = $('recordEditOverlay');
+    if (!ov) return;
+    if (rec) {
+      recEditState = { mode: 'edit', rid: rec.id || '' };
+      $('recordEditTitle').textContent = '编辑记录';
+      $('recordEditSub').textContent = '保存后自动重算判定结果并刷新统计；已结算的历史命中不追溯';
+      $('recEditIssue').value = rec.issue || '';
+      $('recEditTime').value = toLocalInput(rec.time || Date.now());
+      $('recEditBlue').value = String(rec.blue);
+      $('recEditRed').value = String(rec.red);
+      $('recEditAbnormal').checked = !!rec.abnormal;
+      $('recEditNote').value = rec.note || '';
+    } else {
+      recEditState = { mode: 'add', rid: '' };
+      $('recordEditTitle').textContent = '补录记录';
+      $('recordEditSub').textContent = '手动补录一条漏采或未识别到的记录，保存后纳入统计与推测';
+      $('recEditIssue').value = '';
+      $('recEditTime').value = toLocalInput(Date.now());
+      $('recEditBlue').value = '0';
+      $('recEditRed').value = '0';
+      $('recEditAbnormal').checked = false;
+      $('recEditNote').value = '';
+    }
+    ov.hidden = false;
+    BackNav.push('recordEdit', closeRecordEdit);
+  }
+
+  function saveRecordEdit() {
+    var red = parseInt($('recEditRed').value, 10);
+    var blue = parseInt($('recEditBlue').value, 10);
+    if (!(red >= 0 && red <= 9 && blue >= 0 && blue <= 9)) { toast('红蓝数值需为 0–9 的整数'); return; }
+    var ts = fromLocalInput($('recEditTime').value);
+    if (!isFinite(ts)) { toast('时间格式不正确'); return; }
+    var issue = $('recEditIssue').value.trim();
+    var abnormal = !!$('recEditAbnormal').checked;
+    var note = $('recEditNote').value.trim();
+    var result = Stats.judge(red, blue);
+    var recs = Store.state.records;
+
+    if (recEditState.mode === 'edit') {
+      var rec = null, idx = -1;
+      for (var i = 0; i < recs.length; i++) {
+        if (recs[i] && recs[i].id === recEditState.rid) { rec = recs[i]; idx = i; break; }
+      }
+      if (!rec) { toast('记录不存在，可能已被删除'); closeRecordEdit(); return; }
+      rec.issue = issue;
+      rec.time = ts;
+      rec.red = red;
+      rec.blue = blue;
+      rec.result = result;
+      rec.abnormal = abnormal;
+      rec.note = note;
+      Store.log('编辑记录：' + (issue || '第 ' + (idx + 1) + ' 条') + ' → 红' + red + '·蓝' + blue + '（' + Stats.RESULT[result].label + '）');
+      Store.save();
+      closeRecordEdit();
+      renderAll(); renderHistory(); syncDesktopForecast(); refreshRulesIfActive();
+      toast('记录已更新');
+    } else {
+      var item = {
+        id: 'm' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+        issue: issue,
+        time: ts,
+        red: red,
+        blue: blue,
+        result: result,
+        source: 'manual',
+        abnormal: abnormal,
+        note: note || '手动补录'
+      };
+      // 按时间插入到序列中的正确位置（预测/模式按记录顺序计算，不能一股脑追加到末尾）
+      var ins = recs.length;
+      while (ins > 0 && (recs[ins - 1].time || 0) > ts) ins--;
+      recs.splice(ins, 0, item);
+      adjustPendingForInsert(ins);
+      Store.syncNextIssue();
+      Store.save();
+      closeRecordEdit();
+      Store.log('补录记录：' + (issue || '无期号') + ' 红' + red + '·蓝' + blue);
+      renderAll(); renderHistory(); syncDesktopForecast(); refreshRulesIfActive();
+      toast('已补录 1 条记录');
+    }
+  }
+
+  function showUndo(text, onUndo) {
+    var bar = $('undoBar');
+    if (!bar) return;
+    clearTimeout(undoTimer);
+    undoState = onUndo;
+    $('undoText').textContent = text;
+    bar.hidden = false;
+    undoTimer = setTimeout(function () {
+      bar.hidden = true;
+      undoState = null;
+    }, 6000);
+  }
+
+  function deleteRecord(rid) {
+    var recs = Store.state.records;
+    var idx = -1;
+    for (var i = 0; i < recs.length; i++) {
+      if (recs[i] && recs[i].id === rid) { idx = i; break; }
+    }
+    if (idx < 0) { toast('记录不存在'); return; }
+    var removed = recs.splice(idx, 1)[0];
+    adjustPendingForDelete(idx);
+    Store.save();
+    Store.log('删除记录：' + (removed.issue || '无期号') + ' 红' + removed.red + '·蓝' + removed.blue);
+    renderAll(); renderHistory(); syncDesktopForecast(); refreshRulesIfActive();
+    showUndo('已删除 1 条记录', function () {
+      var cur = Store.state.records;
+      var at = Math.min(idx, cur.length);
+      cur.splice(at, 0, removed);
+      adjustPendingForInsert(at);
+      Store.save();
+      Store.log('撤销删除：' + (removed.issue || '无期号'));
+      renderAll(); renderHistory(); syncDesktopForecast(); refreshRulesIfActive();
+      toast('已恢复该记录');
+    });
+  }
+
+  /* ---------------- 复盘分享卡片（canvas → PNG） ---------------- */
+  function _cardRR(ctx, x, y, w, h, r) {
+    var rr = Math.min(r, w / 2, h / 2);
+    ctx.beginPath();
+    ctx.moveTo(x + rr, y);
+    ctx.arcTo(x + w, y, x + w, y + h, rr);
+    ctx.arcTo(x + w, y + h, x, y + h, rr);
+    ctx.arcTo(x, y + h, x, y, rr);
+    ctx.arcTo(x, y, x + w, y, rr);
+    ctx.closePath();
+  }
+
+  function _cardText(ctx, text, x, y, font, color, align) {
+    ctx.font = font;
+    ctx.fillStyle = color;
+    ctx.textAlign = align || 'left';
+    ctx.textBaseline = 'alphabetic';
+    ctx.fillText(text, x, y);
+  }
+
+  function buildShareCardCanvas() {
+    var state = Store.state;
+    var recs = state.records || [];
+    if (!recs.length) return null;
+    var rec = recs[recs.length - 1];
+    var st = Stats.computeStats(recs);
+    var f = null;
+    try { f = (global.Predict && Predict.currentForecast) ? Predict.currentForecast(state) : null; } catch (e) {}
+    var acc = state.prediction || { correct: 0, total: 0 };
+
+    var W = 720, H = 1120;
+    var cv = document.createElement('canvas');
+    cv.width = W; cv.height = H;
+    var ctx = cv.getContext('2d');
+    var YAHEI = '"Microsoft YaHei", "PingFang SC", sans-serif';
+    var NUMF = '"DIN Alternate", "Arial Black", "Microsoft YaHei", sans-serif';
+
+    // 背景：深蓝渐变 + 红蓝光晕
+    var bg = ctx.createLinearGradient(0, 0, 0, H);
+    bg.addColorStop(0, '#101a2e');
+    bg.addColorStop(0.55, '#0c1424');
+    bg.addColorStop(1, '#080d18');
+    ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
+    var glow = ctx.createRadialGradient(W * 0.85, 60, 0, W * 0.85, 60, 420);
+    glow.addColorStop(0, 'rgba(229,72,77,.26)');
+    glow.addColorStop(1, 'rgba(229,72,77,0)');
+    ctx.fillStyle = glow; ctx.fillRect(0, 0, W, 480);
+    var glow2 = ctx.createRadialGradient(40, 260, 0, 40, 260, 360);
+    glow2.addColorStop(0, 'rgba(47,126,247,.24)');
+    glow2.addColorStop(1, 'rgba(47,126,247,0)');
+    ctx.fillStyle = glow2; ctx.fillRect(0, 0, 520, 620);
+
+    // 顶部品牌行
+    _cardText(ctx, '预测系统', 44, 74, '800 30px ' + YAHEI, '#ffffff');
+    _cardText(ctx, '复盘卡片', 168, 74, '500 22px ' + YAHEI, 'rgba(255,255,255,.55)');
+    var d = new Date(rec.time || Date.now());
+    _cardText(ctx, d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()) + ' ' + pad2(d.getHours()) + ':' + pad2(d.getMinutes()),
+      W - 44, 74, '500 20px ' + YAHEI, 'rgba(255,255,255,.55)', 'right');
+
+    // 主卡：期号 + 蓝红 + 结果
+    _cardRR(ctx, 40, 110, W - 80, 300, 28);
+    ctx.fillStyle = 'rgba(255,255,255,.06)'; ctx.fill();
+    ctx.strokeStyle = 'rgba(255,255,255,.1)'; ctx.lineWidth = 2; ctx.stroke();
+
+    _cardText(ctx, rec.issue ? ('第 ' + rec.issue + ' 期') : '最新一期', 76, 168, '600 26px ' + YAHEI, 'rgba(255,255,255,.72)');
+    var resColor = rec.abnormal ? '#8b95a7' : (rec.result === 'tie' ? '#39d98a' : (rec.result === 'blueBig' ? '#5b9bff' : '#ff5b61'));
+    var resTxt = rec.abnormal ? '异常' : Stats.RESULT[rec.result].label;
+    ctx.font = '700 24px ' + YAHEI;
+    var rw = ctx.measureText(resTxt).width + 44;
+    _cardRR(ctx, W - 76 - rw, 138, rw, 46, 23);
+    ctx.fillStyle = resColor; ctx.fill();
+    _cardText(ctx, resTxt, W - 76 - rw / 2, 169, '700 24px ' + YAHEI, '#0b1220', 'center');
+
+    _cardText(ctx, '蓝', 120, 232, '600 24px ' + YAHEI, '#7fb0ff', 'center');
+    _cardText(ctx, '红', W - 120, 232, '600 24px ' + YAHEI, '#ff8f93', 'center');
+    _cardText(ctx, String(rec.blue), 120, 350, '800 110px ' + NUMF, '#4f8dfb', 'center');
+    _cardText(ctx, String(rec.red), W - 120, 350, '800 110px ' + NUMF, '#ff5b61', 'center');
+    _cardText(ctx, 'VS', W / 2, 300, '800 30px Arial, sans-serif', 'rgba(255,255,255,.35)', 'center');
+    _cardText(ctx, '蓝方 ' + rec.blue + '  ·  红方 ' + rec.red, W / 2, 372, '500 20px ' + YAHEI, 'rgba(255,255,255,.45)', 'center');
+
+    // 统计条：总期数 / 四项概率
+    _cardRR(ctx, 40, 440, W - 80, 150, 24);
+    ctx.fillStyle = 'rgba(255,255,255,.05)'; ctx.fill();
+    var cols = [
+      { label: '全部历史', val: st.total + ' 期', color: '#ffffff' },
+      { label: '红大', val: (st.prob.redBig * 100).toFixed(1) + '%', color: '#ff6b70' },
+      { label: '蓝大', val: (st.prob.blueBig * 100).toFixed(1) + '%', color: '#5b9bff' },
+      { label: '和局', val: (st.prob.tie * 100).toFixed(1) + '%', color: '#39d98a' },
+      { label: '终极6', val: (st.prob.ultimate6 * 100).toFixed(1) + '%', color: '#e8b23a' }
+    ];
+    var colW = (W - 80) / cols.length;
+    cols.forEach(function (c, i) {
+      var cx = 40 + colW * i + colW / 2;
+      _cardText(ctx, c.label, cx, 492, '500 20px ' + YAHEI, 'rgba(255,255,255,.5)', 'center');
+      _cardText(ctx, c.val, cx, 550, '800 32px ' + NUMF, c.color, 'center');
+    });
+
+    // 下一期推测
+    _cardRR(ctx, 40, 620, W - 80, 196, 24);
+    ctx.fillStyle = 'rgba(255,255,255,.05)'; ctx.fill();
+    _cardText(ctx, '下一期统计推测', 76, 672, '600 22px ' + YAHEI, 'rgba(255,255,255,.6)');
+    if (f && f.sideProb) {
+      var pickRed = f.pick === 'red';
+      var pickColor = pickRed ? '#ff5b61' : '#5b9bff';
+      _cardText(ctx, '倾向', 76, 754, '500 24px ' + YAHEI, 'rgba(255,255,255,.55)');
+      _cardText(ctx, pickRed ? '红方' : '蓝方', 136, 756, '800 46px ' + YAHEI, pickColor);
+      _cardText(ctx, (f.sideProb[f.pick] * 100).toFixed(1) + '%', 300, 756, '800 46px ' + NUMF, pickColor);
+      _cardText(ctx, '高频数字 红 ' + f.predRed.digit + ' · 蓝 ' + f.predBlue.digit + '   ·   规律强度 ' + f.strength + '%',
+        76, 798, '500 20px ' + YAHEI, 'rgba(255,255,255,.5)');
+      _cardText(ctx, '样本 ' + f.samples + ' 期 · 六算法加权', W - 76, 672, '500 18px ' + YAHEI, 'rgba(255,255,255,.4)', 'right');
+    } else {
+      _cardText(ctx, '样本不足，暂无法给出推测', 76, 754, '600 28px ' + YAHEI, 'rgba(255,255,255,.65)');
+    }
+
+    // 命中记录与实测
+    _cardRR(ctx, 40, 846, W - 80, 148, 24);
+    ctx.fillStyle = 'rgba(255,255,255,.05)'; ctx.fill();
+    _cardText(ctx, '历史命中回放', 76, 898, '600 22px ' + YAHEI, 'rgba(255,255,255,.6)');
+    var hist = (state.prediction && state.prediction.history) || [];
+    if (hist.length) {
+      var x = 76;
+      for (var i = 0; i < Math.min(10, hist.length); i++) {
+        var h = hist[i];
+        var isTie = h.isTie || h.actual === 'tie';
+        var hc = isTie ? '#7d8798' : (h.hit ? '#ff5b61' : '#2fb26a');
+        _cardRR(ctx, x, 922, 44, 44, 12);
+        ctx.fillStyle = hc; ctx.fill();
+        _cardText(ctx, isTie ? '和' : (h.hit ? '中' : '错'), x + 22, 953, '700 20px ' + YAHEI, '#ffffff', 'center');
+        x += 54;
+      }
+    } else {
+      _cardText(ctx, '暂无命中记录', 76, 954, '500 22px ' + YAHEI, 'rgba(255,255,255,.4)');
+    }
+    if (acc.total > 0) {
+      _cardText(ctx, '实测 ' + (acc.correct / acc.total * 100).toFixed(1) + '%（' + acc.correct + '/' + acc.total + '） · 基线 50%',
+        W - 76, 898, '600 20px ' + YAHEI, 'rgba(255,255,255,.6)', 'right');
+    }
+
+    // 脚注
+    _cardText(ctx, '本卡片仅对已采集的历史数据做统计复盘，不构成任何预测或决策建议。', W / 2, 1054, '500 18px ' + YAHEI, 'rgba(255,255,255,.38)', 'center');
+    var now = new Date();
+    _cardText(ctx, '预测系统 v' + APP_VERSION + ' · 生成于 ' + now.getFullYear() + '-' + pad2(now.getMonth() + 1) + '-' + pad2(now.getDate()), W / 2, 1088, '500 17px ' + YAHEI, 'rgba(255,255,255,.28)', 'center');
+    return cv;
+  }
+
+  function shareCard() {
+    var recs = Store.state.records || [];
+    if (!recs.length) { toast('暂无记录，先采集或补录一期再生成复盘卡片'); return; }
+    var cv;
+    try { cv = buildShareCardCanvas(); }
+    catch (e) { console.warn('build share card failed', e); toast('生成卡片失败：' + ((e && e.message) || e)); return; }
+    if (!cv) return;
+    var dataUrl = cv.toDataURL('image/png');
+    var b64 = dataUrl.slice(dataUrl.indexOf(',') + 1);
+    var rec = recs[recs.length - 1];
+    var d = new Date(rec.time || Date.now());
+    var stamp = d.getFullYear() + pad2(d.getMonth() + 1) + pad2(d.getDate());
+    var issuePart = rec.issue ? String(rec.issue).replace(/[^\w\u4e00-\u9fa5-]/g, '') + '_' : '';
+    var name = '复盘卡片_' + issuePart + stamp + '.png';
+    toast('正在打开保存界面…', 1600);
+    Native.exportFile(b64, name, 'image/png', { base64: true }).then(function () {
+      Store.log('导出复盘分享卡片');
+      toast('复盘卡片已导出', 2400);
+    }).catch(function (err) {
+      var msg = (err && err.message) || String(err);
+      if (msg.indexOf('取消') < 0) toast('导出卡片失败：' + msg, 3200);
+    });
   }
 
   /* ---------------- 渲染：规则页 ---------------- */
@@ -2260,6 +2630,13 @@
     if ($('btnChangelog')) $('btnChangelog').addEventListener('click', function () { switchView('about-changelog'); });
     if ($('btnChangelogBack')) $('btnChangelogBack').addEventListener('click', function () { switchView('about'); });
     if ($('btnCheckUpdate')) $('btnCheckUpdate').addEventListener('click', checkUpdate);
+    if ($('btnWifiOnlyUpdate')) $('btnWifiOnlyUpdate').addEventListener('click', function () {
+      var st = Store.state.settings;
+      st.wifiOnlyUpdate = (st.wifiOnlyUpdate === false);
+      Store.save();
+      renderUpdateDots();
+      toast(st.wifiOnlyUpdate ? '更新包仅在 Wi-Fi 下下载' : '已允许移动网络下载更新包');
+    });
     // 发现新版本弹窗
     if ($('btnUpdateLater')) $('btnUpdateLater').addEventListener('click', closeUpdateDialog);
     if ($('btnUpdateClose')) $('btnUpdateClose').addEventListener('click', closeUpdateDialog);
@@ -2422,10 +2799,39 @@
     var historyBody = $('historyBody');
     if (historyBody) {
       historyBody.addEventListener('click', function (e) {
+        var opBtn = e.target.closest('[data-op]');
+        if (opBtn) {
+          var rid = opBtn.getAttribute('data-rid') || '';
+          var op = opBtn.getAttribute('data-op');
+          if (op === 'edit') {
+            var recs = Store.state.records || [];
+            for (var i = 0; i < recs.length; i++) {
+              if (recs[i] && recs[i].id === rid) { openRecordEdit(recs[i]); return; }
+            }
+            toast('记录不存在');
+          } else if (op === 'del') {
+            deleteRecord(rid);
+          }
+          return;
+        }
         var act = e.target.closest('[data-he]');
         if (!act) return;
         if (act.dataset.he === 'go') { switchView('monitor'); toast('点上方「选区」框好数字，再点「开始」'); }
         else if (act.dataset.he === 'help' && $('btnHelp')) $('btnHelp').click();
+      });
+    }
+    if ($('btnAddRecord')) $('btnAddRecord').addEventListener('click', function () { openRecordEdit(null); });
+    if ($('btnShareCard')) $('btnShareCard').addEventListener('click', shareCard);
+    if ($('btnRecordEditClose')) $('btnRecordEditClose').addEventListener('click', closeRecordEdit);
+    if ($('btnRecordEditCancel')) $('btnRecordEditCancel').addEventListener('click', closeRecordEdit);
+    if ($('btnRecordEditSave')) $('btnRecordEditSave').addEventListener('click', saveRecordEdit);
+    if ($('undoBtn')) {
+      $('undoBtn').addEventListener('click', function () {
+        var fn = undoState;
+        undoState = null;
+        clearTimeout(undoTimer);
+        $('undoBar').hidden = true;
+        if (typeof fn === 'function') fn();
       });
     }
     $('btnClearHistory').addEventListener('click', function () {
@@ -3043,10 +3449,11 @@
   }
 
   /* ---------------- 关于预测系统 ---------------- */
-  var APP_VERSION = '1.98';
+  var APP_VERSION = '1.99';
   /** 版本更新记录（最新的在最前）。date 用于展示，desc 为该版改动摘要。 */
   var CHANGELOG = [
-    { ver: '1.98', date: '2026-12-30', tag: '当前版本', desc: '历史页底部「清空全部历史」改名为「清空数据」，并挪到上方按钮栏「导入数据」后面；底部危险区整块移除，页面更紧凑。' },
+    { ver: '1.99', date: '2026-12-31', tag: '当前版本', desc: '历史记录可编辑 / 删除 / 补录（删除后 6 秒内可撤销，补录按时间插入并自动校正待校验期号）；首页新增「复盘卡片」按钮，把当前期比分、四项概率、下一期推测与最近 10 期命中回放导出为 PNG；检查到新版本后「关于预测系统」与「检查更新」显示红点，新增「仅 Wi-Fi 下载更新」开关（默认开启），更新包支持断点续传并校验 SHA-256。' },
+    { ver: '1.98', date: '2026-12-30', desc: '历史页底部「清空全部历史」改名为「清空数据」，并挪到上方按钮栏「导入数据」后面；底部危险区整块移除，页面更紧凑。' },
     { ver: '1.97', date: '2026-12-30', desc: '小火箭尾焰换成「星尘银河」风格：金粉星屑从喷口散开后减速上浮，约三分之一是旋转闪烁的十字星芒，带残影拖尾与喷口柔光；深色皮肤发光叠加，浅色皮肤自动改用饱和色实绘，两种底色都清晰可见。' },
     { ver: '1.96', date: '2026-12-30', desc: '小火箭粒子喷火重做（火焰随年龄从白热连续降温到暗红、火星受重力下坠并拖尾、冷烟上浮、粒子按速度拉伸运动模糊、点火闪光与喷口炽光），观感更接近真实尾焰；「我的」页面滑到底部也出现小火箭。' },
     { ver: '1.95', date: '2026-12-30', desc: '小火箭细节调整：去掉圆形底座与阴影描边，火箭直接浮在页面上；点击后粒子只从火箭尾部喷口发出（不再跑到左上角）；火箭向上起飞并渐隐，不再突然消失。' },
@@ -3156,10 +3563,47 @@
   var UPDATE_PROVIDER = 'tos';   // 'tos' 火山引擎 TOS（当前） | 'oss' 阿里云 OSS（保留备用）
   var UPDATE_MANIFEST_URL = (UPDATE_CHANNELS[UPDATE_PROVIDER] || {}).manifest || '';
 
+  var UPDATE_AVAIL_KEY = 'datamonitor.updateAvailable';
+
+  /** 本地记录的「已知有新版」：仅当确实高于当前版本时保留 */
+  function pendingUpdateVersion() {
+    try {
+      var v = localStorage.getItem(UPDATE_AVAIL_KEY) || '';
+      if (!v) return '';
+      if (cmpVersion(v, APP_VERSION) > 0) return v;
+      localStorage.removeItem(UPDATE_AVAIL_KEY);
+      return '';
+    } catch (e) { return ''; }
+  }
+
+  function markUpdateAvailable(version) {
+    try {
+      if (version && cmpVersion(version, APP_VERSION) > 0) localStorage.setItem(UPDATE_AVAIL_KEY, version);
+      else localStorage.removeItem(UPDATE_AVAIL_KEY);
+    } catch (e) {}
+    renderUpdateDots();
+  }
+
+  /** 刷新关于页 / 我的页的红点与「仅 Wi-Fi 下载」开关文案 */
+  function renderUpdateDots() {
+    var show = !!pendingUpdateVersion();
+    ['aboutUpdateDot', 'updateDot'].forEach(function (id) {
+      var el = $(id);
+      if (el) el.hidden = !show;
+    });
+    if (!Store || !Store.state || !Store.state.settings) return;
+    var on = Store.state.settings.wifiOnlyUpdate !== false;
+    var w = $('wifiOnlyState');
+    if (w) w.textContent = on ? '开启' : '关闭';
+    var wb = $('btnWifiOnlyUpdate');
+    if (wb) wb.setAttribute('aria-pressed', on ? 'true' : 'false');
+  }
+
   function renderAbout() {
     var v = 'v' + APP_VERSION;
     if ($('aboutVersion')) $('aboutVersion').textContent = v;
     if ($('aboutVer')) $('aboutVer').textContent = v;
+    renderUpdateDots();
   }
 
   function renderChangelog() {
@@ -3206,6 +3650,7 @@
   /** 弹出「发现新版本」更新弹窗；后续下载安装由弹窗里的「立即更新」触发 */
   function showUpdateDialog(m) {
     if (!m) return;
+    markUpdateAvailable(m.version);
     updateCtx.manifest = m;
     updateCtx.downloading = false;
     if ($('updateTitle')) $('updateTitle').textContent = '发现新版本 v' + m.version;
@@ -3282,10 +3727,16 @@
     function fail(err) {
       updateCtx.downloading = false;
       var em = (err && (err.message || err.errorMessage)) || String(err);
+      var wifiBlocked = /Wi-Fi|移动网络/.test(em);
       if (now) { now.disabled = false; now.textContent = '重试下载'; }
       if (later) { later.disabled = false; later.textContent = '暂不更新'; }
       if (close) close.disabled = false;
       if (prog) prog.hidden = true;
+      if (wifiBlocked) {
+        setUpdateLabel('等待 Wi-Fi 后重试');
+        toast('已按「仅 Wi-Fi 下载」设置暂停，连上 Wi-Fi 后重试；或到「我的 → 关于预测系统」关闭该设置', 5200);
+        return;
+      }
       setUpdateLabel('更新失败，点击重试');
       toast('更新失败：' + em, 4200);
     }
@@ -3296,12 +3747,13 @@
         throw new Error('更新清单缺少完整性校验信息，已停止下载');
       }
       var fileName = '预测系统-v' + m.version + (pkg.arm64 ? '-arm64' : '') + '.apk';
+      var wifiOnly = Store.state.settings.wifiOnlyUpdate !== false;
       return NativeCapture.downloadAndInstall(pkg.url, fileName, function (pct) {
         var p = Math.max(0, Math.min(100, pct || 0));
         if (bar) bar.style.width = p + '%';
         if (now) now.textContent = '下载中 ' + p + '%';
         setUpdateLabel('下载中 ' + p + '%');
-      }, pkg.sha256).then(function (r) {
+      }, pkg.sha256, { wifiOnly: wifiOnly }).then(function (r) {
         updateCtx.downloading = false;
         if (r && r.fallback) {
           setUpdateLabel('已打开下载链接');
@@ -3325,10 +3777,12 @@
     setUpdateLabel('检查中…');
     fetchUpdateManifest().then(function (m) {
       if (cmpVersion(m.version, APP_VERSION) <= 0) {
+        markUpdateAvailable('');
         setUpdateLabel('已是最新版本');
         toast('当前已是最新版本 v' + APP_VERSION);
         return;
       }
+      markUpdateAvailable(m.version);
       setUpdateLabel('发现新版本 v' + m.version);
       if (!m.url) {
         toast('发现新版本 v' + m.version + '，但清单里没有下载地址', 3200);
@@ -3365,8 +3819,9 @@
     fetchUpdateManifest().then(function (m) {
       autoUpdateChecking = false;
       try { localStorage.setItem(UPDATE_LAST_AUTO_KEY, today); } catch (e) {}
-      if (cmpVersion(m.version, APP_VERSION) <= 0) return;
+      if (cmpVersion(m.version, APP_VERSION) <= 0) { markUpdateAvailable(''); return; }
       if (!m.url) return;
+      markUpdateAvailable(m.version);
       var ov = $('updateOverlay');
       if (ov && !ov.hidden) return;
       showUpdateDialog(m);
@@ -3915,6 +4370,8 @@
         Store.log('已清理重复记录 ' + _removed + ' 条（同一期被两条通道重复入库）');
       }
     } catch (e) {}
+    ensureRecordIds();
+    fillDigitOptions();
     Store.applyTheme();
     Chart.init();
     bindEvents();

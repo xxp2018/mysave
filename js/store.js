@@ -25,6 +25,7 @@
       captureInterval: '10',// 选区采集轮询秒数
       hashAlgo: 'dhash',    // dhash | pixel
       forecastTab: 'calc',  // calc | ai：首页预测区当前展示哪套预测
+      wifiOnlyUpdate: true, // 仅 Wi-Fi 下载更新包
       ocrMode: 'mock',      // mock | service
       ocrEndpoint: '',
       region: null,         // {x,y,w,h} 归一化选区（浏览器演示 / 兼容旧逻辑）

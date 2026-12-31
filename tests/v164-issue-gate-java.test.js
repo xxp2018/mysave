@@ -6,9 +6,7 @@ const fs = require('fs');
 const path = require('path');
 
 const ROOT = path.resolve(__dirname, '..');
-const JDK = path.join(ROOT, 'sdk', 'jdk-17.0.21.1+2', 'bin');
-const javac = path.join(JDK, 'javac');
-const java = path.join(JDK, 'java');
+const { javac, java } = require('./jdk');
 const OUT = path.join(ROOT, 'build-temp', 'issue-gate-test');
 
 const HARNESS = `

@@ -61,7 +61,7 @@ function check(name, ok, detail) {
     check('viewport 允许缩放', !/user-scalable\s*=\s*no|maximum-scale/.test(a11y.viewport), a11y.viewport);
     check('存在语义 h1（视觉隐藏）', a11y.h1 === 1 && a11y.srOnly);
     check('5 个弹层全部声明 dialog / aria-modal / aria-labelledby',
-      a11y.dialogs.length === 5 && a11y.dialogs.every(d => d.role === 'dialog' && d.modal === 'true' && d.titleExists),
+      a11y.dialogs.length === 6 && a11y.dialogs.every(d => d.role === 'dialog' && d.modal === 'true' && d.titleExists),
       a11y.dialogs.map(d => d.id).join(','));
     check('所有输入框与下拉框有可访问标签', a11y.unlabeledInputs.length === 0, a11y.unlabeledInputs.join(','));
     check('存在 :focus-visible 键盘焦点样式', a11y.css.includes(':focus-visible'));

@@ -1973,3 +1973,52 @@ html[data-theme="action"] .btn-ghost.danger { color: #ff8a8f; }
 html[data-theme="dark"] .forecast-tabs .ftab:not(.active),
 html[data-theme="cyber"] .forecast-tabs .ftab:not(.active),
 html[data-theme="action"] .forecast-tabs .ftab:not(.active) { color: #c3ccd9; }
+
+/* ============ 历史记录编辑 / 补录 / 撤销条 / 更新红点 ============ */
+.panel-head .head-mini { min-height: 44px; padding: 0 14px; }
+.hist-ops { display: flex; gap: 6px; }
+.hist-op {
+  border: 1px solid var(--line); background: var(--panel-2); color: var(--text);
+  border-radius: 8px; padding: 0 12px; min-height: 44px; font-size: 12px;
+  font-family: inherit; cursor: pointer; white-space: nowrap;
+}
+.hist-op:active { opacity: .6; }
+.hist-op.danger { color: #c52731; border-color: rgba(197, 39, 49, .42); background: transparent; }
+html[data-theme="dark"] .hist-op.danger,
+html[data-theme="cyber"] .hist-op.danger,
+html[data-theme="action"] .hist-op.danger { color: #ff8a8f; border-color: rgba(255, 138, 143, .45); }
+
+.record-sheet .record-form { display: flex; flex-direction: column; gap: 10px; margin-bottom: 12px; }
+.rf-field { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--text-2); flex: 1 1 0; min-width: 0; }
+.rf-field input, .rf-field select {
+  width: 100%; box-sizing: border-box; background: var(--panel-2); color: var(--text);
+  border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px;
+  font-size: 14px; font-family: inherit; min-height: 44px;
+}
+.rf-row { display: flex; gap: 10px; }
+.rf-check { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text); min-height: 44px; cursor: pointer; }
+.rf-check input { width: 20px; height: 20px; margin: 0; accent-color: var(--accent); flex: 0 0 auto; }
+
+.undo-bar {
+  position: fixed; left: 50%; bottom: calc(var(--nav-h) + 70px); transform: translateX(-50%);
+  display: flex; align-items: center; gap: 10px;
+  background: var(--text); color: var(--bg);
+  padding: 8px 10px 8px 16px; border-radius: 12px; z-index: 310;
+  font-size: 13px; font-weight: 600; max-width: 88%; box-shadow: 0 10px 30px rgba(0,0,0,.28);
+  animation: undo-in .18s ease-out;
+}
+.undo-bar[hidden] { display: none; }
+.undo-bar button {
+  border: 0; background: transparent; color: var(--accent); font-weight: 800; font-size: 13px;
+  font-family: inherit; cursor: pointer; padding: 8px 10px; min-height: 36px;
+}
+html[data-theme="cyber"] .undo-bar { background: var(--accent); color: #04101f; }
+html[data-theme="cyber"] .undo-bar button { color: #04101f; }
+@keyframes undo-in { from { opacity: 0; transform: translate(-50%, 10px); } to { opacity: 1; transform: translate(-50%, 0); } }
+@media (prefers-reduced-motion: reduce) { .undo-bar { animation: none; } }
+
+.update-dot {
+  display: inline-block; width: 8px; height: 8px; border-radius: 50%;
+  background: #e5484d; box-shadow: 0 0 0 3px rgba(229, 72, 77, .18); flex-shrink: 0;
+}
+.update-dot[hidden] { display: none; }

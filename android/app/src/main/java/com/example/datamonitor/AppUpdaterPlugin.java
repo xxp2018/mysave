@@ -3,6 +3,9 @@ package com.example.datamonitor;
 import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.net.NetworkCapabilities;
 import android.net.Uri;
 import android.os.Build;
 import android.provider.Settings;
@@ -76,27 +79,53 @@ public class AppUpdaterPlugin extends Plugin {
         }
         final String fileName = call.getString("fileName", "predict-update.apk");
         final String expectedSha = call.getString("sha256");
+        Boolean wifiOnlyArg = call.getBoolean("wifiOnly", false);
+        final boolean wifiOnly = wifiOnlyArg != null && wifiOnlyArg;
         new Thread(new Runnable() {
             @Override
             public void run() {
                 File downloaded = null;
                 try {
+                    if (wifiOnly && !isUnmeteredNetwork()) {
+                        call.reject("当前为移动网络，已按「仅 Wi-Fi 下载」设置暂停");
+                        return;
+                    }
                     File dir = new File(getContext().getCacheDir(), "updates");
                     if (!dir.exists() && !dir.mkdirs()) {
                         throw new IOException("无法创建更新缓存目录");
                     }
-                    downloaded = new File(dir, "download.part");
+                    // 按 sha256 前缀区分缓存文件：同一版本重试可续传，换版本不会误拼旧包
+                    String shaKey = (expectedSha != null && expectedSha.trim().length() >= 8)
+                            ? expectedSha.trim().substring(0, 8).toLowerCase(Locale.US) : "pkg";
+                    String partName = "download-" + shaKey + ".part";
+                    File[] oldParts = dir.listFiles();
+                    if (oldParts != null) {
+                        for (File f : oldParts) {
+                            String n = f.getName();
+                            if (n.startsWith("download-") && n.endsWith(".part") && !n.equals(partName)) {
+                                // 清理旧版本残留，避免长期占用缓存
+                                if (!f.delete()) { /* 忽略清理失败 */ }
+                            }
+                        }
+                    }
+                    downloaded = new File(dir, partName);
                     long total = download(url.trim(), downloaded);
                     // 完整性校验：哈希不符立即丢弃，绝不调起安装
                     if (expectedSha != null && !expectedSha.trim().isEmpty()) {
                         String actual = sha256File(downloaded);
                         if (!expectedSha.trim().equalsIgnoreCase(actual)) {
+                            if (!downloaded.delete()) { /* 忽略 */ }
                             throw new IOException("更新包完整性校验失败，已丢弃下载内容");
                         }
                     }
                     File apk = new File(dir, sanitizeName(fileName));
                     if (apk.exists()) apk.delete();
-                    boolean ok = extractApk(downloaded, apk);
+                    boolean ok = false;
+                    try {
+                        ok = extractApk(downloaded, apk);
+                    } finally {
+                        if (!ok && downloaded.exists()) downloaded.delete();
+                    }
                     if (!downloaded.delete()) {
                         // 缓存文件清理失败不影响安装流程
                     }
@@ -111,15 +140,39 @@ public class AppUpdaterPlugin extends Plugin {
                         }
                     });
                 } catch (Throwable t) {
-                    if (downloaded != null && downloaded.exists()) downloaded.delete();
+                    // 网络中断 / 校验失败保留 .part 以便重试时断点续传；0 字节或损坏的缓存清掉
+                    if (downloaded != null && downloaded.exists() && downloaded.length() == 0) {
+                        downloaded.delete();
+                    }
                     call.reject("下载更新失败：" + (t.getMessage() == null ? t.toString() : t.getMessage()));
                 }
             }
         }, "app-updater").start();
     }
 
-    /** 下载到指定文件，返回 Content-Length（未知返回 -1）；每 1% 推送一次进度事件 */
+    /** 当前网络是否非计费（Wi-Fi / 以太网等）；拿不到网络信息时返回 false，按保守处理 */
+    private boolean isUnmeteredNetwork() {
+        try {
+            ConnectivityManager cm = (ConnectivityManager) getContext().getSystemService(Context.CONNECTIVITY_SERVICE);
+            if (cm == null) return false;
+            Network net = cm.getActiveNetwork();
+            if (net == null) return false;
+            NetworkCapabilities caps = cm.getNetworkCapabilities(net);
+            return caps != null
+                    && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                    && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED);
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    /** 下载到指定文件，支持断点续传（已存在 .part 且服务器支持 Range 时从断点续写）；每 1% 推送一次进度事件 */
     private long download(String urlStr, File outFile) throws IOException {
+        long existing = outFile.exists() ? outFile.length() : 0;
+        if (existing > MAX_DOWNLOAD_BYTES) {
+            if (!outFile.delete()) { /* 忽略 */ }
+            existing = 0;
+        }
         HttpURLConnection conn = null;
         try {
             URL u = new URL(urlStr);
@@ -128,18 +181,47 @@ public class AppUpdaterPlugin extends Plugin {
             conn.setConnectTimeout(20000);
             conn.setReadTimeout(30000);
             conn.setRequestProperty("User-Agent", "PredictSystem-Updater");
+            if (existing > 0) conn.setRequestProperty("Range", "bytes=" + existing + "-");
             int code = conn.getResponseCode();
-            if (code != HttpURLConnection.HTTP_OK) {
+            if (code == HttpURLConnection.HTTP_PARTIAL && existing > 0) {
+                // 206：从断点续传
+            } else if (code == HttpURLConnection.HTTP_OK) {
+                // 200：服务器不支持 Range 或首次下载，从头覆盖
+                existing = 0;
+            } else if (code == 416 && existing > 0) {
+                // 续传位置已失效：丢弃残留后重下一次
+                if (!outFile.delete()) { /* 忽略 */ }
+                conn.disconnect();
+                return download(urlStr, outFile);
+            } else {
                 throw new IOException("服务器返回 HTTP " + code);
             }
+            boolean resuming = existing > 0 && code == HttpURLConnection.HTTP_PARTIAL;
             long total = -1;
-            String len = conn.getHeaderField("Content-Length");
-            if (len != null) {
-                try { total = Long.parseLong(len); } catch (NumberFormatException ignored) {}
+            if (resuming) {
+                // Content-Range: bytes start-end/total
+                String cr = conn.getHeaderField("Content-Range");
+                if (cr != null) {
+                    int slash = cr.lastIndexOf('/');
+                    if (slash > 0) {
+                        try { total = Long.parseLong(cr.substring(slash + 1).trim()); } catch (NumberFormatException ignored) {}
+                    }
+                }
+                if (total <= 0) {
+                    String len = conn.getHeaderField("Content-Length");
+                    if (len != null) {
+                        try { total = existing + Long.parseLong(len.trim()); } catch (NumberFormatException ignored) {}
+                    }
+                }
+            } else {
+                String len = conn.getHeaderField("Content-Length");
+                if (len != null) {
+                    try { total = Long.parseLong(len.trim()); } catch (NumberFormatException ignored) {}
+                }
             }
             InputStream is = new BufferedInputStream(conn.getInputStream());
-            OutputStream os = new BufferedOutputStream(new FileOutputStream(outFile));
-            long received = 0;
+            OutputStream os = new BufferedOutputStream(new FileOutputStream(outFile, resuming));
+            long received = existing;
             int lastPercent = -1;
             try {
                 byte[] buf = new byte[16384];
@@ -163,8 +245,11 @@ public class AppUpdaterPlugin extends Plugin {
                 try { is.close(); } catch (Throwable ignored) {}
             }
             if (received <= 0) throw new IOException("下载内容为空");
+            if (total > 0 && received < total) {
+                throw new IOException("下载不完整（" + received + "/" + total + "），重试可继续");
+            }
             if (total <= 0) emitProgress(100, received, received);
-            return total;
+            return received;
         } finally {
             if (conn != null) conn.disconnect();
         }

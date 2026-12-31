@@ -37,3 +37,10 @@ ocr-collector/vendor/
 Thumbs.db
 shot*.js
 log.txt
+
+# 生成物与素材缓存（不入库，仅本地保留）
+output/
+searched-images/
+AI模型包-*.json
+install-git.bat
+tests/glass-app.png

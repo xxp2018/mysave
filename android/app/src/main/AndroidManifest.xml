@@ -88,6 +88,8 @@
 
     <!-- Permissions -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- 判断当前是否 Wi-Fi（仅 Wi-Fi 下载更新） -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- MediaProjection：用户授权的屏幕采集，用于读取本机的真实屏幕帧 -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />

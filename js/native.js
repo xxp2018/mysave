@@ -277,13 +277,21 @@
     return C.nativePromise(DATA_PLUGIN, method, options || {});
   }
 
-  /** 导出文本文件到用户选择的位置；content=文本内容, fileName=建议文件名, mimeType=MIME */
-  function exportFile(content, fileName, mimeType) {
+  /** 导出文件到用户选择的位置；content=文本内容（opts.base64=true 时为 base64 二进制）, fileName=建议文件名, mimeType=MIME */
+  function exportFile(content, fileName, mimeType, opts) {
+    var isB64 = !!(opts && opts.base64);
     if (!isNative) {
       // 浏览器降级：Blob + a.download
       return new Promise(function (resolve, reject) {
         try {
-          var blob = new Blob([content], { type: (mimeType || 'text/plain') + ';charset=utf-8' });
+          var payload = content;
+          if (isB64) {
+            var bin = atob(content);
+            var arr = new Uint8Array(bin.length);
+            for (var i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+            payload = arr;
+          }
+          var blob = new Blob([payload], { type: (mimeType || 'text/plain') + (isB64 ? '' : ';charset=utf-8') });
           var url = URL.createObjectURL(blob);
           var a = document.createElement('a');
           a.href = url; a.download = fileName || 'backup.txt';
@@ -293,9 +301,11 @@
         } catch (e) { reject(e); }
       });
     }
-    return dataCall('exportFile', {
+    var payload = {
       content: content, fileName: fileName || 'backup.txt', mimeType: mimeType || 'text/plain'
-    });
+    };
+    if (isB64) payload.encodingBase64 = true;
+    return dataCall('exportFile', payload);
   }
 
   /** 导入：打开系统文件选择器，读取选中文件文本；返回 {content, name} */
@@ -487,7 +497,7 @@
    * sha256：更新包（ZIP/APK）的 SHA-256，原生侧下载完成后先校验再安装。
    * 原生环境走 AppUpdater 插件；浏览器预览环境下退化为新窗口打开下载链接。
    */
-  function downloadAndInstall(url, fileName, onProgress, sha256) {
+  function downloadAndInstall(url, fileName, onProgress, sha256, opts) {
     if (!isNative || !C || typeof C.nativePromise !== 'function') {
       try { if (typeof window.open === 'function') window.open(url, '_blank'); } catch (e) {}
       return Promise.resolve({ ok: false, fallback: true });
@@ -512,11 +522,13 @@
         });
       } catch (e) { handle = null; }
     }
-    return C.nativePromise(UPDATER_PLUGIN, 'downloadAndInstall', {
+    var payload = {
       url: url,
       fileName: fileName || 'predict-update.apk',
       sha256: sha256 || ''
-    }).then(function (r) {
+    };
+    if (opts && opts.wifiOnly) payload.wifiOnly = true;
+    return C.nativePromise(UPDATER_PLUGIN, 'downloadAndInstall', payload).then(function (r) {
       cleanup();
       return r;
     }, function (err) {
