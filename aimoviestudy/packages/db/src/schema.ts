@@ -261,6 +261,21 @@ export const likes = pgTable(
   (t) => [primaryKey({ columns: [t.userId, t.videoId] })],
 );
 
+// 收藏（点进去想再看一遍）：和点赞分开记，口径不同——点赞是态度，收藏是"回头用"
+export const favorites = pgTable(
+  "favorites",
+  {
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    videoId: text("video_id")
+      .notNull()
+      .references(() => videos.id, { onDelete: "cascade" }),
+    createdAt: createdAt(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.videoId] }), index("favorites_video_idx").on(t.videoId)],
+);
+
 export const follows = pgTable(
   "follows",
   {

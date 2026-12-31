@@ -35,7 +35,7 @@
 
 .adm-kpi {
   display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
   gap: 1px;
   border-radius: 12px;
   overflow: hidden;
@@ -247,8 +247,7 @@
 @media (max-width: 719px) {
   .adm-kpi {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .adm-item {
+  }  .adm-item {
     flex-direction: column;
     gap: 10px;
   }

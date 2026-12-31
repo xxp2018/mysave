@@ -5,7 +5,12 @@
  * 打点永远不该影响用户：失败静默，请求用 keepalive 以便点链接离开页面也能发出去。
  */
 
-export type TrackName = "reels_impression" | "reels_click" | "following_view" | "watch_open";
+export type TrackName =
+  | "reels_impression"
+  | "reels_click"
+  | "following_view"
+  | "watch_open"
+  | "watch_progress";
 
 interface TrackOpts {
   targetType?: string;

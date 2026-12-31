@@ -7,7 +7,7 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 /** 允许的事件名：加新事件先在这里开白，避免前端随手把任意字符串写进库 */
-const NAMES = ["reels_impression", "reels_click", "following_view", "watch_open"] as const;
+const NAMES = ["reels_impression", "reels_click", "following_view", "watch_open", "watch_progress"] as const;
 const MAX_BATCH = 20;
 
 interface EventInput {

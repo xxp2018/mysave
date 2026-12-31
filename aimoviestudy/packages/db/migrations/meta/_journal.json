@@ -57,6 +57,13 @@
       "when": 1798687657039,
       "tag": "0007_chemical_lily_hollister",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1798688500325,
+      "tag": "0008_silly_ego",
+      "breakpoints": true
     }
   ]
 }

@@ -26,7 +26,7 @@ function fmt(ts: Date | null | undefined): string {
   return `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
-/** 最近 7 天的埋点：曝光 → 点击，用来盯 M3 那条验收线 */
+/** 最近 7 天的埋点：曝光 → 点击 → 打开 → 播了多久，用来盯 M3 那条验收线 */
 async function getFunnel() {
   const since = new Date(Date.now() - 7 * 24 * 3600 * 1000);
   const rows = await db
@@ -35,11 +35,27 @@ async function getFunnel() {
     .where(gte(events.createdAt, since))
     .groupBy(events.name);
   const map = new Map(rows.map((r) => [r.name, r.n]));
+
+  const prog = await db
+    .select({
+      n: sql<number>`count(*)::int`,
+      avgRatio: sql<number>`coalesce(avg(nullif(${events.meta} ->> 'ratio', '')::numeric), 0)::float`,
+      done: sql<number>`count(*) filter (where nullif(${events.meta} ->> 'ratio', '')::numeric >= 0.9)::int`,
+      avgMs: sql<number>`coalesce(avg(nullif(${events.meta} ->> 'ms', '')::numeric), 0)::int`,
+    })
+    .from(events)
+    .where(and(eq(events.name, "watch_progress"), gte(events.createdAt, since)));
+
+  const p = prog[0];
   return {
     impression: map.get("reels_impression") ?? 0,
     click: map.get("reels_click") ?? 0,
     followingView: map.get("following_view") ?? 0,
     watchOpen: map.get("watch_open") ?? 0,
+    progressCount: p?.n ?? 0,
+    avgRatio: p?.avgRatio ?? 0,
+    avgMs: p?.avgMs ?? 0,
+    done: p?.done ?? 0,
   };
 }
 
@@ -166,6 +182,9 @@ export default async function AdminPage() {
   }));
 
   const ctr = funnel.impression ? Math.round((funnel.click / funnel.impression) * 1000) / 10 : null;
+  const completion = funnel.watchOpen
+    ? Math.round((funnel.done / funnel.watchOpen) * 1000) / 10
+    : null;
 
   return (
     <>
@@ -204,12 +223,18 @@ export default async function AdminPage() {
           <span>曝光→点击</span>
         </div>
         <div className="adm-cell">
-          <b>{funnel.watchOpen}</b>
-          <span>7 日播放打开</span>
+          <b>{completion === null ? "--" : `${completion}%`}</b>
+          <span>完播率（≥90%）</span>
+        </div>
+        <div className="adm-cell">
+          <b>{funnel.progressCount ? `${Math.round(funnel.avgRatio * 100)}%` : "--"}</b>
+          <span>平均看完占比</span>
         </div>
       </div>
       <p className="adm-note">
-        完播率需要 watch_ms 数据，播放页还没回打，所以这里先不算。7 日窗口从 {fmt(since)} 起。
+        完播率 = 播到 90% 以上的次数 ÷ 播放页打开次数（{funnel.done} / {funnel.watchOpen}）。播放页只记真的播过的时长，
+        拖进度条和点了就走都不计入；7 日窗口从 {fmt(since)} 起，平均单次播了{" "}
+        {funnel.progressCount ? (funnel.avgMs / 1000).toFixed(1) + "s" : "--"}。
       </p>
 
       <AdminModerate reports={reportList} videos={videoList} audits={auditList} />

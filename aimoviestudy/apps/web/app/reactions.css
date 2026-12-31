@@ -1,0 +1,112 @@
+/* 点赞 / 收藏：两个动作并排，不抢标题的视觉重量 */
+.reactrow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin: 0 0 16px;
+}
+
+.react-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: rgba(244, 242, 238, 0.02);
+  color: var(--ink2);
+  font-size: 12.5px;
+  transition: border-color 0.15s, color 0.15s, background 0.15s;
+}
+
+.react-btn:hover {
+  border-color: rgba(244, 242, 238, 0.24);
+  color: var(--ink);
+}
+
+.react-btn.on {
+  border-color: rgba(226, 84, 47, 0.5);
+  background: rgba(226, 84, 47, 0.1);
+  color: #ffb59b;
+}
+
+.react-btn b {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.85;
+}
+
+.react-btn:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.react-msg {
+  font-size: 11.5px;
+  color: var(--ink3);
+}
+
+/* 我赞过的 / 我收藏的（/me/saved） */
+.saved-sec {
+  margin-bottom: 26px;
+  padding-top: 14px;
+  border-top: 1px dashed rgba(244, 242, 238, 0.07);
+}
+
+.saved-sec-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.saved-sec-head h2 {
+  margin: 0;
+  font-family: var(--serif);
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.saved-sec-head span {
+  font-size: 11px;
+  color: var(--ink3);
+}
+
+.saved-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  gap: 10px;
+}
+
+.saved-card {
+  display: block;
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: rgba(244, 242, 238, 0.02);
+  transition: border-color 0.15s, transform 0.15s;
+}
+
+.saved-card:hover {
+  border-color: rgba(244, 242, 238, 0.2);
+}
+
+.saved-card b {
+  display: block;
+  font-size: 13px;
+  color: var(--ink);
+  line-height: 1.5;
+  margin-bottom: 6px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+
+.saved-card small {
+  color: var(--ink3);
+  font-size: 11px;
+}

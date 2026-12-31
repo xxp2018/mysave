@@ -290,6 +290,13 @@ export default async function MePage() {
         </Link>
       </p>
 
+      <p className="me-hint">
+        赞过和收藏的片子单独收在一处：
+        <Link href="/me/saved" className="me-hint-link">
+          我赞过与收藏的 ↗
+        </Link>
+      </p>
+
       <section className="me-sec">
         <div className="sec-head">
           <h2 className="sec-title">拆镜 → 交片 → 回填</h2>

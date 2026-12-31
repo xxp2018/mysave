@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import { db } from "@repo/db";
-import { clips as clipsTable, comments, diagnoses, follows, renderJobs, tags as tagsTable, users, videoAssets, videoTags, videos } from "@repo/db/schema";
+import { clips as clipsTable, comments, diagnoses, favorites, follows, likes, renderJobs, tags as tagsTable, users, videoAssets, videoTags, videos } from "@repo/db/schema";
 import type { DiagnosisResult } from "@repo/shared";
 import { STYLES } from "@/content/styles";
 import { RenderPoller } from "@/components/render-poller";
@@ -13,7 +13,9 @@ import { RediagnoseButton } from "@/components/rediagnose-button";
 import { VisibilityToggle } from "@/components/visibility-toggle";
 import { FollowButton } from "@/components/follow-button";
 import { ReportButton } from "@/components/report-button";
+import { ReactionBar } from "@/components/reaction-bar";
 import { PageViewTrack } from "@/components/page-view-track";
+import { WatchMeter } from "@/components/watch-meter";
 import { getCurrentUser } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
@@ -118,6 +120,18 @@ export default async function WatchPage({ params }: { params: Promise<{ id: stri
       : [];
   const iFollow = myFollow.length > 0;
 
+  // 我点过赞没、收藏过没（未登录就不查）
+  const [myLike, myFav] = me
+    ? await Promise.all([
+        db.select({ userId: likes.userId }).from(likes).where(and(eq(likes.userId, me.id), eq(likes.videoId, id))).limit(1),
+        db
+          .select({ userId: favorites.userId })
+          .from(favorites)
+          .where(and(eq(favorites.userId, me.id), eq(favorites.videoId, id)))
+          .limit(1),
+      ])
+    : [[], []];
+
   // 交片时存下来的分镜稿（可能没有，也可能被老数据写成奇怪形状，逐项兜住）
   const plan = Array.isArray(video.shotPlan)
     ? (video.shotPlan as Array<Record<string, unknown>>)
@@ -138,6 +152,7 @@ export default async function WatchPage({ params }: { params: Promise<{ id: stri
   return (
     <>
       <PageViewTrack name="watch_open" targetId={video.id} />
+      {playable ? <WatchMeter videoId={video.id} /> : null}
       <div className="crumb">
         <Link href="/">首页</Link>
         <span>/</span>
@@ -181,6 +196,16 @@ export default async function WatchPage({ params }: { params: Promise<{ id: stri
           </Link>
         ) : null}
       </div>
+
+      {playable ? (
+        <ReactionBar
+          videoId={video.id}
+          initialLiked={myLike.length > 0}
+          initialFavorited={myFav.length > 0}
+          likeCount={video.likeCount}
+          signedIn={!!me}
+        />
+      ) : null}
 
       {me?.id === video.authorId ? <VisibilityToggle videoId={video.id} visibility={video.visibility} /> : null}
 
