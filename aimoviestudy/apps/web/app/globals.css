@@ -404,3 +404,108 @@ a.node:hover .node-name {
   font-family: var(--mono);
   line-height: 1;
 }
+
+/* 术语浮层（需求 F-9.1）：行话点一下/悬停就出 3 行解释，不用跳页 */
+.term-wrap {
+  position: relative;
+  display: inline;
+}
+
+.term {
+  display: inline;
+  padding: 0;
+  margin: 0;
+  border: none;
+  background: none;
+  font: inherit;
+  color: var(--ink);
+  cursor: help;
+  text-decoration: underline dotted rgba(226, 84, 47, 0.65);
+  text-underline-offset: 3px;
+}
+
+.term:hover,
+.term.on,
+.term:focus-visible {
+  color: var(--accent);
+  text-decoration-color: var(--accent);
+  outline: none;
+}
+
+.term-tip {
+  position: absolute;
+  left: 0;
+  top: calc(100% + 8px);
+  z-index: 60;
+  display: block;
+  width: min(300px, 82vw);
+  padding: 12px 14px;
+  border: 1px solid var(--line2);
+  border-radius: 10px;
+  background: #141416;
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.55);
+  text-align: left;
+  white-space: normal;
+}
+
+/* 贴底的词把卡往上翻，免得被视口切掉 */
+.term-tip.above {
+  top: auto;
+  bottom: calc(100% + 8px);
+}
+
+.tt-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--text-sm);
+  color: var(--ink);
+}
+
+.tt-group {
+  padding: 1px 6px;
+  border: 1px solid var(--line2);
+  border-radius: 999px;
+  font-size: 10px;
+  font-style: normal;
+  color: var(--ink3);
+}
+
+.tt-body {
+  display: block;
+  margin-top: 6px;
+  font-size: var(--text-xs);
+  line-height: 1.7;
+  color: var(--ink2);
+}
+
+.tt-watch {
+  display: block;
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px dashed var(--line);
+  font-size: var(--text-xs);
+  line-height: 1.7;
+  color: var(--ink3);
+}
+
+.tt-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 8px;
+  font-size: 11px;
+}
+
+.tt-foot a {
+  color: var(--accent);
+}
+
+.tt-close {
+  border: none;
+  background: none;
+  color: var(--ink3);
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+}

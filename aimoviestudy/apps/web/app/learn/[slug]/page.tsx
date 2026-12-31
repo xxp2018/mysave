@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ALL_CARDS, cardsOfLevel, getCard, getTerm } from "@/content/learn";
 import { rulesForCard } from "@/content/diagnosis-links";
+import { glossify } from "@/lib/glossify";
 
 export function generateStaticParams() {
   return ALL_CARDS.map((c) => ({ slug: c.slug }));
@@ -42,7 +43,7 @@ export default async function CardPage({ params }: { params: Promise<{ slug: str
         </div>
         <h1>{card.title}</h1>
         <p className="muted" style={{ maxWidth: "34em", marginTop: 0, marginBottom: 0, lineHeight: 1.9 }}>
-          {card.lead}
+          {glossify(card.lead, { max: 3 })}
         </p>
       </div>
 
@@ -62,7 +63,7 @@ export default async function CardPage({ params }: { params: Promise<{ slug: str
               <span className="point-no">{String(i + 1).padStart(2, "0")}</span>
               <div className="point-body">
                 <h4>{p.h}</h4>
-                <p>{p.p}</p>
+                <p>{glossify(p.p, { max: 3 })}</p>
               </div>
             </div>
           ))}
@@ -79,7 +80,7 @@ export default async function CardPage({ params }: { params: Promise<{ slug: str
             {card.mistakes.map((m, i) => (
               <div key={m} className="fbitem">
                 <i>{String(i + 1).padStart(2, "0")}</i>
-                <span>{m}</span>
+                <span>{glossify(m, { max: 1 })}</span>
               </div>
             ))}
           </div>
@@ -95,7 +96,7 @@ export default async function CardPage({ params }: { params: Promise<{ slug: str
           {card.selfCheck.map((q) => (
             <div key={q} className="prose" style={{ display: "flex", gap: 10 }}>
               <span style={{ color: "var(--accent)", fontFamily: "var(--mono)", fontSize: 11, paddingTop: 4 }}>?</span>
-              <p style={{ marginBottom: 8 }}>{q}</p>
+              <p style={{ marginBottom: 8 }}>{glossify(q, { max: 1 })}</p>
             </div>
           ))}
         </div>
@@ -108,7 +109,7 @@ export default async function CardPage({ params }: { params: Promise<{ slug: str
         </div>
         <div className="card" style={{ padding: "16px 20px" }}>
           <p className="prose" style={{ margin: 0 }}>
-            {card.practice}
+            {glossify(card.practice, { max: 2 })}
           </p>
         </div>
       </section>
