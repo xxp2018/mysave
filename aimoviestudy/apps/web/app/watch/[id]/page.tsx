@@ -146,9 +146,15 @@ export default async function WatchPage({ params }: { params: Promise<{ id: stri
         <span>作品</span>
       </div>
 
-      <h1 style={{ fontFamily: "var(--serif)", fontSize: "clamp(22px,4.6vw,30px)", lineHeight: 1.35, margin: "0 0 12px" }}>
+      <h1 style={{ fontFamily: "var(--serif)", fontSize: "clamp(22px,4.6vw,30px)", lineHeight: 1.35, margin: "0 0 10px" }}>
         {video.title}
       </h1>
+
+      <p className="ai-note">
+        <span className="ai-tag">AI 生成</span>
+        本片由作者使用第三方 AI 工具生成，非真人实拍。
+        <Link href="/rules#ai">标识说明</Link>
+      </p>
 
       <div className="statrow" style={{ marginBottom: 14 }}>
         <span>

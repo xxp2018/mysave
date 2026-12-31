@@ -15,6 +15,35 @@ export function AvatarPicker({ avatarUrl, nickname, isPro }: { avatarUrl: string
   const [current, setCurrent] = useState(avatarUrl ?? "");
   const { kind, skin: activeSkin } = resolveAvatar(current);
 
+  // 免费和会员分成两排：手机上 10 颗挤成两行会把「会员」角标压到第一排左下角，读不清
+  const freeSkins = AVATAR_SKINS.filter((s) => !s.pro);
+  const proSkins = AVATAR_SKINS.filter((s) => s.pro);
+
+  const renderSkin = (s: (typeof AVATAR_SKINS)[number]) => {
+    const selected = kind === "preset" && activeSkin.key === s.key;
+    const locked = s.pro && !isPro;
+    return (
+      <button
+        key={s.key}
+        type="button"
+        className={`ava-skin${selected ? " on" : ""}${locked ? " locked" : ""}`}
+        onClick={() => void pick(s.key)}
+        disabled={busy}
+        title={locked ? "会员皮肤" : s.label}
+      >
+        <span
+          className="ava-skin-dot"
+          style={{ background: s.bg, color: s.darkGlyph ? "rgba(20,20,22,0.82)" : "#fff" }}
+          aria-hidden
+        >
+          {nickname.slice(0, 1)}
+        </span>
+        <span className="ava-skin-name">{s.label}</span>
+        {locked ? <span className="ava-skin-lock">会员</span> : null}
+      </button>
+    );
+  };
+
   async function patch(body: Record<string, unknown>) {
     const res = await fetch("/api/auth/me", {
       method: "PATCH",
@@ -113,31 +142,15 @@ export function AvatarPicker({ avatarUrl, nickname, isPro }: { avatarUrl: string
       </div>
 
       <div className="ava-skins">
-        {AVATAR_SKINS.map((s) => {
-          const selected = kind === "preset" && activeSkin.key === s.key;
-          const locked = s.pro && !isPro;
-          return (
-            <button
-              key={s.key}
-              type="button"
-              className={`ava-skin${selected ? " on" : ""}${locked ? " locked" : ""}`}
-              onClick={() => void pick(s.key)}
-              disabled={busy}
-              title={locked ? "会员皮肤" : s.label}
-            >
-              <span
-                className="ava-skin-dot"
-                style={{ background: s.bg, color: s.darkGlyph ? "rgba(20,20,22,0.82)" : "#fff" }}
-                aria-hidden
-              >
-                {nickname.slice(0, 1)}
-              </span>
-              <span className="ava-skin-name">{s.label}</span>
-              {locked ? <span className="ava-skin-lock">会员</span> : null}
-            </button>
-          );
-        })}
+        {freeSkins.map(renderSkin)}
       </div>
+
+      {proSkins.length ? (
+        <div className="ava-skins ava-skins-pro">
+          <span className="ava-pro-label">会员皮肤 · 支付没接，先看权益</span>
+          {proSkins.map(renderSkin)}
+        </div>
+      ) : null}
 
       <div className="ava-actions">
         <button type="button" className="btn btn-ghost btn-sm" onClick={() => fileRef.current?.click()} disabled={busy}>

@@ -147,7 +147,7 @@ export function AppShell({
 
   return (
     <>
-      <div className="app">
+      <div className={`app${pathname.startsWith("/admin") ? " admin-mode" : ""}`}>
         <aside className="rail">
           <Link href="/" className="rail-logo">
             <span className="brand-mark" style={{ width: 22, height: 22 }} />
@@ -175,7 +175,7 @@ export function AppShell({
           <div className="rail-foot">
             <div>© 2026 取景 · 个人学导演与 AI 短片社区</div>
             <div>
-              <a href="#">关于</a> · <a href="#">用户协议</a> · <a href="#">隐私政策</a>
+              <Link href="/about">关于</Link> · <Link href="/terms">用户协议</Link> · <Link href="/privacy">隐私政策</Link>
             </div>
             <div style={{ marginTop: 6, opacity: 0.7 }}>本站不提供视频生成，仅提供学习、分镜工具与点评</div>
           </div>
@@ -253,11 +253,11 @@ export function AppShell({
 
           <footer>
             <div className="foot-links">
-              <a href="#">关于取景</a>
-              <a href="#">用户协议</a>
-              <a href="#">隐私政策</a>
-              <a href="#">社区公约</a>
-              <a href="#">AI 内容标识说明</a>
+              <Link href="/about">关于取景</Link>
+              <Link href="/terms">用户协议</Link>
+              <Link href="/privacy">隐私政策</Link>
+              <Link href="/rules">社区公约</Link>
+              <Link href="/rules#ai">AI 内容标识说明</Link>
             </div>
             <div className="foot-note">
               本站为个人学导演与 AI 短片社区，不提供视频生成服务。用户作品由其自行使用第三方工具生成，平台仅提供学习内容、分镜工具与点评。
@@ -267,7 +267,7 @@ export function AppShell({
           </footer>
         </div>
 
-        <aside className="rightbar">
+        <aside className="rightbar" style={pathname.startsWith("/admin") ? { display: "none" } : undefined}>
           <div className="rblock">
             <h3>我的进度</h3>
             <div className="ring">

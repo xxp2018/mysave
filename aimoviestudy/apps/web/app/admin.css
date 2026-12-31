@@ -1,0 +1,261 @@
+/* 审核与数据（/admin）：给一个人用的运营台，信息密度优先，不做卡片堆 */
+
+/* 运营台不要右侧那套"我的进度/热门专题"，主列放宽 */
+.app.admin-mode {
+  grid-template-columns: 240px minmax(0, 1fr);
+}
+
+.app.admin-mode .main {
+  max-width: 1080px;
+}
+
+@media (max-width: 959px) {
+  .app.admin-mode {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.adm-head {
+  margin: 6px 0 16px;
+}
+
+.adm-head h1 {
+  font-family: var(--serif);
+  font-size: 26px;
+  margin: 0 0 6px;
+}
+
+.adm-lead {
+  margin: 0;
+  max-width: 46em;
+  color: var(--ink3);
+  font-size: 12.5px;
+  line-height: 1.8;
+}
+
+.adm-kpi {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 1px;
+  border-radius: 12px;
+  overflow: hidden;
+  background: rgba(244, 242, 238, 0.07);
+}
+
+.adm-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px 14px;
+  background: #141416;
+}
+
+.adm-cell b {
+  font-family: var(--serif);
+  font-size: 21px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.adm-cell span {
+  color: var(--ink3);
+  font-size: 11px;
+}
+
+.adm-note {
+  margin: 8px 0 22px;
+  color: var(--ink3);
+  font-size: 11px;
+  line-height: 1.7;
+}
+
+.adm-msg {
+  margin: 0 0 12px;
+  font-size: 12.5px;
+}
+
+.adm-msg.ok {
+  color: #7ac8a0;
+}
+
+.adm-msg.err {
+  color: #ffb59b;
+}
+
+.adm-sec {
+  margin-bottom: 26px;
+  padding-top: 14px;
+  border-top: 1px dashed rgba(244, 242, 238, 0.07);
+}
+
+.adm-sec-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.adm-sec-head h2 {
+  font-family: var(--serif);
+  font-size: 16px;
+  font-weight: 600;
+  margin: 0;
+}
+
+.adm-count {
+  color: var(--ink3);
+  font-size: 11px;
+}
+
+.adm-empty {
+  margin: 0;
+  padding: 14px;
+  border-radius: 10px;
+  border: 1px dashed rgba(244, 242, 238, 0.1);
+  color: var(--ink3);
+  font-size: 12px;
+}
+
+.adm-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.adm-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: rgba(244, 242, 238, 0.02);
+}
+
+.adm-main {
+  min-width: 0;
+  flex: 1;
+}
+
+.adm-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.adm-badge {
+  display: inline-flex;
+  align-items: center;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: 4px;
+  font-size: 10px;
+  letter-spacing: 0.04em;
+  border: 1px solid rgba(244, 242, 238, 0.2);
+  color: var(--ink2);
+}
+
+.adm-badge.video {
+  border-color: rgba(255, 90, 44, 0.42);
+  color: #ffb59b;
+}
+
+.adm-title {
+  font-size: 13.5px;
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 34em;
+}
+
+.adm-reason {
+  padding: 0 6px;
+  height: 18px;
+  line-height: 18px;
+  border-radius: 4px;
+  background: rgba(226, 84, 47, 0.14);
+  color: #ffb59b;
+  font-size: 10.5px;
+}
+
+.adm-flag {
+  color: var(--ink3);
+  font-size: 10.5px;
+}
+
+.adm-flag.on {
+  color: #7ac8a0;
+}
+
+.adm-detail {
+  margin: 6px 0 0;
+  color: var(--ink2);
+  font-size: 12px;
+  line-height: 1.7;
+}
+
+.adm-meta {
+  margin: 6px 0 0;
+  color: var(--ink3);
+  font-size: 11px;
+}
+
+.adm-meta a {
+  color: var(--ink3);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.adm-actions {
+  display: flex;
+  gap: 8px;
+  flex: none;
+}
+
+.adm-audits {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.adm-audit {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: rgba(244, 242, 238, 0.02);
+  font-size: 11.5px;
+  color: var(--ink3);
+}
+
+.adm-audit-act {
+  color: var(--ink2);
+}
+
+.adm-audit-id {
+  font-family: ui-monospace, "SFMono-Regular", Menlo, monospace;
+  font-size: 11px;
+}
+
+.adm-audit-who {
+  color: var(--ink2);
+}
+
+@media (max-width: 719px) {
+  .adm-kpi {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .adm-item {
+    flex-direction: column;
+    gap: 10px;
+  }
+  .adm-actions {
+    width: 100%;
+  }
+  .adm-actions .btn {
+    flex: 1;
+  }
+}

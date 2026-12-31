@@ -1,0 +1,130 @@
+/* 法务页（关于 / 用户协议 / 隐私政策 / 公约）：安静、可读、不抢戏 */
+
+.legal {
+  max-width: 46em;
+  margin: 18px 0 60px;
+}
+
+.legal h1 {
+  font-family: var(--serif);
+  font-size: 30px;
+  line-height: 1.3;
+  margin: 0 0 10px;
+  letter-spacing: 0.01em;
+}
+
+.legal-lead {
+  margin: 0 0 8px;
+  color: var(--ink2);
+  font-size: 14.5px;
+  line-height: 1.85;
+}
+
+.legal-meta {
+  margin: 0 0 22px;
+  color: var(--ink3);
+  font-size: 11.5px;
+  letter-spacing: 0.02em;
+}
+
+.legal-sec {
+  padding: 18px 0 4px;
+  border-top: 1px dashed rgba(244, 242, 238, 0.07);
+}
+
+.legal-sec h2 {
+  font-family: var(--serif);
+  font-size: 16px;
+  font-weight: 600;
+  margin: 0 0 10px;
+  color: var(--ink);
+}
+
+.legal-sec p {
+  margin: 0 0 10px;
+  color: var(--ink2);
+  font-size: 13.5px;
+  line-height: 1.95;
+}
+
+.legal-sec ol {
+  margin: 0 0 10px;
+  padding-left: 1.35em;
+  color: var(--ink2);
+  font-size: 13.5px;
+  line-height: 1.95;
+}
+
+.legal-sec li {
+  margin-bottom: 6px;
+}
+
+.legal-foot {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 26px;
+  padding-top: 16px;
+  border-top: 1px dashed rgba(244, 242, 238, 0.07);
+  color: var(--ink3);
+  font-size: 12px;
+}
+
+/* 页脚深链 #ai 跳过来时，标题别被 sticky 顶栏压住 */
+.legal-sec[id] {
+  scroll-margin-top: 84px;
+}
+
+/* ---------- AI 内容标识（合规要求：显式标识） ---------- */
+
+.ai-note {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: -2px 0 14px;
+  color: var(--ink3);
+  font-size: 11.5px;
+  line-height: 1.7;
+}
+
+.ai-note a {
+  color: var(--ink3);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.ai-note a:hover {
+  color: var(--ink2);
+}
+
+.ai-tag {
+  display: inline-flex;
+  align-items: center;
+  height: 19px;
+  padding: 0 7px;
+  border-radius: 5px;
+  border: 1px solid rgba(244, 242, 238, 0.22);
+  color: var(--ink2);
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  white-space: nowrap;
+}
+
+@media (max-width: 719px) {
+  .ai-note {
+    font-size: 11px;
+  }
+}
+
+@media (max-width: 719px) {
+  .legal h1 {
+    font-size: 24px;
+  }
+  .legal-lead,
+  .legal-sec p,
+  .legal-sec ol {
+    font-size: 13px;
+  }
+}

@@ -522,6 +522,26 @@
   margin-top: 14px;
 }
 
+/* 会员皮肤单独一排：标签自带一行，4 颗不跟免费挤在一起 */
+.ava-skins-pro {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px dashed rgba(244, 242, 238, 0.07);
+}
+
+.ava-pro-label {
+  flex-basis: 100%;
+  margin-bottom: 2px;
+  color: var(--ink3);
+  font-size: 11px;
+  letter-spacing: 0.02em;
+}
+
+/* 会员那一排已经有「会员皮肤」说明，角标重复且会压到相邻圆点，去掉 */
+.ava-skins-pro .ava-skin-lock {
+  display: none;
+}
+
 .ava-skin {
   position: relative;
   display: inline-flex;
@@ -897,4 +917,101 @@
   .m2num {
     font-size: 24px;
   }
+}
+
+/* ---------- 注销账号（合规包：PIPL 自助注销） ---------- */
+
+.delbox {
+  margin-top: 10px;
+  padding-top: 12px;
+  border-top: 1px dashed rgba(244, 242, 238, 0.07);
+}
+
+.del-toggle {
+  height: 26px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink3);
+  font-size: 11.5px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.del-toggle:hover {
+  color: #ff9c7d;
+}
+
+.delpanel {
+  margin-top: 12px;
+  padding: 14px;
+  border-radius: 12px;
+  border: 1px solid rgba(226, 84, 47, 0.28);
+  background: rgba(226, 84, 47, 0.05);
+}
+
+.del-lead {
+  margin: 0 0 12px;
+  color: var(--ink2);
+  font-size: 12px;
+  line-height: 1.85;
+}
+
+.delfield {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.delfield span {
+  color: var(--ink3);
+  font-size: 11px;
+}
+
+.delfield input {
+  height: 36px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: rgba(0, 0, 0, 0.28);
+  color: var(--ink);
+  font-size: 13px;
+}
+
+.delfield input:focus {
+  outline: none;
+  border-color: rgba(226, 84, 47, 0.5);
+}
+
+.delrow {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 4px;
+}
+
+.btn-danger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 34px;
+  padding: 0 16px;
+  border-radius: 8px;
+  border: 1px solid rgba(226, 84, 47, 0.6);
+  background: rgba(226, 84, 47, 0.16);
+  color: #ffb59b;
+  font-size: 13px;
+  cursor: pointer;
+  transition: background 0.16s ease, border-color 0.16s ease;
+}
+
+.btn-danger:hover:not(:disabled) {
+  background: rgba(226, 84, 47, 0.26);
+}
+
+.btn-danger:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }

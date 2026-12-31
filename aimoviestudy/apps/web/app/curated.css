@@ -695,3 +695,10 @@
     transition: none;
   }
 }
+
+/* AI 标识小签：精选卡右上角常驻，合规的显式标识之一 */
+.c-badges .c-chip.ai {
+  border-color: rgba(244, 242, 238, 0.28);
+  color: rgba(244, 242, 238, 0.86);
+  letter-spacing: 0.06em;
+}

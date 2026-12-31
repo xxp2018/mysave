@@ -17,7 +17,13 @@ export async function POST(req: Request) {
     if (!email || !password) throw new BadRequest("邮箱和密码都要填");
 
     const rows = await db
-      .select({ id: users.id, email: users.email, nickname: users.nickname, passwordHash: users.passwordHash })
+      .select({
+        id: users.id,
+        email: users.email,
+        nickname: users.nickname,
+        passwordHash: users.passwordHash,
+        deletedAt: users.deletedAt,
+      })
       .from(users)
       .where(eq(users.email, email))
       .limit(1);
@@ -27,6 +33,8 @@ export async function POST(req: Request) {
     if (!user || !verifyPassword(password, user.passwordHash)) {
       return fail("邮箱或密码不对", 401);
     }
+    // 已注销的账号不能再登：注销做的是匿名化，邮箱仍占位
+    if (user.deletedAt) return fail("这个账号已注销", 403);
 
     await db.update(users).set({ lastActiveAt: new Date() }).where(eq(users.id, user.id));
     await createSession(user.id, req.headers.get("user-agent"));

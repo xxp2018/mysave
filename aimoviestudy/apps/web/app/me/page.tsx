@@ -5,6 +5,7 @@ import { clips, comments, diagnoses, follows, shotExports, users, videos } from 
 import { getCurrentUser } from "@/lib/auth";
 import { ProfileEdit } from "@/components/profile-edit";
 import { AvatarPicker } from "@/components/avatar-picker";
+import { DeleteAccount } from "@/components/delete-account";
 import { Avatar } from "@/components/avatar";
 
 export const metadata = { title: "我的 · 取景" };
@@ -625,6 +626,7 @@ export default async function MePage() {
               退出登录
             </button>
           </form>
+          <DeleteAccount email={me.email} />
         </div>
       </section>
     </>

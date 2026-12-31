@@ -67,6 +67,8 @@ export const users = pgTable(
     diagnosisQuotaUsed: integer("diagnosis_quota_used").default(0).notNull(),
     quotaResetAt: timestamp("quota_reset_at", { withTimezone: true }),
     lastActiveAt: timestamp("last_active_at", { withTimezone: true }),
+    // 注销时间：非空即已注销。注销做匿名化而不是物理删除，作品与评论的引用才不会断
+    deletedAt: timestamp("deleted_at", { withTimezone: true }),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -374,6 +376,9 @@ export const reports = pgTable("reports", {
   reason: text("reason").notNull(),
   detail: text("detail"),
   handled: boolean("handled").default(false).notNull(),
+  // 处理结论：下架 / 忽略 / 转人工，以及处理时间，给运营复盘用
+  resolution: text("resolution"),
+  handledAt: timestamp("handled_at", { withTimezone: true }),
   createdAt: createdAt(),
 });
 

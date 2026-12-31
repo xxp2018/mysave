@@ -140,6 +140,7 @@ function Card({ item }: { item: CuratedItem }) {
         ) : null}
 
         <div className="c-badges">
+          <span className="c-chip ai">AI</span>
           <span className="c-chip">{chip}</span>
           {item.styleCode ? <span className="c-chip style">{item.styleCode}</span> : null}
           {item.boosted ? <span className="c-chip boost">推荐</span> : null}
