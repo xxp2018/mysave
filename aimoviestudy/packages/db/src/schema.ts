@@ -168,12 +168,18 @@ export const videos = pgTable(
     shotPlan: jsonb("shot_plan"),
     // ABR 转码后的 HLS 主清单（storageKey）：有值就说明这条片有三档自适应
     hlsManifest: text("hls_manifest"),
+    // 主页置顶位（需求 F-3.13）：1–3，null = 没置顶；所有用户同权，最多 3 条
+    pinPosition: integer("pin_position"),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
   (t) => [
     index("videos_author_idx").on(t.authorId),
     index("videos_feed_idx").on(t.status, t.visibility, t.publishedAt),
+    // 同一个人的置顶位不能撞车：1–3 各占一格，没置顶的（null）不参与
+    uniqueIndex("videos_pin_idx")
+      .on(t.authorId, t.pinPosition)
+      .where(sql`pin_position is not null`),
   ],
 );
 

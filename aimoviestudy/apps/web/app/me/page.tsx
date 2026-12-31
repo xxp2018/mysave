@@ -4,6 +4,7 @@ import { db } from "@repo/db";
 import { clips, comments, diagnoses, follows, shotExports, users, videos } from "@repo/db/schema";
 import { getCurrentUser } from "@/lib/auth";
 import { ProfileEdit } from "@/components/profile-edit";
+import { VideoPinToggle } from "@/components/video-pin-toggle";
 import { tagLabel } from "@/content/tag-dict";
 import { safeLinks } from "@/lib/profile-links";
 import { CoverArt } from "@/components/cover-art";
@@ -116,12 +117,18 @@ export default async function MePage() {
       commentCount: videos.commentCount,
       boostUntil: videos.boostUntil,
       shotPlan: videos.shotPlan,
+      pinPosition: videos.pinPosition,
       publishedAt: videos.publishedAt,
       createdAt: videos.createdAt,
     })
     .from(videos)
     .where(eq(videos.authorId, me.id))
-    .orderBy(desc(videos.createdAt))
+    // 置顶的排最前（1→3），其余按时间倒序
+    .orderBy(
+      sql`case when ${videos.pinPosition} is null then 1 else 0 end`,
+      videos.pinPosition,
+      desc(sql`coalesce(${videos.publishedAt}, ${videos.createdAt})`),
+    )
     .limit(60);
 
   const ids = myVideos.map((v) => v.id);
@@ -480,7 +487,7 @@ export default async function MePage() {
               const boostH = boosted && v.boostUntil ? Math.max(1, Math.round((v.boostUntil.getTime() - Date.now()) / 3600000)) : 0;
               const problemCount = diagMap.get(v.id);
               return (
-                <li key={v.id}>
+                <li key={v.id} className="me-row-wrap">
                   <Link href={`/watch/${v.id}`} className="me-row">
                     <span className="me-thumb">
                       {v.coverAssetId ? (
@@ -520,6 +527,12 @@ export default async function MePage() {
                       </svg>
                     </span>
                   </Link>
+                  <VideoPinToggle
+                    videoId={v.id}
+                    pinned={v.pinPosition !== null}
+                    disabled={v.status !== "published" || v.visibility !== "public"}
+                    disabledHint="只有公开已发布的片子能置顶"
+                  />
                 </li>
               );
             })}

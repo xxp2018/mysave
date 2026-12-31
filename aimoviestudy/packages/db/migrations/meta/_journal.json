@@ -99,6 +99,13 @@
       "when": 1798699920769,
       "tag": "0013_talented_next_avengers",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1798700710067,
+      "tag": "0014_slow_yellowjacket",
+      "breakpoints": true
     }
   ]
 }

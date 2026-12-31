@@ -76,12 +76,18 @@ export default async function UserPage({
         title: videos.title,
         coverAssetId: videos.coverAssetId,
         durationSec: videos.durationSec,
+        pinPosition: videos.pinPosition,
         publishedAt: videos.publishedAt,
         createdAt: videos.createdAt,
       })
       .from(videos)
       .where(and(eq(videos.authorId, person.id), eq(videos.status, "published"), eq(videos.visibility, "public")))
-      .orderBy(desc(sql`coalesce(${videos.publishedAt}, ${videos.createdAt})`))
+      // 置顶作品排最前（需求 F-3.13），其余按发布时间倒序
+      .orderBy(
+        sql`case when ${videos.pinPosition} is null then 1 else 0 end`,
+        videos.pinPosition,
+        desc(sql`coalesce(${videos.publishedAt}, ${videos.createdAt})`),
+      )
       .limit(30),
     db
       .select({ n: sql<number>`count(*)::int` })
@@ -275,7 +281,7 @@ export default async function UserPage({
           收藏 <b>{isMe ? favCount : "私"}</b>
         </Link>
         <span className="me-tabs-hint">
-          {tab === "clips" ? `分镜包 ${exportCount} 份` : tab === "faves" ? (isMe ? "只有你自己看得到" : "收藏是私人抽屉") : "按发布时间倒序"}
+          {tab === "clips" ? `分镜包 ${exportCount} 份` : tab === "faves" ? (isMe ? "只有你自己看得到" : "收藏是私人抽屉") : "置顶优先 · 其余按时间"}
         </span>
       </nav>
 
@@ -283,7 +289,7 @@ export default async function UserPage({
         <section className="me-sec">
           <div className="sec-head">
             <h2 className="sec-title">{isMe ? "我公开的片子" : "TA 公开的片子"}</h2>
-            <span className="sec-sub">{works.length} 条 · 按发布时间倒序</span>
+            <span className="sec-sub">{works.length} 条 · 置顶优先，其余按发布时间倒序</span>
           </div>
 
           {works.length === 0 ? (
@@ -309,6 +315,7 @@ export default async function UserPage({
                     <span className="me-main">
                       <span className="me-title">{w.title}</span>
                       <span className="me-line dim">
+                        {w.pinPosition !== null ? <i className="me-badge pin">置顶</i> : null}
                         <i className="me-badge">{clipMap.get(w.id) ?? 0} 镜</i>
                         <span>·</span>
                         {diagMap.has(w.id) ? `诊断 · ${diagMap.get(w.id)} 条待改` : "未诊断"}

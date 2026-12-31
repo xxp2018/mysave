@@ -180,7 +180,7 @@
 }
 
 .me-row:hover {
-  background: rgba(244, 242, 238, 0.03);
+  background: none;
 }
 
 .me-thumb {
@@ -1498,4 +1498,69 @@
 .field input:disabled {
   opacity: 0.55;
   cursor: not-allowed;
+}
+/* 置顶开关（需求 F-3.13）：一行一条的右侧，别把 Link 包进按钮里 */
+.me-row-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.me-row-wrap > .me-row {
+  flex: 1;
+  min-width: 0;
+}
+
+.me-row-wrap:hover {
+  background: rgba(244, 242, 238, 0.03);
+}
+
+.pin-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 3px;
+  padding-right: 2px;
+}
+
+.pin-btn {
+  flex: none;
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--line2);
+  background: transparent;
+  color: var(--ink3);
+  font-size: var(--text-xs);
+  transition: color 0.16s ease, border-color 0.16s ease, background 0.16s ease;
+}
+
+.pin-btn:hover:not(:disabled) {
+  color: var(--ink);
+  border-color: var(--ink3);
+}
+
+.pin-btn.on {
+  border-color: rgba(226, 84, 47, 0.4);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.pin-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.pin-err {
+  font-size: 11px;
+  color: var(--accent);
+  max-width: 132px;
+  text-align: right;
+  line-height: 1.3;
+}
+
+.me-badge.pin {
+  border-color: rgba(226, 84, 47, 0.4);
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 700;
 }

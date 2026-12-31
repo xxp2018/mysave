@@ -1,0 +1,2 @@
+ALTER TABLE "videos" ADD COLUMN "pin_position" integer;--> statement-breakpoint
+CREATE UNIQUE INDEX "videos_pin_idx" ON "videos" USING btree ("author_id","pin_position") WHERE pin_position is not null;
