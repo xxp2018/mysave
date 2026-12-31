@@ -315,6 +315,12 @@ export default async function Home() {
         <div className="sec-head">
           <h2 className="sec-title">创作精选</h2>
           <span className="sec-sub">封面一悬停就能预览</span>
+          <Link href="/feed" className="sec-more sec-feed">
+            刷片流
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+              <path d="m9 6 6 6-6 6" />
+            </svg>
+          </Link>
           <Link href="/reels" className="sec-more">
             看全部
             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">

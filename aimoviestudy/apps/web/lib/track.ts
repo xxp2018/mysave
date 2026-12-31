@@ -26,7 +26,13 @@ export type TrackName =
   // 13 章漏斗：刷片 → 创作台 → 投稿
   | "reels_view"
   | "upload_open"
-  | "video_submit";
+  | "video_submit"
+  // v60 刷片流（全屏上下滑）
+  | "feed_view"
+  | "feed_swipe"
+  | "feed_like"
+  | "feed_comment"
+  | "feed_share";
 
 interface TrackOpts {
   targetType?: string;

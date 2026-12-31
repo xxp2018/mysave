@@ -472,6 +472,21 @@ M4 那句「用户与内容处置（禁言、下架、封禁）」里，下架�
 - 历史封面重刷：`apps/worker/src/dev/refresh-covers.ts` —— 把已发布成片的封面按新口径重抽一次（输出仍是 `covers/<videoId>.jpg`，即 `videoAssets` 里 cover 那条的 `storageKey`，**不用改库**，页面刷新即生效）。本次跑了 **30/30 成功**，全部 1280×720；抽帧秒数钳到 `[0, duration-0.1]`（比 1 秒还短的片子自动落到 0 秒）。只处理本地有成片 mp4 的条目，不去 TOS 拉整条片子。用法：`pnpm --filter @repo/worker exec tsx src/dev/refresh-covers.ts [--dry] [--at 3] [<videoId>]`。
 - 留白：① `/watch` 顶部海报取的是 16:9 封面，竖屏片会出现「海报横、播放器竖」的观感差异 —— **已定：不做竖版海报**（按用户决定）；② 历史作品的封面已按上面的脚本统一成 16:9，新投稿走 v59 的抽帧/自传图。
 
+### 三·三十二、刷片流：全屏上下滑 + 双击点赞 + 半屏评论 + 分享（v60）
+
+需求 M3 那条的原话是「刷片流基础版：全屏上下滑 + 双击点赞 + 半屏评论 + 分享（按时间倒序，不做推荐算法）」。开工前先确认了一件事：`/reels` 已经有了，但它是**创作精选网格**（`CuratedGrid`，按互评推荐 + 最新排序，带 tab/风格筛选/搜索），不是刷片流。硬把它改成全屏滑动会毁掉筛选能力，所以刷片流是一个**新路由 `/feed`**，`/reels` 保持原样。
+
+- **取数**（`apps/web/lib/feed.ts`）：`fetchFeedPage(offset,limit,viewerId)` —— `status='published' and visibility='public'`，`order by coalesce(published_at,created_at) desc, id desc`，偏移分页（多取一条判 `hasMore`）。登录用户额外批量查 `likes` 填 `liked`。投影里带 `outputAssetId`（成片 mp4，支持 Range）、`coverAssetId`（没成片时当图看）、`width/height`（画幅标注）、`likeCount/commentCount`、`topicTitle`。
+- **接口**：新增 `GET /api/feed?offset=&limit=`（`app/api/feed/route.ts`，`force-dynamic`），返回 `{ok, items, hasMore, nextOffset}`。
+- **点赞改成「目标态」**（`app/api/reactions/route.ts`）：原来只有「切换」（toggle），双击会连点两次 → 第二下把赞取消，所以加了 `want?: boolean`：传了就按目标态写库（已是目标态就 no-op、不写库、也不校验禁言），返回 `liked:true` 与库里真实 `likeCount`；**不传 `want` 仍是原来的切换语义**，老调用方零影响。
+- **刷片组件**（`apps/web/components/swipe-feed.tsx`）：`scroll-snap-type:y mandatory` + 每屏 `100dvh` 做上下滑；只播当前这屏（切屏时上一屏 `pause()` 并回 0）；单击延迟 268ms 判播放/暂停、268ms 内第二下算双击点赞（乐观 +1，服务端回值再校正）；右栏 点赞/评论/分享/详情；评论半屏 sheet（`62dvh`）读 `GET /api/videos/[id]/comments`、发 `POST`，发完+1 并给积分提示；分享在触屏端用 `navigator.share`（用户取消不提示），桌面端直接 `clipboard.writeText(origin+/watch/<id>)` 并 toast「链接已复制」；滑到倒数第二屏自动 `GET /api/feed` 续页（去重追加）；到底有「到头了 + 去创作精选」屏。埋点 `feed_view/feed_swipe/feed_like/feed_comment/feed_share`（已进 `lib/track.ts` 与 `/api/events` 白名单）。
+- **样式**（新文件 `apps/web/app/feed.css`，`layout.tsx` import）：`.feedwrap` `position:fixed; inset:0; z-index:60` —— 直接盖住底栏与侧栏，等于进了一个独立播放页；`.feedvideo` `object-fit:contain`（横片竖片都整条可见，黑底承担留白）；进度角标挪到顶部右侧、toast 也在顶部，不压左下信息区。
+- **入口**：首页「创作精选」标题行加「刷片流」（`.sec-feed`），`/reels` 头部加「刷片流」胶囊（`.curated-feed`）；底栏 5 格**没动**（feed 自己盖住，不需要第 6 格）。
+- **验收**：新增 `scripts/check-feed.mjs`（**35 项**）。①首屏 8 条、②`hasMore/nextOffset` 对、③严格发布时间倒序、④两页不重复、⑤第二页时间在第一页之后、⑥只有 published+public、⑦每条都有画面、⑧未登录 `liked` 全 false；⑨`want:true` 点赞 +1、⑩重复点不取消、⑪再取流带 `liked:true`、⑫不传 `want` 仍是切换、⑬⑭⑮评论能发能读且 `comment_count` 跟走；⑯铺满视口、⑰一屏=容器高、⑱`scroll-snap` 生效、⑲`contain`、⑳右栏在视口内、㉑进度 1/N、㉒滑一屏停第二屏（偏差 0px）、㉓进度 2/N、㉔㉕双击爆心且计数 +1、㉖再双击不取消、㉗评论弹层 `ratio=0.62`、㉘有遮罩、㉙弹层里发出一条、㉚分享拿到 `/watch/<id>`、㉛有 toast；㉜–㉟手机 390×900 上同样铺满、满高、视频不溢出、右栏不被切。截图 `design\v60-feed-desk.png`、`design\v60-feed-mobile.png`。
+- 踩坑：① 桌面 Chrome 有 `navigator.share` 但没有可用目标，`await` 会直接抛 `NotAllowedError` —— 早期版本把它当「用户取消」静默 return，结果分享点了没反应；改成只有触屏端走系统分享、桌面一律复制链接，且只把 `AbortError` 当用户取消。② 测试断言别拿 `slide.getBoundingClientRect().top` 跟 0 比，顶部条有 52px，要跟滚动容器的 `top` 比。③ 验收会往真实作品上写赞和评论，跑完要按 `feed%@test.local` 清 `comments`/`likes` 并重算 `like_count`/`comment_count`。
+- 回归：`check-feed.mjs` **35/35**，`pnpm -r typecheck` 干净，生产构建已重建，web 已重启（`/api/health` 200 `db:up`）。
+- 留白：① feed 里播的是 mp4（`/api/media/<id>`），没走 HLS —— 首帧快、稳，但 1080p 流量比 HLS 大，后续可切 `master.m3u8`；② 双击只点赞不取消（取消走作品页或右栏再点一次），这是刻意与「双击误伤」权衡的结果；③ 不做推荐算法，按时间倒序是本期口径。
+
 ## 四、验证方式
 
 ```powershell
@@ -480,6 +495,7 @@ pnpm exec node scripts\check-diagnosis.mjs  # AI 结构化反馈 v1 输出格式
 pnpm exec node scripts\check-dispose.mjs   # 用户处置：禁言只掐互动、封禁拦登录+踢会话+作品转 private、解封、audit_logs + 人审队列下架/恢复（31 项）
 pnpm exec node scripts\check-frame.mjs     # 播放器自适应画幅：横屏素材出 1920×1080 / 竖屏出 1080×1920，桌面与手机视口量播放器宽高比（20 项，会现造素材，1–3 分钟）
 pnpm exec node scripts\check-video-cover.mjs # 封面默认横屏：默认抽帧/指定秒数/自定义封面图都出 1280×720，图片上传拒非图片与超限，卡片封面位 16:9（18 项，会现造素材，2–4 分钟）
+pnpm exec node scripts\check-feed.mjs       # 刷片流：时间倒序/偏移分页/双击点赞幂等/评论半屏/分享链接/滑一屏吸一屏，桌面与手机两视口（35 项）
 .\scripts\e2e-social.ps1       # 双用户互评：得分/水评/重复评/评自己/越权/积分不足/兑换/首页推荐位/删评论回退
 pnpm exec node scripts\check-tos.mjs  # 对象存储直传：签发/上传/入库/302 播放/中转兜底（32 项）
 pnpm exec node scripts\check-upload-direct.mjs  # 创作台真·浏览器直传：塞文件进 input，等 ready，验 302（11 项）

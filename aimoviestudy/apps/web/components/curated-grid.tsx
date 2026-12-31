@@ -294,6 +294,12 @@ export function CuratedGrid({
           <h1 className="curated-title">创作精选</h1>
           <p className="curated-sub">每条都能点开看：镜头怎么拆、问题在哪、下一版怎么改</p>
         </div>
+        <Link href="/feed" className="curated-feed">
+          刷片流
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
+            <path d="m9 6 6 6-6 6" />
+          </svg>
+        </Link>
         <label className="curated-search">
           <IconSearch />
           <input

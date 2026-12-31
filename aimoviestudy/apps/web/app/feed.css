@@ -1,0 +1,528 @@
+/* v60 刷片流：全屏上下滑（scroll-snap）+ 双击点赞 + 半屏评论
+   全部铺在页面之上，所以用 fixed 覆盖，底栏与侧栏都被盖住，等于「进了一个独立播放页」。 */
+
+.feedwrap {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  background: #060607;
+  color: #f4f2ee;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+/* ---------- 顶部条 ---------- */
+.feedtop {
+  position: relative;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px calc(10px + env(safe-area-inset-top, 0px));
+  background: linear-gradient(180deg, rgba(0, 0, 0, 0.72), rgba(0, 0, 0, 0));
+}
+
+.feedtop strong {
+  font-size: 15px;
+  letter-spacing: 0.06em;
+}
+
+.feedtop-sub {
+  font-size: 11.5px;
+  color: rgba(244, 242, 238, 0.55);
+}
+
+.feedtop-back,
+.feedtop-sound {
+  width: 32px;
+  height: 32px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.06);
+  color: inherit;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.feedtop-sound {
+  margin-left: auto;
+}
+
+.feedtop-back:hover,
+.feedtop-sound:hover {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+/* ---------- 竖向滚动容器：一屏一屏地吸 ---------- */
+.feedscroll {
+  flex: 1;
+  overflow-y: auto;
+  scroll-snap-type: y mandatory;
+  overscroll-behavior-y: contain;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+}
+
+.feedscroll::-webkit-scrollbar {
+  display: none;
+}
+
+.feedslide {
+  position: relative;
+  height: 100%;
+  scroll-snap-align: start;
+  scroll-snap-stop: always;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+
+.feedslide-stage {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+/* 横片竖片都整条看得见：contain 不裁切，黑底承担留白 */
+.feedvideo {
+  max-width: 100%;
+  max-height: 100%;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  background: #000;
+  display: block;
+}
+
+.feed-hint {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  padding: 6px 12px;
+  border-radius: 999px;
+  font-size: 12px;
+  color: rgba(244, 242, 238, 0.9);
+  background: rgba(0, 0, 0, 0.42);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  pointer-events: none;
+  animation: feedhint 2.4s ease forwards;
+}
+
+@keyframes feedhint {
+  0%,
+  70% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+/* 双击的心：只做一下，不挡点击 */
+.fx-heart {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  font-size: 76px;
+  line-height: 1;
+  pointer-events: none;
+  filter: drop-shadow(0 6px 18px rgba(255, 72, 96, 0.55));
+  animation: feedheart 700ms cubic-bezier(0.2, 0.9, 0.3, 1.2) forwards;
+}
+
+@keyframes feedheart {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0.4) rotate(-12deg);
+  }
+  35% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1.12) rotate(0deg);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -60%) scale(1.3) rotate(6deg);
+  }
+}
+
+/* ---------- 左下信息区 ---------- */
+.feedmeta {
+  position: absolute;
+  left: 16px;
+  right: 96px;
+  bottom: calc(22px + env(safe-area-inset-bottom, 0px));
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  text-shadow: 0 1px 12px rgba(0, 0, 0, 0.7);
+  pointer-events: none;
+}
+
+.feedmeta > * {
+  pointer-events: auto;
+}
+
+.feedauthor {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: inherit;
+  font-size: 13px;
+  text-decoration: none;
+}
+
+.feedtitle {
+  color: inherit;
+  font-size: 14.5px;
+  line-height: 1.5;
+  font-weight: 500;
+  text-decoration: none;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.feedtags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.feedtag {
+  font-size: 10.5px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  color: rgba(244, 242, 238, 0.9);
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.feedtag.dim {
+  border-color: rgba(255, 255, 255, 0.12);
+  color: rgba(244, 242, 238, 0.6);
+  background: rgba(0, 0, 0, 0.25);
+}
+
+/* ---------- 右侧动作列 ---------- */
+.feedrail {
+  position: absolute;
+  right: 12px;
+  bottom: calc(28px + env(safe-area-inset-bottom, 0px));
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  align-items: center;
+}
+
+.feedbtn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  width: 52px;
+  border: 0;
+  background: transparent;
+  color: rgba(244, 242, 238, 0.9);
+  font-size: 11px;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.feedbtn-ico {
+  width: 42px;
+  height: 42px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  font-size: 19px;
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  transition: transform 160ms ease, background 160ms ease;
+}
+
+.feedbtn:hover .feedbtn-ico {
+  transform: translateY(-1px);
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.feedbtn.on .feedbtn-ico {
+  color: #ff4a63;
+  background: rgba(255, 74, 99, 0.16);
+  border-color: rgba(255, 74, 99, 0.4);
+}
+
+.feedbtn small {
+  font-size: 10.5px;
+  color: rgba(244, 242, 238, 0.72);
+}
+
+/* 进度：放顶部右侧的角标，别飘在画面中间抢戏 */
+.feedprogress {
+  position: absolute;
+  right: 54px;
+  top: calc(14px + env(safe-area-inset-top, 0px));
+  z-index: 4;
+  padding: 3px 8px;
+  border-radius: 999px;
+  font-family: var(--mono);
+  font-size: 10.5px;
+  color: rgba(244, 242, 238, 0.72);
+  background: rgba(0, 0, 0, 0.45);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  pointer-events: none;
+}
+
+/* ---------- 到头 / 加载中 ---------- */
+.feedmore {
+  flex-direction: column;
+  gap: 14px;
+  text-align: center;
+  color: rgba(244, 242, 238, 0.7);
+  font-size: 13px;
+  padding: 0 28px;
+}
+
+.feedmore .btn {
+  background: rgba(255, 255, 255, 0.1);
+  border-color: rgba(255, 255, 255, 0.2);
+  color: #f4f2ee;
+}
+
+.feedempty {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  padding: 0 32px;
+  text-align: center;
+  color: rgba(244, 242, 238, 0.72);
+  font-size: 13.5px;
+  line-height: 1.7;
+}
+
+/* ---------- 半屏评论 ---------- */
+.feedmask {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  background: rgba(0, 0, 0, 0.55);
+}
+
+.feedsheet {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 5;
+  height: 62dvh;
+  max-height: 62dvh;
+  display: flex;
+  flex-direction: column;
+  border-radius: 16px 16px 0 0;
+  background: #141417;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow: 0 -18px 48px rgba(0, 0, 0, 0.55);
+  animation: feedup 220ms ease;
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+@keyframes feedup {
+  from {
+    transform: translateY(18px);
+    opacity: 0.6;
+  }
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+
+.feedsheet-grip {
+  width: 38px;
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.2);
+  margin: 8px auto 0;
+}
+
+.feedsheet-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 16px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.feedsheet-head strong {
+  font-size: 13.5px;
+}
+
+.feedsheet-close {
+  color: rgba(244, 242, 238, 0.7) !important;
+  padding: 3px 10px;
+  font-size: 12px;
+}
+
+.feedsheet-list {
+  flex: 1;
+  overflow-y: auto;
+  padding: 10px 16px 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.feedsheet-empty {
+  margin: 0;
+  color: rgba(244, 242, 238, 0.55);
+  font-size: 12.5px;
+  line-height: 1.7;
+}
+
+.feedcomment {
+  display: flex;
+  gap: 9px;
+}
+
+.feedcomment-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 11.5px;
+}
+
+.feedcomment-head b {
+  font-size: 12.5px;
+  font-weight: 500;
+}
+
+.feedcomment-head span {
+  color: rgba(244, 242, 238, 0.42);
+}
+
+.feedcomment p {
+  margin: 3px 0 0;
+  font-size: 12.8px;
+  line-height: 1.65;
+  color: rgba(244, 242, 238, 0.86);
+  white-space: pre-wrap;
+}
+
+.feedsheet-form {
+  display: flex;
+  gap: 8px;
+  align-items: flex-end;
+  padding: 10px 16px 14px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.feedsheet-form textarea {
+  flex: 1;
+  resize: none;
+  min-height: 44px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: #f4f2ee;
+  border-radius: 10px;
+  padding: 8px 10px;
+  font-size: 12.5px;
+  font-family: inherit;
+}
+
+.feedsheet-msg {
+  margin: 0;
+  padding: 0 16px 10px;
+  font-size: 11.5px;
+  color: rgba(244, 242, 238, 0.7);
+}
+
+/* ---------- 轻提示 ---------- */
+.feedtoast {
+  position: absolute;
+  left: 50%;
+  top: calc(64px + env(safe-area-inset-top, 0px));
+  transform: translate(-50%, -6px);
+  z-index: 6;
+  padding: 7px 14px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.7);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  font-size: 12px;
+  color: #f4f2ee;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 180ms ease, transform 180ms ease;
+}
+
+.feedtoast.on {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
+/* ---------- 入口：首页「创作精选」标题行 + 精选页顶部 ---------- */
+.sec-feed {
+  margin-left: auto !important;
+  color: var(--accent);
+}
+
+.sec-feed:hover {
+  color: var(--accent);
+  opacity: 0.85;
+}
+
+.curated-feed {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--line, rgba(255, 255, 255, 0.14));
+  color: var(--accent);
+  font-size: 12px;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.curated-feed:hover {
+  background: rgba(var(--accent-rgb, 255, 106, 61), 0.12);
+}
+
+/* ---------- 桌面：视频居中，信息列跟视频同宽 ---------- */
+@media (min-width: 900px) {
+  .feedmeta {
+    left: 50%;
+    right: auto;
+    width: min(880px, 76vw);
+    transform: translateX(-50%);
+    bottom: 40px;
+    padding: 0 16px;
+  }
+
+  .feedrail {
+    right: max(24px, calc(50vw - 560px));
+    bottom: 96px;
+  }
+
+  .feedsheet {
+    left: 50%;
+    right: auto;
+    transform: translateX(-50%);
+    width: min(560px, 92vw);
+    border-radius: 16px 16px 0 0;
+  }
+}

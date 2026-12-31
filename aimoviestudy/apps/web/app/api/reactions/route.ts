@@ -13,6 +13,11 @@ const KINDS = ["like", "favorite"] as const;
 interface ReactionBody {
   videoId?: string;
   kind?: string;
+  /**
+   * v60：刷片流双击点赞要「一定点上」，不能因为点第二下就取消。
+   * 传了 want 就按「目标状态」收敛（重复调用安全），不传还是老的切换语义。
+   */
+  want?: boolean;
 }
 
 /**
@@ -46,25 +51,30 @@ export async function POST(req: Request) {
       .where(and(eq(t.userId, me.id), eq(t.videoId, videoId)))
       .limit(1);
     const active = existing.length > 0;
+    const want = typeof body.want === "boolean" ? body.want : null;
+    // 目标状态已经达成：直接回当前计数，不写库（双击点赞会连打两次请求）
+    const noop = want !== null && want === active;
 
     // 禁言只掐「新增互动」：取消自己以前的赞/收藏仍然放行，不然记录会一直挂着
-    if (!active) assertCanInteract(me);
+    if (!noop && !active) assertCanInteract(me);
 
-    await db.transaction(async (tx) => {
-      if (active) {
-        await tx.delete(t).where(and(eq(t.userId, me.id), eq(t.videoId, videoId)));
-      } else {
-        await tx.insert(t).values({ userId: me.id, videoId });
-      }
-      if (kind === "like") {
-        await tx
-          .update(videos)
-          .set({
-            likeCount: active ? sql`greatest(${videos.likeCount} - 1, 0)` : sql`${videos.likeCount} + 1`,
-          })
-          .where(eq(videos.id, videoId));
-      }
-    });
+    if (!noop) {
+      await db.transaction(async (tx) => {
+        if (active) {
+          await tx.delete(t).where(and(eq(t.userId, me.id), eq(t.videoId, videoId)));
+        } else {
+          await tx.insert(t).values({ userId: me.id, videoId });
+        }
+        if (kind === "like") {
+          await tx
+            .update(videos)
+            .set({
+              likeCount: active ? sql`greatest(${videos.likeCount} - 1, 0)` : sql`${videos.likeCount} + 1`,
+            })
+            .where(eq(videos.id, videoId));
+        }
+      });
+    }
 
     const after = await db
       .select({ likeCount: videos.likeCount })
@@ -72,8 +82,9 @@ export async function POST(req: Request) {
       .where(eq(videos.id, videoId))
       .limit(1);
 
+    const nowActive = noop ? active : !active;
     return ok({
-      [kind === "like" ? "liked" : "favorited"]: !active,
+      [kind === "like" ? "liked" : "favorited"]: nowActive,
       likeCount: after[0]?.likeCount ?? 0,
     });
   } catch (err) {

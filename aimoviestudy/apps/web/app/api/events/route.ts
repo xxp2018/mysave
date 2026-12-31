@@ -23,6 +23,11 @@ const NAMES = [
   "reels_view",
   "upload_open",
   "video_submit",
+  "feed_view",
+  "feed_swipe",
+  "feed_like",
+  "feed_comment",
+  "feed_share",
 ] as const;
 const MAX_BATCH = 20;
 
