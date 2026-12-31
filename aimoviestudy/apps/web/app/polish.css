@@ -454,6 +454,28 @@ body::after {
   border: 0;
   border-radius: var(--r);
   accent-color: var(--accent);
+  /* v58：宽度已按画幅算过（含 74dvh 预算），这里不能再压高度，否则 9:16 会补黑边 */
+  max-height: none;
+  height: auto;
+}
+
+/* v58：横屏成片铺到内容列，不再被 430px 的手机框缩成缩略图 */
+.playershell.wide {
+  max-width: min(100%, 880px);
+}
+
+/* 播放器下面的画幅标注：1080×1920 · 9:16 竖屏 */
+.frame-note {
+  max-width: 430px;
+  margin: 10px auto 0;
+  text-align: center;
+  color: var(--ink3);
+  font-size: var(--text-xs);
+  letter-spacing: 0.04em;
+  font-variant-numeric: tabular-nums;
+}
+.frame-note.wide {
+  max-width: min(100%, 880px);
 }
 .playershell:focus-within {
   box-shadow: 0 0 0 3px var(--player-glow), 0 40px 70px -52px #000;

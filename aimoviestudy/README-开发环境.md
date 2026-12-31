@@ -438,12 +438,30 @@ M4 那句「用户与内容处置（禁言、下架、封禁）」里，下架�
 - **验收**：新增 `scripts/check-dispose.mjs`（**31 项**，只打接口 + 查库，不看页面）：基线能评论能点赞 → 普通用户调处置接口拿 403 → 天数/动作非法被 400 → 禁言后评论/收藏/举报全 403 且带 `daysLeft` → 取消旧赞仍 200 → 读评论不受影响 → 解禁后立刻能说话（不用重新登录）→ 造一条公开作品再封禁，验它变 private、会话清零、旧 cookie 401、登录 403、管理员不能封自己 → 解封能重登 → 四次动作全进 `audit_logs` 且操作人正确；末尾顺手把人审队列也闭环一遍（举报 → `GET /api/admin/moderate` 队列里能看到 → 下架转 private → 恢复回 public），所以这 31 项也把 M1「内容审核后台最小版」的队列 + 下架 + 恢复一起验了。
 - 记一笔坑：`psql -c` 在 Windows 走系统代码页，**参数里带中文会被当成 GBK 打回来**（`invalid byte sequence for encoding "UTF8": 0xd1 0xe9`）。所以脚本里的 SQL 一律用 ASCII（作品标题写成 `dispose-check`），中文只走 HTTP 请求体的 JSON。
 - 回归：`check-theme.mjs` **110/110**，`check-dispose.mjs` **31/31**，`pnpm --filter @repo/web typecheck` 干净，生产构建已重建、web 已重启。截图 `design\v57-admin-people.png`、`design\v57-admin-people-mobile.png`。
+
+### 三·三十、播放器自适应画幅：横屏片不再塞进竖框（v58）
+
+用户原话：「作品详情页，播放器能不能自适应啊？有些是 9:16，有些视频是 16:9 的。」查下来是**两层都写死了竖屏**：
+
+- **前端**：`polish.css` 里 `.player{max-width:430px;max-height:74dvh}`、`.playershell{max-width:430px}` —— 不管成片是 16:9 还是 9:16，一律套「手机大小」的框。横屏片进去就被缩成缩略图，上下留黑边。
+  - 新 `apps/web/lib/frame.ts` 的 `fitFrame(width,height)`：横屏 → `min(100%, 880px)`，把内容列用起来；竖屏/方形 → `min(100%, 430px, calc(74dvh * ar))`，还是原来那个「手机大小」，但高度也纳入预算。`ratioLabel` 用 gcd 化成 `9:16` / `16:9`。
+  - `components/hls-player.tsx` 增 `shellStyle` / `wide` 两个 props，外壳 class 变 `playershell wide`；`app/watch/[id]/page.tsx` 的 HLS 与 mp4 两条分支都吃 `fit`，播放器下补一行 `.frame-note`（`1920×1080 · 16:9 横屏`），「镜头构成」的 `输出规格` 也从写死的 `1080×1920` 改成真实尺寸。
+  - `polish.css`：`.playershell .player{max-height:none;height:auto}`（宽度已经按画幅 + 74dvh 预算算过，再压高度只会补黑边）、`.playershell.wide{max-width:min(100%,880px)}`。
+- **上游更关键（真根因）**：worker 的归一化把**一切素材**压进 `1080×1920`，所以库里根本没有横屏成片 —— 前端再自适应也只看到 9:16。这次把画幅做成「**由第一段素材决定**」：
+  - `ffmpeg.ts` 新增 `Canvas` / `PORTRAIT_CANVAS`(1080×1920) / `LANDSCAPE_CANVAS`(1920×1080) / `canvasFor(clips)` / `isLandscapeCanvas()`，阈值 `LANDSCAPE_AR = 1.15`（1:1 及接近方画幅仍走竖屏）。`normalizeArgs(clip,out,canvas)` 的 `scale/pad` 换成 canvas 尺寸，其余镜头照旧「等比缩放进画幅 + 黑边补齐」，**不裁切**。
+  - `ABR_LADDER` 拆成 `ABR_PORTRAIT` / `ABR_LANDSCAPE` 两组三档（横屏 1920×1080 / 1280×720 / 854×480），`hlsArgs(input,outDir,hasAudio,canvas)` 按画幅挑档 —— 不这样改，横屏 mp4 会被 HLS 重新 pad 成竖屏，播放器看到的 intrinsic 还是竖的。
+  - `jobs/concat.ts` 从「边 probe 边归一化」改成**先 probe 全部**再定 canvas，并把 canvas 返回给 `jobs/render.ts`；`buildAbr(videoId, source, hasAudio, canvas)` 与 `coverArgs(video,out,canvas)`（竖屏 360×640 / 横屏 640×360 封面）都跟着画幅走。`videos.width/height` 本来就是 `probe(output)` 的结果，所以库里的记录自动跟着变，前端 `fitFrame` 取到的就是真实画幅。
+- **验收**：新增 `scripts/check-frame.mjs`（**20 项**）。每次现造 1920×1080 与 1080×1920 两条素材（新注册账号避免撞「每天 5 条」额度）→ 走真实投稿 → 等 worker 出片 → 断言入库尺寸与成片尺寸（㉑ 横屏素材出 1920×1080、㉒ 竖屏素材出 1080×1920）→ 再用 headless Edge + CDP 在桌面 1280×1000 与手机 390×900 两个视口量 `.playershell` / `video` / `.frame-note` / `.out-spec`：横屏桌面宽度 664（> 430、≤ 880）、比例 1.743、挂 `wide`；手机横屏占满 358；竖屏桌面仍 416×726、比例 0.562；两边标注与「输出规格」都写真实尺寸。
+- 踩坑两条：① **旧 worker 进程会抢任务** —— `tsx src/index.ts`（非 watch）残留进程跑的是旧代码，横屏片仍出竖屏；查 `Get-CimInstance Win32_Process ... CommandLine -match 'src/index.ts'` 只能看到 watch 那一个，要先按 `worker` 关键字全杀再单起。② 验收脚本自己两处不严谨已修：`.fbfoot` 会抓到诊断卡的说明（给「输出规格」加独立类 `.out-spec` 精确选择），以及竖屏样本原先靠查库取「最新的竖屏片」会取到同一条、现在两个样本都现造。
+- 回归：`check-frame.mjs` **20/20**，`pnpm -r typecheck` 干净，生产构建已重建，web + worker 均已重启（`/api/health` 200 `db:up`）。截图 `design\v58-frame-wide.png`（桌面 16:9，播放器铺到 664 宽）、`design\v58-frame-wide-mobile.png`（手机 16:9）、`design\v58-frame-mobile-portrait.png`（手机 9:16）。
+
 ## 四、验证方式
 
 ```powershell
 .\scripts\e2e-smoke.ps1        # 片段回填 + 服务端拼接端到端验收（16 项断言：总时长/裁剪/归一化/音轨/Range/播放页）
 pnpm exec node scripts\check-diagnosis.mjs  # AI 结构化反馈 v1 输出格式对照（24 项：四段输出 + 镜长曲线 + checks + plan）
 pnpm exec node scripts\check-dispose.mjs   # 用户处置：禁言只掐互动、封禁拦登录+踢会话+作品转 private、解封、audit_logs + 人审队列下架/恢复（31 项）
+pnpm exec node scripts\check-frame.mjs     # 播放器自适应画幅：横屏素材出 1920×1080 / 竖屏出 1080×1920，桌面与手机视口量播放器宽高比（20 项，会现造素材，1–3 分钟）
 .\scripts\e2e-social.ps1       # 双用户互评：得分/水评/重复评/评自己/越权/积分不足/兑换/首页推荐位/删评论回退
 pnpm exec node scripts\check-tos.mjs  # 对象存储直传：签发/上传/入库/302 播放/中转兜底（32 项）
 pnpm exec node scripts\check-upload-direct.mjs  # 创作台真·浏览器直传：塞文件进 input，等 ready，验 302（11 项）

@@ -10,6 +10,33 @@ export const OUTPUT_W = 1080;
 export const OUTPUT_H = 1920;
 export const OUTPUT_FPS = 30;
 
+export interface Canvas {
+  w: number;
+  h: number;
+}
+
+/** 竖屏画幅（默认，短视频口径） */
+export const PORTRAIT_CANVAS: Canvas = { w: 1080, h: 1920 };
+/** 横屏画幅：素材本来就是 16:9 时用它，否则整条片子会被塞进竖框、上下补黑边 */
+export const LANDSCAPE_CANVAS: Canvas = { w: 1920, h: 1080 };
+/** 宽高比超过这个值就算横屏（1.15 留出 1:1 和轻微方画幅的余地） */
+export const LANDSCAPE_AR = 1.15;
+
+/**
+ * 成片画幅由**第一段素材**决定（分镜顺序就是观感顺序）：
+ * 第一段是横的就出 1920×1080，是竖的/方的就出 1080×1920。
+ * 后面与之不同的镜头照旧「等比缩放进画幅 + 黑边补齐」，不会把素材裁掉。
+ */
+export function canvasFor(clips: Array<{ width: number; height: number }>): Canvas {
+  const first = clips.find((c) => c.width > 0 && c.height > 0);
+  if (!first) return PORTRAIT_CANVAS;
+  return first.width / first.height >= LANDSCAPE_AR ? LANDSCAPE_CANVAS : PORTRAIT_CANVAS;
+}
+
+export function isLandscapeCanvas(c: Canvas): boolean {
+  return c.w / c.h >= LANDSCAPE_AR;
+}
+
 export interface ProbeResult {
   durationSec: number;
   width: number;
@@ -63,11 +90,13 @@ export interface ClipSpec {
 
 /**
  * 二段式归一化 + concat（需求文档 11.9）：
- * 1) 每个片段先统一成 1080x1920 / 30fps / yuv420p / 48k 立体声，缺音轨补静音；
+ * 1) 每个片段先统一成 `<canvas>` / 30fps / yuv420p / 48k 立体声，缺音轨补静音；
  * 2) 再用 concat demuxer -c copy 秒级拼接。
  * 直接 concat 不同参数的手机素材会花屏或音画不同步，所以必须先归一化。
+ * canvas 由 `canvasFor` 按第一段素材定，横屏片不会再被压进竖框。
  */
-export function normalizeArgs(clip: ClipSpec, outFile: string): string[] {
+export function normalizeArgs(clip: ClipSpec, outFile: string, canvas: Canvas = PORTRAIT_CANVAS): string[] {
+  const { w: outW, h: outH } = canvas;
   const args: string[] = ["-y", "-hide_banner", "-loglevel", "error"];
   if (clip.inSec != null) {
     args.push("-ss", String(clip.inSec));
@@ -78,8 +107,8 @@ export function normalizeArgs(clip: ClipSpec, outFile: string): string[] {
   args.push("-i", clip.file);
 
   const vf = [
-    `scale=${OUTPUT_W}:${OUTPUT_H}:force_original_aspect_ratio=decrease`,
-    `pad=${OUTPUT_W}:${OUTPUT_H}:(ow-iw)/2:(oh-ih)/2:color=black`,
+    `scale=${outW}:${outH}:force_original_aspect_ratio=decrease`,
+    `pad=${outW}:${outH}:(ow-iw)/2:(oh-ih)/2:color=black`,
     "setsar=1",
     `fps=${OUTPUT_FPS}`,
     "format=yuv420p",
@@ -137,17 +166,42 @@ export function normalizeArgs(clip: ClipSpec, outFile: string): string[] {
  * ABR 转码（需求文档 11.9 / M1 验收线）：一条源片同时切 1080p / 720p / 480p 三档，
  * 输出 master.m3u8 + 各档 index.m3u8，播放器按带宽自己挑。
  * 三档固定 GOP 60（2s@30fps）+ 关掉场景切换插帧，否则三档切片对不齐、切档会抖。
+ * v58：档位跟着成片画幅走 —— 横屏片切 1920×1080 / 1280×720 / 854×480，
+ * 否则 HLS 会把横屏成片重新塞进竖屏档，播放器再自适应也只能看到黑边。
  */
-export const ABR_LADDER = [
+export interface AbrRung {
+  name: string;
+  w: number;
+  h: number;
+  vbr: string;
+  maxrate: string;
+  bufsize: string;
+}
+
+const ABR_PORTRAIT: readonly AbrRung[] = [
   { name: "1080", w: 1080, h: 1920, vbr: "4500k", maxrate: "4950k", bufsize: "9000k" },
   { name: "720", w: 720, h: 1280, vbr: "2200k", maxrate: "2420k", bufsize: "4400k" },
   { name: "480", w: 480, h: 854, vbr: "950k", maxrate: "1045k", bufsize: "1900k" },
-] as const;
+];
 
-export function hlsArgs(input: string, outDir: string, hasAudio: boolean): string[] {
-  const n = ABR_LADDER.length;
-  const split = `[0:v]split=${n}${ABR_LADDER.map((_, i) => `[s${i}]`).join("")}`;
-  const scales = ABR_LADDER.map((r, i) => `[s${i}]scale=${r.w}:${r.h}:force_original_aspect_ratio=decrease,pad=${r.w}:${r.h}:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1[v${i}]`).join(";");
+const ABR_LANDSCAPE: readonly AbrRung[] = [
+  { name: "1080", w: 1920, h: 1080, vbr: "4500k", maxrate: "4950k", bufsize: "9000k" },
+  { name: "720", w: 1280, h: 720, vbr: "2200k", maxrate: "2420k", bufsize: "4400k" },
+  { name: "480", w: 854, h: 480, vbr: "950k", maxrate: "1045k", bufsize: "1900k" },
+];
+
+/** 默认档位（竖屏），保留给旧调用方 */
+export const ABR_LADDER = ABR_PORTRAIT;
+
+export function abrLadder(canvas: Canvas = PORTRAIT_CANVAS): readonly AbrRung[] {
+  return isLandscapeCanvas(canvas) ? ABR_LANDSCAPE : ABR_PORTRAIT;
+}
+
+export function hlsArgs(input: string, outDir: string, hasAudio: boolean, canvas: Canvas = PORTRAIT_CANVAS): string[] {
+  const ladder = abrLadder(canvas);
+  const n = ladder.length;
+  const split = `[0:v]split=${n}${ladder.map((_, i) => `[s${i}]`).join("")}`;
+  const scales = ladder.map((r, i) => `[s${i}]scale=${r.w}:${r.h}:force_original_aspect_ratio=decrease,pad=${r.w}:${r.h}:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1[v${i}]`).join(";");
 
   const args: string[] = ["-y", "-hide_banner", "-loglevel", "error", "-i", input];
   args.push("-filter_complex", `${split};${scales}`);
@@ -160,7 +214,7 @@ export function hlsArgs(input: string, outDir: string, hasAudio: boolean): strin
   args.push("-c:v", "libx264", "-preset", "veryfast", "-profile:v", "main", "-pix_fmt", "yuv420p");
   args.push("-g", "60", "-keyint_min", "60", "-sc_threshold", "0");
   for (let i = 0; i < n; i++) {
-    const r = ABR_LADDER[i]!;
+    const r = ladder[i]!;
     args.push(`-b:v:${i}`, r.vbr, `-maxrate:v:${i}`, r.maxrate, `-bufsize:v:${i}`, r.bufsize);
   }
   if (hasAudio) {
@@ -185,7 +239,7 @@ export function hlsArgs(input: string, outDir: string, hasAudio: boolean): strin
     "-master_pl_name",
     "master.m3u8",
     "-var_stream_map",
-    ABR_LADDER.map((_, i) => (hasAudio ? `v:${i},a:${i}` : `v:${i}`)).join(" "),
+    ladder.map((_, i) => (hasAudio ? `v:${i},a:${i}` : `v:${i}`)).join(" "),
     `${dir}/v%v/index.m3u8`,
   );
 
@@ -219,8 +273,10 @@ export function listFileContent(files: string[]): string {  return files
     .concat("\n");
 }
 
-/** 抽第一帧当封面：1 秒处取一帧，竖屏裁成 9:16 缩略图，信息流加载才快 */
-export function coverArgs(videoFile: string, outFile: string): string[] {
+/** 抽第一帧当封面：1 秒处取一帧，按成片画幅裁成缩略图（竖屏 360×640 / 横屏 640×360） */
+export function coverArgs(videoFile: string, outFile: string, canvas: Canvas = PORTRAIT_CANVAS): string[] {
+  const w = isLandscapeCanvas(canvas) ? 640 : 360;
+  const h = isLandscapeCanvas(canvas) ? 360 : 640;
   return [
     "-y",
     "-hide_banner",
@@ -233,7 +289,7 @@ export function coverArgs(videoFile: string, outFile: string): string[] {
     "-frames:v",
     "1",
     "-vf",
-    "scale=360:640:force_original_aspect_ratio=increase,crop=360:640",
+    `scale=${w}:${h}:force_original_aspect_ratio=increase,crop=${w}:${h}`,
     "-q:v",
     "4",
     outFile,

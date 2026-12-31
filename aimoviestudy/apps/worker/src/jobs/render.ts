@@ -82,7 +82,7 @@ export async function renderJob(job: ClaimedJob): Promise<void> {
     let hlsManifest: string | null = null;
     if (process.env.ABR !== "0") {
       try {
-        hlsManifest = await buildAbr(job.videoId, result.output, info.hasAudio);
+        hlsManifest = await buildAbr(job.videoId, result.output, info.hasAudio, result.canvas);
         console.log(`[abr] ${job.videoId} 三档 HLS 完成：${hlsManifest}`);
       } catch (err) {
         console.warn(`[abr] ${job.videoId} 转码失败，回落单条 mp4`, err instanceof Error ? err.message : err);
@@ -94,7 +94,7 @@ export async function renderJob(job: ClaimedJob): Promise<void> {
     await fs.mkdir(coverDir, { recursive: true });
     const coverPath = path.join(coverDir, `${job.videoId}.jpg`);
     try {
-      await run(FFMPEG_BIN, coverArgs(result.output, coverPath), 60_000);
+      await run(FFMPEG_BIN, coverArgs(result.output, coverPath, result.canvas), 60_000);
     } catch (err) {
       // 封面失败不影响成片发布，只是信息流没有缩略图
       console.warn(`[render] 封面生成失败 ${job.videoId}`, err instanceof Error ? err.message : err);

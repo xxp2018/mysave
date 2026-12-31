@@ -20,6 +20,7 @@ import { WatchMeter } from "@/components/watch-meter";
 import { HlsPlayer } from "@/components/hls-player";
 import { getCurrentUser } from "@/lib/auth";
 import { resolveCoverLayout } from "@/lib/cover-layouts";
+import { fitFrame } from "@/lib/frame";
 
 export const dynamic = "force-dynamic";
 
@@ -43,6 +44,8 @@ export default async function WatchPage({ params }: { params: Promise<{ id: stri
   if (!row) notFound();
   const { video } = row;
   const coverLayout = resolveCoverLayout(row.authorCoverLayout);
+  // 播放器按成片自身画幅定宽：9:16 保持手机大小，16:9 铺到内容列（v58）
+  const fit = fitFrame(video.width, video.height);
   // c5「编号票根」的片号：用 id 前 4 位大写，稳定、不用改表
   const coverNo = String(video.id).replace(/-/g, "").slice(0, 4).toUpperCase();
 
@@ -181,7 +184,7 @@ export default async function WatchPage({ params }: { params: Promise<{ id: stri
           <Link href="/rules#ai">标识说明</Link>
         </p>
 
-        <div className="statrow" style={{ marginBottom: 14 }}>
+        <div className="statrow cover-stat">
           <span>
             <b>{video.durationSec ? Math.round(video.durationSec) + "s" : "--"}</b>时长
           </span>
@@ -231,9 +234,11 @@ export default async function WatchPage({ params }: { params: Promise<{ id: stri
             src={`/api/hls/${video.id}/master.m3u8`}
             fallback={`/api/media/${video.outputAssetId}`}
             poster={video.coverAssetId ? `/api/media/${video.coverAssetId}` : undefined}
+            shellStyle={fit.style}
+            wide={fit.landscape}
           />
         ) : (
-          <div className="playershell">
+          <div className={fit.landscape ? "playershell wide" : "playershell"} style={fit.style}>
             <video
               className="player"
               controls
@@ -247,6 +252,12 @@ export default async function WatchPage({ params }: { params: Promise<{ id: stri
       ) : (
         <RenderPoller videoId={video.id} initialJob={job ? { status: job.status, error: job.error } : null} />
       )}
+
+      {playable ? (
+        <p className={fit.landscape ? "frame-note wide" : "frame-note"}>
+          {fit.width && fit.height ? `${fit.width}×${fit.height} · ${fit.ratioLabel} ${fit.orientation}` : "画幅未知，按 9:16 显示"}
+        </p>
+      ) : null}
 
       {video.description ? (
         <p className="muted" style={{ marginTop: 16, lineHeight: 1.8, whiteSpace: "pre-wrap", fontSize: 13.5 }}>
@@ -342,7 +353,9 @@ export default async function WatchPage({ params }: { params: Promise<{ id: stri
               </div>
             ))}
           </div>
-          <div className="fbfoot">输出规格：1080×1920 · 30fps · H.264 · AAC 48kHz 立体声</div>
+          <div className="fbfoot out-spec">
+            输出规格：{fit.width && fit.height ? `${fit.width}×${fit.height}` : "1080×1920"} · {fit.ratioLabel} · 30fps · H.264 · AAC 48kHz 立体声
+          </div>
         </div>
       </section>
 

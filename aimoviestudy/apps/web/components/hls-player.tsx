@@ -1,21 +1,28 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 
 /**
  * ABR 播放器：能上 HLS 就上（Chrome 需要 hls.js，Safari 原生支持），
  * 播不了或没有转码档位就退回 mp4，绝不因为转码没跑完就播不出来。
+ *
+ * v58：外壳的宽度不再写死 430px，由调用方按成片画幅传 `shellStyle` / `wide`
+ * （16:9 铺到内容列、9:16 保持手机大小），播放器不再被 `max-height` 压出黑边。
  */
 export function HlsPlayer({
   src,
   fallback,
   poster,
   className,
+  shellStyle,
+  wide = false,
 }: {
   src: string;
   fallback?: string;
   poster?: string;
   className?: string;
+  shellStyle?: CSSProperties;
+  wide?: boolean;
 }) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const [mode, setMode] = useState<"hls" | "mp4">("hls");
@@ -77,7 +84,7 @@ export function HlsPlayer({
 
   return (
     <>
-      <div className="playershell">
+      <div className={wide ? "playershell wide" : "playershell"} style={shellStyle}>
         <video
           ref={videoRef}
           className={className ?? "player"}
