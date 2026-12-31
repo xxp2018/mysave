@@ -63,6 +63,8 @@ export const users = pgTable(
     coverUrl: text("cover_url"),
     // 背景图取景位置：top / center / bottom。存参数而不是存裁好的图，换视口比例也不会毁构图
     coverCrop: text("cover_crop").default("center").notNull(),
+    // 选了现成背景模板就不必传图（需求 F-3.15）；null = 用自己的图或干脆不挂
+    coverTemplate: text("cover_template"),
     // 擅长风格：四维标签的 code 逗号串（如 "A4,B4,C1"，最多 4 个）
     goodAt: text("good_at").default("").notNull(),
     // 外链最多 2 条：存 [{ kind: "site" | "xhs" | "bili", url }]，kind 决定显示什么标题

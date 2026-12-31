@@ -264,11 +264,7 @@ export default async function MePage() {
       </div>
 
       <div className="me-head">
-        {me.coverUrl ? (
-          <CoverArt url={me.coverUrl} crop={me.coverCrop} />
-        ) : (
-          <div className="me-cover" aria-hidden />
-        )}
+        <CoverArt url={me.coverUrl} crop={me.coverCrop} template={me.coverTemplate} />
         <Avatar nickname={me.nickname} avatarUrl={me.avatarUrl} size={62} ring />
         <div className="me-id">
           <h1 className="me-name">{me.nickname}</h1>
@@ -697,6 +693,7 @@ export default async function MePage() {
           links={myLinks}
           coverUrl={me.coverUrl ?? null}
           coverCrop={me.coverCrop ?? "center"}
+          coverTemplate={me.coverTemplate ?? null}
           nicknameLockedDays={nicknameLock(me.nicknameChangedAt).daysLeft}
         />
           <form action="/api/auth/logout" method="post" className="me-logout">

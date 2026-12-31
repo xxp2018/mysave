@@ -71,6 +71,8 @@ export interface CurrentUser {
   bio: string | null;
   coverUrl: string | null;
   coverCrop: string;
+  /** 现成背景模板 id（t01–t12），null = 用自己的图 */
+  coverTemplate: string | null;
   goodAt: string;
   links: { kind: string; url: string }[];
   tier: "free" | "pro";
@@ -95,6 +97,7 @@ export async function getCurrentUser(): Promise<CurrentUser | null> {
       bio: users.bio,
       coverUrl: users.coverUrl,
       coverCrop: users.coverCrop,
+      coverTemplate: users.coverTemplate,
       goodAt: users.goodAt,
       links: users.links,
       tier: users.tier,

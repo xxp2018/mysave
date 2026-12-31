@@ -5,6 +5,7 @@ import { useRef, useState } from "react";
 import { TAG_DIMS, optionsOfDim, tagLabel } from "@/content/tag-dict";
 import { LINK_KIND_OPTIONS, type LinkKind } from "@/lib/profile-links";
 import { coverPosition, cropReadout, cropValue, cropY } from "@/lib/cover-crop";
+import { COVER_TEMPLATES, findTemplate } from "@/lib/cover-templates";
 
 /** 和 lib/cover-crop 的钳位保持一致，前端也要夹一次，免得拖动时算出负数 */
 const clampY = (y: number) => Math.max(0, Math.min(100, y));
@@ -22,6 +23,7 @@ export function ProfileEdit({
   goodAt,
   coverUrl,
   coverCrop,
+  coverTemplate,
   links,
   nicknameLockedDays = 0,
 }: {
@@ -30,6 +32,8 @@ export function ProfileEdit({
   goodAt: string;
   coverUrl: string | null;
   coverCrop: string;
+  /** 现成背景模板 id（需求 F-3.15），用了模板就以它为准 */
+  coverTemplate?: string | null;
   links: { kind: string; url: string }[];
   /** 昵称冷却还剩几天（>0 表示锁住，需求 F-3.10） */
   nicknameLockedDays?: number;
@@ -61,9 +65,38 @@ export function ProfileEdit({
 
   const [cover, setCover] = useState<string | null>(coverUrl);
   const [crop, setCrop] = useState(coverCrop || "center");
+  const [tpl, setTpl] = useState<string | null>(coverTemplate ?? null);
   const [coverBusy, setCoverBusy] = useState(false);
   const [coverMsg, setCoverMsg] = useState<Msg>(null);
   const coverInput = useRef<HTMLInputElement | null>(null);
+  /** 当前选中的现成模板（有模板就不走图片取景那套） */
+  const tplArt = findTemplate(tpl);
+
+  /** 双端预览共用的样式：有模板就画模板，否则走图片取景 */
+  const lookStyle = tplArt
+    ? { backgroundImage: tplArt.image, backgroundSize: tplArt.size ?? "auto", backgroundPosition: "center" }
+    : cover
+      ? { backgroundImage: `url(${cover})`, backgroundPosition: coverPosition(crop) }
+      : undefined;
+
+  /** 一键套现成模板（需求 F-3.15）：点了就存，不用再点保存 */
+  async function pickTemplate(id: string | null) {
+    setCoverMsg(null);
+    setCoverBusy(true);
+    try {
+      await patch({ coverTemplate: id });
+      setTpl(id);
+      setCoverMsg({
+        tone: "ok",
+        text: id ? "背景模板已换上，主页就是现在这个样子" : "已切回自己的图（没图就是默认渐变）",
+      });
+      router.refresh();
+    } catch (err) {
+      setCoverMsg({ tone: "err", text: (err as Error).message });
+    } finally {
+      setCoverBusy(false);
+    }
+  }
 
   /** 取景位置：拖拽调纵向百分比，松手才存；键盘上下键每次 5% 也能调 */
   const dragRef = useRef<{ startY: number; startPos: number; height: number } | null>(null);
@@ -174,6 +207,8 @@ export function ProfileEdit({
       const data = (await res.json()) as { ok?: boolean; coverUrl?: string; error?: string };
       if (!res.ok || !data.ok || !data.coverUrl) throw new Error(data.error ?? "传不上去");
       setCover(data.coverUrl);
+      // 传了新图就用新图，模板让位（服务端 upload 时也会把 cover_template 清空）
+      setTpl(null);
       setCoverMsg({ tone: "ok", text: "背景图已换上（横向图效果最好）" });
       router.refresh();
     } catch (err) {
@@ -340,22 +375,30 @@ export function ProfileEdit({
         <h3 className="me-form-title">主页背景图</h3>
         <div className="cover-edit">
           <div
-            className={`cover-prev${cover ? " draggable" : ""}`}
-            style={cover ? { backgroundImage: `url(${cover})`, backgroundPosition: coverPosition(crop) } : undefined}
-            onPointerDown={onDragStart}
-            onPointerMove={onDragMove}
-            onPointerUp={onDragEnd}
-            onPointerCancel={onDragEnd}
-            onKeyDown={onCropKey}
-            role={cover ? "slider" : undefined}
-            tabIndex={cover ? 0 : undefined}
-            aria-label={cover ? "拖动调整背景图取景位置" : undefined}
+            className={`cover-prev${cover && !tplArt ? " draggable" : ""}${tplArt ? " is-tpl" : ""}`}
+            style={
+              tplArt
+                ? { backgroundImage: tplArt.image, backgroundSize: tplArt.size ?? "auto" }
+                : cover
+                  ? { backgroundImage: `url(${cover})`, backgroundPosition: coverPosition(crop) }
+                  : undefined
+            }
+            onPointerDown={tplArt ? undefined : onDragStart}
+            onPointerMove={tplArt ? undefined : onDragMove}
+            onPointerUp={tplArt ? undefined : onDragEnd}
+            onPointerCancel={tplArt ? undefined : onDragEnd}
+            onKeyDown={tplArt ? undefined : onCropKey}
+            role={cover && !tplArt ? "slider" : undefined}
+            tabIndex={cover && !tplArt ? 0 : undefined}
+            aria-label={cover && !tplArt ? "拖动调整背景图取景位置" : undefined}
             aria-valuemin={0}
             aria-valuemax={100}
-            aria-valuenow={cover ? Math.round(cropY(crop)) : undefined}
-            aria-valuetext={cover ? cropReadout(crop) : undefined}
+            aria-valuenow={cover && !tplArt ? Math.round(cropY(crop)) : undefined}
+            aria-valuetext={cover && !tplArt ? cropReadout(crop) : undefined}
           >
-            {cover ? (
+            {tplArt ? (
+              <span className="cover-tpl-tag">正在用模板「{tplArt.name}」</span>
+            ) : cover ? (
               <>
                 <span className="cover-drag-hint">按住上下拖，挑出主体那一段</span>
                 <span className="cover-y" style={{ top: `${cropY(crop) * 0.6 + 20}%` }}>
@@ -396,26 +439,70 @@ export function ProfileEdit({
         </div>
 
         {/* F-3.14：别人看到的样子 —— 桌面 16:9、手机 4:3，拖的同时就变 */}
-        {cover ? (
+        {cover || tplArt ? (
           <div className="cover-look">
             <div className="cover-look-item">
               <div className="cover-look-box desk">
-                <i style={{ backgroundImage: `url(${cover})`, backgroundPosition: coverPosition(crop) }} />
+                <i style={lookStyle} data-look="desk" />
               </div>
               <span>桌面 · 16:9</span>
             </div>
             <div className="cover-look-item">
               <div className="cover-look-box phone">
-                <i style={{ backgroundImage: `url(${cover})`, backgroundPosition: coverPosition(crop) }} />
+                <i style={lookStyle} data-look="phone" />
               </div>
               <span>手机 · 4:3</span>
             </div>
             <div className="cover-look-note">
-              <b>{cropReadout(crop)}</b>
-              <span>拖完松手自动保存；手机竖屏两侧会被裁掉，把主体留在中间偏上最稳。</span>
+              <b>{tplArt ? tplArt.name : cropReadout(crop)}</b>
+              <span>
+                {tplArt
+                  ? `${tplArt.note}。模板是画出来的，两端都不用等图下完；想用自己的图随时传一张。`
+                  : "拖完松手自动保存；手机竖屏两侧会被裁掉，把主体留在中间偏上最稳。"}
+              </span>
             </div>
           </div>
         ) : null}
+
+        {/* F-3.15：12 张现成电影感背景，不想传图的一键用 */}
+        <div className="tpl-pick">
+          <div className="tpl-pick-head">
+            <b>或者直接用现成模板</b>
+            <span>12 张，点一下就换上，不占你手机流量</span>
+          </div>
+          <div className="tpl-grid" role="list">
+            {COVER_TEMPLATES.map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                role="listitem"
+                className={`tpl-card${tpl === t.id ? " on" : ""}`}
+                onClick={() => void pickTemplate(t.id === tpl ? null : t.id)}
+                disabled={coverBusy}
+                aria-pressed={tpl === t.id}
+                title={`${t.name} —— ${t.note}`}
+              >
+                <span
+                  className="tpl-thumb"
+                  style={{ backgroundImage: t.image, backgroundSize: t.size ?? "auto" }}
+                  aria-hidden
+                />
+                <span className="tpl-name">{t.name}</span>
+              </button>
+            ))}
+            <button
+              type="button"
+              className={`tpl-card tpl-none${tpl === null ? " on" : ""}`}
+              onClick={() => void pickTemplate(null)}
+              disabled={coverBusy || tpl === null}
+              aria-pressed={tpl === null}
+              title="不用模板，回到自己的图或默认渐变"
+            >
+              <span className="tpl-thumb" aria-hidden />
+              <span className="tpl-name">不用模板</span>
+            </button>
+          </div>
+        </div>
         {coverMsg ? <p className={`me-msg ${coverMsg.tone}`}>{coverMsg.text}</p> : null}
       </div>
 

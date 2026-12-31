@@ -50,6 +50,7 @@ export default async function UserPage({
       bio: users.bio,
       coverUrl: users.coverUrl,
       coverCrop: users.coverCrop,
+      coverTemplate: users.coverTemplate,
       goodAt: users.goodAt,
       links: users.links,
       tier: users.tier,
@@ -200,11 +201,7 @@ export default async function UserPage({
       </div>
 
       <div className="me-head">
-        {person.coverUrl ? (
-          <CoverArt url={person.coverUrl} crop={person.coverCrop} />
-        ) : (
-          <div className="me-cover" aria-hidden />
-        )}
+        <CoverArt url={person.coverUrl} crop={person.coverCrop} template={person.coverTemplate} />
         <Avatar nickname={person.nickname} avatarUrl={person.avatarUrl} size={62} ring />
         <div className="me-id">
           <h1 className="me-name">{person.nickname}</h1>

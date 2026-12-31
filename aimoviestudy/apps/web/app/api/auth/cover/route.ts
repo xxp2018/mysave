@@ -55,7 +55,7 @@ export async function POST(req: Request) {
     await writeProfileCoverFile(me.id, finalExt, finalBytes);
 
     const coverUrl = `/api/cover/${me.id}?v=${Date.now()}`;
-    await db.update(users).set({ coverUrl, updatedAt: new Date() }).where(eq(users.id, me.id));
+    await db.update(users).set({ coverUrl, coverTemplate: null, updatedAt: new Date() }).where(eq(users.id, me.id));
 
     return ok({ coverUrl, mime: EXT_MIME[ext] ?? mime });
   } catch (err) {

@@ -9,6 +9,7 @@ import { STYLES } from "@/content/styles";
 import { TAG_DICT } from "@/content/tag-dict";
 import { isLinkKind } from "@/lib/profile-links";
 import { nicknameLock } from "@/lib/nickname";
+import { COVER_TEMPLATE_IDS } from "@/lib/cover-templates";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -19,8 +20,10 @@ interface PatchBody {
   avatar?: string;
   /** 擅长风格：四维标签 code 数组，最多 4 个；传空数组表示清空 */
   goodAt?: unknown;
-  /** 背景图取景位置：top / center / bottom */
+  /** 背景图取景位置：top / center / bottom / y0–y100 */
   coverCrop?: string;
+  /** 现成背景模板 id（t01–t12）；传 null 或空串回到自己的图 */
+  coverTemplate?: string | null;
   /** 外链最多 2 条：[{ kind: "site" | "xhs" | "bili", url }]，传空数组表示清空 */
   links?: unknown;
   currentPassword?: string;
@@ -136,6 +139,20 @@ export async function PATCH(req: Request) {
       patch.coverCrop = crop;
     }
 
+    if (body.coverTemplate !== undefined) {
+      // 一键套模板（需求 F-3.15）：只收词表里的 id，清空就置 null
+      const raw = body.coverTemplate;
+      if (raw === null || raw === "") {
+        patch.coverTemplate = null;
+      } else if (typeof raw === "string") {
+        const id = raw.trim().toLowerCase();
+        if (!COVER_TEMPLATE_IDS.includes(id)) throw new BadRequest("没有这张背景模板");
+        patch.coverTemplate = id;
+      } else {
+        throw new BadRequest("没有这张背景模板");
+      }
+    }
+
     if (body.links !== undefined) {
       patch.links = parseLinks(body.links);
     }
@@ -167,7 +184,7 @@ export async function PATCH(req: Request) {
       .update(users)
       .set(patch)
       .where(eq(users.id, me.id))
-      .returning({ id: users.id, nickname: users.nickname, bio: users.bio, avatarUrl: users.avatarUrl, coverUrl: users.coverUrl, coverCrop: users.coverCrop, goodAt: users.goodAt, links: users.links, nicknameChangedAt: users.nicknameChangedAt });
+      .returning({ id: users.id, nickname: users.nickname, bio: users.bio, avatarUrl: users.avatarUrl, coverUrl: users.coverUrl, coverCrop: users.coverCrop, goodAt: users.goodAt, links: users.links, nicknameChangedAt: users.nicknameChangedAt, coverTemplate: users.coverTemplate });
 
     return ok({ user: updated[0] ?? null });
   } catch (err) {
