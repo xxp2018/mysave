@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Avatar } from "@/components/avatar";
+import { DraftBadge } from "@/components/draft-badge";
 
 export interface ShellUser {
   id: string;
@@ -171,6 +172,7 @@ export function AppShell({
           </nav>
           <Link href="/upload" className="rail-cta">
             {I.plus()}开拍
+            {user ? <DraftBadge /> : null}
           </Link>
           <div className="rail-foot">
             <div>© 2026 取景 · 个人学导演与 AI 短片社区</div>
@@ -351,6 +353,7 @@ export function AppShell({
           <Link href="/upload" className="cam-btn" aria-label="开拍">
             {I.plus(24)}
           </Link>
+          {user ? <DraftBadge variant="cam" /> : null}
           <span>开拍</span>
         </div>
         <Link href="/reels" className={`tab${pathname.startsWith("/reels") ? " on" : ""}`}>

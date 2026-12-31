@@ -655,8 +655,84 @@ try {
   check("手机上三步图示也竖排", qsMobile.orderCols === 1, `orderCols=${qsMobile && qsMobile.orderCols}`);
   check("手机上不横向溢出", qsMobile.overflowX <= 1 && qsMobile.docOverflow <= 1, `card=${qsMobile && qsMobile.overflowX} doc=${qsMobile && qsMobile.docOverflow}`);
   await shoot(ws, "v53-quick-shoot-mobile.png");
-  // 清掉这轮留下的两份本地草稿，别污染下次跑的断言
+  // 入口角标 + 素材列表跨会话恢复（v54，F-5.11 收尾）
+  const FAKE_ASSET = { id: "asset-draft-test-1", durationSec: 8, width: 1080, height: 1920, hasAudio: true, sizeBytes: 1024 };
+  const seedDraft = `(() => {
+    localStorage.setItem("qj_upload_meta_v1", JSON.stringify({
+      title: "回填角标自测",
+      description: "",
+      visibility: "public",
+      styleCode: "",
+      tagPick: { B: "", C: "", D: "" },
+      rows: [{ name: "clip-1.mp4", asset: ${JSON.stringify(FAKE_ASSET)}, inSec: "", outSec: "" }],
+      at: Date.now(),
+    }));
+    localStorage.setItem("dy_shotplan_v1", JSON.stringify([
+      { id: "t1", size: "全景", move: "固定", dur: "5", action: "交代便利店门口" },
+      { id: "t2", size: "近景", move: "推", dur: "5", action: "推近到男人" },
+      { id: "t3", size: "特写", move: "固定", dur: "4", action: "特写他的手" },
+    ]));
+    return 1;
+  })()`;
+  // 3 镜稿、只传了 1 段 → 首页入口应该写「还差 2 镜」
+  await open(ws, "/", 1280, 1000);
+  await sleep(800);
+  await evalJs(ws, seedDraft);
+  await open(ws, "/", 1280, 1000);
+  await sleep(1400);
+  const railBadge = await evalJs(ws, `(() => {
+    const el = document.querySelector(".rail-cta .draft-badge");
+    return el ? el.textContent.trim() : null;
+  })()`);
+  check("首页入口显示「还差 N 镜」", railBadge === "还差 2 镜", `badge=${railBadge}`);
+  await shoot(ws, "v54-home-draft-badge.png");
+  // 进创作台：草稿条要说明「已传几镜」，点接着写连素材一起回来
+  await open(ws, "/upload", 1280, 1000);
+  await sleep(1400);
+  const barWithClips = await evalJs(ws, `(() => {
+    const el = document.querySelector(".draftbar");
+    return el ? el.textContent.trim() : null;
+  })()`);
+  check("草稿条写明已传了几镜", !!barWithClips && barWithClips.includes("已传 1 镜"), `text=${barWithClips}`);
+  await evalJs(ws, `(() => {
+    const btn = [...document.querySelectorAll(".draftbar button")].find((b) => b.textContent.trim() === "接着写");
+    if (btn) btn.click();
+    return 1;
+  })()`);
+  await sleep(900);
+  const resumedAll = await evalJs(ws, `(() => {
+    const rows = [...document.querySelectorAll(".clip-row")];
+    const meta = rows[0] ? (rows[0].querySelector(".clip-meta") || {}).textContent || "" : "";
+    const titleEl = document.querySelector('input[placeholder^="例如：他犹豫"]');
+    return { clips: rows.length, meta: meta.trim(), title: titleEl ? titleEl.value : null };
+  })()`);
+  check("接着写把已传镜头一起恢复（1 段，带尺寸与时长）", resumedAll.clips === 1 && resumedAll.meta.includes("1080×1920"), `clips=${resumedAll.clips} meta=${resumedAll.meta}`);
+  check("标题也一起恢复了", resumedAll.title === "回填角标自测", `title=${resumedAll.title}`);
+  await evalJs(ws, `(() => {
+    const el = document.querySelector(".clip-row");
+    if (el) el.scrollIntoView({ block: "center" });
+    return 1;
+  })()`);
+  await sleep(400);
+  await shoot(ws, "v54-upload-resumed-clip.png");
+  // 手机：中置开拍钮上一枚小角标
+  await open(ws, "/", 390, 900);
+  await sleep(1500);
+  const camBadge = await evalJs(ws, `(() => {
+    const el = document.querySelector(".tab-cam .cam-badge");
+    return el ? el.textContent.trim() : null;
+  })()`);
+  check("手机开拍钮上有「还差 N 镜」角标", camBadge === "2", `badge=${camBadge}`);
+  await shoot(ws, "v54-home-draft-badge-mobile.png");
+  // 清干净，别把测试数据留在浏览器里
   await evalJs(ws, `(() => { localStorage.removeItem("qj_upload_meta_v1"); localStorage.removeItem("dy_shotplan_v1"); return 1; })()`);
+  await open(ws, "/upload", 1280, 1000);
+  await sleep(1400);
+  const cleanAll = await evalJs(ws, `(() => ({
+    bar: !!document.querySelector(".draftbar"),
+    badge: !!document.querySelector(".rail-cta .draft-badge"),
+  }))()`);
+  check("草稿清掉后角标和提示条都消失", cleanAll.bar === false && cleanAll.badge === false, `bar=${cleanAll.bar} badge=${cleanAll.badge}`);
   // 换回管理员 cookie，继续收尾
   await send(ws, "Network.setCookie", { name: ckName, value: ckVal.join("="), domain: host, path: "/" });  // 收尾：把这台测试账号换回默认 noir、标准版式，别把别人的号改成白底
   const reset = await fetch(`${BASE}/api/auth/me`, {

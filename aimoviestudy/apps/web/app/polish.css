@@ -167,6 +167,38 @@ body::after {
   box-shadow: 0 1px 0 rgba(255, 255, 255, 0.26) inset, 0 12px 32px -18px rgba(var(--accent-rgb), 0.95);
 }
 
+/* 入口角标「还差 N 镜」：开拍按钮上的小胶囊 + 手机中置钮上的小圆点 */
+.rail-cta .draft-badge {
+  margin-left: 2px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  line-height: 1.5;
+  font-family: var(--mono);
+  /* 贴在主色底上，字色必须用 on-accent 的对照色，不能写死白 */
+  color: var(--on-accent);
+  background: rgba(0, 0, 0, 0.18);
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.28) inset;
+}
+.tab-cam .cam-badge {
+  position: absolute;
+  top: -3px;
+  right: calc(50% - 30px);
+  min-width: 17px;
+  height: 17px;
+  padding: 0 4px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--mono);
+  font-size: 10px;
+  line-height: 1;
+  color: var(--on-accent);
+  background: var(--accent);
+  box-shadow: 0 0 0 2px var(--bg);
+}
+
 /* ---------- 5. 标签 / chip ---------- */
 .tag {
   background: rgba(var(--overlay), 0.035);

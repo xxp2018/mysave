@@ -396,6 +396,15 @@ v49 把 15.3.1 里最后两处「写在需求里但没接上」的补完，顺�
 - **三步图示**：卡片底部固定三格「在这儿拆好分镜、复制第一镜的提示词 → 切到你常用的 App 生成 → 回来按镜序回填、交片拿诊断」，不占单独页面。
 - **顺带修掉的真 bug**：手机 390 宽下整页能横滑 4px —— `.main` 在 ≤600px 收到 `padding: 0 16px`，但 `.topbar` / `.path` / `.styles` 还挂着 `-20px` 负边距，左右各顶出去 4。在同一个断点里把这几个的负边距改成 `-16px`。这条是脚本先测出来的（`documentElement.scrollWidth - clientWidth` = 4），不是肉眼看出来的。
 - 验证：`check-theme.mjs` 83 → **94 项**，新增「三个空都在（谁/在哪/什么情绪）」「能拆出 3 镜」「总长压在 15 秒内」「给了三步图示」「写进分镜稿后 3 镜且动作都填好」「三镜合计 ≤15 秒」「每镜都生成了可复制提示词」+ 手机三项（三个空竖排、三步竖排、不横向溢出）。截图 `design\v53-quick-shoot.png`、`design\v53-quick-shoot-mobile.png`（390×900）。
+### 三·二十六、草稿收尾：素材一起回来 + 入口角标（v54）
+
+v52 只存了文字，还剩两件把「断点续作」做完整的事，这次一起收：
+
+- **已传镜头也进草稿**：`MetaDraft` 多一个 `rows: DraftClip[]`，存的是 `{ name, asset, inSec, outSec }` —— 素材本体在对象存储里，这里只记 `asset.id` 和入出点，所以恢复不用重传。读的时候只认带 `asset.id` 且 `durationSec > 0` 的记录，坏数据当没传过，绝不会恢复出一排点不开的空槽。
+- **入口角标「还差 N 镜」**：新组件 `components/draft-badge.tsx`（纯客户端）。分子是有动作的分镜稿（`dy_shotplan_v1`），分母是已回填的段数（草稿里的 `rows`），差值 >0 就在**左栏开拍按钮**上挂一枚小胶囊、**手机中置开拍钮**上挂一枚数字角标。判定口径和交片时一致：只有真写了动作的镜头才算「规划过」。
+- **壳子不重挂，所以不能只读一次**：`AppShell` 挂在 layout 里，客户端路由切换不会重挂组件 —— 角标要在 `usePathname()` 变化时重算，另外监听 `focus` / `storage` / `visibilitychange`，从创作台改完草稿切回来才跟得上。
+- **不请求服务端**：两个键都在本机，这个角标零后端成本；未登录不渲染（`user` 为假时直接不挂）。
+- 验证：`check-theme.mjs` 94 → **100 项**，先往 localStorage 塞「3 镜稿 + 只传了 1 段」，再断言「首页入口写还差 2 镜」「草稿条写明已传 1 镜」「接着写后镜头列表恢复 1 段 1080×1920」「标题一起回来」「手机开拍钮角标是 2」「清掉后角标与提示条都消失」。截图 `design\v54-home-draft-badge.png`、`v54-upload-resumed-clip.png`、`v54-home-draft-badge-mobile.png`。
 ## 四、验证方式
 
 ```powershell
@@ -403,7 +412,7 @@ v49 把 15.3.1 里最后两处「写在需求里但没接上」的补完，顺�
 .\scripts\e2e-social.ps1       # 双用户互评：得分/水评/重复评/评自己/越权/积分不足/兑换/首页推荐位/删评论回退
 pnpm exec node scripts\check-tos.mjs  # 对象存储直传：签发/上传/入库/302 播放/中转兜底（32 项）
 pnpm exec node scripts\check-upload-direct.mjs  # 创作台真·浏览器直传：塞文件进 input，等 ready，验 302（11 项）
-pnpm exec node scripts\check-theme.mjs  # 外观皮肤整站换色 + 会员锁 + 封面版式 8 种 + 手机底部 Tab「我的」+ 创作台草稿 + 一键开拍（94 项，出 design\v47-*.png … v53-*.png）
+pnpm exec node scripts\check-theme.mjs  # 外观皮肤整站换色 + 会员锁 + 封面版式 8 种 + 手机底部 Tab「我的」+ 创作台草稿 + 一键开拍 + 草稿角标（100 项，出 design\v47-*.png … v54-*.png）
 pwsh -File scripts\rebuild.ps1 # 停 web → next build → 重启（构建日志 logs\build.log）
 pnpm -r typecheck              # 全仓类型检查
 pnpm --filter @repo/worker exec tsx src/dev/smoke-concat.ts   # 拼接链路单测式冒烟

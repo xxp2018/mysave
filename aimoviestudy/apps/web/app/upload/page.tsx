@@ -33,14 +33,22 @@ const MAX_ASSET_MB = 300;
 const MAX_TOTAL_SEC = 600;
 const MAX_CLIPS = 12;
 
-/** 交片表单的本地草稿：只存文字与选择，不存文件（素材在对象存储里，重传即可） */
+/** 交片表单的本地草稿：存文字与选择，外加已传好的镜头（素材本体在对象存储，这里只记 asset id） */
 const META_DRAFT_KEY = "qj_upload_meta_v1";
+/** 一条已上传就绪的镜头，存进草稿用；asset 是服务端回来的 DTO，画面尺寸/时长/有无音轨都在里面 */
+interface DraftClip {
+  name: string;
+  asset: AssetDto;
+  inSec: string;
+  outSec: string;
+}
 interface MetaDraft {
   title: string;
   description: string;
   visibility: "public" | "private";
   styleCode: string;
   tagPick: { B: string; C: string; D: string };
+  rows: DraftClip[];
   at: number;
 }
 
@@ -50,13 +58,26 @@ function readMetaDraft(): MetaDraft | null {
     if (!raw) return null;
     const d = JSON.parse(raw) as Partial<MetaDraft>;
     if (!d || typeof d.at !== "number") return null;
+    // 只认带 asset.id 的镜头：坏数据当没传过，免得恢复出一排点不开的空槽
+    const rows: DraftClip[] = Array.isArray(d.rows)
+      ? d.rows
+          .filter((c): c is DraftClip => !!c && !!c.asset && typeof c.asset.id === "string" && Number(c.asset.durationSec) > 0)
+          .map((c) => ({
+            name: typeof c.name === "string" ? c.name : "已传镜头",
+            asset: c.asset,
+            inSec: typeof c.inSec === "string" ? c.inSec : "",
+            outSec: typeof c.outSec === "string" ? c.outSec : "",
+          }))
+          .slice(0, 12)
+      : [];
     const filled =
       (d.title ?? "").trim() ||
       (d.description ?? "").trim() ||
       (d.styleCode ?? "") ||
       d.tagPick?.B ||
       d.tagPick?.C ||
-      d.tagPick?.D;
+      d.tagPick?.D ||
+      rows.length;
     // 什么都没填就别弹「上次写到一半」，那是噪音
     if (!filled) return null;
     return {
@@ -65,6 +86,7 @@ function readMetaDraft(): MetaDraft | null {
       visibility: d.visibility === "private" ? "private" : "public",
       styleCode: d.styleCode ?? "",
       tagPick: { B: d.tagPick?.B ?? "", C: d.tagPick?.C ?? "", D: d.tagPick?.D ?? "" },
+      rows,
       at: d.at,
     };
   } catch {
@@ -113,7 +135,7 @@ export default function UploadPage() {
   const [error, setError] = useState<string | null>(null);
   const [quota, setQuota] = useState<QuotaInfo | null>(null);
   // 交片表单的本地草稿（F-5.11）：分镜稿那块 ShotPlan 自己存，这里只管标题/说明/可见性/风格/四维标签
-  const [draft, setDraft] = useState<{ at: number; label: string } | null>(null);
+  const [draft, setDraft] = useState<{ at: number; label: string; clips: number } | null>(null);
   // 首帧不要存：那时 state 还是空的，一存就把上次的草稿抹了
   const skipFirstSave = useRef(true);
 
@@ -140,11 +162,12 @@ export default function UploadPage() {
       setDraft({
         at: d.at,
         label: d.title.trim() || d.description.trim().slice(0, 16) || "（还没写标题）",
+        clips: d.rows.length,
       });
     }
   }, []);
 
-  // 改动就存：700ms 防抖，只存文字与选择，删光了就清掉，省得下次弹一个空壳
+  // 改动就存：700ms 防抖，存文字与选择 + 已传好的镜头，删光了就清掉，省得下次弹一个空壳
   useEffect(() => {
     // 挂载那一次跳过：此时 state 全是空值，存下去等于把上次的草稿删了
     if (skipFirstSave.current) {
@@ -152,8 +175,17 @@ export default function UploadPage() {
       return;
     }
     const timer = setTimeout(() => {
+      const clips: DraftClip[] = rows
+        .filter((r) => r.status === "ready" && r.asset)
+        .map((r) => ({ name: r.name, asset: r.asset!, inSec: r.inSec, outSec: r.outSec }));
       const empty =
-        !title.trim() && !description.trim() && !styleCode && !tagPick.B && !tagPick.C && !tagPick.D;
+        !title.trim() &&
+        !description.trim() &&
+        !styleCode &&
+        !tagPick.B &&
+        !tagPick.C &&
+        !tagPick.D &&
+        clips.length === 0;
       try {
         if (empty) {
           localStorage.removeItem(META_DRAFT_KEY);
@@ -165,6 +197,7 @@ export default function UploadPage() {
           visibility,
           styleCode,
           tagPick,
+          rows: clips,
           at: Date.now(),
         };
         localStorage.setItem(META_DRAFT_KEY, JSON.stringify(payload));
@@ -173,7 +206,7 @@ export default function UploadPage() {
       }
     }, 700);
     return () => clearTimeout(timer);
-  }, [title, description, visibility, styleCode, tagPick]);
+  }, [title, description, visibility, styleCode, tagPick, rows]);
 
   // 补交入口：/upload?from=<videoId>&style=A9，把旧稿和风格一起带进来
   useEffect(() => {    const qs = new URLSearchParams(window.location.search);
@@ -206,6 +239,21 @@ export default function UploadPage() {
     setVisibility(d.visibility);
     setStyleCode(d.styleCode);
     setTagPick(d.tagPick);
+    // 已传好的镜头也一起回来：素材在服务端，这里只恢复引用和入出点，不用重传
+    if (d.rows.length) {
+      const stamp = Date.now();
+      setRows(
+        d.rows.map((c, i) => ({
+          key: `d${stamp}-${i}`,
+          name: c.name,
+          progress: 1,
+          status: "ready" as const,
+          asset: c.asset,
+          inSec: c.inSec,
+          outSec: c.outSec,
+        })),
+      );
+    }
     setError(null);
     setDraft(null);
   }
@@ -458,7 +506,10 @@ export default function UploadPage() {
         <div className="draftbar">
           <span className="draftbar-t">
             上次写到一半：<b>{draft.label}</b>
-            <span className="muted"> · {fmtWhen(draft.at)} 存的</span>
+            <span className="muted">
+              {" "}
+              · {fmtWhen(draft.at)} 存的{draft.clips ? ` · 已传 ${draft.clips} 镜` : ""}
+            </span>
           </span>
           <span className="draftbar-act">
             <button className="btn btn-primary" onClick={resumeDraft}>
