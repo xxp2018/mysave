@@ -1254,7 +1254,7 @@ GET  /api/diagnosis/:job_id
 - [ ] 账号登录（**手机号验证码为主**，不做微信扫码；见 11.3）
 - [x] 个人主页 + 编辑资料（背景图上传与取景位置、简介、擅长风格、外链、主页预览）—— 已落：背景图上传（PNG/JPEG/WebP ≤3MB，入库用 ffmpeg 压成长边 1600 的 WebP）+ 三段式取景位置（上/中/下，存 users.cover_crop 参数而非裁好的图）+ 40–55% 黑蒙版；擅长风格从四维标签里选 2–4 个（`users.good_at`），「我的」与公开主页 `/u/[id]` 都显示标签签；**外链最多 2 条**（个人站/小红书/B站，`users.links` 存 `{kind,url}`，服务端只收 http(s)、同种去处不许重复，渲染前 `safeLinks` 再洗一遍并带 `rel="noopener noreferrer nofollow ugc"`）。**未做**：拖拽裁切、昵称 30 天限改
 - [ ] Prompt / Topic 模型落地 + 专题墙 + 作品详情
-- [ ] 直传对象存储 + 转码（1080p 主档 + 3 档 ABR）+ 播放
+- [x] 直传对象存储 + 转码（1080p 主档 + 3 档 ABR）+ 播放 —— 已落：火山引擎 TOS（bucket `aimovieweb` / cn-beijing）。浏览器先向 `/api/uploads/presign` 要一条 15 分钟预签名 PUT，文件**不过 Next 服务器**直接进桶，再 `/api/uploads/commit` 验货（HEAD 查大小 + ffprobe 直读预签名 URL 读时长/分辨率 + 三道风控）后入库；桶保持私有，`/api/media/[id]` 本地没有文件就 302 到预签名 URL（Range 由 TOS 处理，`<video>` 照常拖进度）；老的服务端中转 `/api/uploads` 保留为兜底，同样会把文件推 TOS 并删本地临时盘；worker 出片前用 `materialize()` 把远端原片拉回本地再喂 ffmpeg。三档 ABR 与播放沿用既有实现。**未迁**：成片 mp4 / HLS 切片 / 封面仍在本机（`outputs/`、`covers/`），下一步按前缀搬。验证 `scripts/check-tos.mjs` 32 项全过
 - [x] 上传风控前置校验（单条时长 + 单日条数 + 单月总时长，**限体积不限条数**）—— 已落：单条 60 秒 / 单日 5 条 / 单月 10 分钟，超额在上传前拦并回收已落盘文件（`lib/quota.ts`，验证 `scripts/check-quota.ps1`）
 - [ ] 内容审核后台最小版（队列 + 下架）
 - **验收**：陌生人在手机上打开专题页，能看到 15 条种子投稿并顺畅播放。

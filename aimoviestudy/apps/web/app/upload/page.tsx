@@ -102,13 +102,84 @@ export default function UploadPage() {
     setRows((prev) => prev.map((r) => (r.key === key ? { ...r, ...next } : r)));
   }
 
-  function uploadOne(file: File): Promise<void> {
-    const key = `${file.name}-${file.size}-${Math.random().toString(36).slice(2, 8)}`;
-    setRows((prev) => [
-      ...prev,
-      { key, name: file.name, progress: 0, status: "uploading", inSec: "", outSec: "" },
-    ]);
+  /**
+   * 对象存储直传：先向服务端要一条限时 PUT 链接，浏览器把文件直接怼到 TOS，
+   * 再回调 commit 让服务端验货落库（文件不经过 Next）。
+   * 返回 "fallback" 表示后端没开直传（501），调用方退回服务端中转那条老路。
+   */
+  function uploadDirect(file: File, rowKey: string): Promise<"done" | "fallback"> {
+    const qs = new URLSearchParams({ filename: file.name, size: String(file.size), mime: file.type || "" });
+    return new Promise((resolve) => {
+      fetch(`/api/uploads/presign?${qs.toString()}`, { method: "POST" })
+        .then(async (r) => {
+          if (r.status === 501) {
+            resolve("fallback");
+            return;
+          }
+          const p = (await r.json().catch(() => ({}))) as {
+            ok?: boolean;
+            assetId?: string;
+            key?: string;
+            uploadUrl?: string;
+            error?: string;
+            quota?: QuotaInfo;
+          };
+          if (!r.ok || !p.uploadUrl || !p.key || !p.assetId) {
+            patch(rowKey, { status: "error", error: p.error ?? `签发上传地址失败（${r.status}）` });
+            if (p.quota) setQuota(p.quota);
+            resolve("done");
+            return;
+          }
 
+          const xhr = new XMLHttpRequest();
+          xhr.open("PUT", p.uploadUrl);
+          xhr.setRequestHeader("Content-Type", file.type || "application/octet-stream");
+          xhr.upload.onprogress = (e) => {
+            if (e.lengthComputable) patch(rowKey, { progress: e.loaded / e.total });
+          };
+          xhr.onload = async () => {
+            if (xhr.status < 200 || xhr.status >= 300) {
+              patch(rowKey, { status: "error", error: `对象存储上传失败（${xhr.status}）` });
+              resolve("done");
+              return;
+            }
+            patch(rowKey, { progress: 1 });
+            try {
+              const cr = await fetch("/api/uploads/commit", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ assetId: p.assetId, key: p.key, mime: file.type || null }),
+              });
+              const cd = (await cr.json()) as {
+                ok?: boolean;
+                asset?: AssetDto;
+                error?: string;
+                quota?: QuotaInfo;
+              };
+              if (cr.ok && cd.ok && cd.asset) {
+                patch(rowKey, { status: "ready", asset: cd.asset });
+                if (cd.quota) setQuota(cd.quota);
+              } else {
+                patch(rowKey, { status: "error", error: cd.error ?? `入库失败（${cr.status}）` });
+                if (cd.quota) setQuota(cd.quota);
+              }
+            } catch {
+              patch(rowKey, { status: "error", error: "入库请求失败" });
+            }
+            resolve("done");
+          };
+          xhr.onerror = () => {
+            patch(rowKey, { status: "error", error: "对象存储网络中断" });
+            resolve("done");
+          };
+          xhr.send(file);
+        })
+        .catch(() => resolve("fallback"));
+    });
+  }
+
+  /** 服务端中转上传：文件先进 Next 再落存储，直传没开时的兜底 */
+  function uploadProxy(file: File, key: string): Promise<void> {
     return new Promise((resolve) => {
       const xhr = new XMLHttpRequest();
       xhr.open("POST", `/api/uploads?filename=${encodeURIComponent(file.name)}`);
@@ -143,6 +214,17 @@ export default function UploadPage() {
       };
       xhr.send(file);
     });
+  }
+
+  async function uploadOne(file: File): Promise<void> {
+    const key = `${file.name}-${file.size}-${Math.random().toString(36).slice(2, 8)}`;
+    setRows((prev) => [
+      ...prev,
+      { key, name: file.name, progress: 0, status: "uploading", inSec: "", outSec: "" },
+    ]);
+
+    const mode = await uploadDirect(file, key);
+    if (mode === "fallback") await uploadProxy(file, key);
   }
 
   async function onPick(files: FileList | null) {
@@ -289,23 +371,11 @@ export default function UploadPage() {
         ) : (
           <div className="stack" style={{ gap: "var(--space-3)" }}>
             {rows.map((r, i) => (
-              <div
-                key={r.key}
-                style={{
-                  display: "grid",
-                  gridTemplateColumns: "28px 1fr auto",
-                  gap: "var(--space-3)",
-                  alignItems: "center",
-                  padding: "var(--space-3)",
-                  border: "1px solid var(--border)",
-                  borderRadius: "var(--radius-md)",
-                  background: "var(--bg-soft)",
-                }}
-              >
+              <div key={r.key} className="clip-row">
                 <strong className="muted">{i + 1}</strong>
-                <div>
-                  <div style={{ fontSize: "var(--text-sm)" }}>{r.name}</div>
-                  <div className="muted" style={{ fontSize: "var(--text-xs)" }}>
+                <div style={{ minWidth: 0 }}>
+                  <div className="clip-name">{r.name}</div>
+                  <div className="clip-meta muted">
                     {r.status === "uploading"
                       ? `上传中 ${Math.round(r.progress * 100)}%`
                       : r.status === "error"
@@ -313,34 +383,25 @@ export default function UploadPage() {
                         : `${r.asset ? `${r.asset.width}×${r.asset.height} · ${fmtSec(r.asset.durationSec)}` : ""}${r.asset && !r.asset.hasAudio ? " · 无音轨（自动补静音）" : ""}`}
                   </div>
                   {r.status === "uploading" ? (
-                    <div style={{ height: 4, background: "var(--border)", borderRadius: 4, marginTop: 6 }}>
-                      <div
-                        style={{
-                          height: 4,
-                          width: `${Math.round(r.progress * 100)}%`,
-                          background: "var(--accent)",
-                          borderRadius: 4,
-                        }}
-                      />
+                    <div className="clip-progress" role="progressbar" aria-label={`第 ${i + 1} 段上传进度`} aria-valuenow={Math.round(r.progress * 100)} aria-valuemin={0} aria-valuemax={100}>
+                      <i style={{ width: `${Math.round(r.progress * 100)}%` }} />
                     </div>
                   ) : null}
                   {r.status === "ready" ? (
-                    <div className="row" style={{ gap: "var(--space-2)", marginTop: 6 }}>
-                      <label className="muted" style={{ fontSize: "var(--text-xs)" }}>
+                    <div className="clip-cuts">
+                      <label className="clip-cut muted">
                         入点
                         <input
                           className="input"
-                          style={{ width: 72, padding: "4px 8px", marginLeft: 6 }}
                           value={r.inSec}
                           onChange={(e) => patch(r.key, { inSec: e.target.value.replace(/[^\d.]/g, "") })}
                           placeholder="0"
                         />
                       </label>
-                      <label className="muted" style={{ fontSize: "var(--text-xs)" }}>
+                      <label className="clip-cut muted">
                         出点
                         <input
                           className="input"
-                          style={{ width: 72, padding: "4px 8px", marginLeft: 6 }}
                           value={r.outSec}
                           onChange={(e) => patch(r.key, { outSec: e.target.value.replace(/[^\d.]/g, "") })}
                           placeholder="整段"
@@ -349,13 +410,14 @@ export default function UploadPage() {
                     </div>
                   ) : null}
                 </div>
-                <div className="row" style={{ gap: 4 }}>
-                  <button className="btn" style={{ padding: "4px 8px" }} onClick={() => move(i, -1)} disabled={i === 0}>
+                <div className="clip-acts">
+                  <button className="btn" title="上移一段" aria-label="上移一段" onClick={() => move(i, -1)} disabled={i === 0}>
                     ↑
                   </button>
                   <button
                     className="btn"
-                    style={{ padding: "4px 8px" }}
+                    title="下移一段"
+                    aria-label="下移一段"
                     onClick={() => move(i, 1)}
                     disabled={i === rows.length - 1}
                   >
@@ -363,10 +425,11 @@ export default function UploadPage() {
                   </button>
                   <button
                     className="btn btn-ghost"
-                    style={{ padding: "4px 8px" }}
+                    title="移除这段素材"
+                    aria-label={`移除第 ${i + 1} 段素材`}
                     onClick={() => setRows((prev) => prev.filter((x) => x.key !== r.key))}
                   >
-                    删
+                    ×
                   </button>
                 </div>
               </div>

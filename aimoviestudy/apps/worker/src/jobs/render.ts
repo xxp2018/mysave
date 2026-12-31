@@ -7,7 +7,7 @@ import { handleConcat, buildAbr } from "./concat";
 import { analyzeVideo } from "./analyze";
 import { markDone, markFailed, type ClaimedJob } from "../queue";
 import { coverArgs, FFMPEG_BIN, probe, run } from "../ffmpeg";
-import { resolveStoragePath, STORAGE_ROOT } from "../storage";
+import { materialize, STORAGE_ROOT } from "../storage";
 
 function relKey(absolute: string): string {
   return path.relative(STORAGE_ROOT, absolute).split(path.sep).join("/");
@@ -66,11 +66,14 @@ export async function renderJob(job: ClaimedJob): Promise<void> {
   }
 
   try {
-    const clips = clipSpecs.map((c) => ({
-      file: resolveStoragePath(c.storageKey),
-      inSec: c.inSec ?? null,
-      outSec: c.outSec ?? null,
-    }));
+    // 素材可能只存在 TOS 上（浏览器直传的那批），统一拉回本地再交给 ffmpeg
+    const clips = await Promise.all(
+      clipSpecs.map(async (c) => ({
+        file: await materialize(c.storageKey),
+        inSec: c.inSec ?? null,
+        outSec: c.outSec ?? null,
+      })),
+    );
 
     const result = await handleConcat({ videoId: job.videoId, clips });
     const info = await probe(result.output);

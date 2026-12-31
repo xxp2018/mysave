@@ -314,11 +314,26 @@ pnpm --filter @repo/worker exec tsx src/dev/demo-diff.ts
 
 截图：`design/v8-upload-visibility.png`（桌面创作台的「谁可以看」）、`design/m-upload-visibility.png`（手机版）、`design/v8-visrow-private.png`（作者视角的私密提示行）。
 
+### 三·十八、原片直传对象存储（火山引擎 TOS）
+
+本机磁盘只是"工作区"（ffprobe / ffmpeg 必须读盘），**系统记录换成了对象存储**：
+
+- 配置在 `scripts/env.local.ps1`（已被 `.gitignore` 忽略，不入库），`env.ps1` 末尾会自动 source 它：
+  `STORAGE_DRIVER=tos`、`TOS_BUCKET`、`TOS_REGION`、`TOS_ENDPOINT`、`TOS_PUBLIC_BASE`、`TOS_ACCESS_KEY_ID`、`TOS_ACCESS_KEY_SECRET`。
+  **把 `STORAGE_DRIVER` 改回 `local`（或整段删掉）就退回纯本地**，代码里 `storageDriver()` 会自己判断，不需要改任何调用方。
+- 浏览器直传：`POST /api/uploads/presign?filename=&size=&mime=` 拿 15 分钟预签名 PUT（key 形如 `uploads/<userId>/<assetId>.mp4`）→ 浏览器 PUT 到桶 → `POST /api/uploads/commit` 由服务端 HEAD 查大小、ffprobe 直读预签名 URL 读时长、跑三道风控后入库。文件**完全不过 Next**。
+- 桶保持私有，读走 302：`/api/media/[assetId]` 先看本地有没有，没有就 302 到预签名 URL（Range 由 TOS 处理，`<video>` 拖进度正常）。老的 `POST /api/uploads`（服务端中转）保留为兜底，落库后把本地临时文件删掉。
+- worker：出片前 `materialize(storageKey)` 把远端原片拉回本地再喂 ffmpeg；成片 mp4 / HLS / 封面仍写本机。
+- CORS 已配在桶上（允许 `http://127.0.0.1:3000` 与 `http://localhost:3000` 的 GET/PUT/POST/HEAD/DELETE）；换域名要记得补。
+- 成本看板里的存储口径在 `tos` 模式下自动改成 TOS 前缀统计（`uploads/`、`avatars/`、`profile-covers/`、`shotplans/`），`outputs/` 仍算本地。
+- 验证：`pnpm exec node scripts\check-tos.mjs`（32 项：权限、签发、PUT、commit 校验、302 与 Range、中转兜底、对象存在性、清理）。
+
 ## 四、验证方式
 
 ```powershell
 .\scripts\e2e-smoke.ps1        # 注册→上传两段→投稿→等出片→校验 Range 播放
 .\scripts\e2e-social.ps1       # 双用户互评：得分/水评/重复评/评自己/越权/积分不足/兑换/首页推荐位/删评论回退
+pnpm exec node scripts\check-tos.mjs  # 对象存储直传：签发/上传/入库/302 播放/中转兜底（32 项）
 pwsh -File scripts\rebuild.ps1 # 停 web → next build → 重启（构建日志 logs\build.log）
 pnpm -r typecheck              # 全仓类型检查
 pnpm --filter @repo/worker exec tsx src/dev/smoke-concat.ts   # 拼接链路单测式冒烟

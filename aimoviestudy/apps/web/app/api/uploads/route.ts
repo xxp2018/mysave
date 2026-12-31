@@ -4,7 +4,7 @@ import { videoAssets } from "@repo/db/schema";
 import { requireUser } from "@/lib/auth";
 import { BadRequest, fail, ok, toErrorResponse } from "@/lib/http";
 import { probeVideo } from "@/lib/probe";
-import { LIMITS, removeStorageFile, resolveStoragePath, saveUploadStream } from "@/lib/storage";
+import { LIMITS, publishUpload, removeStorageFile, resolveStoragePath, saveUploadStream } from "@/lib/storage";
 import { UPLOAD_QUOTA, durationReason, monthReason, precheckQuota, quotaSnapshot } from "@/lib/quota";
 
 export const runtime = "nodejs";
@@ -79,6 +79,16 @@ export async function POST(req: Request) {
     if (overMonth) {
       await removeStorageFile(saved.storageKey);
       return fail(overMonth, 429, { quota: { ...UPLOAD_QUOTA, ...before } });
+    }
+
+    // 三道路障都过了才把素材交出去：落 TOS 后删本地临时文件
+    try {
+      await publishUpload(saved.storageKey, abs, req.headers.get("content-type"));
+    } catch (err) {
+      await removeStorageFile(saved.storageKey);
+      return fail("素材转存对象存储失败，稍后重试", 502, {
+        detail: err instanceof Error ? err.message : String(err),
+      });
     }
 
     const inserted = await db

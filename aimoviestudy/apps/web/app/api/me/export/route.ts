@@ -3,7 +3,7 @@ import { desc, eq } from "drizzle-orm";
 import { db } from "@repo/db";
 import { comments, diagnoses, favorites, likes, videoAssets, videos } from "@repo/db/schema";
 import { requireUser } from "@/lib/auth";
-import { resolveStoragePath } from "@/lib/storage";
+import { ensureLocalFile } from "@/lib/storage";
 import { toErrorResponse } from "@/lib/http";
 import { ZipWriter } from "@/lib/zip";
 
@@ -127,7 +127,8 @@ export async function GET(req: Request) {
           .limit(1);
         if (!asset) continue;
         try {
-          const file = resolveStoragePath(asset.storageKey);
+          // 本地没有就从对象存储拉回来（原片已经在 TOS，成片暂时还在本机）
+          const file = await ensureLocalFile(asset.storageKey);
           const stat = await fs.stat(file);
           if (zip.size() + stat.size > MAX_MEDIA_BYTES) {
             skipped += 1;

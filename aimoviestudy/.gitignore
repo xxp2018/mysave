@@ -4,6 +4,7 @@ dist/
 *.log
 .env
 .env.local
+scripts/env.local.ps1
 .DS_Store
 storage/
 tmp/

@@ -5,7 +5,8 @@ import { and, eq, or } from "drizzle-orm";
 import { db } from "@repo/db";
 import { videoAssets, videos } from "@repo/db/schema";
 import { getCurrentUser } from "@/lib/auth";
-import { resolveStoragePath } from "@/lib/storage";
+import { storageDriver, resolveStoragePath } from "@/lib/storage";
+import { tosHead, tosSignedGetUrl } from "@/lib/tos";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -53,6 +54,20 @@ export async function GET(req: Request, ctx: { params: Promise<{ assetId: string
   try {
     stat = await fsp.stat(filePath);
   } catch {
+    // 本地没有：素材在对象存储上，302 到预签名 URL（Range 由 TOS 自己处理）
+    if (storageDriver() === "tos") {
+      const head = await tosHead(asset.storageKey).catch(() => null);
+      if (head) {
+        return new Response(null, {
+          status: 302,
+          headers: {
+            Location: tosSignedGetUrl(asset.storageKey, 1800),
+            "Cache-Control": "private, max-age=300",
+            "Content-Length": "0",
+          },
+        });
+      }
+    }
     return new Response("file missing", { status: 404 });
   }
 

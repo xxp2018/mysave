@@ -3,7 +3,8 @@ import path from "node:path";
 import { and, desc, eq, gte, sql } from "drizzle-orm";
 import { db } from "@repo/db";
 import { aiCostLogs, events, users } from "@repo/db/schema";
-import { STORAGE_ROOT } from "@/lib/storage";
+import { STORAGE_ROOT, storageDriver } from "@/lib/storage";
+import { tosUsage } from "@/lib/tos";
 
 /**
  * 成本看板（需求 12 章「成本看板（ai_cost_log + 存储与 CDN 用量）」、11.8 观测口径、15.5 毛利）。
@@ -202,8 +203,35 @@ async function dirSize(dir: string): Promise<{ bytes: number; files: number }> {
   return { bytes, files };
 }
 
-/** 存储用量：按子目录扫一遍磁盘 */
+/** 存储用量：开了对象存储就按 TOS 前缀统计，没开的扫本地盘 */
 export async function measureStorage(): Promise<{ totalBytes: number; buckets: StorageBucket[] }> {
+  if (storageDriver() === "tos") {
+    const buckets: StorageBucket[] = [];
+    let total = 0;
+    for (const item of STORAGE_LABEL) {
+      // 目前只有用户原片搬到了 TOS；成片、头像、背景图、分镜包还在本机
+      const onTos = item.dir === "uploads";
+      const r = onTos
+        ? await tosUsage(item.dir)
+            .then((u) => ({ bytes: u.bytes, files: u.objects }))
+            .catch(() => ({ bytes: 0, files: 0 }))
+        : await dirSize(path.join(STORAGE_ROOT, item.dir));
+      buckets.push({
+        key: item.dir,
+        label: onTos ? `${item.label}（TOS）` : `${item.label}（本地）`,
+        bytes: r.bytes,
+        files: r.files,
+      });
+      total += r.bytes;
+    }
+    const localOther = await dirSize(path.join(STORAGE_ROOT, "covers"));
+    if (localOther.bytes > 0) {
+      buckets.push({ key: "other", label: "封面与其它（本地）", bytes: localOther.bytes, files: localOther.files });
+      total += localOther.bytes;
+    }
+    return { totalBytes: total, buckets };
+  }
+
   const buckets: StorageBucket[] = [];
   let total = 0;
   for (const item of STORAGE_LABEL) {

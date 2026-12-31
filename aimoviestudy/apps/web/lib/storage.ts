@@ -4,12 +4,20 @@ import fsp from "node:fs/promises";
 import path from "node:path";
 import { Readable, Transform, type TransformCallback } from "node:stream";
 import { pipeline } from "node:stream/promises";
+import { tosDelete, tosDownload, tosEnabled, tosExists, tosPutFile } from "@/lib/tos";
 
 /**
- * 本地对象存储替身。
- * 目录结构与以后换 S3/TOS 的 object key 一一对应：uploads/<userId>/<assetId>.<ext>
+ * 存储层：本地磁盘是"工作区"，火山引擎 TOS 是"系统记录"。
+ * 目录结构与 object key 一一对应：uploads/<userId>/<assetId>.<ext>。
+ * STORAGE_DRIVER=tos 且 TOS_* 齐全时，上传/读取都会走对象存储；否则纯本地。
  */
 export const STORAGE_ROOT = process.env.STORAGE_ROOT ?? "D:\\WORK\\doubaorj\\storage";
+
+export type StorageDriver = "local" | "tos";
+
+export function storageDriver(): StorageDriver {
+  return tosEnabled() ? "tos" : "local";
+}
 
 export const LIMITS = {
   /** 单个素材上限 300MB（需求文档 11.4） */
@@ -102,7 +110,8 @@ export function resolveStoragePath(storageKey: string): string {
 
 /**
  * 删掉一个已落盘的素材文件（上传被额度拦下时要把已经写进去的文件收回来，不然白占磁盘）。
- * 删不掉不算错误：文件系统偶尔被占用，记在调用方日志里就行。
+ * 开了 TOS 时连对象一起删——否则被拒的上传会悄悄占掉对象存储。
+ * 删不掉不算错误：文件系统偶尔被占用、对象可能根本不存在，记在调用方日志里就行。
  */
 export async function removeStorageFile(storageKey: string): Promise<void> {
   try {
@@ -110,4 +119,33 @@ export async function removeStorageFile(storageKey: string): Promise<void> {
   } catch {
     // 忽略：调用方已经拒绝这次上传，文件残留由清理脚本处理
   }
+  if (storageDriver() === "tos") await tosDelete(storageKey);
+}
+
+/**
+ * 校验通过的素材推给 TOS，并删掉本地临时文件。
+ * 本地模式直接返回，不产生任何额外动作。
+ */
+export async function publishUpload(storageKey: string, absolutePath: string, contentType?: string | null): Promise<void> {
+  if (storageDriver() !== "tos") return;
+  await tosPutFile(storageKey, absolutePath, {
+    contentType: contentType ?? "application/octet-stream",
+    // 素材是不可变对象（key 里带 uuid），可以放心长缓存
+    cacheControl: "private, max-age=31536000, immutable",
+  });
+  await fsp.rm(absolutePath, { force: true });
+}
+
+/** 本地有就直接用，没有就从 TOS 拉回来（导出打包、老数据兼容都靠它） */
+export async function ensureLocalFile(storageKey: string): Promise<string> {
+  const absolute = resolveStoragePath(storageKey);
+  try {
+    const st = await fsp.stat(absolute);
+    if (st.size > 0) return absolute;
+  } catch {
+    /* 落到下面拉取 */
+  }
+  if (storageDriver() !== "tos" || !(await tosExists(storageKey))) throw new Error(`文件不存在: ${storageKey}`);
+  await tosDownload(storageKey, absolute);
+  return absolute;
 }

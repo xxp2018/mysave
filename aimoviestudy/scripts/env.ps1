@@ -20,4 +20,8 @@ $env:DATABASE_URL = "postgresql://postgres:postgres@127.0.0.1:5432/daoyan_dev?sc
 if (-not $env:PGPASSWORD) { $env:PGPASSWORD = "postgres" }
 $env:PGCLIENTENCODING = "UTF8"
 
+# 本机私有配置（对象存储凭证等）单独放 env.local.ps1，不入库；没有就还是纯本地存储
+$localEnv = Join-Path $PSScriptRoot "env.local.ps1"
+if (Test-Path -LiteralPath $localEnv) { . $localEnv }
+
 Write-Host "已加载本地栈环境：node $(node -v) / pnpm $(pnpm -v) / pg 16.6 / ffmpeg 9.1" -ForegroundColor Green
