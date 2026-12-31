@@ -58,6 +58,14 @@ function problemsOf(score: unknown): number {
   return Array.isArray(p) ? p.length : 0;
 }
 
+function planShotsOf(shotPlan: unknown): number {
+  return Array.isArray(shotPlan) ? shotPlan.length : 0;
+}
+
+function pct(n: number, d: number): number {
+  return d > 0 ? Math.round((n / d) * 100) : 0;
+}
+
 export default async function MePage() {
   const me = await getCurrentUser();
 
@@ -95,6 +103,7 @@ export default async function MePage() {
       durationSec: videos.durationSec,
       commentCount: videos.commentCount,
       boostUntil: videos.boostUntil,
+      shotPlan: videos.shotPlan,
       publishedAt: videos.publishedAt,
       createdAt: videos.createdAt,
     })
@@ -196,6 +205,22 @@ export default async function MePage() {
   const publishedCount = myVideos.filter((v) => v.status === "published").length;
   const diagDoneCount = myDiagRows.filter((d) => d.status === "done").length;
 
+  // M2 链路指标：拆镜交片率 / 回填完成率 / 平均回填率
+  const plannedVideos = myVideos.filter((v) => planShotsOf(v.shotPlan) > 0);
+  const plannedCount = plannedVideos.length;
+  const shotRate = pct(plannedCount, myVideos.length);
+  const filledFullCount = plannedVideos.filter((v) => (clipMap.get(v.id) ?? 0) >= planShotsOf(v.shotPlan)).length;
+  const fillDoneRate = pct(filledFullCount, plannedCount);
+  let sumPlan = 0;
+  let sumFilled = 0;
+  for (const v of plannedVideos) {
+    const plan = planShotsOf(v.shotPlan);
+    sumPlan += plan;
+    sumFilled += Math.min(clipMap.get(v.id) ?? 0, plan);
+  }
+  const avgFillRate = pct(sumFilled, sumPlan);
+  const gap = plannedCount - filledFullCount;
+
   return (
     <>
       <div className="crumb">
@@ -239,6 +264,101 @@ export default async function MePage() {
           别人看到的你 ↗
         </Link>
       </p>
+
+      <section className="me-sec">
+        <div className="sec-head">
+          <h2 className="sec-title">拆镜 → 交片 → 回填</h2>
+          <span className="sec-sub">
+            按最近 {myVideos.length} 条片子算 · 目标：拆镜 ≥60%、回填完成 ≥35%
+          </span>
+          <Link href="/upload" className="sec-more">
+            去拆下一支
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+              <path d="m9 6 6 6-6 6" />
+            </svg>
+          </Link>
+        </div>
+
+        {myVideos.length === 0 ? (
+          <div className="card" style={{ padding: 18 }}>
+            <p className="muted" style={{ margin: 0, lineHeight: 1.85 }}>
+              交第一条片子之后，这里会算三件事：有多少支是拆完镜才交的、有多少支把分镜全拍回来了、逐个分镜算下来填了多少。
+            </p>
+          </div>
+        ) : (
+          <>
+            <div className="m2grid">
+              <div className="m2card">
+                <div className="m2top">
+                  <span className={`m2num ${shotRate >= 60 ? "hit" : "miss"}`}>
+                    {shotRate}
+                    <i className="pct">%</i>
+                  </span>
+                  <span className="m2tag">目标 ≥60%</span>
+                </div>
+                <div className="m2name">拆镜交片率</div>
+                <div className="m2bar">
+                  <i className={shotRate >= 60 ? "hit" : ""} style={{ width: `${shotRate}%` }} />
+                </div>
+                <p className="m2desc">
+                  {plannedCount} / {myVideos.length} 条片子是先写了分镜稿才交的
+                </p>
+              </div>
+
+              <div className="m2card">
+                <div className="m2top">
+                  <span className={`m2num ${fillDoneRate >= 35 ? "hit" : "miss"}`}>
+                    {fillDoneRate}
+                    <i className="pct">%</i>
+                  </span>
+                  <span className="m2tag">目标 ≥35%</span>
+                </div>
+                <div className="m2name">回填完成率</div>
+                <div className="m2bar">
+                  <i className={fillDoneRate >= 35 ? "hit" : ""} style={{ width: `${fillDoneRate}%` }} />
+                </div>
+                <p className="m2desc">
+                  有分镜稿的 {plannedCount} 条里，{filledFullCount} 条把每一镜都拍齐回填了
+                </p>
+              </div>
+
+              <div className="m2card">
+                <div className="m2top">
+                  <span className="m2num">
+                    {avgFillRate}
+                    <i className="pct">%</i>
+                  </span>
+                  <span className="m2tag">宽松口径</span>
+                </div>
+                <div className="m2name">平均回填率</div>
+                <div className="m2bar">
+                  <i style={{ width: `${avgFillRate}%` }} />
+                </div>
+                <p className="m2desc">
+                  逐个分镜累加算：{sumFilled} / {sumPlan} 镜回了素材，少一两镜不算全废
+                </p>
+              </div>
+            </div>
+
+            <p className="m2foot">
+              「导出」这个动作发生在你浏览器里，服务端没有记录 —— 所以第一项用「交片时带了分镜稿」做代理，毕竟不拆镜就写不出稿。
+              {gap > 0 ? (
+                <>
+                  {" "}
+                  有 {gap} 条片子规划了却没回填完，
+                  <Link href={`/watch/${plannedVideos.find((v) => (clipMap.get(v.id) ?? 0) < planShotsOf(v.shotPlan))?.id ?? ""}`} className="me-hint-link">
+                    打开最近那条看差在哪 ↗
+                  </Link>
+                </>
+              ) : plannedCount > 0 ? (
+                " 有分镜稿的片子都拍齐了，接着拼下一条。"
+              ) : (
+                " 现在一条都没拆过镜 —— 去创作台第一步写两三镜再交片，这里才有数。"
+              )}
+            </p>
+          </>
+        )}
+      </section>
 
       <section className="me-sec">
         <div className="sec-head">
@@ -289,6 +409,13 @@ export default async function MePage() {
                         <i className={`me-badge ${v.visibility}`}>{VIS_LABEL[v.visibility] ?? v.visibility}</i>
                         <i className="me-badge">{STATUS_LABEL[v.status] ?? v.status}</i>
                         <i className="me-badge">{clipMap.get(v.id) ?? 0} 镜</i>
+                        {planShotsOf(v.shotPlan) > 0 ? (
+                          <i
+                            className={`me-badge ${(clipMap.get(v.id) ?? 0) >= planShotsOf(v.shotPlan) ? "fill-ok" : "fill-short"}`}
+                          >
+                            回填 {Math.min(clipMap.get(v.id) ?? 0, planShotsOf(v.shotPlan))}/{planShotsOf(v.shotPlan)}
+                          </i>
+                        ) : null}
                         {boosted ? <i className="me-badge boost">★ 推荐 {boostH}h</i> : null}
                       </span>
                       <span className="me-line dim">
