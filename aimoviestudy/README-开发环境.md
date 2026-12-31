@@ -504,6 +504,23 @@ M3 那条写的是「动态流（关注 / 推荐）+ 发布作品（视频 / 图
 - 回归：`check-discover.mjs` **18/18**，`pnpm -r typecheck` 干净，生产构建已重建，web 已重启（`/api/health` 200 `db:up`）。
 - 留白：① 推荐目前一次给一页（24 条），没有「加载更多」按钮（接口已支持 `limit`，续页留给下一步）；② 没有「不感兴趣 / 屏蔽」这类负反馈，也没有观看历史参与排序（库里没有 watch 表）；③ M3 那条还剩「发布作品（图集 / 文字）+ 收藏 / 举报的整体收口」未做，勾不能打。
 
+### 三·三十四、发布作品：图集 / 文字两种新类型（v62）
+
+M3 那条写的是「发布作品（视频 / 图集 / 文字）」，此前只有视频一条链路（选片段 → 进 worker → 拼接转码 → 出片）。图集和文字**没有渲染这一步**，交完就该是已发布，所以刻意不走 `/api/videos`，另开一条轻链路。
+
+- **数据层**（迁移 `0022_daffy_invisible_woman.sql`）：`videos` 加 `kind`（`video` / `gallery` / `text`，默认 `video`，老数据全部照旧）与 `body_text`；新建 `video_images(video_id, asset_id, order_index)`，唯一索引 `(video_id, order_index)` 保证翻页顺序不打架。三种类型共用 `videos` 一张表，好处是点赞、互评、收藏、举报、标签、专题、置顶、推荐位全都不用复制一套。
+- **接口**（`apps/web/app/api/posts/route.ts` + `lib/posts.ts`）：`POST /api/posts` 只收 `gallery` / `text`：
+  - 图集 2～12 张，id 去重保序，**每张都必须是自己的、必须是 `image/*`**（混进视频素材作品页会出黑框）；第一张兼作封面；
+  - 文字正文 40～5000 字（空行分段）；最多配 1 张封面，也可以不配；
+  - 两种都直接 `status=published / moderation=pass / published_at=now`，不进 `render_jobs`；标题、可见性、标签、专题复用视频那套校验与写法（专题传错就当没传，不拦人）。
+- **创作台**（`apps/web/app/upload/post/page.tsx`）：`/upload` 顶部加「视频 / 图集 / 文字」三个入口（`.posttabs`），图文台支持多选图（单张 ≤8MB，走现成的 `/api/uploads/image`）、缩略图前后挪位与删除、正文计数器、公开/仅自己可见；`?kind=text` 直接进文字表单。
+- **作品页**（`watch/[id]/page.tsx` 按 `kind` 分支）：图集出 `.gal` 画廊（编号角标、点图开原图、手机两列）；文字出 `.textbody`（首字下沉、空行分段的 `<p>`，可带封面图）。两种都**不再出播放器、不再出「渲染中」轮询、不显示分镜稿/诊断/镜头构成**，统计行换成「N 张图」/「N 字」，右栏点赞收藏照旧可用。
+- **列表兜底**：刷片流 `FeedItem` 增加 `kind` / `bodyExcerpt` / `imageCount`；没配图的文字作品整屏渲成 `.feedtext`（类型签 + 标题 + 摘要 + 「读全文 →」），图集在图右上给「图集 · N 张 · 点详情翻」角标；发现流和精选本来就只看 `published + public`，图文自动进池。
+- **验收**：新增 `scripts/check-posts.mjs`（**25 项**）：①匿名 401、②三张图能传、③只给 1 张被拒、④13 个重复 id 去重后仍按「少于 2 张」拒、⑤正文 <40 字被拒、⑥图集发布成功、⑦别人的图不能发、⑧文字发布成功；⑨图集落库 kind/封面、⑩三张图按序进 `video_images`、⑪文字正文与封面落库；⑫⑬图集页出 3 格画廊且没有轮询、统计行换成「张图」；⑭⑮文字页出两段正文、没有 `<video>`；⑯⑰刷片流带 kind 与摘要；⑱发现流也收得到；⑲⑳私密图文不进公开流、拿链接 404；㉑–㉕桌面与手机两视口：图集 3 格不溢出、文字页无视频元素、创作台三个入口且图集默认选中、手机两列、正文 ≥14px。截图 `design\v62-gallery-desk.png`、`design\v62-text-desk.png`、`design\v62-upload-desk.png`、`design\v62-gallery-mobile.png`、`design\v62-text-mobile.png`。
+- 踩坑：① psql 在 Windows 上带中文的 `-c` 会按 GBK 报 `invalid byte sequence`，清理脚本全部用 ASCII 条件（按 `email like 'post%@test.local'`）。② 图集「13 个 id」其实先去重成 1 张，验的是去重逻辑而不是张数上限——上限那条由 ⑥ 的 12 张以内覆盖。③ React SSR 会在文本间插 `<!-- -->`，断言 `图集 · 3 张` 之前必须 strip 注释，否则永远是 FAIL。
+- 回归：`check-posts.mjs` **25/25**，`pnpm -r typecheck` 干净，生产构建已重建，web 已重启（`/api/health` 200 `db:up`）。
+- 留白：① 图集封面按「首图裁 16:9」显示，没有单独的封面选择器（想换封面就调图序）；② 图文不能挂「命题」（promptId）也没有风格馆四维标签的 UI，只有接口支持 `tagCodes`；③ 图文不做额度限制（视频有每日条数/秒数额度），后续要跟视频口径对齐时在 `lib/posts.ts` 加一份。
+
 ## 四、验证方式
 
 ```powershell
@@ -514,6 +531,7 @@ pnpm exec node scripts\check-frame.mjs     # 播放器自适应画幅：横屏�
 pnpm exec node scripts\check-video-cover.mjs # 封面默认横屏：默认抽帧/指定秒数/自定义封面图都出 1280×720，图片上传拒非图片与超限，卡片封面位 16:9（18 项，会现造素材，2–4 分钟）
 pnpm exec node scripts\check-feed.mjs       # 刷片流：时间倒序/偏移分页/双击点赞幂等/评论半屏/分享链接/滑一屏吸一屏，桌面与手机两视口（35 项）
 pnpm exec node scripts\check-discover.mjs   # 动态流：推荐排序可复算/剔除自己与已关注/关注后从推荐撤下并进关注 tab，桌面与手机两视口（18 项）
+pnpm exec node scripts\check-posts.mjs      # 图文作品：图集 2–12 张按序入库、文字 40–5000 字、越权拦得住；作品页换画法、刷片流与发现流都收得到，桌面与手机两视口（25 项）
 .\scripts\e2e-social.ps1       # 双用户互评：得分/水评/重复评/评自己/越权/积分不足/兑换/首页推荐位/删评论回退
 pnpm exec node scripts\check-tos.mjs  # 对象存储直传：签发/上传/入库/302 播放/中转兜底（32 项）
 pnpm exec node scripts\check-upload-direct.mjs  # 创作台真·浏览器直传：塞文件进 input，等 ready，验 302（11 项）

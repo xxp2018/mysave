@@ -155,6 +155,13 @@
       "when": 1798723173199,
       "tag": "0021_slimy_wendigo",
       "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1798730142496,
+      "tag": "0022_daffy_invisible_woman",
+      "breakpoints": true
     }
   ]
 }

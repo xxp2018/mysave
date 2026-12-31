@@ -325,13 +325,32 @@ export function SwipeFeed({
                   preload={idx === 0 ? "metadata" : "none"}
                 />
               ) : item.coverAssetId ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img className="feedvideo" src={`/api/media/${item.coverAssetId}`} alt={item.title} />
-              ) : null}
+                <>
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img className="feedvideo" src={`/api/media/${item.coverAssetId}`} alt={item.title} />
+                  {item.kind === "gallery" ? (
+                    <span className="feed-gtag">图集 · {item.imageCount || 1} 张 · 点详情翻</span>
+                  ) : null}
+                </>
+              ) : (
+                // 没配图的文字作品：整屏当一页书，标题 + 摘要，点进详情读全文
+                <div className="feedtext">
+                  <span className="feedtext-tag">文字</span>
+                  <h2 className="feedtext-title">{item.title}</h2>
+                  <p className="feedtext-body">{item.bodyExcerpt ?? ""}</p>
+                  <Link href={`/watch/${item.id}`} className="feedtext-more">
+                    读全文 →
+                  </Link>
+                </div>
+              )}
 
               {burst && burst.idx === idx ? <span key={burst.key} className="fx-heart">❤️</span> : null}
 
-              {!item.liked && idx === active ? <span className="feed-hint">双击点赞 · 单击暂停</span> : null}
+              {!item.liked && idx === active ? (
+                <span className="feed-hint">
+                  {item.kind === "video" || item.outputAssetId ? "双击点赞 · 单击暂停" : "双击点赞 · 点详情看全"}
+                </span>
+              ) : null}
             </div>
 
             <div className="feedmeta">
@@ -344,7 +363,15 @@ export function SwipeFeed({
               </Link>
               <div className="feedtags">
                 {item.topicTitle ? <span className="feedtag">{item.topicTitle}</span> : null}
-                <span className="feedtag dim">{item.durationSec ? `${Math.round(item.durationSec)} 秒` : "成片"}</span>
+                <span className="feedtag dim">
+                  {item.kind === "gallery"
+                    ? `图集 ${item.imageCount} 张`
+                    : item.kind === "text"
+                    ? "文字"
+                    : item.durationSec
+                    ? `${Math.round(item.durationSec)} 秒`
+                    : "成片"}
+                </span>
                 <span className="feedtag dim">
                   {item.width && item.height ? `${item.width}×${item.height}` : ""}
                 </span>

@@ -21,6 +21,7 @@ import { HlsPlayer } from "@/components/hls-player";
 import { getCurrentUser } from "@/lib/auth";
 import { resolveCoverLayout } from "@/lib/cover-layouts";
 import { fitFrame } from "@/lib/frame";
+import { fetchPostImages, kindLabel } from "@/lib/posts";
 
 export const dynamic = "force-dynamic";
 
@@ -44,12 +45,14 @@ export default async function WatchPage({ params }: { params: Promise<{ id: stri
   if (!row) notFound();
   const { video } = row;
   const coverLayout = resolveCoverLayout(row.authorCoverLayout);
+  // 作品类型（v62）：图集 / 文字没有成片，播放器位置换成画廊或正文
+  const isPost = video.kind === "gallery" || video.kind === "text";
   // 播放器按成片自身画幅定宽：9:16 保持手机大小，16:9 铺到内容列（v58）
   const fit = fitFrame(video.width, video.height);
   // c5「编号票根」的片号：用 id 前 4 位大写，稳定、不用改表
   const coverNo = String(video.id).replace(/-/g, "").slice(0, 4).toUpperCase();
 
-  const [clipRows, jobRows, commentRows, diagRows, activeRows, styleRows, me] = await Promise.all([
+  const [clipRows, jobRows, commentRows, diagRows, activeRows, styleRows, me, postImages] = await Promise.all([
     db
       .select({
         orderIndex: clipsTable.orderIndex,
@@ -103,6 +106,7 @@ export default async function WatchPage({ params }: { params: Promise<{ id: stri
       .innerJoin(tagsTable, eq(tagsTable.id, videoTags.tagId))
       .where(eq(videoTags.videoId, id)),
     getCurrentUser(),
+    fetchPostImages(id),
   ]);
 
   const job = jobRows[0] ?? null;
@@ -185,12 +189,30 @@ export default async function WatchPage({ params }: { params: Promise<{ id: stri
         </p>
 
         <div className="statrow cover-stat">
-          <span>
-            <b>{video.durationSec ? Math.round(video.durationSec) + "s" : "--"}</b>时长
-          </span>
-          <span>
-            <b>{clipRows.length}</b>个镜头
-          </span>
+          {video.kind === "gallery" ? (
+            <>
+              <span>
+                <b>{postImages.length}</b>张图
+              </span>
+              <span className="muted">首图当封面</span>
+            </>
+          ) : video.kind === "text" ? (
+            <>
+              <span>
+                <b>{(video.bodyText ?? "").replace(/\s/g, "").length}</b>字
+              </span>
+              <span className="muted">{video.bodyText ? `${video.bodyText.split(/\n+/).length} 段` : "无正文"}</span>
+            </>
+          ) : (
+            <>
+              <span>
+                <b>{video.durationSec ? Math.round(video.durationSec) + "s" : "--"}</b>时长
+              </span>
+              <span>
+                <b>{clipRows.length}</b>个镜头
+              </span>
+            </>
+          )}
           <span>
             <b>{video.commentCount}</b>条互评
           </span>
@@ -203,6 +225,7 @@ export default async function WatchPage({ params }: { params: Promise<{ id: stri
             ) : null}
           </span>
           {boosted ? <span className="tag accent">★ 推荐位</span> : null}
+          {isPost ? <span className="tag accent">{kindLabel(video.kind)}</span> : null}
           {styleTag ? (
             <Link href={`/style#${styleTag.code}`} className="tag">
               {styleTag.code} {styleTag.name}
@@ -216,7 +239,7 @@ export default async function WatchPage({ params }: { params: Promise<{ id: stri
         </div>
       </div>
 
-      {playable ? (
+      {playable || isPost ? (
         <ReactionBar
           videoId={video.id}
           initialLiked={myLike.length > 0}
@@ -228,7 +251,35 @@ export default async function WatchPage({ params }: { params: Promise<{ id: stri
 
       {me?.id === video.authorId ? <VisibilityToggle videoId={video.id} visibility={video.visibility} /> : null}
 
-      {playable ? (
+      {video.kind === "gallery" ? (
+        <section className="galwrap">
+          <div className="sec-head">
+            <h2 className="sec-title">图集 · {postImages.length} 张</h2>
+            <span className="sec-sub">点图放大，左右翻</span>
+          </div>
+          <div className="gal">
+            {postImages.map((img, i) => (
+              <a key={img.assetId} className="galitem" href={`/api/media/${img.assetId}`} target="_blank" rel="noreferrer">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={`/api/media/${img.assetId}`} alt={`${video.title} 第 ${i + 1} 张`} loading={i > 1 ? "lazy" : undefined} />
+                <i className="galno">{String(i + 1).padStart(2, "0")}</i>
+              </a>
+            ))}
+          </div>
+        </section>
+      ) : video.kind === "text" ? (
+        <section className="textwrap">
+          {video.coverAssetId ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img className="textcover" src={`/api/media/${video.coverAssetId}`} alt={video.title} />
+          ) : null}
+          <div className="textbody">
+            {(video.bodyText ?? "").split(/\n{2,}/).map((para, i) => (
+              <p key={i}>{para}</p>
+            ))}
+          </div>
+        </section>
+      ) : playable ? (
         video.hlsManifest ? (
           <HlsPlayer
             src={`/api/hls/${video.id}/master.m3u8`}
@@ -265,7 +316,7 @@ export default async function WatchPage({ params }: { params: Promise<{ id: stri
         </p>
       ) : null}
 
-      {plan.length ? (
+      {!isPost && plan.length ? (
         <section style={{ marginTop: 22 }}>
           <div className="sec-head">
             <h2 className="sec-title">交片前写的分镜稿</h2>
@@ -328,36 +379,38 @@ export default async function WatchPage({ params }: { params: Promise<{ id: stri
         </section>
       ) : null}
 
-      {analysis ? <DiagnosisCard result={analysis} /> : null}
+      {!isPost && analysis ? <DiagnosisCard result={analysis} /> : null}
 
       {me && me.id === video.authorId && playable ? (
         <RediagnoseButton videoId={video.id} initialStatus={activeDiag?.status ?? null} />
       ) : null}
 
-      <section style={{ marginTop: 28 }}>
-        <div className="sec-head">
-          <h2 className="sec-title">镜头构成</h2>
-          <span className="sec-sub">{clipRows.length} 段 · 逐段归一化后拼接</span>
-        </div>
-        <div className="card fbcard">
-          <div className="fblist">
-            {clipRows.map((c) => (
-              <div key={c.orderIndex} className="fbitem">
-                <i>{String(c.orderIndex + 1).padStart(2, "0")}</i>
-                <span>
-                  <b>镜头 {c.orderIndex + 1}</b>　{c.width}×{c.height} · 原长 {fmtDuration(c.durationSec)}
-                  {c.inSec != null || c.outSec != null
-                    ? ` · 裁 ${c.inSec ?? 0}s → ${c.outSec != null ? `${c.outSec}s` : "结尾"}`
-                    : " · 整段使用"}
-                </span>
-              </div>
-            ))}
+      {!isPost ? (
+        <section style={{ marginTop: 28 }}>
+          <div className="sec-head">
+            <h2 className="sec-title">镜头构成</h2>
+            <span className="sec-sub">{clipRows.length} 段 · 逐段归一化后拼接</span>
           </div>
-          <div className="fbfoot out-spec">
-            输出规格：{fit.width && fit.height ? `${fit.width}×${fit.height}` : "1080×1920"} · {fit.ratioLabel} · 30fps · H.264 · AAC 48kHz 立体声
+          <div className="card fbcard">
+            <div className="fblist">
+              {clipRows.map((c) => (
+                <div key={c.orderIndex} className="fbitem">
+                  <i>{String(c.orderIndex + 1).padStart(2, "0")}</i>
+                  <span>
+                    <b>镜头 {c.orderIndex + 1}</b>　{c.width}×{c.height} · 原长 {fmtDuration(c.durationSec)}
+                    {c.inSec != null || c.outSec != null
+                      ? ` · 裁 ${c.inSec ?? 0}s → ${c.outSec != null ? `${c.outSec}s` : "结尾"}`
+                      : " · 整段使用"}
+                  </span>
+                </div>
+              ))}
+            </div>
+            <div className="fbfoot out-spec">
+              输出规格：{fit.width && fit.height ? `${fit.width}×${fit.height}` : "1080×1920"} · {fit.ratioLabel} · 30fps · H.264 · AAC 48kHz 立体声
+            </div>
           </div>
-        </div>
-      </section>
+        </section>
+      ) : null}
 
       {me && me.id === video.authorId && video.status === "published" ? (
         <BoostButton

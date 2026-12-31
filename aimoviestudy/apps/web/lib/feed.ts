@@ -1,6 +1,7 @@
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { db } from "@repo/db";
 import { likes, topics, users, videos } from "@repo/db/schema";
+import { fetchImageCounts, textExcerpt } from "@/lib/posts";
 
 /**
  * 刷片流（M3 基础版）：**按发布/创建时间倒序**，不做推荐算法。
@@ -10,6 +11,12 @@ import { likes, topics, users, videos } from "@repo/db/schema";
 export interface FeedItem {
   id: string;
   title: string;
+  /** 作品类型（v62）：video / gallery / text —— 图文没有成片，刷片流要换一种画法 */
+  kind: string;
+  /** 文字作品正文摘要；非文字作品为 null */
+  bodyExcerpt: string | null;
+  /** 图集张数；非图集为 0 */
+  imageCount: number;
   authorId: string;
   authorNickname: string;
   authorAvatar: string | null;
@@ -47,6 +54,8 @@ export async function fetchFeedPage(
     .select({
       id: videos.id,
       title: videos.title,
+      kind: videos.kind,
+      bodyText: videos.bodyText,
       authorId: videos.authorId,
       coverAssetId: videos.coverAssetId,
       outputAssetId: videos.outputAssetId,
@@ -84,9 +93,15 @@ export async function fetchFeedPage(
     likedSet = new Set(liked.map((l) => l.videoId));
   }
 
+  // 图集张数：只算条数，不拉图（列表页只要角标）
+  const imageCounts = await fetchImageCounts(pageRows.filter((r) => r.kind === "gallery").map((r) => r.id));
+
   const items: FeedItem[] = pageRows.map((r) => ({
     id: r.id,
     title: r.title,
+    kind: r.kind,
+    bodyExcerpt: r.kind === "text" ? textExcerpt(r.bodyText, 90) : null,
+    imageCount: imageCounts.get(r.id) ?? 0,
     authorId: r.authorId,
     authorNickname: r.authorNickname,
     authorAvatar: r.authorAvatar,

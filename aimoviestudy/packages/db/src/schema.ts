@@ -167,6 +167,10 @@ export const videos = pgTable(
     outputAssetId: text("output_asset_id").references(() => videoAssets.id, {
       onDelete: "set null",
     }),
+    // 作品类型（v62）：video 视频 / gallery 图集 / text 文字；老数据一律 video
+    kind: text("kind").default("video").notNull(),
+    // 文字作品的正文；视频/图集只当说明用，正文为空
+    bodyText: text("body_text"),
     status: videoStatus("status").default("draft").notNull(),
     visibility: videoVisibility("visibility").default("public").notNull(),
     moderation: moderationState("moderation").default("pending").notNull(),
@@ -201,6 +205,23 @@ export const videos = pgTable(
       .on(t.authorId, t.pinPosition)
       .where(sql`pin_position is not null`),
   ],
+);
+
+// 图集作品（v62）：一帖多图，orderIndex 决定翻页顺序，第一张同时当封面
+export const videoImages = pgTable(
+  "video_images",
+  {
+    id: id(),
+    videoId: text("video_id")
+      .notNull()
+      .references(() => videos.id, { onDelete: "cascade" }),
+    assetId: text("asset_id")
+      .notNull()
+      .references(() => videoAssets.id, { onDelete: "cascade" }),
+    orderIndex: integer("order_index").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex("video_images_order_uq").on(t.videoId, t.orderIndex)],
 );
 
 // 一条成片由多个镜头片段拼成：clips 按 orderIndex 顺序进 concat（见 11.9）

@@ -547,6 +547,14 @@ export default function UploadPage() {
         <span>开拍</span>
       </div>
       <h1 className="title-xl">开拍 · 交一条</h1>
+
+      <nav className="posttabs">
+        <a href="/upload" className="on">
+          视频
+        </a>
+        <a href="/upload/post?kind=gallery">图集</a>
+        <a href="/upload/post?kind=text">文字</a>
+      </nav>
       <p className="muted" style={{ lineHeight: 1.8 }}>
         三步：<b>先拆镜</b>（写清每镜拍什么，拿走提示词去生成）→ <b>回填素材</b>（每镜一段，按序排好）→{" "}
         <b>交片</b>（系统把每段统一成 1080×1920 / 30fps 再拼成一条成片）。
