@@ -3,21 +3,13 @@ import { db } from "@repo/db";
 import { reports } from "@repo/db/schema";
 import { requireUser } from "@/lib/auth";
 import { assertCanInteract } from "@/lib/dispose";
+import { REPORT_REASONS as REASONS, fetchMyReports } from "@/lib/reports";
 import { BadRequest, ok, readJson, toErrorResponse } from "@/lib/http";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-/** 举报原因白名单：写死是为了后台能按原因分组处理，不接受自由文本当原因 */
-const REASONS = [
-  "违法违规",
-  "色情低俗",
-  "血腥暴力",
-  "侵权盗用",
-  "AI 内容未标识",
-  "广告引流",
-  "其他",
-] as const;
+/** 举报原因白名单（定义在 lib/reports.ts，提交侧与「我的举报」共用一份） */
 
 const TARGET_TYPES = ["video", "comment"] as const;
 
@@ -66,6 +58,28 @@ export async function POST(req: Request) {
 
     await db.insert(reports).values({ reporterId: me.id, targetType, targetId, reason, detail: detail || null });
     return ok({ already: false });
+  } catch (err) {
+    return toErrorResponse(err);
+  }
+}
+
+/**
+ * v63：我提交过的举报。
+ * 以前举报完就看不见了，只能靠「片子还在不在」猜结果；这个 GET 把状态摊开：
+ * 排队中 / 已下架 / 判定不违规 / 已恢复。
+ */
+export async function GET() {
+  try {
+    const me = await requireUser();
+    const list = await fetchMyReports(me.id);
+    return ok({
+      items: list.map((r) => ({
+        ...r,
+        handledAt: r.handledAt ? r.handledAt.toISOString() : null,
+        createdAt: r.createdAt.toISOString(),
+      })),
+      limit: 50,
+    });
   } catch (err) {
     return toErrorResponse(err);
   }

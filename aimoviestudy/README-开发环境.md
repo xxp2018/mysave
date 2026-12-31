@@ -521,6 +521,20 @@ M3 那条写的是「发布作品（视频 / 图集 / 文字）」，此前只�
 - 回归：`check-posts.mjs` **25/25**，`pnpm -r typecheck` 干净，生产构建已重建，web 已重启（`/api/health` 200 `db:up`）。
 - 留白：① 图集封面按「首图裁 16:9」显示，没有单独的封面选择器（想换封面就调图序）；② 图文不能挂「命题」（promptId）也没有风格馆四维标签的 UI，只有接口支持 `tagCodes`；③ 图文不做额度限制（视频有每日条数/秒数额度），后续要跟视频口径对齐时在 `lib/posts.ts` 加一份。
 
+### 三·三十五、「我的举报」：把处理结果摊给举报人看（v63）
+
+举报以前是单向的：点了「举报」只回一句「已收到」，之后靠「这条片还在不在」猜结果。v63 补上回执——举报人能在自己名下看到每一条举报现在走到哪一步。
+
+- **接口**：`GET /api/reports`（`apps/web/app/api/reports/route.ts` + 新增 `lib/reports.ts`）返回自己的最近 50 条，字段含 `reason` / `detail` / `handled` / `resolution` / `handledAt` / `videoTitle` / `authorName` / `commentExcerpt` / `targetState`。举报原因白名单改为 `lib/reports.ts` 单点定义，提交侧与列表侧共用一份（原来写死在路由里）。
+- **拼装方式**：`reports.target_id` 是多态的（作品 / 互评），所以不 join，按类型分两批小查询再拼 Map：作品批取标题/封面/作者/可见性，互评批取正文与所属作品，最后按 `targetState` 归一成 `published` / `private`（已下架）/ `rejected`（评论已删）/ `missing`（对象已不存在）。
+- **状态口径**（`reportStatus()`）：未处理 → 「排队处理中」；`resolution=removed` → 「已下架」；`ignored` → 「判定不违规」；`restored` → 「已恢复」。三种语气用同一套徽章样式（`.rpbadge.wait/.ok/.dim`），跟后台人审的 `remove/ignore/restore` 三个动作一一对应。
+- **页面**（`apps/web/app/me/reports/page.tsx`）：顶部汇总「N 条记录 / N 条排队中 / N 条已下架 / N 条判定不违规」，下面每条一行：左 16:9 缩略图（带「片子 / 互评」角标）+ 右标题、状态徽章、作者、原因、举报时间与结案时间，互评举报额外显示被举报评论的摘要块，自己填的补充说明单独一行。样式放新文件 `app/reports.css`（不动别人正在改的 `polish.css`）。
+- **入口**：`/me` 页原来只挂「我赞过与收藏的」那一行，现在并排加了「我举报过的与处理结果 ↗」。
+- **验收**：新增 `scripts/check-reports.mjs`（**21 项**）：①未登录查接口 401、②未登录开页面 307 去登录；③举报作品成功、④24 小时内重复只记一次、⑤库里只有 1 行、⑥能查到且带标题与「排队中」、⑦原因与补充说明都在、⑧别人的举报串不进来、⑨落库 `video|false|-`；⑩举报进后台队列、⑪审核判下架、⑫举报转 `true|removed` 且作品转 private、⑬接口状态跟着变；⑭造互评靶子、⑮互评举报带「哪条片 + 摘要」、⑯判不违规、⑰评论仍 pass 且举报标 ignored；⑱`/me` 有入口；⑲⑳桌面两条记录两枚徽章正确、汇总行与摘要都在且不溢出；㉑手机缩略图 92px、标题 13px、不溢出。截图 `design\v63-reports-desk.png`、`design\v63-reports-mobile.png`。
+- 踩坑：① `⑱` 一开始没带 cookie 抓 `/me`，拿到的是未登录页，永远 FAIL——受保护页面的断言必须带 cookie 抓。② 用文字作品当举报靶子最省事（交完即 `published`，不用等 worker 渲染），但这也意味着**图文作品同样能被举报**，这是有意的（三种类型共用 `videos` 行）。
+- 回归：`check-reports.mjs` **21/21**，`pnpm -r typecheck` 干净，生产构建已重建，web 已重启（`/api/health` 200 `db:up`）。
+- 留白：① 举报人不能撤回举报（后台只能按结案处理）；② 列表只给最近 50 条，没有分页；③ 处理结果不主动推通知（站内通知有 `notifications` 表，接一条「你举报的内容已处理」是下一步可选）。
+
 ## 四、验证方式
 
 ```powershell
@@ -532,6 +546,7 @@ pnpm exec node scripts\check-video-cover.mjs # 封面默认横屏：默认抽帧
 pnpm exec node scripts\check-feed.mjs       # 刷片流：时间倒序/偏移分页/双击点赞幂等/评论半屏/分享链接/滑一屏吸一屏，桌面与手机两视口（35 项）
 pnpm exec node scripts\check-discover.mjs   # 动态流：推荐排序可复算/剔除自己与已关注/关注后从推荐撤下并进关注 tab，桌面与手机两视口（18 项）
 pnpm exec node scripts\check-posts.mjs      # 图文作品：图集 2–12 张按序入库、文字 40–5000 字、越权拦得住；作品页换画法、刷片流与发现流都收得到，桌面与手机两视口（25 项）
+pnpm exec node scripts\check-reports.mjs    # 我的举报：举报能查、重复只记一次、按人隔离；审核下架/判不违规后状态跟着变，桌面与手机两视口（21 项）
 .\scripts\e2e-social.ps1       # 双用户互评：得分/水评/重复评/评自己/越权/积分不足/兑换/首页推荐位/删评论回退
 pnpm exec node scripts\check-tos.mjs  # 对象存储直传：签发/上传/入库/302 播放/中转兜底（32 项）
 pnpm exec node scripts\check-upload-direct.mjs  # 创作台真·浏览器直传：塞文件进 input，等 ready，验 302（11 项）

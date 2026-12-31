@@ -336,6 +336,9 @@ export default async function MePage() {
         <Link href="/me/saved" className="me-hint-link">
           我赞过与收藏的 ↗
         </Link>
+        <Link href="/me/reports" className="me-hint-link">
+          我举报过的与处理结果 ↗
+        </Link>
       </p>
 
       <section className="me-sec">

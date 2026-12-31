@@ -1,0 +1,232 @@
+/* 「我的举报」列表（/me/reports）—— v63
+   版式思想：左缩略图（16:9）+ 右信息块，状态用一枚小徽章挂在标题右侧，
+   一眼能扫出「哪条还在排队、哪条已经处理完」。 */
+
+.rp-title {
+  font-family: var(--serif);
+  font-size: 26px;
+  margin: 6px 0 8px;
+}
+
+.rp-intro {
+  margin: 0 0 16px;
+  color: var(--ink3);
+  font-size: 13px;
+  line-height: 1.85;
+}
+
+.rp-sum {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  padding: 10px 14px;
+  margin-bottom: 18px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: rgba(var(--overlay), 0.02);
+  font-size: 12px;
+  color: var(--ink3);
+}
+
+.rp-sum b {
+  font-family: var(--serif);
+  font-size: 15px;
+  color: var(--ink);
+  margin-right: 3px;
+}
+
+.rp-sum-wait b {
+  color: var(--accent);
+}
+
+.rplist {
+  list-style: none;
+  margin: 0 0 14px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.rprow {
+  display: flex;
+  gap: 12px;
+  padding: 12px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: rgba(var(--overlay), 0.02);
+  transition: border-color 0.15s;
+}
+
+.rprow:hover {
+  border-color: rgba(var(--overlay), 0.16);
+}
+
+.rpthumb {
+  position: relative;
+  flex: 0 0 116px;
+  width: 116px;
+  aspect-ratio: 16 / 9;
+  border-radius: 8px;
+  overflow: hidden;
+  background: rgba(var(--overlay), 0.06);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.rpthumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.rpthumb-none {
+  font-size: 11px;
+  color: var(--ink3);
+}
+
+.rpthumb-tag {
+  position: absolute;
+  left: 5px;
+  bottom: 5px;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.62);
+  color: #fff;
+  font-size: 10px;
+  font-style: normal;
+  letter-spacing: 0.04em;
+}
+
+.rpmain {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.rptop {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.rptitle {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink);
+  line-height: 1.5;
+  text-decoration: none;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 100%;
+}
+
+a.rptitle:hover {
+  text-decoration: underline;
+}
+
+.rpbadge {
+  flex: 0 0 auto;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-style: normal;
+  border: 1px solid rgba(var(--overlay), 0.16);
+  color: var(--ink3);
+}
+
+.rpbadge.wait {
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+
+.rpbadge.ok {
+  color: #4ade80;
+  border-color: rgba(74, 222, 128, 0.4);
+  background: rgba(74, 222, 128, 0.1);
+}
+
+.rpbadge.dim {
+  color: var(--ink3);
+}
+
+.rpmeta {
+  margin-top: 5px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  font-size: 11.5px;
+  color: var(--ink3);
+}
+
+.rpexcerpt {
+  margin: 7px 0 0;
+  padding: 7px 10px;
+  border-left: 2px solid rgba(var(--overlay), 0.16);
+  border-radius: 0 7px 7px 0;
+  background: rgba(var(--overlay), 0.03);
+  font-size: 12.5px;
+  line-height: 1.75;
+  color: var(--ink2, var(--ink));
+}
+
+.rpexcerpt i {
+  display: block;
+  font-style: normal;
+  font-size: 10.5px;
+  color: var(--ink3);
+  margin-bottom: 2px;
+}
+
+.rpdetail {
+  margin: 7px 0 0;
+  font-size: 12px;
+  line-height: 1.7;
+  color: var(--ink3);
+}
+
+.rpnote {
+  margin: 7px 0 0;
+  font-size: 11.5px;
+  line-height: 1.7;
+  color: var(--ink3);
+}
+
+.rpnote.wait {
+  color: var(--accent);
+}
+
+.rpnote.ok {
+  color: #4ade80;
+}
+
+.rp-foot {
+  margin: 0;
+  font-size: 11.5px;
+  color: var(--ink3);
+  line-height: 1.8;
+}
+
+@media (max-width: 640px) {
+  .rprow {
+    gap: 10px;
+    padding: 10px;
+  }
+
+  .rpthumb {
+    flex-basis: 92px;
+    width: 92px;
+  }
+
+  .rptitle {
+    font-size: 13px;
+    white-space: normal;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+  }
+}
