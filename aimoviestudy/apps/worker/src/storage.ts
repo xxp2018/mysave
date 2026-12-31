@@ -12,3 +12,8 @@ export function resolveStoragePath(storageKey: string): string {
 export function storageKeyOfOutput(videoId: string): string {
   return `outputs/${videoId}.mp4`;
 }
+
+/** ABR 输出的目录：outputs/<videoId>/hls/（master.m3u8 + v0..v2） */
+export function storageKeyOfHls(videoId: string): string {
+  return `outputs/${videoId}/hls`;
+}

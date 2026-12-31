@@ -156,6 +156,8 @@ export const videos = pgTable(
     publishedAt: timestamp("published_at", { withTimezone: true }),
     // 交片前在创作台写的分镜稿：[{ size, move, dur, action }]，用来和实际回填的段数做对比
     shotPlan: jsonb("shot_plan"),
+    // ABR 转码后的 HLS 主清单（storageKey）：有值就说明这条片有三档自适应
+    hlsManifest: text("hls_manifest"),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },

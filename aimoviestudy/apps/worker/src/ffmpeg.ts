@@ -133,6 +133,65 @@ export function normalizeArgs(clip: ClipSpec, outFile: string): string[] {
   return args;
 }
 
+/**
+ * ABR 转码（需求文档 11.9 / M1 验收线）：一条源片同时切 1080p / 720p / 480p 三档，
+ * 输出 master.m3u8 + 各档 index.m3u8，播放器按带宽自己挑。
+ * 三档固定 GOP 60（2s@30fps）+ 关掉场景切换插帧，否则三档切片对不齐、切档会抖。
+ */
+export const ABR_LADDER = [
+  { name: "1080", w: 1080, h: 1920, vbr: "4500k", maxrate: "4950k", bufsize: "9000k" },
+  { name: "720", w: 720, h: 1280, vbr: "2200k", maxrate: "2420k", bufsize: "4400k" },
+  { name: "480", w: 480, h: 854, vbr: "950k", maxrate: "1045k", bufsize: "1900k" },
+] as const;
+
+export function hlsArgs(input: string, outDir: string, hasAudio: boolean): string[] {
+  const n = ABR_LADDER.length;
+  const split = `[0:v]split=${n}${ABR_LADDER.map((_, i) => `[s${i}]`).join("")}`;
+  const scales = ABR_LADDER.map((r, i) => `[s${i}]scale=${r.w}:${r.h}:force_original_aspect_ratio=decrease,pad=${r.w}:${r.h}:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1[v${i}]`).join(";");
+
+  const args: string[] = ["-y", "-hide_banner", "-loglevel", "error", "-i", input];
+  args.push("-filter_complex", `${split};${scales}`);
+
+  for (let i = 0; i < n; i++) {
+    args.push("-map", `[v${i}]`);
+    if (hasAudio) args.push("-map", "0:a:0");
+  }
+
+  args.push("-c:v", "libx264", "-preset", "veryfast", "-profile:v", "main", "-pix_fmt", "yuv420p");
+  args.push("-g", "60", "-keyint_min", "60", "-sc_threshold", "0");
+  for (let i = 0; i < n; i++) {
+    const r = ABR_LADDER[i]!;
+    args.push(`-b:v:${i}`, r.vbr, `-maxrate:v:${i}`, r.maxrate, `-bufsize:v:${i}`, r.bufsize);
+  }
+  if (hasAudio) {
+    args.push("-c:a", "aac", "-ar", "48000", "-ac", "2", "-b:a", "128k");
+  }
+
+  // 关键：Windows 下 ffmpeg 会把 path.join 的反斜杠原样写进 m3u8，浏览器按 URL 取就 404，
+  // 所以这里统一换成正斜杠（ffmpeg 在 Windows 也认 /）
+  const dir = outDir.replace(/\\/g, "/");
+
+  args.push(
+    "-f",
+    "hls",
+    "-hls_time",
+    "4",
+    "-hls_playlist_type",
+    "vod",
+    "-hls_flags",
+    "independent_segments",
+    "-hls_segment_filename",
+    `${dir}/v%v/seg%03d.ts`,
+    "-master_pl_name",
+    "master.m3u8",
+    "-var_stream_map",
+    ABR_LADDER.map((_, i) => (hasAudio ? `v:${i},a:${i}` : `v:${i}`)).join(" "),
+    `${dir}/v%v/index.m3u8`,
+  );
+
+  return args;
+}
+
 export function concatArgs(listFile: string, outFile: string): string[] {
   return [
     "-y",

@@ -3,7 +3,7 @@ import fs from "node:fs/promises";
 import { eq } from "drizzle-orm";
 import { db } from "@repo/db";
 import { follows, notifications, renderJobs, users, videoAssets, videos } from "@repo/db/schema";
-import { handleConcat } from "./concat";
+import { handleConcat, buildAbr } from "./concat";
 import { analyzeVideo } from "./analyze";
 import { markDone, markFailed, type ClaimedJob } from "../queue";
 import { coverArgs, FFMPEG_BIN, probe, run } from "../ffmpeg";
@@ -75,6 +75,17 @@ export async function renderJob(job: ClaimedJob): Promise<void> {
     const result = await handleConcat({ videoId: job.videoId, clips });
     const info = await probe(result.output);
 
+    // ABR 三档：慢一点但值得，播放端才能按网速挑档；ABR=0 可跳过（本地调试省时间）
+    let hlsManifest: string | null = null;
+    if (process.env.ABR !== "0") {
+      try {
+        hlsManifest = await buildAbr(job.videoId, result.output, info.hasAudio);
+        console.log(`[abr] ${job.videoId} 三档 HLS 完成：${hlsManifest}`);
+      } catch (err) {
+        console.warn(`[abr] ${job.videoId} 转码失败，回落单条 mp4`, err instanceof Error ? err.message : err);
+      }
+    }
+
     // 封面：第 1 秒抽帧，缩放裁成 9:16
     const coverDir = path.join(STORAGE_ROOT, "covers");
     await fs.mkdir(coverDir, { recursive: true });
@@ -136,6 +147,7 @@ export async function renderJob(job: ClaimedJob): Promise<void> {
           status: "published",
           outputAssetId,
           coverAssetId: coverAssetId ?? undefined,
+          hlsManifest,
           durationSec: info.durationSec,
           width: info.width,
           height: info.height,

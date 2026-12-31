@@ -16,6 +16,7 @@ import { ReportButton } from "@/components/report-button";
 import { ReactionBar } from "@/components/reaction-bar";
 import { PageViewTrack } from "@/components/page-view-track";
 import { WatchMeter } from "@/components/watch-meter";
+import { HlsPlayer } from "@/components/hls-player";
 import { getCurrentUser } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
@@ -210,14 +211,22 @@ export default async function WatchPage({ params }: { params: Promise<{ id: stri
       {me?.id === video.authorId ? <VisibilityToggle videoId={video.id} visibility={video.visibility} /> : null}
 
       {playable ? (
-        <video
-          className="player"
-          controls
-          playsInline
-          preload="metadata"
-          poster={video.coverAssetId ? `/api/media/${video.coverAssetId}` : undefined}
-          src={`/api/media/${video.outputAssetId}`}
-        />
+        video.hlsManifest ? (
+          <HlsPlayer
+            src={`/api/hls/${video.id}/master.m3u8`}
+            fallback={`/api/media/${video.outputAssetId}`}
+            poster={video.coverAssetId ? `/api/media/${video.coverAssetId}` : undefined}
+          />
+        ) : (
+          <video
+            className="player"
+            controls
+            playsInline
+            preload="metadata"
+            poster={video.coverAssetId ? `/api/media/${video.coverAssetId}` : undefined}
+            src={`/api/media/${video.outputAssetId}`}
+          />
+        )
       ) : (
         <RenderPoller videoId={video.id} initialJob={job ? { status: job.status, error: job.error } : null} />
       )}

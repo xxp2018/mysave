@@ -110,3 +110,10 @@
   color: var(--ink3);
   font-size: 11px;
 }
+
+/* ABR 提示：很小一行，不抢播放器的注意力 */
+.abr-hint {
+  margin: 8px 0 0;
+  font-size: 11px;
+  color: var(--ink3);
+}
