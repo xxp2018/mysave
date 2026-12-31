@@ -139,6 +139,14 @@ export function ShotPlan({ styleCode, onChange }: { styleCode: string; onChange?
     a.download = `分镜包-${new Date().toISOString().slice(0, 10)}.txt`;
     a.click();
     URL.revokeObjectURL(url);
+    // 打点：导出是本地下载，服务端看不到，这里回打一笔给 /me 的「分镜包导出率」当分母。
+    // 打点失败不影响下载，所以不 await、不提示。
+    void fetch("/api/shotplan/export", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ styleCode, shots: shots.filter((s) => s.action.trim()).length, totalSec }),
+      keepalive: true,
+    }).catch(() => undefined);
   }
 
   const overBudget = totalSec > 15;

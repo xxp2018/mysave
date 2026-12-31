@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { and, desc, eq, inArray, ne, sql } from "drizzle-orm";
 import { db } from "@repo/db";
-import { clips, comments, diagnoses, users, videos } from "@repo/db/schema";
+import { clips, comments, diagnoses, shotExports, users, videos } from "@repo/db/schema";
 import { getCurrentUser } from "@/lib/auth";
 import { ProfileEdit } from "@/components/profile-edit";
 import { AvatarPicker } from "@/components/avatar-picker";
@@ -114,7 +114,7 @@ export default async function MePage() {
 
   const ids = myVideos.map((v) => v.id);
 
-  const [clipRows, diagRows, receivedRows, givenRows, myDiagRows, receivedList, givenList] = await Promise.all([
+  const [clipRows, diagRows, receivedRows, givenRows, exportRows, myDiagRows, receivedList, givenList] = await Promise.all([
     ids.length
       ? db
           .select({ videoId: clips.videoId, n: sql<number>`count(*)::int` })
@@ -138,6 +138,14 @@ export default async function MePage() {
       .select({ n: sql<number>`count(*)::int` })
       .from(comments)
       .where(and(eq(comments.userId, me.id), eq(comments.status, "pass"))),
+    // 分镜包导出打点（点「导出分镜包」时前端回打的一笔）
+    db
+      .select({
+        n: sql<number>`count(*)::int`,
+        lastAt: sql<string | null>`max(${shotExports.createdAt})::text`,
+      })
+      .from(shotExports)
+      .where(eq(shotExports.userId, me.id)),
     db
       .select({
         id: diagnoses.id,
@@ -220,6 +228,8 @@ export default async function MePage() {
   }
   const avgFillRate = pct(sumFilled, sumPlan);
   const gap = plannedCount - filledFullCount;
+  const exportCount = Number(exportRows[0]?.n ?? 0);
+  const exportToVideoRate = pct(Math.min(plannedCount, exportCount), exportCount);
 
   return (
     <>
@@ -290,6 +300,25 @@ export default async function MePage() {
             <div className="m2grid">
               <div className="m2card">
                 <div className="m2top">
+                  <span className={`m2num ${exportToVideoRate >= 60 ? "hit" : "miss"}`}>
+                    {exportToVideoRate}
+                    <i className="pct">%</i>
+                  </span>
+                  <span className="m2tag">导出 {exportCount} 次</span>
+                </div>
+                <div className="m2name">导出 → 交片</div>
+                <div className="m2bar">
+                  <i className={exportToVideoRate >= 60 ? "hit" : ""} style={{ width: `${exportToVideoRate}%` }} />
+                </div>
+                <p className="m2desc">
+                  {exportCount === 0
+                    ? "还没点过「导出分镜包」，这里等第一笔打点"
+                    : `导出的包里有 ${Math.min(plannedCount, exportCount)} 次最终交回了带稿的片`}
+                </p>
+              </div>
+
+              <div className="m2card">
+                <div className="m2top">
                   <span className={`m2num ${shotRate >= 60 ? "hit" : "miss"}`}>
                     {shotRate}
                     <i className="pct">%</i>
@@ -341,7 +370,7 @@ export default async function MePage() {
             </div>
 
             <p className="m2foot">
-              「导出」这个动作发生在你浏览器里，服务端没有记录 —— 所以第一项用「交片时带了分镜稿」做代理，毕竟不拆镜就写不出稿。
+              点「导出分镜包」时会打一笔点到服务端（只记镜数、秒数和风格，不记你写的文案）。所以第一项是真漏斗：导出过多少次、其中多少次真把片交回来了 —— 导出多、交片少，说明卡在「拍不出来」那一步。
               {gap > 0 ? (
                 <>
                   {" "}

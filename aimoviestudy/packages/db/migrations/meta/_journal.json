@@ -29,6 +29,13 @@
       "when": 1798678314354,
       "tag": "0003_chunky_raider",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1798680768732,
+      "tag": "0004_whole_iceman",
+      "breakpoints": true
     }
   ]
 }

@@ -464,3 +464,26 @@ export const renderJobs = pgTable(
     index("render_jobs_video_idx").on(t.videoId),
   ],
 );
+
+/* ---------------------------------------------------------------------------
+ * 分镜包导出打点（M2 指标：分镜包导出率）
+ * 导出发生在浏览器本地，服务端拿不到下载动作，只能由前端在点导出时回打一笔。
+ * 不绑 video_id：导出通常发生在交片之前，这一步就是漏斗的口子。
+ * ------------------------------------------------------------------------- */
+
+export const shotExports = pgTable(
+  "shot_exports",
+  {
+    id: id(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    // 导出时选中的风格（可空：A 系列风格码，如 A9）
+    styleCode: text("style_code"),
+    // 这份分镜包里有几镜、合计多少秒，用来判断"导出的是不是真分镜"
+    shots: integer("shots").default(0).notNull(),
+    totalSec: integer("total_sec").default(0).notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [index("shot_exports_user_idx").on(t.userId, t.createdAt)],
+);
