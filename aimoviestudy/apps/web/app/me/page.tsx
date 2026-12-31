@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { and, desc, eq, inArray, ne, sql } from "drizzle-orm";
 import { db } from "@repo/db";
-import { clips, comments, diagnoses, shotExports, users, videos } from "@repo/db/schema";
+import { clips, comments, diagnoses, follows, shotExports, users, videos } from "@repo/db/schema";
 import { getCurrentUser } from "@/lib/auth";
 import { ProfileEdit } from "@/components/profile-edit";
 import { AvatarPicker } from "@/components/avatar-picker";
@@ -114,7 +114,7 @@ export default async function MePage() {
 
   const ids = myVideos.map((v) => v.id);
 
-  const [clipRows, diagRows, receivedRows, givenRows, exportRows, myDiagRows, receivedList, givenList] = await Promise.all([
+  const [clipRows, diagRows, receivedRows, givenRows, exportRows, myDiagRows, receivedList, givenList, followRows, fanRows] = await Promise.all([
     ids.length
       ? db
           .select({ videoId: clips.videoId, n: sql<number>`count(*)::int` })
@@ -198,7 +198,12 @@ export default async function MePage() {
       .where(and(eq(comments.userId, me.id), eq(comments.status, "pass")))
       .orderBy(desc(comments.createdAt))
       .limit(20),
+    db.select({ n: sql<number>`count(*)::int` }).from(follows).where(eq(follows.followerId, me.id)),
+    db.select({ n: sql<number>`count(*)::int` }).from(follows).where(eq(follows.followeeId, me.id)),
   ]);
+
+  const followCount = Number(followRows[0]?.n ?? 0);
+  const fansCount = Number(fanRows[0]?.n ?? 0);
 
   const clipMap = new Map(clipRows.map((r) => [r.videoId, r.n]));
   // 一条片子可能诊断过多次，只取最新那次的问题条数
@@ -265,11 +270,20 @@ export default async function MePage() {
           <span>
             <b>{received}</b>收到互评
           </span>
+          <span>
+            <b>{followCount}</b>关注
+          </span>
+          <span>
+            <b>{fansCount}</b>粉丝
+          </span>
         </div>
       </div>
 
       <p className="me-hint">
         积分是拿认真互评换的：评满 10 个字算一条，3 分换 1 次 24 小时推荐位。你现在给过 <b>{given}</b> 条。
+        <Link href="/following" className="me-hint-link">
+          关注的作者 ↗
+        </Link>
         <Link href={`/u/${me.id}`} className="me-hint-link">
           别人看到的你 ↗
         </Link>

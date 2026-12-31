@@ -2,9 +2,10 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { db } from "@repo/db";
-import { clips, comments, diagnoses, users, videos } from "@repo/db/schema";
+import { clips, comments, diagnoses, follows, users, videos } from "@repo/db/schema";
 import { getCurrentUser } from "@/lib/auth";
 import { Avatar } from "@/components/avatar";
+import { FollowButton } from "@/components/follow-button";
 
 export const dynamic = "force-dynamic";
 
@@ -48,7 +49,7 @@ export default async function UserPage({ params }: { params: Promise<{ id: strin
 
   const isMe = me?.id === person.id;
 
-  const [works, receivedRows] = await Promise.all([
+  const [works, receivedRows, followRows, followingRows, myFollowRows] = await Promise.all([
     db
       .select({
         id: videos.id,
@@ -67,7 +68,20 @@ export default async function UserPage({ params }: { params: Promise<{ id: strin
       .from(comments)
       .innerJoin(videos, eq(videos.id, comments.videoId))
       .where(and(eq(videos.authorId, person.id), eq(comments.status, "pass"))),
+    db.select({ n: sql<number>`count(*)::int` }).from(follows).where(eq(follows.followeeId, person.id)),
+    db.select({ n: sql<number>`count(*)::int` }).from(follows).where(eq(follows.followerId, person.id)),
+    me && !isMe
+      ? db
+          .select({ followerId: follows.followerId })
+          .from(follows)
+          .where(and(eq(follows.followerId, me.id), eq(follows.followeeId, person.id)))
+          .limit(1)
+      : Promise.resolve([] as { followerId: string }[]),
   ]);
+
+  const followers = Number(followRows[0]?.n ?? 0);
+  const followingCount = Number(followingRows[0]?.n ?? 0);
+  const iFollow = myFollowRows.length > 0;
 
   const ids = works.map((w) => w.id);
   const [clipRows, diagRows] = await Promise.all([
@@ -123,6 +137,12 @@ export default async function UserPage({ params }: { params: Promise<{ id: strin
             <b>{works.length}</b>公开作品
           </span>
           <span>
+            <b>{followers}</b>粉丝
+          </span>
+          <span>
+            <b>{followingCount}</b>关注
+          </span>
+          <span>
             <b>{received}</b>收到互评
           </span>
         </div>
@@ -131,12 +151,19 @@ export default async function UserPage({ params }: { params: Promise<{ id: strin
       {isMe ? (
         <p className="me-hint">
           这是别人看到的你 —— 只有公开作品出现在这里，私密片和邮箱都不会露。想改资料回{" "}
-          <Link href="/me">「我的」</Link>。
+          <Link href="/me">「我的」</Link>，想看关注的作者回 <Link href="/following">「关注」</Link>。
         </p>
       ) : (
-        <p className="me-hint">
-          认真评一条（≥10 字）能帮 TA 改下一版，也给你攒 1 分；3 分换 1 次推荐位。
-        </p>
+        <div className="me-hint me-hint-row">
+          <span>认真评一条（≥10 字）能帮 TA 改下一版，也给你攒 1 分；3 分换 1 次推荐位。</span>
+          {me ? (
+            <FollowButton userId={person.id} initialFollowing={iFollow} />
+          ) : (
+            <Link href="/login" className="btn btn-ghost btn-sm">
+              登录后关注
+            </Link>
+          )}
+        </div>
       )}
 
       <section className="me-sec">

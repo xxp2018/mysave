@@ -68,6 +68,11 @@ const I = {
       <path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6" />
     </svg>
   ),
+  follow: (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
+      <path d="M12 20s-7-4.4-7-9.3A4 4 0 0 1 12 7.6 4 4 0 0 1 19 10.7c0 4.9-7 9.3-7 9.3z" />
+    </svg>
+  ),
   plus: (size = 16) => (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
       <path d="M12 5v14M5 12h14" />
@@ -152,6 +157,7 @@ export function AppShell({
             {railItem("/", "首页", I.home)}
             {railItem("/topic", "专题", I.topic)}
             {railItem("/reels", "精选", I.reels)}
+            {railItem(user ? "/following" : "/login", "关注", I.follow)}
             {railItem("/learn", "学习", I.learn)}
             {railItem("/style", "风格馆", I.style)}
             {railItem("/upload", "创作台", I.create)}

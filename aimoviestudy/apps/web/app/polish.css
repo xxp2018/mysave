@@ -1022,3 +1022,180 @@ body::after {
     order: 3;
   }
 }
+
+/* 关注按钮：默认描边、已关注转静音。和 .tag / .btn-ghost 同一套视觉，但更小一级 */
+.followbtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
+  padding: 0 12px;
+  border: 1px solid var(--line2, #2a2a2e);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ink, #f4f2ee);
+  font-size: 12.5px;
+  font-family: inherit;
+  cursor: pointer;
+  transition: border-color 0.16s ease, color 0.16s ease, background 0.16s ease;
+}
+.followbtn:hover {
+  border-color: var(--accent, #e2542f);
+  color: var(--accent, #e2542f);
+}
+.followbtn.on {
+  color: var(--ink2, #b8b4ad);
+  border-color: var(--line2, #2a2a2e);
+  background: rgba(255, 255, 255, 0.04);
+}
+.followbtn.on:hover {
+  color: var(--ink3, #7f7b74);
+  border-color: var(--line2, #2a2a2e);
+}
+.followbtn[disabled] {
+  opacity: 0.6;
+  cursor: default;
+}
+.followbtn.md {
+  height: 34px;
+  padding: 0 16px;
+  font-size: 13px;
+  border-radius: 8px;
+}
+.followerr {
+  margin-left: 8px;
+  font-size: 11.5px;
+  color: #e0a13c;
+}
+
+/* 关注页：一行一条，作者名 + 标题 + 时长 */
+.fwlist {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+}
+.fwrow {
+  display: grid;
+  grid-template-columns: 116px minmax(0, 1fr);
+  gap: 12px;
+  align-items: center;
+  padding: 10px;
+  border: 1px solid var(--line, #1e1e22);
+  border-radius: var(--r-sm, 10px);
+  background: rgba(255, 255, 255, 0.015);
+  text-decoration: none;
+  color: inherit;
+}
+.fwrow:hover {
+  border-color: var(--line2, #2a2a2e);
+  background: rgba(255, 255, 255, 0.03);
+}
+.fwthumb {
+  position: relative;
+  display: block;
+  aspect-ratio: 9 / 12;
+  border-radius: 8px;
+  overflow: hidden;
+  background: #14141a;
+}
+.fwthumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.fwthumb-none {
+  display: grid;
+  place-items: center;
+  height: 100%;
+  font-size: 11px;
+  color: var(--ink3, #7f7b74);
+}
+.fwmain {
+  min-width: 0;
+  display: grid;
+  gap: 6px;
+}
+.fwtitle {
+  font-size: 14.5px;
+  color: var(--ink, #f4f2ee);
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fwmeta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 11.5px;
+  color: var(--ink3, #7f7b74);
+  font-family: var(--mono, ui-monospace, monospace);
+}
+.fwauthor {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--ink2, #b8b4ad);
+  font-family: inherit;
+}
+@media (max-width: 600px) {
+  .fwrow {
+    grid-template-columns: 92px minmax(0, 1fr);
+    gap: 10px;
+    padding: 9px;
+  }
+  .fwtitle {
+    font-size: 13.5px;
+  }
+}
+
+/* 关注的作者横条：头像+昵称一颗胶囊，右边挂关注按钮 */
+.fauthors {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 0 0 26px;
+}
+.fauthor {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 10px 5px 6px;
+  border: 1px solid var(--line, #1e1e22);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.02);
+}
+.fauthor-id {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  text-decoration: none;
+  color: var(--ink, #f4f2ee);
+  font-size: 13px;
+}
+.fauthor-id:hover {
+  color: var(--accent, #e2542f);
+}
+.fauthor .followbtn {
+  height: 24px;
+  padding: 0 9px;
+  font-size: 11.5px;
+}
+
+/* 播放页作者位：名字可点进主页，右边挂关注 */
+.statrow .statwho {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.statwho-name {
+  color: var(--ink2, #b8b4ad);
+  text-decoration: none;
+}
+.statwho-name:hover {
+  color: var(--accent, #e2542f);
+}
