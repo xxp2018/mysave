@@ -1,0 +1,76 @@
+/* ========== 播放页：交片前写的分镜稿 + 规划/实际对比 ========== */
+.planbox {
+  padding: 14px 16px;
+}
+
+.plandiff {
+  font-size: var(--text-xs);
+  line-height: 1.7;
+  color: #e0a13c;
+  padding-bottom: 10px;
+  margin-bottom: 10px;
+  border-bottom: 1px dashed var(--line);
+}
+
+.plandiff.ok {
+  color: #56d39b;
+}
+
+.shotrow {
+  display: grid;
+  grid-template-columns: 26px minmax(0, 1fr);
+  gap: 10px;
+  align-items: flex-start;
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
+}
+
+.plandiff + .shotrow {
+  border-top: 0;
+  padding-top: 0;
+}
+
+.shotrow i {
+  font-style: normal;
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  display: grid;
+  place-items: center;
+  font-size: 11px;
+  font-weight: 600;
+  color: #1a1207;
+  background: linear-gradient(180deg, #ffb03a, #ff7546);
+}
+
+.shotrow b {
+  display: block;
+  font-weight: 500;
+  font-size: var(--text-xs);
+  color: var(--ink2);
+  letter-spacing: 0.02em;
+}
+
+.shotrow em {
+  display: block;
+  font-style: normal;
+  color: var(--ink);
+  line-height: 1.7;
+  margin-top: 2px;
+  font-size: var(--text-sm);
+}
+
+@media (max-width: 719px) {
+  .planbox {
+    padding: 12px 14px;
+  }
+  .shotrow {
+    grid-template-columns: 22px minmax(0, 1fr);
+    gap: 8px;
+  }
+  .shotrow i {
+    width: 21px;
+    height: 21px;
+    font-size: 10.5px;
+  }
+}

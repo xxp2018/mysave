@@ -4,7 +4,7 @@ import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { STYLES } from "@/content/styles";
-import { ShotPlan } from "@/components/shot-plan";
+import { ShotPlan, type ShotDraft } from "@/components/shot-plan";
 
 interface AssetDto {
   id: string;
@@ -43,6 +43,7 @@ export default function UploadPage() {
   const [description, setDescription] = useState("");
   const [visibility, setVisibility] = useState<"public" | "private">("public");
   const [styleCode, setStyleCode] = useState("");
+  const [shotPlan, setShotPlan] = useState<ShotDraft[]>([]);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -147,6 +148,8 @@ export default function UploadPage() {
           description: description.trim() || undefined,
           visibility,
           styleCode: styleCode || undefined,
+          // 只有真写了动作的分镜才算「规划过」，默认空壳不落库
+          shotPlan: shotPlan.some((s) => s.action) ? shotPlan : undefined,
           clips: readyRows.map((r) => ({
             assetId: r.asset!.id,
             inSec: r.inSec ? Number(r.inSec) : null,
@@ -186,7 +189,7 @@ export default function UploadPage() {
         <strong>先拆镜</strong>
         <span className="muted">新手建议 1–3 镜、总长 15 秒以内；不写也能直接跳去上传</span>
       </div>
-      <ShotPlan styleCode={styleCode} />
+      <ShotPlan styleCode={styleCode} onChange={setShotPlan} />
 
       <div className="stephead">
         <span className="stepno">2</span>

@@ -104,6 +104,20 @@ export default async function WatchPage({ params }: { params: Promise<{ id: stri
   const playable = video.status === "published" && video.outputAssetId;
   const boosted = !!video.boostUntil && video.boostUntil.getTime() > Date.now();
 
+  // 交片时存下来的分镜稿（可能没有，也可能被老数据写成奇怪形状，逐项兜住）
+  const plan = Array.isArray(video.shotPlan)
+    ? (video.shotPlan as Array<Record<string, unknown>>)
+        .slice(0, 12)
+        .map((s) => ({
+          size: typeof s.size === "string" ? s.size : "",
+          move: typeof s.move === "string" ? s.move : "",
+          dur: Number.isFinite(Number(s.dur)) ? Number(s.dur) : 0,
+          action: typeof s.action === "string" ? s.action : "",
+        }))
+    : [];
+  const planTotalSec = plan.reduce((sum, s) => sum + s.dur, 0);
+  const planDelta = plan.length - clipRows.length;
+
   return (
     <>
       <div className="crumb">
@@ -156,6 +170,37 @@ export default async function WatchPage({ params }: { params: Promise<{ id: stri
         <p className="muted" style={{ marginTop: 16, lineHeight: 1.8, whiteSpace: "pre-wrap", fontSize: 13.5 }}>
           {video.description}
         </p>
+      ) : null}
+
+      {plan.length ? (
+        <section style={{ marginTop: 22 }}>
+          <div className="sec-head">
+            <h2 className="sec-title">交片前写的分镜稿</h2>
+            <span className="sec-sub">
+              {plan.length} 镜 · 计划 {planTotalSec}s
+            </span>
+          </div>
+          <div className="card planbox">
+            <div className={`plandiff${planDelta === 0 ? " ok" : ""}`}>
+              {planDelta === 0
+                ? `规划 ${plan.length} 镜，回填 ${clipRows.length} 段 —— 跟计划一致`
+                : planDelta > 0
+                  ? `规划 ${plan.length} 镜，回填 ${clipRows.length} 段 —— 少 ${planDelta} 镜（是没拍，还是没回填？）`
+                  : `规划 ${plan.length} 镜，回填 ${clipRows.length} 段 —— 比计划多 ${-planDelta} 段`}
+            </div>
+            {plan.map((s, i) => (
+              <div key={i} className="shotrow">
+                <i>{String(i + 1).padStart(2, "0")}</i>
+                <span>
+                  <b>
+                    {s.size || "未写景别"} · {s.move || "未写运镜"} · {s.dur}s
+                  </b>
+                  <em>{s.action || "（这一镜没写动作）"}</em>
+                </span>
+              </div>
+            ))}
+          </div>
+        </section>
       ) : null}
 
       {analysis ? <DiagnosisCard result={analysis} /> : null}

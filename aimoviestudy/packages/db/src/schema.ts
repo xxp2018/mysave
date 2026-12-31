@@ -152,6 +152,8 @@ export const videos = pgTable(
     // 互评积分兑换的推荐位有效期：首页"互评推荐"区块按它排序
     boostUntil: timestamp("boost_until", { withTimezone: true }),
     publishedAt: timestamp("published_at", { withTimezone: true }),
+    // 交片前在创作台写的分镜稿：[{ size, move, dur, action }]，用来和实际回填的段数做对比
+    shotPlan: jsonb("shot_plan"),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },

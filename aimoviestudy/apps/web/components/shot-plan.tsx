@@ -8,6 +8,8 @@ const MOVES = ["固定", "推", "拉", "摇", "移", "跟", "升降", "手持"];
 
 const DRAFT_KEY = "dy_shotplan_v1";
 
+export type ShotDraft = { size: string; move: string; dur: number; action: string };
+
 type Shot = {
   id: string;
   size: string;
@@ -33,7 +35,7 @@ function styleShell(code: string): { label: string; shell: string } {
   return { label: `${s.code} ${s.name}`, shell: first };
 }
 
-export function ShotPlan({ styleCode }: { styleCode: string }) {
+export function ShotPlan({ styleCode, onChange }: { styleCode: string; onChange?: (plan: ShotDraft[]) => void }) {
   const [shots, setShots] = useState<Shot[]>(DEFAULT_SHOTS);
   const [loaded, setLoaded] = useState(false);
   const [copied, setCopied] = useState<string | null>(null);
@@ -60,6 +62,19 @@ export function ShotPlan({ styleCode }: { styleCode: string }) {
       // 隐私模式下写不进去就算了
     }
   }, [shots, loaded]);
+
+  // 把当前分镜报给 /upload，交片时一起落库（用于播放页对比「规划 vs 实际」）
+  useEffect(() => {
+    if (!loaded) return;
+    onChange?.(
+      shots.map((s) => ({
+        size: s.size,
+        move: s.move,
+        dur: Math.max(0, Number(s.dur) || 0),
+        action: s.action.trim(),
+      })),
+    );
+  }, [shots, loaded, onChange]);
 
   const style = useMemo(() => styleShell(styleCode), [styleCode]);
 

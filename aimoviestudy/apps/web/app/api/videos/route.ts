@@ -23,7 +23,27 @@ interface ComposeBody {
   visibility?: string;
   /** 风格馆的 code（A1…A14），选填；存成 video_tags 里的一个标签 */
   styleCode?: string;
+  /** 创作台里写的分镜稿，选填；存进 videos.shot_plan，用来和实际回填的段数对比 */
+  shotPlan?: Array<{ size?: string; move?: string; dur?: number | string; action?: string }>;
   clips?: Array<{ assetId?: string; inSec?: number | null; outSec?: number | null }>;
+}
+
+/** 分镜稿白名单字段 + 长度上限，避免把任意 JSON 塞进库里 */
+function parseShotPlan(raw: unknown): Array<{ size: string; move: string; dur: number; action: string }> | null {
+  if (!Array.isArray(raw) || !raw.length) return null;
+  const plan = raw
+    .slice(0, 12)
+    .map((it) => {
+      const o = (it ?? {}) as Record<string, unknown>;
+      const size = typeof o.size === "string" ? o.size.trim().slice(0, 12) : "";
+      const move = typeof o.move === "string" ? o.move.trim().slice(0, 12) : "";
+      const durRaw = typeof o.dur === "number" ? o.dur : Number(String(o.dur ?? "").replace(/[^\d.]/g, ""));
+      const dur = Number.isFinite(durRaw) ? Math.min(60, Math.max(0, durRaw)) : 0;
+      const action = typeof o.action === "string" ? o.action.trim().slice(0, 200) : "";
+      return { size, move, dur, action };
+    })
+    .filter((it) => it.size || it.move || it.action);
+  return plan.length ? plan : null;
 }
 
 /** 可选的可见性：公开进信息流；私密只有作者本人拿着链接能看 */
@@ -130,6 +150,7 @@ export async function POST(req: Request) {
           status: "processing",
           visibility,
           coverAssetId: prepared[0]!.asset.id,
+          shotPlan: parseShotPlan(body.shotPlan),
         })
         .returning({ id: videos.id });
 
