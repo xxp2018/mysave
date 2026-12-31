@@ -626,6 +626,19 @@ export default async function MePage() {
               </Link>
             </b>
           </div>
+          <div className="me-account-row">
+            <span>我的数据</span>
+            <b className="me-soft">
+              一个 zip 装走资料、作品清单、互评、诊断与自己的成片 ——{" "}
+              <a href="/api/me/export" className="me-hint-link">
+                全部导出 ⤓
+              </a>{" "}
+              /{" "}
+              <a href="/api/me/export?media=0" className="me-hint-link">
+                只要清单
+              </a>
+            </b>
+          </div>
           <AvatarPicker avatarUrl={me.avatarUrl} nickname={me.nickname} isPro={me.tier === "pro"} />
           <ProfileEdit nickname={me.nickname} bio={me.bio ?? ""} />
           <form action="/api/auth/logout" method="post" className="me-logout">

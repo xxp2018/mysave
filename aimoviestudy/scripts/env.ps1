@@ -16,5 +16,8 @@ $env:FFMPEG_BIN = "$RuntimeRoot\ffmpeg\bin\ffmpeg.exe"
 $env:FFPROBE_BIN = "$RuntimeRoot\ffmpeg\bin\ffprobe.exe"
 $env:STORAGE_ROOT = "$RuntimeRoot\storage"
 $env:DATABASE_URL = "postgresql://postgres:postgres@127.0.0.1:5432/daoyan_dev?schema=public"
+# 本地开发库固定口令，脚本里 pg_dump/psql 不带 -W 也不会卡在输密码
+if (-not $env:PGPASSWORD) { $env:PGPASSWORD = "postgres" }
+$env:PGCLIENTENCODING = "UTF8"
 
 Write-Host "已加载本地栈环境：node $(node -v) / pnpm $(pnpm -v) / pg 16.6 / ffmpeg 9.1" -ForegroundColor Green
