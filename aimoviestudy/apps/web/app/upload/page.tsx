@@ -6,6 +6,7 @@ import Link from "next/link";
 import { STYLES } from "@/content/styles";
 import { TAG_DIMS, optionsOfDim } from "@/content/tag-dict";
 import { ShotPlan, type ShotDraft } from "@/components/shot-plan";
+import { trackOnce } from "@/lib/track";
 
 interface AssetDto {
   id: string;
@@ -64,6 +65,8 @@ export default function UploadPage() {
 
   // 进页面先问额度：剩几条、剩几分钟，写在上传框上面，别等被拒了才知道
   useEffect(() => {
+    // 13 章「刷片转投稿」的分母一环：进了创作台就算进来过
+    trackOnce("upload_open", "upload_open");
     let alive = true;
     fetch("/api/uploads")
       .then((r) => (r.ok ? r.json() : null))

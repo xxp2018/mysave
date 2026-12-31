@@ -7,7 +7,23 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 /** 允许的事件名：加新事件先在这里开白，避免前端随手把任意字符串写进库 */
-const NAMES = ["reels_impression", "reels_click", "following_view", "watch_open", "watch_progress"] as const;
+const NAMES = [
+  "reels_impression",
+  "reels_click",
+  "following_view",
+  "watch_open",
+  "watch_progress",
+  "home_view",
+  "home_scroll",
+  "home_bounce",
+  "home_topic_click",
+  "home_upload_click",
+  "home_reels_click",
+  "home_learn_click",
+  "reels_view",
+  "upload_open",
+  "video_submit",
+] as const;
 const MAX_BATCH = 20;
 
 interface EventInput {
@@ -15,6 +31,22 @@ interface EventInput {
   targetType?: string;
   targetId?: string;
   meta?: Record<string, unknown>;
+}
+
+/**
+ * meta 只收扁平标量，最多 8 个键、字符串截 48 字。
+ * 埋点表是「能长期躺在库里的小表」，不能让前端随手把整段 JSON 塞进来。
+ */
+function sanitizeMeta(raw: unknown): Record<string, unknown> | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>).slice(0, 8)) {
+    const key = k.slice(0, 24);
+    if (typeof v === "number" && Number.isFinite(v)) out[key] = v;
+    else if (typeof v === "boolean") out[key] = v;
+    else if (typeof v === "string") out[key] = v.slice(0, 48);
+  }
+  return Object.keys(out).length ? out : null;
 }
 
 /**
@@ -36,7 +68,7 @@ export async function POST(req: Request) {
         name: e.name!,
         targetType: typeof e.targetType === "string" ? e.targetType.slice(0, 24) : null,
         targetId: typeof e.targetId === "string" ? e.targetId.slice(0, 64) : null,
-        meta: e.meta && typeof e.meta === "object" ? e.meta : null,
+        meta: sanitizeMeta(e.meta),
       }));
 
     if (!rows.length) throw new BadRequest("事件名不在白名单里");

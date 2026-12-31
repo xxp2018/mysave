@@ -1275,7 +1275,7 @@ GET  /api/diagnosis/:job_id
 - [ ] 刷片流基础版：全屏上下滑 + 双击点赞 + 半屏评论 + 分享（按时间倒序，不做推荐算法）
 - [x] 四维标签（维度 A 全量，B / C / D 各先上 3–5 个）+ 风格馆基础筛选 —— 已落：`content/tag-dict.ts` 定义 B/C/D 各 5 个（B1/B4/B5/B9/B10、C1/C2/C3/C7/C10、D1–D5），A 维度复用风格馆 14 种；风格馆 `/style` 四个维度标签页 + 标签页作品列表（`fetchCuratedPage` 支持 tagSlugs 过滤）；创作台交片时四维各选一个写入 video_tags，播放页显示对应标签签
 - [x] 首页 11 区块（含今日命题兜底轮转 F-2.9）—— 已落：Hero / 我的进度（窄屏）/ 今日命题 / 刚交的 / 学习路径 / 风格馆 / 创作精选 / 今日一镜 / 新手急救 / 会员 / 页脚
-- [ ] 埋点齐备（5.1.9 的 4 个指标 + 13 章漏斗）
+- [x] 埋点齐备（5.1.9 的 4 个指标 + 13 章漏斗）—— 已落：`lib/track.ts` 增 `home_view / home_scroll / home_bounce / home_topic_click / home_upload_click / home_reels_click / home_learn_click / reels_view / upload_open / video_submit`，匿名访问者用 localStorage 的 `qj_vid` 认人；`components/home-track.tsx` 用一次事件委托按 href 归类首页入口、`pagehide` 判首屏跳出；投稿成功由服务端 `POST /api/videos` 补记 `video_submit`；`/admin` 新增数据看板（`lib/admin-metrics.ts`），首页 4 指标 + 成长漏斗（刷片转投稿、≥80% 完播、L2 完成率、激活率）+ 产品健康度（精选曝光→点击、风格覆盖率、互动深度、内容密度），每项对着目标线出进度条与达标判定
 - **验收**：首页→专题 ≥ 35%、刷片转投稿 ≥ 3% 的数据能真实看到。
 
 #### M4 · 能运营（2–3 周）

@@ -3,6 +3,7 @@ import { and, desc, eq, gte, or, sql } from "drizzle-orm";
 import { db } from "@repo/db";
 import { topics, users, videos } from "@repo/db/schema";
 import { getCurrentUser } from "@/lib/auth";
+import { HomeTrack } from "@/components/home-track";
 
 export const dynamic = "force-dynamic";
 
@@ -122,6 +123,7 @@ export default async function Home() {
 
   return (
     <>
+      <HomeTrack />
       <div className="hero">
         <div className="hero-media">
           {/* eslint-disable-next-line @next/next/no-img-element */}

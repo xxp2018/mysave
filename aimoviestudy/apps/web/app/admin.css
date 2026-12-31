@@ -258,3 +258,228 @@
     flex: 1;
   }
 }
+
+/* ===========================================================
+ * 数据看板：每个指标一张卡，一根对着目标的条
+ * =========================================================== */
+
+.db-sec {
+  margin: 8px 0 40px;
+}
+
+.db-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 20px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--line);
+}
+
+.db-head h2 {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 600;
+}
+
+.db-lead {
+  margin: 6px 0 0;
+  max-width: 62ch;
+  color: var(--ink3);
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+
+.db-uv {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  flex: none;
+}
+
+.db-uv b {
+  font-size: 30px;
+  font-weight: 600;
+  font-family: var(--mono, ui-monospace, monospace);
+  line-height: 1;
+}
+
+.db-uv span {
+  margin-top: 4px;
+  color: var(--ink3);
+  font-size: 11.5px;
+  letter-spacing: 0.04em;
+}
+
+.db-group {
+  margin-top: 26px;
+}
+
+.db-gtitle {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  margin-bottom: 12px;
+  font-size: 13.5px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.db-gtitle span {
+  color: var(--ink3);
+  font-size: 11px;
+  font-weight: 400;
+  letter-spacing: 0.06em;
+}
+
+.db-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.db-card {
+  position: relative;
+  padding: 14px 16px 13px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--s1);
+  overflow: hidden;
+}
+
+/* 左侧一条细色标，一眼分清达标/接近/偏低 */
+.db-card::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 2px;
+  background: var(--line);
+}
+
+.db-card.good::before {
+  background: #5fd39a;
+}
+
+.db-card.watch::before {
+  background: #e8b962;
+}
+
+.db-card.bad::before {
+  background: var(--accent);
+}
+
+.db-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.db-label {
+  color: var(--ink2);
+  font-size: 12.5px;
+  letter-spacing: 0.01em;
+}
+
+.db-pill {
+  flex: none;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  color: var(--ink3);
+  font-size: 10.5px;
+  letter-spacing: 0.04em;
+}
+
+.db-pill.good {
+  color: #5fd39a;
+  border-color: rgba(95, 211, 154, 0.35);
+  background: rgba(95, 211, 154, 0.1);
+}
+
+.db-pill.watch {
+  color: #e8b962;
+  border-color: rgba(232, 185, 98, 0.35);
+  background: rgba(232, 185, 98, 0.1);
+}
+
+.db-pill.bad {
+  color: var(--accent);
+  border-color: rgba(226, 84, 47, 0.4);
+  background: var(--accent-soft);
+}
+
+.db-vals {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  margin-top: 8px;
+}
+
+.db-vals b {
+  font-size: 26px;
+  font-weight: 600;
+  line-height: 1.1;
+  font-family: var(--mono, ui-monospace, monospace);
+  font-variant-numeric: tabular-nums;
+}
+
+.db-vals span {
+  color: var(--ink3);
+  font-size: 11px;
+}
+
+.db-bar {
+  height: 3px;
+  margin-top: 10px;
+  border-radius: 999px;
+  background: rgba(244, 242, 238, 0.08);
+  overflow: hidden;
+}
+
+.db-bar i {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--ink3);
+  transition: width 0.3s ease;
+}
+
+.db-card.good .db-bar i {
+  background: #5fd39a;
+}
+
+.db-card.watch .db-bar i {
+  background: #e8b962;
+}
+
+.db-card.bad .db-bar i {
+  background: var(--accent);
+}
+
+.db-hint {
+  margin: 9px 0 0;
+  color: var(--ink3);
+  font-size: 11.5px;
+  line-height: 1.55;
+}
+
+@media (max-width: 719px) {
+  .db-head {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 12px;
+  }
+  .db-uv {
+    flex-direction: row;
+    align-items: baseline;
+    gap: 8px;
+  }
+  .db-uv b {
+    font-size: 24px;
+  }
+  .db-grid {
+    grid-template-columns: 1fr;
+  }
+}
+

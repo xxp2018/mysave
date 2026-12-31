@@ -1,6 +1,7 @@
 import { CuratedGrid } from "@/components/curated-grid";
 import { STYLES } from "@/content/styles";
 import { CURATED_PAGE_SIZE, fetchCuratedPage } from "@/lib/curated";
+import { PageViewTrack } from "@/components/page-view-track";
 
 export const dynamic = "force-dynamic";
 
@@ -30,11 +31,14 @@ export default async function CuratedPage({
   const initialStyle = STYLES.some((s) => s.code === want) ? want : "";
 
   return (
-    <CuratedGrid
-      initialItems={items}
-      initialHasMore={hasMore}
-      pageSize={CURATED_PAGE_SIZE}
-      initialStyle={initialStyle}
-    />
+    <>
+      <PageViewTrack name="reels_view" />
+      <CuratedGrid
+        initialItems={items}
+        initialHasMore={hasMore}
+        pageSize={CURATED_PAGE_SIZE}
+        initialStyle={initialStyle}
+      />
+    </>
   );
 }

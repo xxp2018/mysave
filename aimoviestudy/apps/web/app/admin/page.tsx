@@ -2,9 +2,11 @@ import { notFound } from "next/navigation";
 import Link from "next/link";
 import { and, desc, eq, gte, inArray, sql } from "drizzle-orm";
 import { db } from "@repo/db";
-import { auditLogs, comments, events, reports, users, videos } from "@repo/db/schema";
+import { auditLogs, comments, reports, users, videos } from "@repo/db/schema";
 import { getCurrentUser } from "@/lib/auth";
 import { AdminModerate, type AuditRow, type ReportRow, type VideoRow } from "@/components/admin-moderate";
+import { AdminDashboard } from "@/components/admin-dashboard";
+import { getDashboard } from "@/lib/admin-metrics";
 
 export const metadata = { title: "审核与数据 · 取景" };
 export const dynamic = "force-dynamic";
@@ -26,46 +28,11 @@ function fmt(ts: Date | null | undefined): string {
   return `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
-/** 最近 7 天的埋点：曝光 → 点击 → 打开 → 播了多久，用来盯 M3 那条验收线 */
-async function getFunnel() {
-  const since = new Date(Date.now() - 7 * 24 * 3600 * 1000);
-  const rows = await db
-    .select({ name: events.name, n: sql<number>`count(*)::int` })
-    .from(events)
-    .where(gte(events.createdAt, since))
-    .groupBy(events.name);
-  const map = new Map(rows.map((r) => [r.name, r.n]));
-
-  const prog = await db
-    .select({
-      n: sql<number>`count(*)::int`,
-      avgRatio: sql<number>`coalesce(avg(nullif(${events.meta} ->> 'ratio', '')::numeric), 0)::float`,
-      done: sql<number>`count(*) filter (where nullif(${events.meta} ->> 'ratio', '')::numeric >= 0.9)::int`,
-      avgMs: sql<number>`coalesce(avg(nullif(${events.meta} ->> 'ms', '')::numeric), 0)::int`,
-    })
-    .from(events)
-    .where(and(eq(events.name, "watch_progress"), gte(events.createdAt, since)));
-
-  const p = prog[0];
-  return {
-    impression: map.get("reels_impression") ?? 0,
-    click: map.get("reels_click") ?? 0,
-    followingView: map.get("following_view") ?? 0,
-    watchOpen: map.get("watch_open") ?? 0,
-    progressCount: p?.n ?? 0,
-    avgRatio: p?.avgRatio ?? 0,
-    avgMs: p?.avgMs ?? 0,
-    done: p?.done ?? 0,
-  };
-}
-
 export default async function AdminPage() {
   const me = await getCurrentUser();
   if (!me || (me.role !== "admin" && me.role !== "moderator")) notFound();
 
-  const since = new Date(Date.now() - 7 * 24 * 3600 * 1000);
-
-  const [reportRows, videoRows, auditRows, todayVideos, funnel, pendingCount] = await Promise.all([
+  const [reportRows, videoRows, auditRows, todayVideos, pendingCount, dashboard] = await Promise.all([
     db
       .select({
         id: reports.id,
@@ -110,8 +77,8 @@ export default async function AdminPage() {
       .select({ n: sql<number>`count(*)::int` })
       .from(videos)
       .where(and(gte(videos.createdAt, new Date(new Date().setHours(0, 0, 0, 0))), eq(videos.status, "published"))),
-    getFunnel(),
     db.select({ n: sql<number>`count(*)::int` }).from(reports).where(eq(reports.handled, false)),
+    getDashboard(),
   ]);
 
   // 举报目标的标题/内容：视频取标题，评论取正文
@@ -181,11 +148,6 @@ export default async function AdminPage() {
     createdAt: fmt(a.createdAt),
   }));
 
-  const ctr = funnel.impression ? Math.round((funnel.click / funnel.impression) * 1000) / 10 : null;
-  const completion = funnel.watchOpen
-    ? Math.round((funnel.done / funnel.watchOpen) * 1000) / 10
-    : null;
-
   return (
     <>
       <div className="crumb">
@@ -201,41 +163,7 @@ export default async function AdminPage() {
         </p>
       </div>
 
-      <div className="adm-kpi">
-        <div className="adm-cell">
-          <b>{pendingCount[0]?.n ?? 0}</b>
-          <span>待处理举报</span>
-        </div>
-        <div className="adm-cell">
-          <b>{todayVideos[0]?.n ?? 0}</b>
-          <span>今日交片</span>
-        </div>
-        <div className="adm-cell">
-          <b>{funnel.impression}</b>
-          <span>7 日精选曝光</span>
-        </div>
-        <div className="adm-cell">
-          <b>{funnel.click}</b>
-          <span>7 日精选点击</span>
-        </div>
-        <div className="adm-cell">
-          <b>{ctr === null ? "--" : `${ctr}%`}</b>
-          <span>曝光→点击</span>
-        </div>
-        <div className="adm-cell">
-          <b>{completion === null ? "--" : `${completion}%`}</b>
-          <span>完播率（≥90%）</span>
-        </div>
-        <div className="adm-cell">
-          <b>{funnel.progressCount ? `${Math.round(funnel.avgRatio * 100)}%` : "--"}</b>
-          <span>平均看完占比</span>
-        </div>
-      </div>
-      <p className="adm-note">
-        完播率 = 播到 90% 以上的次数 ÷ 播放页打开次数（{funnel.done} / {funnel.watchOpen}）。播放页只记真的播过的时长，
-        拖进度条和点了就走都不计入；7 日窗口从 {fmt(since)} 起，平均单次播了{" "}
-        {funnel.progressCount ? (funnel.avgMs / 1000).toFixed(1) + "s" : "--"}。
-      </p>
+      <AdminDashboard data={dashboard} />
 
       <AdminModerate reports={reportList} videos={videoList} audits={auditList} />
     </>

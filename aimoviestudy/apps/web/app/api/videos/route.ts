@@ -2,6 +2,7 @@ import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { db } from "@repo/db";
 import {
   clips as clipsTable,
+  events,
   renderJobs,
   tags as tagsTable,
   users,
@@ -204,6 +205,19 @@ export async function POST(req: Request) {
 
       return id;
     });
+
+    // 13 章「刷片转投稿」的分子：投稿成功才记，失败不算
+    try {
+      await db.insert(events).values({
+        userId: user.id,
+        name: "video_submit",
+        targetType: "video",
+        targetId: videoId,
+        meta: { clips: prepared.length, sec: Math.round(totalDuration), visibility, tags: tagCodes.length },
+      });
+    } catch {
+      // 埋点不参与业务成败
+    }
 
     return ok({ videoId, totalDurationSec: totalDuration });
   } catch (err) {
