@@ -1,0 +1,81 @@
+/* 动态流（v61）：关注 / 推荐 两个 tab 共用一页。
+   只补 tab 与推荐位的小件，作品列表沿用 polish.css 里现成的 .fwlist / .fwrow。 */
+
+.dyntabs {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 2px 0 18px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--line);
+}
+
+.dtab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--ink2);
+  font-size: 13px;
+  text-decoration: none;
+  transition: background 140ms ease, color 140ms ease, border-color 140ms ease;
+}
+
+.dtab:hover {
+  color: var(--ink);
+  border-color: var(--ink3);
+}
+
+.dtab.on {
+  background: rgba(var(--accent-rgb), 0.14);
+  border-color: rgba(var(--accent-rgb), 0.45);
+  color: var(--accent);
+}
+
+.dtab-n {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: rgba(var(--overlay), 0.16);
+  color: inherit;
+}
+
+.dtab-feed {
+  margin-left: auto;
+  color: var(--ink3);
+}
+
+/* 推荐作者里多一个「N 条片」的小注脚 */
+.fauthor-n {
+  margin-left: 6px;
+  font-family: var(--mono);
+  font-size: 10.5px;
+  font-style: normal;
+  color: var(--ink3);
+}
+
+/* 推荐列表里挂的命题标签 */
+.fwtag {
+  color: var(--accent);
+  opacity: 0.9;
+}
+
+@media (max-width: 600px) {
+  .dyntabs {
+    gap: 6px;
+    margin-bottom: 14px;
+  }
+
+  .dtab {
+    padding: 5px 12px;
+    font-size: 12.5px;
+  }
+
+  .dtab-feed {
+    margin-left: 0;
+  }
+}

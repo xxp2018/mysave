@@ -487,6 +487,23 @@ M4 那句「用户与内容处置（禁言、下架、封禁）」里，下架�
 - 回归：`check-feed.mjs` **35/35**，`pnpm -r typecheck` 干净，生产构建已重建，web 已重启（`/api/health` 200 `db:up`）。
 - 留白：① feed 里播的是 mp4（`/api/media/<id>`），没走 HLS —— 首帧快、稳，但 1080p 流量比 HLS 大，后续可切 `master.m3u8`；② 双击只点赞不取消（取消走作品页或右栏再点一次），这是刻意与「双击误伤」权衡的结果；③ 不做推荐算法，按时间倒序是本期口径。
 
+### 三·三十三、动态流：关注 / 推荐 两个 tab（v61）
+
+M3 那条写的是「动态流（关注 / 推荐）+ 发布作品（视频 / 图集 / 文字）+ 评论 / 点赞 / 收藏 + 举报」。开工前先摸现状：`/following` 早就有了，但**只有关注半边**（我关注的人的新片，按发布时间倒序）；推荐半边完全没有，也没任何「你可能认识的人」入口。所以这轮补推荐，并把两边收成一页两个 tab —— 关注是「我认得的人」，推荐是「还没认识的人」，语义上本来就该并排。
+
+- **推荐口径**（`apps/web/lib/discover.ts`）：不做协同过滤、不做画像，用 Hacker News 那套可解释公式
+  `score = (点赞×3 + 互评×5 + 1) / (发布小时数 + 2)^0.7`，`order by score desc`；
+  候选 = `status='published' and visibility='public'`，**登录用户再剔除「自己」和「已关注的人」**（`not exists (select 1 from follows f where f.follower_id = $viewer and f.followee_id = videos.author_id)`，推荐与关注不重复推同一个人）。匿名也能看，只是不剔除。
+- **推荐作者**：同一条 score 按作者汇总（该作者最高分 + 作品数），给出「值得关注」一排，带 `FollowButton`，点一下这位作者就从推荐撤到关注 tab —— 两个 tab 因此形成闭环。
+- **取数口**：新增 `GET /api/discover?limit=` 返回 `{items, authors, viewer}`，条目带 `likeCount/commentCount/publishedAt`，**让排序口径在外部能复算、能验收**（页面首屏不走这个接口，直接调 lib，少一跳）。
+- **页面**（`apps/web/app/following/page.tsx` 重写）：`?tab=recommend` 切推荐，默认仍是关注；tab 条是「关注（带人数）/ 推荐 / 刷片」，`aria-current` + `.dtab.on` 高亮；未登录进「关注」给登录引导（但给「先看推荐」出口），未登录进「推荐」正常看。列表沿用 polish.css 里现成的 `.fwlist/.fwrow`，只新增 `app/dynamic.css` 补 tab 与 `.fauthor-n`（作品数）、`.fwtag`（命题标签）。
+- **文案**：推荐页把公式直接写在页面上（「排序口径写死可复算：(点赞×3 + 互评×5 + 1) ÷ (发布小时数 + 2)^0.7」），并在每条片的 meta 里给一句「10 条互评 · 2 小时前交的」——「推荐」不能是玄学，用户能自己算为什么这条排在前面。
+- **埋点**：新增 `discover_view`（已进 `lib/track.ts` 与 `/api/events` 白名单）；关注 tab 仍记 `following_view`。
+- **验收**：新增 `scripts/check-discover.mjs`（**18 项**）：①匿名可看、②作品与作者都给、③用 JS 复算分数确认严格降序、④只推 published+public、⑤登录后不含自己的片、⑥不含已关注的人、⑦关注某人后他从推荐立刻消失、⑧他同时出现在关注 tab、⑨未登录关注页有登录引导与「先看推荐」、⑩推荐页写明可复算口径、⑪作者行有「＋ 关注」；⑫–⑯桌面 1280×900 三条 tab / 关注默认选中 / 不横向溢出 / 点推荐 URL 变 `?tab=recommend` 且高亮跟上 / 列表出片；⑰⑱手机 390×900 三条 tab 都在、不溢出、推荐态。截图 `design\v61-discover-desk.png`、`design\v61-discover-mobile.png`。
+- 踩坑：① 推荐作者按 `user_id` 聚合是对的，但本地测试库里有多个同昵称账号（`端到端测试`），页面上会连着出现几条同名——别急着按昵称去重，那会把真实的不同账号合并。② `.sec-head` 是 flex + `baseline`，手机窄屏长标题会把「值得认识的作者」折成两行，改短标题（`值得关注`）比改全局 `.sec-title` 安全。
+- 回归：`check-discover.mjs` **18/18**，`pnpm -r typecheck` 干净，生产构建已重建，web 已重启（`/api/health` 200 `db:up`）。
+- 留白：① 推荐目前一次给一页（24 条），没有「加载更多」按钮（接口已支持 `limit`，续页留给下一步）；② 没有「不感兴趣 / 屏蔽」这类负反馈，也没有观看历史参与排序（库里没有 watch 表）；③ M3 那条还剩「发布作品（图集 / 文字）+ 收藏 / 举报的整体收口」未做，勾不能打。
+
 ## 四、验证方式
 
 ```powershell
@@ -496,6 +513,7 @@ pnpm exec node scripts\check-dispose.mjs   # 用户处置：禁言只掐互动�
 pnpm exec node scripts\check-frame.mjs     # 播放器自适应画幅：横屏素材出 1920×1080 / 竖屏出 1080×1920，桌面与手机视口量播放器宽高比（20 项，会现造素材，1–3 分钟）
 pnpm exec node scripts\check-video-cover.mjs # 封面默认横屏：默认抽帧/指定秒数/自定义封面图都出 1280×720，图片上传拒非图片与超限，卡片封面位 16:9（18 项，会现造素材，2–4 分钟）
 pnpm exec node scripts\check-feed.mjs       # 刷片流：时间倒序/偏移分页/双击点赞幂等/评论半屏/分享链接/滑一屏吸一屏，桌面与手机两视口（35 项）
+pnpm exec node scripts\check-discover.mjs   # 动态流：推荐排序可复算/剔除自己与已关注/关注后从推荐撤下并进关注 tab，桌面与手机两视口（18 项）
 .\scripts\e2e-social.ps1       # 双用户互评：得分/水评/重复评/评自己/越权/积分不足/兑换/首页推荐位/删评论回退
 pnpm exec node scripts\check-tos.mjs  # 对象存储直传：签发/上传/入库/302 播放/中转兜底（32 项）
 pnpm exec node scripts\check-upload-direct.mjs  # 创作台真·浏览器直传：塞文件进 input，等 ready，验 302（11 项）

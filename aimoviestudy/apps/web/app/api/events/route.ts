@@ -11,6 +11,7 @@ const NAMES = [
   "reels_impression",
   "reels_click",
   "following_view",
+  "discover_view",
   "watch_open",
   "watch_progress",
   "home_view",

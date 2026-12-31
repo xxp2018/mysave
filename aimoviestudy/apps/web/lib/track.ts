@@ -13,6 +13,7 @@ export type TrackName =
   | "reels_impression"
   | "reels_click"
   | "following_view"
+  | "discover_view"
   | "watch_open"
   | "watch_progress"
   // 首页 4 指标（需求 5.1.9）
