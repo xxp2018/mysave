@@ -2,7 +2,7 @@ import path from "node:path";
 import fs from "node:fs/promises";
 import { eq } from "drizzle-orm";
 import { db } from "@repo/db";
-import { renderJobs, videoAssets, videos } from "@repo/db/schema";
+import { follows, notifications, renderJobs, users, videoAssets, videos } from "@repo/db/schema";
 import { handleConcat } from "./concat";
 import { analyzeVideo } from "./analyze";
 import { markDone, markFailed, type ClaimedJob } from "../queue";
@@ -11,6 +11,47 @@ import { resolveStoragePath, STORAGE_ROOT } from "../storage";
 
 function relKey(absolute: string): string {
   return path.relative(STORAGE_ROOT, absolute).split(path.sep).join("/");
+}
+
+/**
+ * 出片后通知关注者：只在成片公开时发，一人一条。
+ * 粉丝多的时候也不炸库：一轮最多写 2000 条（开发版够用）。
+ */
+async function notifyFollowers(videoId: string): Promise<void> {
+  const [v] = await db
+    .select({
+      title: videos.title,
+      visibility: videos.visibility,
+      authorId: videos.authorId,
+      nickname: users.nickname,
+      avatarUrl: users.avatarUrl,
+    })
+    .from(videos)
+    .innerJoin(users, eq(users.id, videos.authorId))
+    .where(eq(videos.id, videoId))
+    .limit(1);
+  if (!v || v.visibility !== "public") return;
+
+  const fans = await db
+    .select({ id: follows.followerId })
+    .from(follows)
+    .where(eq(follows.followeeId, v.authorId))
+    .limit(2000);
+  if (!fans.length) return;
+
+  await db.insert(notifications).values(
+    fans.map((f) => ({
+      userId: f.id,
+      type: "follow_post",
+      payload: {
+        videoId,
+        videoTitle: v.title,
+        fromUserId: v.authorId,
+        fromNickname: v.nickname,
+        fromAvatar: v.avatarUrl,
+      },
+    })),
+  );
 }
 
 /**
@@ -106,6 +147,13 @@ export async function renderJob(job: ClaimedJob): Promise<void> {
 
     await markDone(job.id, relKey(result.output));
     console.log(`[render] ${job.videoId} 完成：${info.width}x${info.height} ${info.durationSec.toFixed(1)}s`);
+
+    // 关注的作者交了新片：通知粉丝，失败不影响成片
+    try {
+      await notifyFollowers(job.videoId);
+    } catch (err) {
+      console.error(`[render] ${job.videoId} 通知粉丝失败：`, err);
+    }
 
     // 出片即诊断（免费浅版）：失败不影响成片，只少一张反馈卡
     try {

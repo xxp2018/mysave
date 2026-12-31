@@ -100,6 +100,7 @@ export default async function MessagesPage() {
   });
 
   const commentCount = items.filter((i) => i.type === "comment").length;
+  const followPostCount = items.filter((i) => i.type === "follow_post").length;
 
   return (
     <>
@@ -112,7 +113,7 @@ export default async function MessagesPage() {
       <div className="topic-hero">
         <h1>消息</h1>
         <p className="muted" style={{ maxWidth: "34em", marginTop: 0, marginBottom: 16, lineHeight: 1.85 }}>
-          有人认真评了你的片、回复了你的互评，或者你点的「重新诊断这条片」跑完了，都会汇总到这里。
+          有人认真评了你的片、回复了你的互评，你关注的作者交了新片，或者你点的「重新诊断这条片」跑完了，都会汇总到这里。
         </p>
         <div className="chiprow">
           <span className="chip">
@@ -120,6 +121,9 @@ export default async function MessagesPage() {
           </span>
           <span className="chip">
             互评 <b>{commentCount}</b>
+          </span>
+          <span className="chip">
+            关注新片 <b>{followPostCount}</b>
           </span>
           <span className="chip">
             未读 <b>{Number(unread[0]?.n ?? 0)}</b>

@@ -64,7 +64,7 @@ export function NotificationFeed({ items }: { items: FeedItem[] }) {
 
   const open = (item: FeedItem) => {
     void markRead([item.id]);
-    if (item.type === "comment") {
+    if (item.type === "comment" || item.type === "follow_post") {
       router.push(item.videoId ? `/watch/${item.videoId}#comments` : "/reels");
       return;
     }
@@ -133,6 +133,38 @@ export function NotificationFeed({ items }: { items: FeedItem[] }) {
                         看 TA 的主页
                       </Link>
                     ) : null}
+                  </div>
+                </div>
+              </div>
+            );
+          }
+          if (item.type === "follow_post") {
+            return (
+              <div key={item.id} className={`msgrow${item.read ? "" : " unread"}`}>
+                <div className="msgdot" aria-hidden />
+                <div className="msgbody">
+                  <div className="msgtop">
+                    <span className="msgkind">关注的作者有新片</span>
+                    <span className="msgtarball">{item.time}</span>
+                  </div>
+                  <button type="button" className="msgtitle" onClick={() => open(item)}>
+                    <strong>{item.fromNickname ?? "你关注的作者"}</strong>
+                    {" 交了《"}
+                    {item.videoTitle}
+                    {"》"}
+                  </button>
+                  <div className="row" style={{ marginTop: 10, gap: 8 }}>
+                    <button type="button" className="btn btn-primary btn-sm" onClick={() => open(item)}>
+                      去看这条片
+                    </button>
+                    {item.fromUserId ? (
+                      <Link href={`/u/${item.fromUserId}`} className="btn btn-ghost btn-sm">
+                        看 TA 的主页
+                      </Link>
+                    ) : null}
+                    <Link href="/following" className="btn btn-ghost btn-sm">
+                      关注的作者
+                    </Link>
                   </div>
                 </div>
               </div>
