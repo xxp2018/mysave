@@ -1,0 +1,55 @@
+/* 首页 · 我的进度（窄屏专用：桌面右栏已经有环形进度） */
+.home-progress {
+  display: none;
+}
+
+@media (max-width: 959px) {
+  .home-progress {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin: 16px 0 4px;
+    padding: 12px 14px;
+    border-radius: 10px;
+    border: 1px solid var(--line);
+    background: rgba(244, 242, 238, 0.02);
+  }
+
+  .hp-main {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .hp-text {
+    display: block;
+    margin-bottom: 8px;
+  }
+
+  .hp-text b {
+    display: block;
+    font-size: 13px;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+
+  .hp-text span {
+    display: block;
+    margin-top: 3px;
+    font-size: 11px;
+    color: var(--ink3);
+  }
+
+  .hp-bar {
+    height: 4px;
+    border-radius: 999px;
+    background: rgba(244, 242, 238, 0.09);
+    overflow: hidden;
+  }
+
+  .hp-bar i {
+    display: block;
+    height: 100%;
+    border-radius: 999px;
+    background: var(--accent);
+  }
+}

@@ -148,6 +148,25 @@ export default async function Home() {
         </div>
       </div>
 
+      {/* ③ 我的进度：桌面在右栏已有，这里只在窄屏出现（右栏被收起时不能什么都不显示） */}
+      {user ? (
+        <section className="home-progress" aria-label="我的进度">
+          <div className="hp-main">
+            <div className="hp-text">
+              <b>L{user.level} 关卡进行中</b>
+              <span>
+                已解锁 {user.level}/6 关 · 互评积分 {user.points}
+              </span>            </div>
+            <div className="hp-bar" role="progressbar" aria-valuenow={user.level} aria-valuemin={0} aria-valuemax={6}>
+              <i style={{ width: `${Math.min(100, Math.round((user.level / 6) * 100))}%` }} />
+            </div>
+          </div>
+          <Link href="/learn" className="btn btn-ghost btn-sm">
+            继续 L{user.level} →
+          </Link>
+        </section>
+      ) : null}
+
       <section id="topic" style={{ marginTop: 32 }}>
         <div className="topic-card">
           <div className="topic-star">

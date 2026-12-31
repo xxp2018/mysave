@@ -2,6 +2,8 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { STYLES } from "@/content/styles";
+import { PROMPT_TOOLS, promptTool } from "@/content/tools";
+import { drawShotPoster } from "@/lib/shot-poster";
 
 const SIZES = ["大特写", "特写", "近景", "中景", "中全", "全景", "远景"];
 const MOVES = ["固定", "推", "拉", "摇", "移", "跟", "升降", "手持"];
@@ -53,7 +55,11 @@ export function ShotPlan({
   const [loaded, setLoaded] = useState(false);
   const [copied, setCopied] = useState<string | null>(null);
   const [fromDraft, setFromDraft] = useState(false);
+  const [toolId, setToolId] = useState(PROMPT_TOOLS[0]!.id);
+  const [posterBusy, setPosterBusy] = useState(false);
+  const [posterErr, setPosterErr] = useState<string | null>(null);
   const applied = useRef(false);
+  const tool = promptTool(toolId);
 
   // 草稿：进来先读回上次没写完的分镜
   useEffect(() => {
@@ -116,13 +122,16 @@ export function ShotPlan({
   }
 
   function promptOf(s: Shot, index: number): string {
-    const parts = [
-      style.shell || "写实电影质感，自然光",
-      `${s.size}，镜头${s.move === "固定" ? "不动" : s.move}`,
-      s.action.trim() ? s.action.trim() : "（这一镜要发生什么，写一句动作）",
-      `${Math.max(0, Number(s.dur) || 0)} 秒，竖屏 9:16，无字幕无水印`,
-    ];
-    return `镜${index + 1}：${parts.filter(Boolean).join("｜")}`;
+    return tool.build({
+      style: style.shell || "写实电影质感，自然光",
+      shot: {
+        size: s.size,
+        move: s.move,
+        action: s.action.trim(),
+        dur: Math.max(0, Number(s.dur) || 0),
+      },
+      index,
+    });
   }
 
   function packText(): string {
@@ -130,6 +139,7 @@ export function ShotPlan({
       `分镜包 · 取景`,
       style.label ? `风格：${style.label}` : "风格：未标注",
       `镜数：${shots.length} 镜｜总时长：${totalSec} 秒`,
+      `提示词写法：按「${tool.name}」的参数习惯`,
       `导出时间：${new Date().toLocaleString("zh-CN")}`,
       "",
     ].join("\n");
@@ -145,11 +155,47 @@ export function ShotPlan({
       .join("\n");
     const tail = [
       "—— 怎么用 ——",
-      "1) 把每镜提示词粘进你用的工具（可灵 / 即梦 / Runway 都吃这种「风格+景别+动作+约束」的写法）",
+      `1) 把每镜提示词粘进 ${tool.name}（${tool.note}）`,
       "2) 一镜生成一条，时长按上面写的秒数裁",
       "3) 回到取景的创作台，按镜序回填、交片，就能拿到看片诊断",
     ].join("\n");
     return `${head}${body}\n${tail}\n`;
+  }
+
+  async function exportPoster() {
+    if (posterBusy) return;
+    setPosterBusy(true);
+    setPosterErr(null);
+    try {
+      const blob = await drawShotPoster({
+        styleLabel: style.label || "未标注风格（可在创作台选一套）",
+        toolName: tool.name,
+        totalSec,
+        shots: shots.map((s, i) => ({
+          size: s.size,
+          move: s.move,
+          dur: Math.max(0, Number(s.dur) || 0),
+          action: s.action.trim(),
+          prompt: promptOf(s, i),
+        })),
+      });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `分镜包-${new Date().toISOString().slice(0, 10)}.png`;
+      a.click();
+      URL.revokeObjectURL(url);
+      void fetch("/api/shotplan/export", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ styleCode, shots: shots.filter((s) => s.action.trim()).length, totalSec, kind: "poster" }),
+        keepalive: true,
+      }).catch(() => undefined);
+    } catch (e) {
+      setPosterErr(e instanceof Error ? e.message : "长图导出失败");
+    } finally {
+      setPosterBusy(false);
+    }
   }
 
   async function copyOne(s: Shot, i: number) {
@@ -188,7 +234,11 @@ export function ShotPlan({
         <strong>分镜稿</strong>
         <span className="muted sp-meta">
           {shots.length} 镜 · 合计 {totalSec} 秒
-          {overBudget ? <em className="sp-warn"> · 超过 15 秒，新手先压回 3 镜以内</em> : null}
+          {overBudget ? (
+            <em className="sp-warn"> · 超过 15 秒，新手先压回 3 镜以内</em>
+          ) : shots.length > 3 ? (
+            <em className="sp-warn"> · 首次拍先做 1–3 镜，剪得动再往上加</em>
+          ) : null}
         </span>
       </div>
       {fromDraft && fromTitle ? (
@@ -197,6 +247,25 @@ export function ShotPlan({
           —— 缺的镜直接在这里补，动作和时长都能改，改完照常交片。
         </p>
       ) : null}
+
+      <div className="sp-tools">
+        <span className="sp-tools-label">你的工具</span>
+        <div className="sp-tool-list" role="tablist" aria-label="选择你用的视频工具">
+          {PROMPT_TOOLS.map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              role="tab"
+              aria-selected={t.id === toolId}
+              className={`sp-tool${t.id === toolId ? " on" : ""}`}
+              onClick={() => setToolId(t.id)}
+            >
+              {t.name}
+            </button>
+          ))}
+        </div>
+        <p className="sp-tool-note">{tool.note}</p>
+      </div>
 
       <div className="sp-bar" aria-hidden>
         {shots.map((s, i) => {
@@ -249,6 +318,9 @@ export function ShotPlan({
                 placeholder="这一镜发生什么：谁、在哪、做什么（一句就够）"
                 maxLength={120}
               />
+              <p className="sp-prompt" title="就是这一镜要粘进工具的那句话">
+                {s.action.trim() ? promptOf(s, i) : "填了动作，这里会生成这一镜要粘进工具的提示词"}
+              </p>
             </div>
             <div className="sp-acts">
               <button type="button" className="btn btn-ghost btn-sm" onClick={() => void copyOne(s, i)}>
@@ -283,7 +355,10 @@ export function ShotPlan({
         <button type="button" className="btn btn-primary btn-sm" onClick={download}>
           导出分镜包 .txt
         </button>
-        <span className="muted sp-hint">草稿自动存在这台设备，下次进来还在</span>
+        <button type="button" className="btn btn-ghost btn-sm" onClick={() => void exportPoster()} disabled={posterBusy}>
+          {posterBusy ? "正在画长图…" : "导出长图 .png"}
+        </button>
+        <span className="muted sp-hint">{posterErr ?? "草稿自动存在这台设备，下次进来还在"}</span>
       </div>
     </section>
   );

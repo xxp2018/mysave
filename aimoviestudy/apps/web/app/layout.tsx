@@ -3,6 +3,7 @@ import "./globals.css";
 import "./legal.css";
 import "./admin.css";
 import "./reactions.css";
+import "./home.css";
 import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import { db } from "@repo/db";
 import { notifications, topics, videos } from "@repo/db/schema";

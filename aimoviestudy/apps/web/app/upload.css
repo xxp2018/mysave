@@ -61,9 +61,73 @@
   border-radius: 8px;
   border-left: 2px solid var(--accent);
   background: var(--accent-soft);
-  color: var(--fg-dim);
+  color: var(--ink2);
   font-size: var(--text-xs);
   line-height: 1.6;
+}
+
+/* 工具配方：每家吃不同的写法，先选工具再给提示词，别让人拿着不合口味的词去生成 */
+.sp-tools {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
+.sp-tools-label {
+  display: block;
+  margin-bottom: 8px;
+  font-size: var(--text-xs);
+  letter-spacing: 0.06em;
+  color: var(--ink3);
+}
+
+.sp-tool-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.sp-tool {
+  padding: 5px 11px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--ink3);
+  font-size: var(--text-xs);
+  font-family: inherit;
+  cursor: pointer;
+  transition: color 0.15s, border-color 0.15s, background 0.15s;
+}
+
+.sp-tool:hover {
+  color: var(--ink);
+  border-color: var(--line);
+}
+
+.sp-tool.on {
+  color: #120f0d;
+  border-color: var(--accent);
+  background: var(--accent);
+}
+
+.sp-tool-note {
+  margin: 8px 0 0;
+  font-size: var(--text-xs);
+  line-height: 1.6;
+  color: var(--ink3);
+}
+
+/* 每镜实时预览的提示词：让人先看见这句话，再决定要不要复制 */
+.sp-prompt {
+  margin: 6px 0 0;
+  padding: 6px 9px;
+  border-radius: 6px;
+  border-left: 2px solid rgba(226, 84, 47, 0.45);
+  background: rgba(244, 242, 238, 0.03);
+  color: var(--ink2);
+  font-size: var(--text-xs);
+  line-height: 1.55;
+  word-break: break-word;
 }
 
 /* 时长曲线：一眼看出节奏是平还是断 */
