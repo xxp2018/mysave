@@ -4,6 +4,7 @@ import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { STYLES } from "@/content/styles";
+import { ShotPlan } from "@/components/shot-plan";
 
 interface AssetDto {
   id: string;
@@ -175,9 +176,23 @@ export default function UploadPage() {
       </div>
       <h1 className="title-xl">开拍 · 交一条</h1>
       <p className="muted" style={{ lineHeight: 1.8 }}>
-        上传手机拍的素材（单段 ≤ {MAX_ASSET_MB}MB、最多 {MAX_CLIPS} 段），排好顺序提交，
-        系统会把每段统一成 1080×1920 / 30fps 再拼成一条成片。
+        三步：<b>先拆镜</b>（写清每镜拍什么，拿走提示词去生成）→ <b>回填素材</b>（每镜一段，按序排好）→{" "}
+        <b>交片</b>（系统把每段统一成 1080×1920 / 30fps 再拼成一条成片）。
+        素材单段 ≤ {MAX_ASSET_MB}MB、最多 {MAX_CLIPS} 段。
       </p>
+
+      <div className="stephead">
+        <span className="stepno">1</span>
+        <strong>先拆镜</strong>
+        <span className="muted">新手建议 1–3 镜、总长 15 秒以内；不写也能直接跳去上传</span>
+      </div>
+      <ShotPlan styleCode={styleCode} />
+
+      <div className="stephead">
+        <span className="stepno">2</span>
+        <strong>回填素材</strong>
+        <span className="muted">第 1 段对应镜 1，依此类推</span>
+      </div>
 
       <section className="card" style={{ marginTop: "var(--space-4)" }}>
         <div className="row" style={{ justifyContent: "space-between" }}>
@@ -299,6 +314,12 @@ export default function UploadPage() {
         </div>
       </section>
 
+      <div className="stephead">
+        <span className="stepno">3</span>
+        <strong>交片</strong>
+        <span className="muted">标题、说明、可见性、风格 —— 标了风格才能被精选页筛到</span>
+      </div>
+
       <section className="card stack" style={{ marginTop: "var(--space-4)" }}>
         <label className="stack" style={{ gap: "var(--space-2)" }}>
           <span className="muted">标题（2～60 字）</span>
@@ -364,7 +385,7 @@ export default function UploadPage() {
                 onClick={() => setStyleCode(s.code)}
                 title={s.mood}
               >
-                {s.code} {s.name.split(" · ")[0]}
+                {s.code} {s.name.split(/[·\s]/)[0]}
               </button>
             ))}
           </div>
