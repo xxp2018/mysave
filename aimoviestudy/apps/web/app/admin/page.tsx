@@ -1,10 +1,11 @@
 import { notFound } from "next/navigation";
 import Link from "next/link";
-import { and, desc, eq, gte, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNull, sql } from "drizzle-orm";
 import { db } from "@repo/db";
 import { auditLogs, comments, reports, users, videos } from "@repo/db/schema";
 import { getCurrentUser } from "@/lib/auth";
 import { AdminModerate, type AuditRow, type ReportRow, type VideoRow } from "@/components/admin-moderate";
+import { AdminPeople, type PeopleRow } from "@/components/admin-people";
 import { AdminDashboard } from "@/components/admin-dashboard";
 import { CostBoard } from "@/components/cost-board";
 import { getDashboard } from "@/lib/admin-metrics";
@@ -34,7 +35,7 @@ export default async function AdminPage() {
   const me = await getCurrentUser();
   if (!me || (me.role !== "admin" && me.role !== "moderator")) notFound();
 
-  const [reportRows, videoRows, auditRows, todayVideos, pendingCount, dashboard, costBoard] = await Promise.all([
+  const [reportRows, videoRows, auditRows, todayVideos, pendingCount, dashboard, costBoard, peopleRows] = await Promise.all([
     db
       .select({
         id: reports.id,
@@ -82,6 +83,24 @@ export default async function AdminPage() {
     db.select({ n: sql<number>`count(*)::int` }).from(reports).where(eq(reports.handled, false)),
     getDashboard(),
     getCostBoard(),
+    // 用户处置面板：最近 20 个没注销的账号 + 各自的公开作品数
+    db
+      .select({
+        id: users.id,
+        nickname: users.nickname,
+        role: users.role,
+        muteUntil: users.muteUntil,
+        bannedAt: users.bannedAt,
+        banReason: users.banReason,
+        createdAt: users.createdAt,
+        publicCount: sql<number>`count(${videos.id})::int`,
+      })
+      .from(users)
+      .leftJoin(videos, and(eq(videos.authorId, users.id), eq(videos.visibility, "public")))
+      .where(isNull(users.deletedAt))
+      .groupBy(users.id)
+      .orderBy(desc(users.createdAt))
+      .limit(20),
   ]);
 
   // 举报目标的标题/内容：视频取标题，评论取正文
@@ -143,8 +162,18 @@ export default async function AdminPage() {
     createdAt: fmt(v.createdAt),
   }));
 
-  const auditList: AuditRow[] = auditRows.map((a) => ({
-    id: a.id,
+  const peopleList: PeopleRow[] = peopleRows.map((p) => ({
+    id: p.id,
+    nickname: p.nickname,
+    role: p.role,
+    muteUntil: p.muteUntil && p.muteUntil.getTime() > Date.now() ? fmt(p.muteUntil) : null,
+    bannedAt: p.bannedAt ? fmt(p.bannedAt) : null,
+    banReason: p.banReason,
+    publicCount: p.publicCount,
+    joined: fmt(p.createdAt),
+  }));
+
+  const auditList: AuditRow[] = auditRows.map((a) => ({    id: a.id,
     action: a.action,
     targetId: a.targetId ?? "",
     actor: a.actor ?? "--",
@@ -174,6 +203,7 @@ export default async function AdminPage() {
       <AdminDashboard data={dashboard} />
 
       <CostBoard data={costBoard} />
+      <AdminPeople people={peopleList} />
       <AdminModerate reports={reportList} videos={videoList} audits={auditList} />
     </>
   );

@@ -2,6 +2,7 @@ import { and, eq, sql } from "drizzle-orm";
 import { db } from "@repo/db";
 import { favorites, likes, videos } from "@repo/db/schema";
 import { requireUser } from "@/lib/auth";
+import { assertCanInteract } from "@/lib/dispose";
 import { BadRequest, ok, readJson, toErrorResponse } from "@/lib/http";
 
 export const runtime = "nodejs";
@@ -45,6 +46,9 @@ export async function POST(req: Request) {
       .where(and(eq(t.userId, me.id), eq(t.videoId, videoId)))
       .limit(1);
     const active = existing.length > 0;
+
+    // 禁言只掐「新增互动」：取消自己以前的赞/收藏仍然放行，不然记录会一直挂着
+    if (!active) assertCanInteract(me);
 
     await db.transaction(async (tx) => {
       if (active) {

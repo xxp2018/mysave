@@ -11,6 +11,7 @@ import {
   videos,
 } from "@repo/db/schema";
 import { requireUser } from "@/lib/auth";
+import { assertNotBanned } from "@/lib/dispose";
 import { BadRequest, ok, readJson, toErrorResponse } from "@/lib/http";
 import { LIMITS } from "@/lib/storage";
 import { normalizeTagCodes, tagLabel } from "@/content/tag-dict";
@@ -97,6 +98,7 @@ export async function GET(req: Request) {
 export async function POST(req: Request) {
   try {
     const user = await requireUser();
+    assertNotBanned(user);
     const body = await readJson<ComposeBody>(req);
 
     const title = body.title?.trim() ?? "";

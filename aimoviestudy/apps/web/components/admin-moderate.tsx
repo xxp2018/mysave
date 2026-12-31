@@ -47,6 +47,10 @@ const ACTION_LABEL: Record<string, string> = {
   report_restored: "举报→恢复",
   video_remove: "直接下架",
   video_restore: "恢复上架",
+  user_mute: "禁言",
+  user_unmute: "解除禁言",
+  user_ban: "封禁账号",
+  user_unban: "解封账号",
 };
 
 /**

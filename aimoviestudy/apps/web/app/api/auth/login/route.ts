@@ -23,6 +23,8 @@ export async function POST(req: Request) {
         nickname: users.nickname,
         passwordHash: users.passwordHash,
         deletedAt: users.deletedAt,
+        bannedAt: users.bannedAt,
+        banReason: users.banReason,
       })
       .from(users)
       .where(eq(users.email, email))
@@ -35,6 +37,10 @@ export async function POST(req: Request) {
     }
     // 已注销的账号不能再登：注销做的是匿名化，邮箱仍占位
     if (user.deletedAt) return fail("这个账号已注销", 403);
+    // 封禁账号连登录都不给：403 而不是 401，本人能看清是「被封」不是「密码错」
+    if (user.bannedAt) {
+      return fail(user.banReason ? `账号已封禁：${user.banReason}` : "账号已封禁", 403, { banned: true });
+    }
 
     await db.update(users).set({ lastActiveAt: new Date() }).where(eq(users.id, user.id));
     await createSession(user.id, req.headers.get("user-agent"));

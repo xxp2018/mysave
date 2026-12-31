@@ -423,11 +423,27 @@ M2 的最后两条（片段回填 + 服务端拼接、AI 结构化反馈 v1）�
 - **顺手修真 bug：诊断行被自己的清理逻辑删掉，界面假报「诊断失败」**。worker 的「只留最新一条」原本会把同片所有浅版行删光，包括**正在排队/跑的**那行 —— 用户点「重新诊断」正好和自动诊断撞车时，`GET /api/diagnosis/<jobId>` 变成 404，前端直接显示「诊断失败」，而成片其实已经有结论了。改法：清理只删 `done` / `failed` 的行；真的被更新的一版取代时接口返回 **410 + `superseded`**，`RediagnoseButton` 把它当「已更新」并 `router.refresh()`，不再显示失败。
 - 顺带记一笔坑：老测试账号有「每天 5 条上传」额度，`check-diagnosis.mjs` 默认**现注册一个新号**，避免被自己的额度挡住（要复用某个号就传第二个参数）。
 - 回归：`check-theme.mjs` 仍 **110/110**，`e2e-smoke.ps1` **16/16**，`check-diagnosis.mjs` **24/24**，`pnpm -r typecheck` 干净，生产构建已重建（web + worker 都已重启）。
+
+### 三·二十九、用户处置：禁言与封禁（v57）
+
+M4 那句「用户与内容处置（禁言、下架、封禁）」里，下架早就能做（举报 → 转 private），**禁言和封禁一直只有字段没有动作**。这次把处置这条链路做成能点、能验、能追责的样子。
+
+- **数据**：`users` 增三列（迁移 `0021_slimy_wendigo.sql`）—— `mute_until`（禁言到期时刻）、`banned_at`、`ban_reason`。时间存时刻而不是布尔，是因为「禁言 3 天」必须自己到期，不能等人来手动解。
+- **口径（写死在 `lib/dispose.ts`，所有接口共用一套判定）**：
+  - 禁言 = **只掐互动**（评论 / 点赞 / 收藏 / 举报），看片、学习、投稿照旧；被拦时 403，话术带「到 01-03 21:24、还剩 3 天」，不是干巴巴一句「无权限」。
+  - 封禁 = **连登录一起停**：`/api/auth/login` 403（说清是「被封」而不是「密码错」）、此人全部会话删掉（旧 cookie 下一次请求就是 401）、公开作品转 private（封了号内容不能还挂着）。
+  - 取消自己以前的赞 / 收藏**仍然放行** —— 否则禁言期间连「撤销」都做不了，记录会一直挂着。
+- **接口**：`POST /api/admin/users/[id]/dispose`（`mute` / `unmute` / `ban` / `unban`，禁言天数只认 1/3/7/30，理由 ≤200 字）+ `GET` 查单人状态；每次动作写 `audit_logs`（`user_mute` / `user_unmute` / `user_ban` / `user_unban`，记操作人而不是被处置的人）。管理员不能被封、也不能封自己，避免一个人把后台锁死。
+- **后台**：`/admin` 新增「用户处置」面板（`components/admin-people.tsx`）—— 最近 20 个账号，显示角色 / 正常或已封禁 / 禁言到期 / 公开作品数 / 注册时间，按钮是「禁言 3 天」「禁言 7 天」「封禁」（要填理由）「解除禁言」「解封」。封禁按钮走 `btn-danger`，解封后明说「作品仍是 private，要上架请逐条恢复」，不搞一键全放出来。
+- **验收**：新增 `scripts/check-dispose.mjs`（**31 项**，只打接口 + 查库，不看页面）：基线能评论能点赞 → 普通用户调处置接口拿 403 → 天数/动作非法被 400 → 禁言后评论/收藏/举报全 403 且带 `daysLeft` → 取消旧赞仍 200 → 读评论不受影响 → 解禁后立刻能说话（不用重新登录）→ 造一条公开作品再封禁，验它变 private、会话清零、旧 cookie 401、登录 403、管理员不能封自己 → 解封能重登 → 四次动作全进 `audit_logs` 且操作人正确；末尾顺手把人审队列也闭环一遍（举报 → `GET /api/admin/moderate` 队列里能看到 → 下架转 private → 恢复回 public），所以这 31 项也把 M1「内容审核后台最小版」的队列 + 下架 + 恢复一起验了。
+- 记一笔坑：`psql -c` 在 Windows 走系统代码页，**参数里带中文会被当成 GBK 打回来**（`invalid byte sequence for encoding "UTF8": 0xd1 0xe9`）。所以脚本里的 SQL 一律用 ASCII（作品标题写成 `dispose-check`），中文只走 HTTP 请求体的 JSON。
+- 回归：`check-theme.mjs` **110/110**，`check-dispose.mjs` **31/31**，`pnpm --filter @repo/web typecheck` 干净，生产构建已重建、web 已重启。截图 `design\v57-admin-people.png`、`design\v57-admin-people-mobile.png`。
 ## 四、验证方式
 
 ```powershell
 .\scripts\e2e-smoke.ps1        # 片段回填 + 服务端拼接端到端验收（16 项断言：总时长/裁剪/归一化/音轨/Range/播放页）
 pnpm exec node scripts\check-diagnosis.mjs  # AI 结构化反馈 v1 输出格式对照（24 项：四段输出 + 镜长曲线 + checks + plan）
+pnpm exec node scripts\check-dispose.mjs   # 用户处置：禁言只掐互动、封禁拦登录+踢会话+作品转 private、解封、audit_logs + 人审队列下架/恢复（31 项）
 .\scripts\e2e-social.ps1       # 双用户互评：得分/水评/重复评/评自己/越权/积分不足/兑换/首页推荐位/删评论回退
 pnpm exec node scripts\check-tos.mjs  # 对象存储直传：签发/上传/入库/302 播放/中转兜底（32 项）
 pnpm exec node scripts\check-upload-direct.mjs  # 创作台真·浏览器直传：塞文件进 input，等 ready，验 302（11 项）

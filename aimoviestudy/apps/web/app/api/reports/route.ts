@@ -2,6 +2,7 @@ import { and, eq, gte } from "drizzle-orm";
 import { db } from "@repo/db";
 import { reports } from "@repo/db/schema";
 import { requireUser } from "@/lib/auth";
+import { assertCanInteract } from "@/lib/dispose";
 import { BadRequest, ok, readJson, toErrorResponse } from "@/lib/http";
 
 export const runtime = "nodejs";
@@ -34,6 +35,7 @@ interface ReportBody {
 export async function POST(req: Request) {
   try {
     const me = await requireUser();
+    assertCanInteract(me);
     const body = await readJson<ReportBody>(req);
 
     const targetType = (body.targetType ?? "").trim();

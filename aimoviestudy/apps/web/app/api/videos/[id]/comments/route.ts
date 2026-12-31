@@ -2,6 +2,7 @@ import { and, asc, eq, gte, sql } from "drizzle-orm";
 import { db } from "@repo/db";
 import { comments, notifications, users, videos } from "@repo/db/schema";
 import { requireUser } from "@/lib/auth";
+import { assertCanInteract } from "@/lib/dispose";
 import { BadRequest, ok, readJson, toErrorResponse } from "@/lib/http";
 
 export const runtime = "nodejs";
@@ -46,6 +47,7 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
 export async function POST(req: Request, ctx: { params: Promise<{ id: string }> }) {
   try {
     const user = await requireUser();
+    assertCanInteract(user);
     const { id } = await ctx.params;
     const body = await readJson<{ content?: string; parentId?: string }>(req);
 

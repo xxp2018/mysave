@@ -87,6 +87,11 @@ export interface CurrentUser {
   role: "user" | "moderator" | "admin";
   level: number;
   points: number;
+  /** 禁言到期时刻：晚于当前时间就不能评论/点赞/收藏/举报 */
+  muteUntil: Date | null;
+  /** 封禁时刻：非空即封禁（登录已被拦，这里只是让页面能显示原因） */
+  bannedAt: Date | null;
+  banReason: string | null;
 }
 
 /** 从 cookie 还原当前用户；未登录/过期返回 null（不抛错，方便页面直接判断） */
@@ -116,6 +121,9 @@ export async function getCurrentUser(): Promise<CurrentUser | null> {
       role: users.role,
       level: users.level,
       points: users.points,
+      muteUntil: users.muteUntil,
+      bannedAt: users.bannedAt,
+      banReason: users.banReason,
     })
     .from(sessions)
     .innerJoin(users, eq(users.id, sessions.userId))

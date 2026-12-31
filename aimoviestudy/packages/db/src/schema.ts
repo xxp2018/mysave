@@ -87,6 +87,12 @@ export const users = pgTable(
     diagnosisQuotaUsed: integer("diagnosis_quota_used").default(0).notNull(),
     quotaResetAt: timestamp("quota_reset_at", { withTimezone: true }),
     lastActiveAt: timestamp("last_active_at", { withTimezone: true }),
+    // 禁言到期时刻：非空且晚于当前时间就只许看、不许互动（评论 / 点赞 / 收藏 / 举报）。解禁后置 null
+    muteUntil: timestamp("mute_until", { withTimezone: true }),
+    // 封禁时刻：非空即封禁。封禁不只是拦登录，还会把已有会话全部踢掉、公开作品转 private
+    bannedAt: timestamp("banned_at", { withTimezone: true }),
+    // 封禁原因（给后台和本人口径用，最多 200 字）
+    banReason: text("ban_reason"),
     // 注销时间：非空即已注销。注销做匿名化而不是物理删除，作品与评论的引用才不会断
     deletedAt: timestamp("deleted_at", { withTimezone: true }),
     createdAt: createdAt(),

@@ -21,11 +21,22 @@ export class BadRequest extends Error {
   }
 }
 
-/** 统一兜底：把 Unauthorized / BadRequest 翻译成 401 / 400，其余 500 */
+/** 登录了但没资格（被禁言 / 被封禁 / 没有角色）：403，和 401 分开，前端才能给不同话术 */
+export class Forbidden extends Error {
+  readonly extra?: Record<string, unknown>;
+  constructor(message: string, extra?: Record<string, unknown>) {
+    super(message);
+    this.name = "Forbidden";
+    this.extra = extra;
+  }
+}
+
+/** 统一兜底：把 Unauthorized / BadRequest / Forbidden 翻译成 401 / 400 / 403，其余 500 */
 export function toErrorResponse(err: unknown): Response {
   if (err instanceof Error) {
     if (err.name === "Unauthorized") return fail("请先登录", 401);
     if (err.name === "BadRequest") return fail(err.message, 400);
+    if (err.name === "Forbidden") return fail(err.message, 403, (err as Forbidden).extra);
   }
   console.error("[api]", err);
   return fail("服务器内部错误", 500);
