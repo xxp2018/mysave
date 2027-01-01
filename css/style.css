@@ -2630,3 +2630,19 @@ button:focus-visible, a:focus-visible, [role="button"]:focus-visible {
 .store-usage-track > i { display: block; height: 100%; background: var(--primary); border-radius: 99px; opacity: .72; }
 .store-usage-val { flex: 0 0 66px; text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
 .store-usage-empty { color: var(--muted); font-size: 12px; padding: 8px 0; }
+
+/* v1.16.0：板块订阅 / 分组管理 / 批量管理 */
+.watch-head-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
+.wg-manage { border-style: dashed; }
+.sector-star { margin-left: auto; padding: 2px 8px; font-size: 11px; }
+.sector-star.on { color: var(--primary); border-color: var(--primary); }
+.my-sectors { margin-bottom: 8px; }
+.my-sector-row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; align-items: center; }
+.group-manage-list { display: flex; flex-direction: column; gap: 8px; margin: 10px 0; max-height: 55vh; overflow-y: auto; }
+.group-manage-row { display: flex; gap: 6px; align-items: center; }
+.group-manage-row .gm-name { flex: 1; min-width: 0; }
+.group-manage-row .mini-btn { flex-shrink: 0; }
+.batch-bar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 8px 10px; margin-bottom: 8px; }
+.batch-count { font-size: 12px; font-weight: 600; color: var(--primary); margin-right: auto; }
+.batch-check { display: inline-flex; align-items: center; padding: 0 10px 0 2px; }
+.batch-check input { width: 18px; height: 18px; accent-color: var(--primary); cursor: pointer; }

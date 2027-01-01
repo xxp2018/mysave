@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var APP_VERSION = '1.15.21';
+  var APP_VERSION = '1.16.0';
   /* 更新清单（火山引擎 TOS softprogram/mysoft/version.json）：
      {version, versionCode, date, url, notes, force, sha256, integrity:{alg:'RS256',payload,signature}}
      integrity 为发布端对清单正文的 RS256 签名（私钥仅存发布机，不入库不入包）。
@@ -18,6 +18,11 @@
     watchSort: 'default',    /* v1.12.23：首页自选股排序键，持久化在 Store.settings.watchSort */
     watchQuery: '',          /* v1.12.40：自选搜索关键字 */
     watchGroup: '',          /* v1.12.40：自选分组过滤（''=全部） */
+    batchMode: false,        /* v1.16.0：首页批量管理模式 */
+    batchSel: {},            /* v1.16.0：批量勾选的 secid 集合 */
+    sectorNotifyBusy: false, /* v1.16.0：订阅板块收盘速览防重入 */
+    dailyBriefBusy: false,   /* v1.16.0：收盘一句播报防重入 */
+    dailyBriefDone: false,   /* v1.16.0：本次会话已播报 */
     watchLimit: 20,          /* 首页自选每次展示的条数，点击「显示更多」每次加 20 */
     /* 页面历史栈：栈底恒为首页 watch，记录 tab 页导航顺序，供系统返回键/全面屏手势逐页回退 */
     pageStack: ['watch'],
@@ -606,9 +611,29 @@
     });
   }
 
+  /* v1.16.0 规则有效期：到期自动暂停并记日志，避免长期失效的旧规则一直占位 */
+  function expireAlerts(alerts) {
+    var now = Date.now(), changed = false;
+    alerts.forEach(function (a) {
+      if (!a || a.enabled === false || a.expired) return;
+      var days = Number(a.expireDays) || 0;
+      var created = Number(a.createdAt) || 0;
+      if (days <= 0 || created <= 0) return;
+      if (now - created < days * 86400000) return;
+      a.enabled = false; a.expired = true; changed = true;
+      Store.addAlertLog({
+        secid: a.secid || '', code: a.code || '', name: a.name || '',
+        type: 'expire', title: '预警规则过期',
+        text: '「' + (a.name || a.code || '') + '」的提醒规则已满 ' + days + ' 天有效期，已自动暂停；可在预警中心重新启用'
+      });
+    });
+    if (changed) Store.setAlerts(alerts);
+  }
+
   /* 价位 / 涨跌幅 / 量比 等实时阈值检查（信号评分条件由 checkAlertSignals 单独异步检查） */
   function checkPriceAlerts(quotes) {
     var alerts = Store.getAlerts();
+    expireAlerts(alerts);
     var today = Store.dateStr();
     alerts.forEach(function (a) {
       if (a.enabled === false || !a.secid) return;
@@ -758,7 +783,8 @@
      需要日K数据，在刷新行情 / 批量扫描 / 启动后异步检查；同一条件每自然日提醒一次。 */
   function checkTechAlerts() {
     var alerts = Store.getAlerts().filter(function (a) {
-      return a.enabled !== false && a.secid && (a.maDir || a.newHigh > 0 || a.newLow > 0);
+      return a.enabled !== false && a.secid &&
+        (a.maDir || a.newHigh > 0 || a.newLow > 0 || a.maCross || a.drawdownPct > 0);
     });
     if (!alerts.length || S.techCheckBusy) return;
     S.techCheckBusy = true;
@@ -824,6 +850,50 @@
         }
         if (a.newHigh > 0) nHighLow('newHigh', a.newHigh, true);
         if (a.newLow > 0) nHighLow('newLow', a.newLow, false);
+        /* v1.16.0 均线金叉/死叉：用最后两根日K的 MA(fast)、MA(slow) 相对位置翻转判定 */
+        function maAt(endIdx, p) {
+          if (endIdx + 1 < p) return null;
+          var sum = 0;
+          for (var i = endIdx + 1 - p; i <= endIdx; i++) {
+            var v = Number(rows[i].close);
+            if (!isFinite(v)) return null;
+            sum += v;
+          }
+          return sum / p;
+        }
+        if (a.maCross) {
+          var fast = Number(a.maCrossFast) || 5, slow = Number(a.maCrossSlow) || 10;
+          if (fast < slow && rows.length >= slow + 1) {
+            var pf = maAt(rows.length - 2, fast), ps = maAt(rows.length - 2, slow);
+            var cf = maAt(rows.length - 1, fast), cs = maAt(rows.length - 1, slow);
+            if (pf != null && ps != null && cf != null && cs != null) {
+              var wantGolden = a.maCross !== 'dead';
+              var cross = wantGolden ? (pf <= ps && cf > cs) : (pf >= ps && cf < cs);
+              fire('maCross', cross, '均线交叉提醒 · ' + (wantGolden ? '金叉' : '死叉'),
+                (a.name || '') + ' 最新收盘 ' + close.toFixed(2) + '，MA' + fast + ' ' +
+                (wantGolden ? '上穿' : '下穿') + ' MA' + slow + '。仅为均线数据提醒，不构成投资建议。',
+                slow, (wantGolden ? 'MA' + fast + '上穿MA' + slow : 'MA' + fast + '下穿MA' + slow));
+            }
+          }
+        }
+        /* v1.16.0 距 N 日高点回撤：近 N 根日K最高价与当前收盘价的跌幅百分比 */
+        if (a.drawdownDays > 0 && a.drawdownPct > 0) {
+          var dn = Math.floor(Number(a.drawdownDays) || 0), wantPct = Number(a.drawdownPct);
+          if (dn > 0 && rows.length >= dn) {
+            var ref = -Infinity;
+            for (var k = rows.length - dn; k < rows.length; k++) {
+              var hv = Number(rows[k].high);
+              if (isFinite(hv) && hv > ref) ref = hv;
+            }
+            if (isFinite(ref) && ref > 0) {
+              var dd = (ref - close) / ref * 100;
+              fire('drawdown', dd >= wantPct, '高点回撤提醒',
+                (a.name || '') + ' 最新收盘 ' + close.toFixed(2) + '，距近 ' + dn + ' 日高点 ' + ref.toFixed(2) +
+                ' 回撤 ' + dd.toFixed(2) + '%，达到设定的 ' + wantPct + '% 观察阈值。仅为价格区间数据提醒，不构成投资建议。',
+                ref, '距' + dn + '日高点回撤≥' + wantPct + '%');
+            }
+          }
+        }
         if (changed) Store.updateAlert(a.id, { triggered: trig });
       });
       S.techCheckBusy = false;
@@ -868,6 +938,8 @@
       generateDailyReport();
       reviewSaveDaily();
       reviewCheckNotify();
+      checkSectorSubs();
+      dailyBriefCheck();
       if (manual) toast('数据已刷新', '共更新 ' + quotes.length + ' 只自选股行情 · 数据源 ' + src);
     }).catch(function (err) {
       loadQuotesFromCache();
@@ -1249,14 +1321,21 @@
       b.textContent = x.label + (active && x.key !== 'default' ? (curDesc ? ' ↓' : ' ↑') : '');
     });
   }
-  /* v1.12.40 自选分组：从自选列表里取出去重后的分组名（未分组不计入） */
+  /* v1.12.40 自选分组：从自选列表里取出去重后的分组名（未分组不计入）
+     v1.16.0：按 groupCfg.order 排序，让「管理分组」里调整的顺序在分组栏生效 */
   function watchGroupNames(list) {
     var seen = {}, out = [];
     (list || []).forEach(function (s) {
       var g = s && s.group ? String(s.group) : '';
       if (g && !seen[g]) { seen[g] = 1; out.push(g); }
     });
-    return out;
+    var order = Store.getGroupCfg().order || [];
+    var rank = {};
+    order.forEach(function (g, i) { rank[g] = i; });
+    return out.sort(function (a, b) {
+      var ra = rank[a] == null ? 9999 : rank[a], rb = rank[b] == null ? 9999 : rank[b];
+      return ra !== rb ? ra - rb : a.localeCompare(b, 'zh-CN');
+    });
   }
   function renderWatchGroupBar(groups) {
     var bar = $('#watchGroupBar');
@@ -1269,7 +1348,28 @@
         /* 删除分组：分组 chip 右侧附带 × 按钮，点开后可选择只删分组或连同股票一起删 */
         return '<span class="wg-chip-wrap"><button class="selector-chip' + (cur === g ? ' active' : '') + '" data-action="watch-group-filter" data-group="' + esc(g) + '">' + esc(g) + '</button>' +
           '<button class="wg-del" data-action="delete-watch-group" data-group="' + esc(g) + '" title="删除分组「' + esc(g) + '」" aria-label="删除分组' + esc(g) + '">×</button></span>';
-      }).join('');
+      }).join('') +
+      (groups.length ? '<button class="selector-chip wg-manage" data-action="open-group-manage" title="重命名 / 排序分组">管理分组</button>' : '');
+  }
+  /* v1.16.0 分组管理弹窗：重命名（含合并）+ 上移下移排序 + 删除 */
+  function openGroupManageModal() {
+    var groups = watchGroupNames(Store.getWatch());
+    if (!groups.length) { toast('暂无分组', '先给自选股设置分组后再管理'); return; }
+    var rows = groups.map(function (g, i) {
+      return '<div class="group-manage-row" data-group="' + esc(g) + '">' +
+        '<input class="gm-name" type="text" maxlength="12" value="' + esc(g) + '" aria-label="分组名称">' +
+        '<button class="mini-btn" data-action="group-move" data-group="' + esc(g) + '" data-dir="-1"' + (i === 0 ? ' disabled' : '') + '>↑</button>' +
+        '<button class="mini-btn" data-action="group-move" data-group="' + esc(g) + '" data-dir="1"' + (i === groups.length - 1 ? ' disabled' : '') + '>↓</button>' +
+        '<button class="mini-btn primary" data-action="group-rename" data-group="' + esc(g) + '">重命名</button>' +
+        '<button class="mini-btn danger" data-action="delete-watch-group" data-group="' + esc(g) + '">删除</button></div>';
+    }).join('');
+    openModal(
+      '<div class="modal-head"><h3>管理自选分组</h3><button class="close-btn" data-action="close-modal">×</button></div>' +
+      '<p class="hint">重命名会把组内股票一并迁移到新名称，若目标分组已存在则合并；↑↓ 调整分组栏顺序；删除可选择保留股票。</p>' +
+      '<div class="group-manage-list">' + rows + '</div>' +
+      '<div class="modal-foot"><button class="primary-btn" data-action="close-modal">完成</button></div>',
+      null, { centered: true }
+    );
   }
   function openWatchGroupModal(secid) {
     var s = Store.getWatch().filter(function (x) { return x.secid === secid; })[0];
@@ -1339,15 +1439,33 @@
       box.innerHTML = '<div class="empty">没有匹配的自选股。<br>换个关键词，或切回「全部」分组试试。</div>';
       return;
     }
+    /* v1.16.0 批量管理：勾选后批量改分组 / 批量移出自选 */
+    if (!S.batchSel) S.batchSel = {};
+    var batchBar = '';
+    if (S.batchMode) {
+      var selN = Object.keys(S.batchSel).filter(function (k) { return S.batchSel[k]; }).length;
+      batchBar = '<div class="panel batch-bar"><span class="batch-count">已选 ' + selN + ' 只</span>' +
+        '<button class="mini-btn" data-action="batch-select-all">全选当前</button>' +
+        '<button class="mini-btn primary" data-action="batch-set-group">批量改分组</button>' +
+        '<button class="mini-btn danger" data-action="batch-remove">批量移出</button>' +
+        '<button class="mini-btn" data-action="toggle-batch-mode">退出</button></div>';
+      var bbtn = $('#batchModeBtn'); if (bbtn) bbtn.textContent = '退出批量';
+    } else {
+      var bbtn2 = $('#batchModeBtn'); if (bbtn2) bbtn2.textContent = '批量管理';
+    }
     watch = sortWatchRows(watch, day, S.watchSort);
     var totalWatch = watch.length;
     if (S.watchLimit < WATCH_PAGE_SIZE) S.watchLimit = WATCH_PAGE_SIZE;
     var visibleWatch = watch.slice(0, S.watchLimit);
-    box.innerHTML = visibleWatch.map(function (s) {
+    box.innerHTML = batchBar + visibleWatch.map(function (s) {
       var q = watchQuoteOf(s, day);
       var gtag = s.group ? ' <span class="wg-tag">' + esc(s.group) + '</span>' : '';
+      var chk = S.batchMode
+        ? '<label class="batch-check"><input type="checkbox" data-action="batch-check" data-secid="' + esc(s.secid) + '"' +
+          (S.batchSel[s.secid] ? ' checked' : '') + ' aria-label="选择' + esc(s.name) + '"></label>'
+        : '';
       if (!q) {
-        return '<div class="stock-card" data-action="detail" data-secid="' + esc(s.secid) + '" role="button"><div class="stock-top"><div class="stock-tap"><div class="stock-name">' + esc(s.name) +
+        return '<div class="stock-card" data-action="detail" data-secid="' + esc(s.secid) + '" role="button">' + chk + '<div class="stock-top"><div class="stock-tap"><div class="stock-name">' + esc(s.name) +
           (s.pinned ? ' <span class="pin-mark">置顶</span>' : '') + gtag + '</div><div class="stock-code">' + esc(s.code) + ' · 点击查看详情</div></div>' +
           '<div class="stock-price"><div class="price flat">--</div><div class="pct flat">等待行情</div></div></div>' +
           '<div class="card-actions">' +
@@ -1357,7 +1475,7 @@
       }
       var cls = dirClass(q.pct);
       var pts = (day.quotes && day.quotes[s.secid] && day.quotes[s.secid].points) || [];
-      return '<div class="stock-card' + (s.pinned ? ' pinned' : '') + '" data-action="detail" data-secid="' + esc(s.secid) + '" role="button" aria-label="查看' + esc(q.name || s.name) + '详情">' +
+      return '<div class="stock-card' + (s.pinned ? ' pinned' : '') + '" data-action="detail" data-secid="' + esc(s.secid) + '" role="button" aria-label="查看' + esc(q.name || s.name) + '详情">' + chk +
         '<div class="stock-top"><div class="stock-tap"><div class="stock-name">' + esc(q.name || s.name) + (s.pinned ? ' <span class="pin-mark">置顶</span>' : '') + gtag + '</div>' +
         '<div class="stock-code">' + esc(q.code || s.code) + ' · 分时快照 ' + pts.length + ' 点 · 点击查看详情</div>' + watchSignalTag(s.secid) + '</div>' +
         '<div class="stock-price"><div class="price ' + cls + '">' + fmtPrice(q) + '</div>' +
@@ -2324,12 +2442,16 @@
     if (a.pctDown > 0) out.push('跌幅≥' + Number(a.pctDown).toFixed(2) + '%');
     if (a.volRatio > 0) out.push('量比≥' + Number(a.volRatio).toFixed(2));
     if (a.maDir && a.maPeriod) out.push((a.maDir === 'below' ? '跌破 MA' : '站上 MA') + a.maPeriod);
+    if (a.maCross) out.push('MA' + (Number(a.maCrossFast) || 5) + '/' + (Number(a.maCrossSlow) || 10) + (a.maCross === 'dead' ? '死叉' : '金叉'));
+    if (a.drawdownDays > 0 && a.drawdownPct > 0) out.push('距' + a.drawdownDays + '日高点回撤≥' + Number(a.drawdownPct).toFixed(1) + '%');
     if (a.newHigh > 0) out.push(a.newHigh + '日新高');
     if (a.newLow > 0) out.push(a.newLow + '日新低');
     if (a.sigLong != null) out.push('看涨评分≥' + a.sigLong);
     if (a.sigShort != null) out.push('看跌评分≤' + a.sigShort);
     if (a.sigStrong) out.push('仅强信号');
     if (a.lzLevel) out.push('低位信号≥' + (a.lzLevel === 'confirm' ? '条件成立' : '候选'));
+    if (a.expireDays > 0) out.push('有效期 ' + a.expireDays + ' 天');
+    if (a.expired) out.push('已过期');
     return out;
   }
   function alertCondText(a) {
@@ -2359,8 +2481,16 @@
       '<div class="field"><label>均线方向</label><select id="alertMaDir"><option value="above">站上均线</option><option value="below">跌破均线</option></select></div></div>' +
       '<div class="form-row"><div class="field"><label>创 N 日新高</label><input id="alertNewHigh" type="number" min="0" step="1" inputmode="numeric" placeholder="如 20"></div>' +
       '<div class="field"><label>创 N 日新低</label><input id="alertNewLow" type="number" min="0" step="1" inputmode="numeric" placeholder="如 20"></div></div>' +
-      /* v1.12.42：低频条件与长说明折叠，降低一屏决策项 */
-      '<details class="alert-fold"><summary>更多条件：信号评分 / 相对低位</summary>' +
+      /* v1.12.42：低频条件与长说明折叠，降低一屏决策项；v1.16.0 追加金叉死叉 / 回撤 / 有效期 */
+      '<details class="alert-fold"><summary>更多条件：金叉死叉 / 回撤 / 评分 / 低位 / 有效期</summary>' +
+      '<div class="alert-sec-title">均线交叉与高点回撤（日K收盘检查）</div>' +
+      '<div class="form-row"><div class="field"><label>均线交叉</label><select id="alertMaCross">' +
+      '<option value="">不启用</option><option value="golden">金叉（短线上穿长线）</option><option value="dead">死叉（短线下穿长线）</option></select></div>' +
+      '<div class="field"><label>快线 / 慢线周期</label><div class="form-row" style="gap:6px">' +
+      '<select id="alertCrossFast"><option value="5" selected>MA5</option><option value="10">MA10</option><option value="20">MA20</option></select>' +
+      '<select id="alertCrossSlow"><option value="10" selected>MA10</option><option value="20">MA20</option><option value="60">MA60</option></select></div></div></div>' +
+      '<div class="form-row"><div class="field"><label>距 N 日高点回撤（天）</label><input id="alertDdDays" type="number" min="1" step="1" inputmode="numeric" placeholder="如 20"></div>' +
+      '<div class="field"><label>回撤幅度 ≥（%）</label><input id="alertDdPct" type="number" min="0.1" max="100" step="0.1" inputmode="decimal" placeholder="如 10"></div></div>' +
       '<div class="alert-sec-title">信号评分条件（打开 / 刷新 / 扫描时检查）</div>' +
       '<div class="form-row"><div class="field"><label>看涨评分 ≥</label><input id="alertSigLong" type="number" step="1" inputmode="numeric" placeholder="如 40"></div>' +
       '<div class="field"><label>看跌评分 ≤（负数）</label><input id="alertSigShort" type="number" step="1" inputmode="numeric" placeholder="如 -40"></div></div>' +
@@ -2370,10 +2500,12 @@
       '<option value="">不启用</option>' +
       '<option value="candidate">候选及以上（相对低位 + 止跌确认）</option>' +
       '<option value="confirm">仅「条件成立」（低位 + 止跌 + 入场）</option>' +
-      '</select><p class="hint">低位信号按日K收盘计算，盘中只作暂定，收盘后才推送。风控否决（高位放量派发、放量破前低、单日破位等）会直接压制信号，不会推送。</p></div></details>' +
+      '</select><p class="hint">低位信号按日K收盘计算，盘中只作暂定，收盘后才推送。风控否决（高位放量派发、放量破前低、单日破位等）会直接压制信号，不会推送。</p></div>' +
+      '<div class="alert-sec-title">规则有效期（可选）</div>' +
+      '<div class="field"><label>生效天数（留空 = 长期有效）</label><input id="alertExpireDays" type="number" min="1" step="1" inputmode="numeric" placeholder="如 30（到期自动暂停）"></div></details>' +
       '<button class="primary-btn" data-action="add-alert" style="width:100%">保存提醒设置</button>' +
       '<details class="alert-fold"><summary>提醒规则说明</summary>' +
-      '<p class="hint">所有提醒仅提示数值或技术指标统计结果，不附带任何买入或卖出建议。价位、涨跌幅、量比条件在后台也会由系统定时检查；信号评分条件在 App 打开、刷新或批量扫描时检查。同一条件每自然日提醒一次。</p></details>';
+      '<p class="hint">所有提醒仅提示数值或技术指标统计结果，不附带任何买入或卖出建议。价位、涨跌幅、量比条件在后台也会由系统定时检查；均线交叉、高点回撤、信号评分与低位信号在 App 打开、刷新或批量扫描时按日K收盘检查。同一条件每自然日提醒一次；填写生效天数后到期自动暂停，重新启用会重新计时。</p></details>';
   }
   function renderAlerts() {
     var alerts = Store.getAlerts();
@@ -2388,13 +2520,14 @@
       var trig = a.triggered || {};
       var hit = trig.upperDate === today || trig.lowerDate === today || trig.pctUpDate === today ||
         trig.pctDownDate === today || trig.volDate === today || trig.sigLongDate === today || trig.sigShortDate === today ||
-        trig.lzDate === today || trig.maDate === today || trig.newHighDate === today || trig.newLowDate === today;
+        trig.lzDate === today || trig.maDate === today || trig.newHighDate === today || trig.newLowDate === today ||
+        trig.maCrossDate === today || trig.drawdownDate === today;
       function val(v) { return v != null && isFinite(v) ? v : ''; }
       return '<div class="alert-card' + (hit ? ' triggered' : '') + '">' +
         '<div class="alert-top"><div><div class="alert-name">' + esc(a.name) + ' <span class="stock-code">' + esc(a.code) + '</span></div>' +
         '<div class="stock-code">当前价 ' + (q ? fmtPrice(q) : '--') + (q && q.volRatio ? ' · 量比 ' + Number(q.volRatio).toFixed(2) : '') + ' · 设置时间 ' + fmtTime(a.createdAt) + '</div>' +
         '<div class="alert-cond">' + esc(alertCondText(a)) + '</div></div>' +
-        '<span class="alert-status' + (hit ? ' hit' : '') + '">' + (hit ? '今日已提醒' : (a.enabled === false ? '已暂停' : '生效中')) + '</span></div>' +
+        '<span class="alert-status' + (hit ? ' hit' : '') + '">' + (hit ? '今日已提醒' : (a.expired ? '已过期' : (a.enabled === false ? '已暂停' : '生效中'))) + '</span></div>' +
         '<div class="alert-edit alert-edit-grid">' +
         '<div class="field"><label>上限</label><input id="up-' + esc(a.id) + '" type="number" step="0.01" inputmode="decimal" value="' + val(a.upper) + '" placeholder="选填"></div>' +
         '<div class="field"><label>下限</label><input id="down-' + esc(a.id) + '" type="number" step="0.01" inputmode="decimal" value="' + val(a.lower) + '" placeholder="选填"></div>' +
@@ -2419,10 +2552,24 @@
         '<option value="candidate"' + (a.lzLevel === 'candidate' ? ' selected' : '') + '>候选及以上</option>' +
         '<option value="confirm"' + (a.lzLevel === 'confirm' ? ' selected' : '') + '>仅条件成立</option>' +
         '</select></div>' +
+        '<div class="field"><label>均线交叉</label><select id="mc-' + esc(a.id) + '">' +
+        '<option value=""' + (!a.maCross ? ' selected' : '') + '>不启用</option>' +
+        '<option value="golden"' + (a.maCross === 'golden' ? ' selected' : '') + '>金叉</option>' +
+        '<option value="dead"' + (a.maCross === 'dead' ? ' selected' : '') + '>死叉</option></select></div>' +
+        '<div class="field"><label>快线 / 慢线</label><div class="form-row" style="gap:6px">' +
+        '<select id="mcf-' + esc(a.id) + '">' + [5, 10, 20].map(function (v) {
+          return '<option value="' + v + '"' + (Number(a.maCrossFast) === v ? ' selected' : '') + '>MA' + v + '</option>';
+        }).join('') + '</select>' +
+        '<select id="mcs-' + esc(a.id) + '">' + [10, 20, 60].map(function (v) {
+          return '<option value="' + v + '"' + (Number(a.maCrossSlow) === v ? ' selected' : '') + '>MA' + v + '</option>';
+        }).join('') + '</select></div></div>' +
+        '<div class="field"><label>距 N 日高点回撤（天）</label><input id="ddn-' + esc(a.id) + '" type="number" min="1" step="1" inputmode="numeric" value="' + val(a.drawdownDays) + '" placeholder="如 20"></div>' +
+        '<div class="field"><label>回撤幅度 ≥（%）</label><input id="ddp-' + esc(a.id) + '" type="number" min="0.1" max="100" step="0.1" inputmode="decimal" value="' + val(a.drawdownPct) + '" placeholder="如 10"></div>' +
+        '<div class="field"><label>有效期（天）</label><input id="exp-' + esc(a.id) + '" type="number" min="1" step="1" inputmode="numeric" value="' + val(a.expireDays) + '" placeholder="留空长期有效"></div>' +
         '</div>' +
         '<div class="card-actions">' +
         '<button class="mini-btn primary" data-action="save-alert" data-id="' + esc(a.id) + '">保存条件</button>' +
-        '<button class="mini-btn" data-action="toggle-alert" data-id="' + esc(a.id) + '">' + (a.enabled === false ? '重新启用' : '暂停') + '</button>' +
+        '<button class="mini-btn" data-action="toggle-alert" data-id="' + esc(a.id) + '">' + (a.enabled === false ? (a.expired ? '重新启用并重新计时' : '重新启用') : '暂停') + '</button>' +
         '<button class="mini-btn" data-action="remove-alert" data-id="' + esc(a.id) + '">删除</button></div></div>';
     }).join('');
   }
@@ -2440,6 +2587,8 @@
       '<button class="switch' + (s.annPush !== false ? ' on' : '') + '" data-action="toggle-annpush" aria-label="重要公告推送"></button></div>' +
       '<div class="switch-row"><div><div class="switch-label">复盘提醒</div><div class="switch-desc">下一交易日收盘后，提示上一交易日的自选股预测是否命中（需开启系统通知）</div></div>' +
       '<button class="switch' + (s.reviewNotify !== false ? ' on' : '') + '" data-action="toggle-review-notify" aria-label="复盘提醒"></button></div>' +
+      '<div class="switch-row"><div><div class="switch-label">收盘一句播报</div><div class="switch-desc">交易日 15:00 后首次打开 App 时，汇总大盘状态、自选涨跌数与上一交易日预测命中率播报一次（Web 端触发，需开启系统通知才会推送到通知栏）</div></div>' +
+      '<button class="switch' + (s.dailyBrief !== false ? ' on' : '') + '" data-action="toggle-daily-brief" aria-label="收盘一句播报"></button></div>' +
       '<div class="switch-row"><div><div class="switch-label">勿扰时段</div><div class="switch-desc">该时段内不弹页面提示与系统通知（预警仍记录到日志；时段内触发的提醒当天不补发）</div></div>' +
       '<button class="switch' + (s.quietEnabled ? ' on' : '') + '" data-action="toggle-quiet" aria-label="勿扰时段"></button></div>' +
       (s.quietEnabled ? '<div class="form-row"><div class="field"><label>开始时间</label><input id="quietStart" type="time" value="' + esc(s.quietStart || '22:00') + '"></div>' +
@@ -2596,10 +2745,22 @@
     if (f.sigLong != null && f.sigShort != null && f.sigLong <= f.sigShort) { if (toastErr) toast('信号阈值关系有误', '看涨评分阈值应大于看跌评分阈值', true); return false; }
     if (f.newHigh != null && f.newHigh <= 0) { if (toastErr) toast('N 日新高需大于 0', '', true); return false; }
     if (f.newLow != null && f.newLow <= 0) { if (toastErr) toast('N 日新低需大于 0', '', true); return false; }
+    if (f.maCross) {
+      var fast = Number(f.maCrossFast) || 5, slow = Number(f.maCrossSlow) || 10;
+      if (fast >= slow) { if (toastErr) toast('均线周期有误', '快线周期应小于慢线周期', true); return false; }
+    }
+    if ((f.drawdownDays > 0) !== (f.drawdownPct > 0)) {
+      if (toastErr) toast('回撤条件不完整', '「距 N 日高点回撤」需同时填写天数与回撤幅度', true);
+      return false;
+    }
+    if (f.drawdownPct != null && (f.drawdownPct <= 0 || f.drawdownPct > 100)) {
+      if (toastErr) toast('回撤幅度需在 0~100 之间', '', true); return false;
+    }
+    if (f.expireDays != null && f.expireDays <= 0) { if (toastErr) toast('规则有效期需大于 0 天', '', true); return false; }
     var any = f.upper != null || f.lower != null || f.pctUp != null || f.pctDown != null || f.volRatio != null ||
       f.sigLong != null || f.sigShort != null || f.sigStrong || !!f.lzLevel ||
-      !!(f.maDir && f.maPeriod) || (f.newHigh > 0) || (f.newLow > 0);
-    if (!any) { if (toastErr) toast('请至少填写一个提醒条件', '可填写价位、涨跌幅、量比、均线形态、新高新低、信号评分或低位信号条件', true); return false; }
+      !!(f.maDir && f.maPeriod) || (f.newHigh > 0) || (f.newLow > 0) || !!f.maCross || (f.drawdownDays > 0 && f.drawdownPct > 0);
+    if (!any) { if (toastErr) toast('请至少填写一个提醒条件', '可填写价位、涨跌幅、量比、均线形态、金叉死叉、高点回撤、新高新低、信号评分或低位信号条件', true); return false; }
     return true;
   }
   function addAlertFromForm() {
@@ -2613,7 +2774,13 @@
       newHigh: optNum(($('#alertNewHigh') || {}).value), newLow: optNum(($('#alertNewLow') || {}).value),
       sigLong: optNum(($('#alertSigLong') || {}).value), sigShort: optNum(($('#alertSigShort') || {}).value),
       sigStrong: !!($('#alertSigStrong') || {}).checked,
-      lzLevel: (($('#alertLzLevel') || {}).value || '')
+      lzLevel: (($('#alertLzLevel') || {}).value || ''),
+      maCross: (($('#alertMaCross') || {}).value || ''),
+      maCrossFast: optNum(($('#alertCrossFast') || {}).value),
+      maCrossSlow: optNum(($('#alertCrossSlow') || {}).value),
+      drawdownDays: optNum(($('#alertDdDays') || {}).value),
+      drawdownPct: optNum(($('#alertDdPct') || {}).value),
+      expireDays: optNum(($('#alertExpireDays') || {}).value)
     };
     if (!validateAlertFields(f, true)) return;
     var stock = Store.getWatch().filter(function (s) { return s.secid === secid; })[0] || {};
@@ -3908,6 +4075,104 @@
     }).catch(function () {});
   }
 
+  /* v1.16.0 订阅板块收盘速览：收盘后首次刷新汇总一次，按日期去重；无订阅时零开销 */
+  var SECTOR_NOTIFY_KEY = 'sdtool.sectorNotifiedDate';
+  function checkSectorSubs() {
+    if (S.sectorNotifyBusy) return;
+    var subs = Store.getSectorSubs();
+    if (!subs.length) return;
+    if (marketState().text !== '已收盘') return;
+    var today = Store.dateStr();
+    var done = '';
+    try { done = localStorage.getItem(SECTOR_NOTIFY_KEY) || ''; } catch (e) {}
+    if (done === today) return;
+    S.sectorNotifyBusy = true;
+    var kinds = {};
+    subs.forEach(function (s) { kinds[s.kind || 'industry'] = 1; });
+    Promise.all(Object.keys(kinds).map(function (kind) {
+      return heatCached('sectors_' + kind, function () { return API.getSectors(kind); }).catch(function () { return []; });
+    })).then(function (groups) {
+      var byCode = {};
+      groups.forEach(function (rows) { (rows || []).forEach(function (r) { byCode[String(r.code)] = r; }); });
+      var parts = [];
+      subs.forEach(function (s) {
+        var r = byCode[String(s.code)];
+        if (r) parts.push(s.name + ' ' + signNum(r.pct) + '%');
+      });
+      if (!parts.length) { S.sectorNotifyBusy = false; return; }
+      try { localStorage.setItem(SECTOR_NOTIFY_KEY, today); } catch (e) {}
+      var body = '已订阅板块收盘涨跌：' + parts.join('、') + '。仅为板块涨跌数据统计，不构成投资建议。';
+      notify('订阅板块收盘速览', body, { type: 'sector', title: '订阅板块收盘速览', body: body, text: parts.join('、') });
+      S.sectorNotifyBusy = false;
+    }).catch(function () { S.sectorNotifyBusy = false; });
+  }
+
+  /* v1.16.0 收盘一句播报（Web 端）：交易日 15:00 后首次刷新时汇总
+     大盘状态 + 自选涨跌统计 + 上一交易日预测命中率，按日期去重，走现有通知与日志链路。
+     后台关闭 App 时的定时播报需要改 Android 原生插件，本版不含。 */
+  var DAILY_BRIEF_KEY = 'sdtool.dailyBriefDate';
+  var REVIEW_HIT_CACHE_KEY = 'sdtool.reviewHitCache';
+  function reviewHitBrief() {
+    var today = Store.dateStr();
+    var all = Store.getReviews();
+    var dates = Object.keys(all).filter(function (d) {
+      return all[d] && all[d].items && d < today && Store.isReviewDayDone(all[d]) &&
+        Object.keys(Store.settledReviewItems(all[d].items)).length;
+    }).sort();
+    if (!dates.length) return Promise.resolve('');
+    var last = dates[dates.length - 1];
+    try {
+      var cache = JSON.parse(localStorage.getItem(REVIEW_HIT_CACHE_KEY) || '{}');
+      if (cache && cache.date === last && cache.text) return Promise.resolve(cache.text);
+    } catch (e) {}
+    var settled = Store.settledReviewItems(all[last].items);
+    return Promise.all(Object.keys(settled).map(function (sid) {
+      return reviewNextDayPct(sid, last).then(function (p) { return { sid: sid, p: p }; });
+    })).then(function (arr) {
+      var pctMap = {}, ready = 0;
+      arr.forEach(function (x) { if (x.p != null) { pctMap[x.sid] = x.p; ready++; } });
+      if (!ready) return '';
+      var s = Review.summarize(settled, pctMap);
+      var llmN = s.llm.up.n + s.llm.down.n, llmHit = s.llm.up.hit + s.llm.down.hit;
+      var loN = s.local.up.n + s.local.down.n, loHit = s.local.up.hit + s.local.down.hit;
+      var seg = [];
+      if (llmN) seg.push('大模型命中 ' + llmHit + '/' + llmN);
+      if (loN) seg.push('本地模型命中 ' + loHit + '/' + loN);
+      if (!seg.length) return '';
+      var txt = last + ' 预测复盘：' + seg.join('、');
+      try { localStorage.setItem(REVIEW_HIT_CACHE_KEY, JSON.stringify({ date: last, text: txt })); } catch (e) {}
+      return txt;
+    }).catch(function () { return ''; });
+  }
+  function dailyBriefCheck() {
+    if (S.dailyBriefBusy || S.dailyBriefDone) return;
+    if (Store.getSettings().dailyBrief === false) return;
+    if (marketState().text !== '已收盘') return;
+    var today = Store.dateStr();
+    var done = '';
+    try { done = localStorage.getItem(DAILY_BRIEF_KEY) || ''; } catch (e) {}
+    if (done === today) { S.dailyBriefDone = true; return; }
+    S.dailyBriefBusy = true;
+    var day = Store.getDay(today);
+    var up = 0, down = 0, flat = 0, quoted = 0;
+    Store.getWatch().forEach(function (st) {
+      var q = S.quotes[st.secid] || (day.quotes && day.quotes[st.secid] && day.quotes[st.secid].last);
+      if (!q || typeof q.pct !== 'number') return;
+      quoted++;
+      if (q.pct > 0) up++; else if (q.pct < 0) down++; else flat++;
+    });
+    var parts = ['今日' + marketState().text];
+    if (quoted) parts.push('自选 ' + quoted + ' 只：上涨 ' + up + ' / 下跌 ' + down + ' / 平盘 ' + flat);
+    function finish(hit) {
+      if (hit) parts.push(hit);
+      try { localStorage.setItem(DAILY_BRIEF_KEY, today); } catch (e) {}
+      S.dailyBriefDone = true; S.dailyBriefBusy = false;
+      var body = parts.join('；') + '。仅为行情与历史统计播报，不构成投资建议。';
+      notify('收盘一句播报', body, { type: 'dailyBrief', title: '收盘一句播报', body: body, text: parts.join('；') });
+    }
+    reviewHitBrief().then(finish, function () { finish(''); });
+  }
+
   /* 取某只股票在「date 之后的下一个交易日」的实际涨跌幅（小数）。
      v1.12.22：严格按交易日历校验——
      1) 预测日 date 必须是交易日，且它在日K里存在；
@@ -4306,10 +4571,24 @@
     heatCached('sectors_' + S.heatKind, function () { return API.getSectors(S.heatKind); }).then(function (rows) {
       if (S.page !== 'heat' || S.heatTab !== 'sector' || S.heatSector) return;
       if (!rows.length) { box.innerHTML = '<div class="empty">暂无板块数据</div>'; return; }
-      box.innerHTML = '<div class="panel" style="padding:0;margin-top:4px">' + rows.map(function (r, i) {
+      /* v1.16.0 板块订阅：订阅星标 + 顶部「我的订阅板块」涨跌条（复用同一份板块数据，零额外请求） */
+      var subs = Store.getSectorSubs();
+      var subCodes = {};
+      subs.forEach(function (s) { if (s && s.code) subCodes[String(s.code)] = 1; });
+      var byCode = {};
+      rows.forEach(function (r) { byCode[String(r.code)] = r; });
+      var myRows = subs.map(function (s) { return byCode[String(s.code)]; }).filter(Boolean);
+      var myHtml = subs.length ? '<div class="panel my-sectors"><div class="panel-title">我的订阅板块（' + subs.length + '）</div>' +
+        '<div class="my-sector-row">' + (myRows.length ? myRows.map(function (r) {
+          return '<button class="selector-chip" data-action="open-sector" data-code="' + esc(r.code) + '" data-name="' + esc(r.name) + '">' +
+            esc(r.name) + ' <b class="' + dirClass(r.pct) + '">' + signNum(r.pct) + '%</b></button>';
+        }).join('') : '<span class="hint">当前分类下暂无订阅板块，切换「行业 / 概念」查看</span>') + '</div>' +
+        '<p class="hint">收盘后首次打开会汇总推送订阅板块涨跌；星标可取消订阅。</p></div>' : '';
+      box.innerHTML = myHtml + '<div class="panel" style="padding:0;margin-top:4px">' + rows.map(function (r, i) {
         var cls = dirClass(r.pct);
         var width = Math.min(100, Math.abs(r.pct || 0) / 8 * 100);
         var color = (r.pct || 0) >= 0 ? '#e03131' : '#0f9960';
+        var subbed = !!subCodes[String(r.code)];
         return '<div class="heat-item" data-action="open-sector" data-code="' + esc(r.code) + '" data-name="' + esc(r.name) + '">' +
           '<div class="heat-item-head"><span class="heat-rank">' + (i + 1) + '</span>' +
           '<span class="heat-name">' + esc(r.name) + '</span>' +
@@ -4317,7 +4596,9 @@
           '<div class="heat-track"><div class="heat-fill" style="width:' + width.toFixed(1) + '%;background:' + color + '"></div></div>' +
           '<div class="heat-info"><span>成交额 ' + fmtAmount(r.amount) + '</span>' +
           (typeof r.upCount === 'number' ? '<span>涨 ' + r.upCount + ' / 跌 ' + (r.downCount || 0) + '</span>' : '') +
-          (r.leadName ? '<span>领涨 ' + esc(r.leadName) + ' ' + signNum(r.leadPct) + '%</span>' : '') + '</div></div>';
+          (r.leadName ? '<span>领涨 ' + esc(r.leadName) + ' ' + signNum(r.leadPct) + '%</span>' : '') +
+          '<button class="mini-btn sector-star' + (subbed ? ' on' : '') + '" data-action="toggle-sector-sub" data-code="' + esc(r.code) + '" data-name="' + esc(r.name) + '" data-kind="' + esc(S.heatKind) + '">' +
+          (subbed ? '★ 已订阅' : '☆ 订阅') + '</button></div></div>';
       }).join('') + '</div><p class="hint">点击板块查看该板块按涨幅倒序排列的前 30 只股票样本。</p>';
     }).catch(function () {
       if (S.page === 'heat') box.innerHTML = '<div class="empty">板块数据暂不可用，请稍后重试。</div>';
@@ -6414,6 +6695,7 @@
     alertLogs: '预警触发日志', signalLogs: '信号触发日志', lastSignals: '上次信号状态',
     strategyCfg: '策略广场配置', lowZoneCfg: '入场信号参数', pickCfg: '选股筛选参数',
     signalSubs: '信号订阅设置', newsMarks: '资讯已读与收藏', btSchemes: '量化回测方案',
+    groupCfg: '自选分组顺序', sectorSubs: '订阅板块列表',
     llm_provider: 'AI 服务方选择', llm_cfg: 'AI 自定义配置'
   };
   var STORAGE_LIMIT_CHARS = 5242880;
@@ -6751,6 +7033,8 @@
       var action = btn.getAttribute('data-action');
       var secid = btn.getAttribute('data-secid');
       var id = btn.getAttribute('data-id');
+      /* 批量管理模式下点卡片不打开个股详情，避免与勾选冲突 */
+      if (S.batchMode && action === 'detail') return;
 
       /* v1.13.0 量化策略实验室：quant-* / q2-* 动作优先交给 js/quant.js 与 js/quant2.js 处理 */
       if (action && (action.indexOf('quant-') === 0 || action.indexOf('q2-') === 0)) {
@@ -6894,6 +7178,105 @@
         renderWatch();
         updateRocketTop();
       }
+      /* v1.16.0 分组管理：重命名 / 排序 */
+      else if (action === 'open-group-manage') { openGroupManageModal(); }
+      else if (action === 'group-move') {
+        var mvG = btn.getAttribute('data-group') || '', mvDir = Number(btn.getAttribute('data-dir')) || 0;
+        var order = watchGroupNames(Store.getWatch());
+        var mi = order.indexOf(mvG), mj = mi + mvDir;
+        if (mi >= 0 && mj >= 0 && mj < order.length) {
+          var tmp = order[mi]; order[mi] = order[mj]; order[mj] = tmp;
+          Store.setGroupOrder(order);
+          renderWatchGroupBar(watchGroupNames(Store.getWatch()));
+          openGroupManageModal();
+        }
+      }
+      else if (action === 'group-rename') {
+        var oldG = btn.getAttribute('data-group') || '';
+        var rowEl = btn.closest('.group-manage-row');
+        var nameEl = rowEl ? rowEl.querySelector('.gm-name') : null;
+        var newG = nameEl ? String(nameEl.value || '').trim().slice(0, 12) : '';
+        if (!newG) { toast('分组名称不能为空', '', true); return; }
+        if (newG === oldG) { toast('名称未变化'); return; }
+        var renamedN = Store.renameWatchGroup(oldG, newG);
+        if (S.watchGroup === oldG) S.watchGroup = newG;
+        renderWatch(); openGroupManageModal();
+        toast('分组已重命名', '「' + oldG + '」→「' + newG + '」，' + renamedN + ' 只自选股已迁移');
+      }
+      /* v1.16.0 批量管理 */
+      else if (action === 'toggle-batch-mode') {
+        S.batchMode = !S.batchMode;
+        S.batchSel = {};
+        renderWatch();
+        toast(S.batchMode ? '已进入批量管理' : '已退出批量管理', S.batchMode ? '勾选股票后可批量改分组或批量移出' : '');
+      }
+      else if (action === 'batch-check') {
+        if (S.batchSel[secid]) delete S.batchSel[secid]; else S.batchSel[secid] = true;
+        renderWatch();
+      }
+      else if (action === 'batch-select-all') {
+        var curAll = watchGroupNames(Store.getWatch());
+        var kwAll = String(S.watchQuery || '').trim().toLowerCase();
+        var visibleAll = Store.getWatch().filter(function (s) {
+          if (S.watchGroup && String(s.group || '') !== S.watchGroup) return false;
+          if (kwAll) {
+            var hayAll = String(s.name || '').toLowerCase() + ' ' + String(s.code || '') + ' ' + String(s.secid || '');
+            if (hayAll.indexOf(kwAll) < 0) return false;
+          }
+          return true;
+        }).slice(0, Math.max(S.watchLimit, WATCH_PAGE_SIZE));
+        var allChecked = visibleAll.length > 0 && visibleAll.every(function (s) { return !!S.batchSel[s.secid]; });
+        visibleAll.forEach(function (s) { if (allChecked) delete S.batchSel[s.secid]; else S.batchSel[s.secid] = true; });
+        renderWatch();
+      }
+      else if (action === 'batch-set-group') {
+        var selList = Object.keys(S.batchSel).filter(function (k) { return S.batchSel[k]; });
+        if (!selList.length) { toast('请先勾选自选股', '', true); return; }
+        var gList = watchGroupNames(Store.getWatch());
+        openModal(
+          '<div class="modal-head"><h3>批量改分组</h3><button class="close-btn" data-action="close-modal">×</button></div>' +
+          '<div class="field"><label>目标分组（留空 = 移出分组）</label>' +
+          '<input id="batchGroupName" type="text" maxlength="12" placeholder="例如：白酒 / 科技" autocomplete="off"></div>' +
+          (gList.length ? '<div class="sub-title">已有分组（点击填入）</div><div class="skin-row wg-chips">' + gList.map(function (g) {
+            return '<button class="skin-chip" data-action="pick-batch-group" data-group="' + esc(g) + '">' + esc(g) + '</button>';
+          }).join('') + '</div>' : '') +
+          '<div class="modal-foot"><button class="primary-btn" data-action="confirm-batch-group">应用到 ' + selList.length + ' 只</button>' +
+          '<button class="ghost-btn" data-action="close-modal">取消</button></div>',
+          null, { centered: true }
+        );
+      }
+      else if (action === 'pick-batch-group') {
+        var bgi = $('#batchGroupName');
+        if (bgi) { bgi.value = btn.getAttribute('data-group') || ''; bgi.focus(); }
+      }
+      else if (action === 'confirm-batch-group') {
+        var selIds = Object.keys(S.batchSel).filter(function (k) { return S.batchSel[k]; });
+        var tgt = (($('#batchGroupName') || {}).value || '').trim().slice(0, 12);
+        var bn = Store.setWatchGroupBatch(selIds, tgt);
+        S.batchSel = {}; S.batchMode = false;
+        closeModal(); renderWatch(); renderAlertForm();
+        toast('批量分组已更新', '已将 ' + bn + ' 只自选股' + (tgt ? '移入「' + tgt + '」' : '移出分组'));
+      }
+      else if (action === 'batch-remove') {
+        var rmIds = Object.keys(S.batchSel).filter(function (k) { return S.batchSel[k]; });
+        if (!rmIds.length) { toast('请先勾选自选股', '', true); return; }
+        openModal(
+          '<div class="modal-head"><h3>批量移出自选</h3><button class="close-btn" data-action="close-modal">×</button></div>' +
+          '<div class="update-box"><div class="update-ok">确定移出勾选的 ' + rmIds.length + ' 只自选股？</div>' +
+          '<div class="update-cur">相关价格提醒也会一并删除，此操作不可恢复。</div></div>' +
+          '<div class="modal-foot"><button class="ghost-btn" data-action="close-modal">取消</button>' +
+          '<button class="primary-btn" data-action="confirm-batch-remove">确认移出</button></div>',
+          null, { centered: true }
+        );
+      }
+      else if (action === 'confirm-batch-remove') {
+        var cfIds = Object.keys(S.batchSel).filter(function (k) { return S.batchSel[k]; });
+        var rn = Store.removeWatchBatch(cfIds);
+        cfIds.forEach(function (sid) { delete S.quotes[sid]; syncWatchButtons(sid); });
+        S.batchSel = {}; S.batchMode = false;
+        closeModal(); refreshWatchDependents();
+        toast('已批量移出', '共移出 ' + rn + ' 只自选股及相关提醒');
+      }
       else if (action === 'delete-watch-group') {
         var dg = btn.getAttribute('data-group') || '';
         if (!dg) return;
@@ -6982,17 +7365,29 @@
           newHigh: fval('nh'), newLow: fval('nl'),
           sigLong: fval('sgl'), sigShort: fval('sgs'),
           sigStrong: !!($('#strong-' + id) || {}).checked,
-          lzLevel: (($('#lzl-' + id) || {}).value || '')
+          lzLevel: (($('#lzl-' + id) || {}).value || ''),
+          maCross: (($('#mc-' + id) || {}).value || ''),
+          maCrossFast: fval('mcf'), maCrossSlow: fval('mcs'),
+          drawdownDays: fval('ddn'), drawdownPct: fval('ddp'),
+          expireDays: fval('exp')
         };
         if (!validateAlertFields(f, true)) return;
-        // 条件变更后重置当日触发标记，使新条件当日仍可生效
-        Store.updateAlert(id, Object.assign({ triggered: {}, enabled: true }, f));
+        // 条件变更后重置当日触发标记，使新条件当日仍可生效；改有效期则重新计时
+        Store.updateAlert(id, Object.assign({ triggered: {}, enabled: true, expired: false, createdAt: Date.now() }, f));
         renderAlerts(); syncNativeAlerts();
         toast('提醒条件已保存', alertCondText(f));
       }
       else if (action === 'toggle-alert') {
         var al = Store.getAlerts().filter(function (a) { return a.id === id; })[0];
-        if (al) { Store.updateAlert(id, { enabled: al.enabled === false }); renderAlerts(); syncNativeAlerts(); }
+        if (al) {
+          var reEnable = al.enabled === false;
+          /* 过期后手动重新启用：视为续用，清除过期标记并重新计算有效期 */
+          Store.updateAlert(id, reEnable
+            ? { enabled: true, expired: false, createdAt: Date.now() }
+            : { enabled: false });
+          renderAlerts(); syncNativeAlerts();
+          if (reEnable && al.expired) toast('规则已重新启用', '有效期已从当前时间重新计算');
+        }
       }
       else if (action === 'remove-alert') { Store.removeAlert(id); renderAlerts(); syncNativeAlerts(); toast('提醒已删除'); }
       else if (action === 'toggle-notify') { toggleNotify(); }
@@ -7058,6 +7453,14 @@
         S.reviewNotified = false;
         renderSettings();
         toast(rOn ? '复盘提醒已开启' : '复盘提醒已关闭', rOn ? '下一交易日收盘后会提示上一交易日的预测命中情况' : '将不再发送复盘提醒');
+      }
+      else if (action === 'toggle-daily-brief') {
+        var dset = Store.getSettings();
+        var dOn = dset.dailyBrief === false;
+        Store.setSettings({ dailyBrief: dOn });
+        if (dOn) { S.dailyBriefDone = false; try { localStorage.removeItem(DAILY_BRIEF_KEY); } catch (e) {} }
+        renderSettings();
+        toast(dOn ? '收盘播报已开启' : '收盘播报已关闭', dOn ? '交易日收盘后首次打开会汇总播报一次' : '将不再发送收盘播报');
       }
       else if (action === 'toggle-quiet') {
         var qset = Store.getSettings();
@@ -7225,6 +7628,13 @@
       else if (action === 'heat-tab') { S.heatTab = btn.getAttribute('data-tab'); S.heatSector = null; renderHeat(); }
       else if (action === 'heat-kind') { S.heatKind = btn.getAttribute('data-kind'); renderHeat(); }
       else if (action === 'open-sector') { S.heatSector = { code: btn.getAttribute('data-code'), name: btn.getAttribute('data-name') }; renderHeat(); }
+      else if (action === 'toggle-sector-sub') {
+        var sc = btn.getAttribute('data-code') || '', sn = btn.getAttribute('data-name') || '';
+        var sk = btn.getAttribute('data-kind') || S.heatKind;
+        var on = Store.toggleSectorSub(sc, sn, sk);
+        renderSectorHeat($('#heatContent'));
+        toast(on ? '板块已订阅' : '已取消订阅', on ? (sn + ' · 收盘后汇总提醒板块涨跌') : sn);
+      }
       else if (action === 'back-heat') { S.heatSector = null; renderHeat(); }
       else if (action === 'watch-toggle') {
         watchToggle(secid, btn.getAttribute('data-code') || '', btn.getAttribute('data-name') || '');

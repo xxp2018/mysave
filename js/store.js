@@ -17,7 +17,7 @@ window.Store = (function () {
     { secid: '0.000001', code: '000001', name: '平安银行', pinned: false, addedAt: Date.now() },
     { secid: '0.300750', code: '300750', name: '宁德时代', pinned: false, addedAt: Date.now() }
   ];
-  var DEFAULT_SETTINGS = { intervalSec: 10, ampThreshold: 3, quickThreshold: 1.2, notify: true, ack: false, theme: 'red', annPush: true, reviewNotify: true };
+  var DEFAULT_SETTINGS = { intervalSec: 10, ampThreshold: 3, quickThreshold: 1.2, notify: true, ack: false, theme: 'red', annPush: true, reviewNotify: true, dailyBrief: true };
 
   function read(key, fallback) {
     try {
@@ -98,11 +98,74 @@ window.Store = (function () {
       if (String(s.group || '') === g) { delete s.group; n++; }
     });
     if (n) setWatch(list);
+    var cfg = getGroupCfg();
+    if (cfg.order.indexOf(g) >= 0) {
+      cfg.order = cfg.order.filter(function (x) { return x !== g; });
+      setGroupOrder(cfg.order);
+    }
     return n;
   }
-  function removeWatch(secid) {
-    setWatch(getWatch().filter(function (s) { return s.secid !== secid; }));
-    setAlerts(getAlerts().filter(function (a) { return a.secid !== secid; }));
+  /* v1.16.0 分组管理：重命名（含目标分组合并）、批量改分组、批量移出自选 */
+  function getGroupCfg() {
+    var c = read('groupCfg', null);
+    return { order: (c && Array.isArray(c.order)) ? c.order.slice() : [] };
+  }
+  function setGroupOrder(order) {
+    var seen = {}, out = [];
+    (Array.isArray(order) ? order : []).forEach(function (g) {
+      var s = String(g || '').trim().slice(0, 12);
+      if (s && !seen[s]) { seen[s] = 1; out.push(s); }
+    });
+    return write('groupCfg', { order: out });
+  }
+  function renameWatchGroup(from, to) {
+    var oldG = String(from || '').trim();
+    var newG = String(to || '').trim().slice(0, 12);
+    if (!oldG) return 0;
+    var list = getWatch(), n = 0;
+    list.forEach(function (s) {
+      if (String(s.group || '') === oldG) { n++; if (newG) s.group = newG; else delete s.group; }
+    });
+    if (n) setWatch(list);
+    var cfg = getGroupCfg();
+    var idx = cfg.order.indexOf(oldG);
+    if (idx >= 0) {
+      cfg.order.splice(idx, 1);
+      if (newG && cfg.order.indexOf(newG) < 0) cfg.order.push(newG);
+      setGroupOrder(cfg.order);
+    } else if (newG && cfg.order.indexOf(newG) < 0) {
+      cfg.order.push(newG); setGroupOrder(cfg.order);
+    }
+    return n;
+  }
+  function setWatchGroupBatch(secids, group) {
+    var set = {};
+    (Array.isArray(secids) ? secids : []).forEach(function (s) { set[s] = 1; });
+    var g = String(group == null ? '' : group).trim().slice(0, 12);
+    var list = getWatch(), n = 0;
+    list.forEach(function (s) {
+      if (!set[s.secid]) return;
+      n++;
+      if (g) s.group = g; else delete s.group;
+    });
+    if (n) setWatch(list);
+    if (g) {
+      var cfg = getGroupCfg();
+      if (cfg.order.indexOf(g) < 0) { cfg.order.push(g); setGroupOrder(cfg.order); }
+    }
+    return n;
+  }
+  function removeWatch(secid) { return removeWatchBatch([secid]); }
+  function removeWatchBatch(secids) {
+    var set = {};
+    (Array.isArray(secids) ? secids : []).forEach(function (s) { set[s] = 1; });
+    var list = getWatch();
+    var kept = list.filter(function (s) { return !set[s.secid]; });
+    var n = list.length - kept.length;
+    if (!n) return 0;
+    setWatch(kept);
+    setAlerts(getAlerts().filter(function (a) { return !set[a.secid]; }));
+    return n;
   }
   function togglePin(secid) {
     var list = getWatch();
@@ -361,6 +424,26 @@ window.Store = (function () {
   }
   function clearBtSchemes() { return write('btSchemes', []); }
 
+  /* ---------- 板块订阅（v1.16.0） ---------- */
+  function getSectorSubs() {
+    var a = read('sectorSubs', []);
+    return Array.isArray(a) ? a : [];
+  }
+  function setSectorSubs(list) {
+    return write('sectorSubs', (Array.isArray(list) ? list : []).slice(0, 20));
+  }
+  function toggleSectorSub(code, name, kind) {
+    var c = String(code || '');
+    if (!c) return false;
+    var list = getSectorSubs();
+    var idx = -1;
+    list.forEach(function (s, i) { if (s && String(s.code) === c) idx = i; });
+    if (idx >= 0) { list.splice(idx, 1); setSectorSubs(list); return false; }
+    list.push({ code: c, name: String(name || c), kind: kind || '' });
+    setSectorSubs(list);
+    return true;
+  }
+
   function getReports() { return read('reports', {}); }
   function saveReport(date, report) {
     var all = getReports();
@@ -547,7 +630,7 @@ window.Store = (function () {
   var DATA_KEYS = [
     'watch', 'alerts', 'settings', 'strategyCfg', 'lowZoneCfg', 'pickCfg',
     'signalSubs', 'signalLogs', 'lastSignals', 'newsMarks', 'btSchemes',
-    'alertLogs', 'reports', 'reviews'
+    'alertLogs', 'reports', 'reviews', 'groupCfg', 'sectorSubs'
   ];
   function rawGet(key) {
     try { return localStorage.getItem(PREFIX + key); } catch (e) { return null; }
@@ -562,7 +645,8 @@ window.Store = (function () {
       strategyCfg: read('strategyCfg', {}), lowZoneCfg: getLowZoneCfg(), pickCfg: getPickCfg(),
       signalSubs: read('signalSubs', {}), signalLogs: getSignalLogs(), lastSignals: getLastSignals(),
       newsMarks: getNewsMarks(), btSchemes: getBtSchemes(),
-      alertLogs: getAlertLogs(), reports: getReports(), reviews: getReviews()
+      alertLogs: getAlertLogs(), reports: getReports(), reviews: getReviews(),
+      groupCfg: getGroupCfg(), sectorSubs: getSectorSubs()
     };
     var prov = rawGet('llm_provider');
     if (prov) out.llmProvider = prov;
@@ -643,6 +727,27 @@ window.Store = (function () {
       });
     }
     if (data.btSchemes !== undefined) save('btSchemes', mergeById(getBtSchemes(), data.btSchemes, 10));
+    if (data.groupCfg !== undefined) {
+      var localOrder = getGroupCfg().order;
+      var incOrder = (data.groupCfg && Array.isArray(data.groupCfg.order)) ? data.groupCfg.order : [];
+      var seenG = {};
+      var mergedOrder = localOrder.concat(incOrder).filter(function (g) {
+        var k = String(g || '');
+        if (!k || seenG[k]) return false;
+        seenG[k] = 1; return true;
+      });
+      save('groupCfg', { order: mergedOrder });
+    }
+    if (data.sectorSubs !== undefined) {
+      var localSubs = getSectorSubs(), seenS = {};
+      localSubs.forEach(function (s) { if (s && s.code) seenS[String(s.code)] = 1; });
+      (Array.isArray(data.sectorSubs) ? data.sectorSubs : []).forEach(function (s) {
+        if (!s || !s.code || seenS[String(s.code)]) return;
+        seenS[String(s.code)] = 1;
+        localSubs.push(s);
+      });
+      save('sectorSubs', localSubs.slice(0, 20));
+    }
     if (data.alertLogs !== undefined) save('alertLogs', mergeById(getAlertLogs(), data.alertLogs, 400));
     if (data.reports !== undefined) save('reports', mergeDateDict(getReports(), data.reports));
     if (data.reviews !== undefined) {
@@ -678,6 +783,8 @@ window.Store = (function () {
   return {
     dateStr: dateStr, clockStr: clockStr,
     getWatch: getWatch, setWatch: setWatch, addWatch: addWatch, setWatchGroup: setWatchGroup, deleteWatchGroup: deleteWatchGroup, removeWatch: removeWatch,
+    getGroupCfg: getGroupCfg, setGroupOrder: setGroupOrder, renameWatchGroup: renameWatchGroup,
+    setWatchGroupBatch: setWatchGroupBatch, removeWatchBatch: removeWatchBatch,
     togglePin: togglePin, sortWatch: sortWatch,
     getAlerts: getAlerts, setAlerts: setAlerts, addAlert: addAlert, updateAlert: updateAlert, removeAlert: removeAlert,
     getSettings: getSettings, setSettings: setSettings,
@@ -692,6 +799,7 @@ window.Store = (function () {
     getNewsMarks: getNewsMarks, markNewsRead: markNewsRead, isNewsRead: isNewsRead,
     toggleNewsFav: toggleNewsFav, isNewsFav: isNewsFav, getNewsFavs: getNewsFavs,
     getBtSchemes: getBtSchemes, addBtScheme: addBtScheme, removeBtScheme: removeBtScheme, clearBtSchemes: clearBtSchemes,
+    getSectorSubs: getSectorSubs, setSectorSubs: setSectorSubs, toggleSectorSub: toggleSectorSub,
     getReports: getReports, saveReport: saveReport,
     getReviews: getReviews, saveReviews: saveReviews, getReviewDay: getReviewDay, setReviewItem: setReviewItem,
     saveReviewDay: saveReviewDay, isReviewDayDone: isReviewDayDone, isProvisionalItem: isProvisionalItem,
