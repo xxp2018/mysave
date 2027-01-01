@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var APP_VERSION = '1.15.18';
+  var APP_VERSION = '1.15.19';
   /* 更新清单（火山引擎 TOS softprogram/mysoft/version.json）：
      {version, versionCode, date, url, notes, force, sha256, integrity:{alg:'RS256',payload,signature}}
      integrity 为发布端对清单正文的 RS256 签名（私钥仅存发布机，不入库不入包）。
@@ -1418,6 +1418,7 @@
 
   function addStock(stock) {
     if (S.watchGroup && !stock.group) stock.group = S.watchGroup;
+    var already = Store.getWatch().some(function (s) { return s.secid === stock.secid; });
     if (Store.addWatch(stock)) {
       toast('已加入自选', stock.name + ' ' + stock.code);
       closeModal();
@@ -1429,7 +1430,8 @@
       /* 新增自选股后立即静默扫描这一只，完成后自动补上首页信号标签 */
       scanNewStock(stock.secid);
     } else {
-      toast('已在自选列表中', stock.code, true);
+      toast(already ? '已在自选列表中' : '写入失败',
+        already ? stock.code : '本机存储空间不足，请到「我的 → 数据备份与恢复」清理旧快照', true);
     }
   }
 
@@ -1473,16 +1475,19 @@
     var st = null;
     Store.getWatch().forEach(function (s) { if (s.secid === secid) st = s; });
     if (!st) {
-      Store.addWatch({
+      if (Store.addWatch({
         secid: secid,
         code: code || (String(secid).split('.')[1] || ''),
         name: name || code || secid
-      });
-      syncWatchButtons(secid);
-      toast('已加入自选', (name || code) + ' ' + (code || ''));
-      refreshWatchDependents();
-      /* 与首页「添加股票」保持一致：新加入的这只立即静默扫描，补上信号标签 */
-      scanNewStock(secid);
+      })) {
+        syncWatchButtons(secid);
+        toast('已加入自选', (name || code) + ' ' + (code || ''));
+        refreshWatchDependents();
+        /* 与首页「添加股票」保持一致：新加入的这只立即静默扫描，补上信号标签 */
+        scanNewStock(secid);
+      } else {
+        toast('写入失败', '本机存储空间不足，请到「我的 → 数据备份与恢复」清理旧快照', true);
+      }
       return;
     }
     /* 删自选会连带删掉该股的价格/信号提醒（Store.removeWatch 的既有行为），
@@ -5407,7 +5412,10 @@
       }
     } else {
       /* 未加自选时先加自选，再挂低位提醒（提醒依附于自选股） */
-      Store.addWatch({ secid: secid, code: code, name: name });
+      if (!Store.addWatch({ secid: secid, code: code, name: name })) {
+        toast('写入失败', '本机存储空间不足，请到「我的 → 数据备份与恢复」清理旧快照', true);
+        return;
+      }
       syncWatchButtons(secid);
       Store.setAlerts(Store.getAlerts().concat([{
         id: 'a' + Date.now() + Math.floor(Math.random() * 1000), secid: secid, code: code, name: name,
@@ -6395,16 +6403,63 @@
     input.addEventListener('change', function () { S.historyDate = input.value; renderHistory(); });
   }
 
-  function exportData() {
-    var data = JSON.stringify(Store.exportAll(), null, 2);
-    var blob = new Blob([data], { type: 'application/json;charset=utf-8' });
+  function fmtBytes(b) {
+    if (b >= 1024 * 1024) return (b / 1024 / 1024).toFixed(1) + ' MB';
+    return Math.round((b || 0) / 1024) + ' KB';
+  }
+  /* ---------- 数据备份与恢复（v1.15.19） ---------- */
+  function openBackupModal() {
+    var bd = Store.storageBreakdown();
+    var snap = 0;
+    bd.items.forEach(function (it) { if (it.key === 'snapshots') snap = it.bytes; });
+    var top = bd.items.slice(0, 4).map(function (it) {
+      return '<div class="hint" style="margin:2px 0">· ' + esc(it.key) + '：' + fmtBytes(it.bytes) + '</div>';
+    }).join('');
+    openModal(
+      '<div class="modal-head"><h3>数据备份与恢复</h3><button class="close-btn" data-action="close-modal">×</button></div>' +
+      '<div class="about-ver">本机已用 ' + fmtBytes(bd.total) + ' / 约 5 MB，其中分时快照 ' + fmtBytes(snap) + '</div>' +
+      top +
+      '<div class="menu-group" style="margin-top:12px">' +
+        '<button class="menu-item" data-action="backup-lite"><span class="menu-label">精简备份（推荐）</span><span class="menu-extra">自选 / 预警 / 参数 / 复盘</span><span class="menu-arrow">›</span></button>' +
+        '<button class="menu-item" data-action="backup-full"><span class="menu-label">完整备份</span><span class="menu-extra">含分时快照</span><span class="menu-arrow">›</span></button>' +
+        '<button class="menu-item" data-action="import-backup"><span class="menu-label">导入恢复</span><span class="menu-extra">合并去重</span><span class="menu-arrow">›</span></button>' +
+        '<button class="menu-item" data-action="clean-old-snapshots"><span class="menu-label">清理 30 天前快照</span><span class="menu-extra">释放空间</span><span class="menu-arrow">›</span></button>' +
+      '</div>' +
+      '<p class="hint" style="margin-top:10px">备份仅包含本机浏览器 / App 内的配置与统计记录，不含交易记录（本工具无交易功能）、K 线原始数据、安装包及电脑端策略后端数据库。导入只补充本地缺失项，不会覆盖已有自选、预警或 AI 密钥。</p>' +
+      '<input type="file" id="backupImportFile" accept=".json,application/json" style="display:none">' +
+      '<div class="modal-foot"><button class="primary-btn" data-action="close-modal">关闭</button></div>',
+      null, { centered: true }
+    );
+  }
+  function exportData(mode) {
+    var full = mode === 'full';
+    var data = Store.exportAll(full ? 'full' : 'lite');
+    var text = JSON.stringify(data, null, 2);
+    var blob = new Blob([text], { type: 'application/json;charset=utf-8' });
     var url = URL.createObjectURL(blob);
     var a = document.createElement('a');
     a.href = url;
-    a.download = '盯盘学习工具_本地数据_' + Store.dateStr() + '.json';
+    a.download = '盯盘学习工具_' + (full ? '完整备份' : '精简备份') + '_' + Store.dateStr() + '.json';
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(function () { URL.revokeObjectURL(url); }, 1500);
-    toast('已导出', '文件包含自选、提醒、快照与统计报告');
+    toast('已导出' + (full ? '完整备份' : '精简备份'), fmtBytes(text.length * 2) + ' · ' + (full ? '含分时快照' : '含全部配置与记录'));
+  }
+  function importBackupFile(file) {
+    if (!file) return;
+    var reader = new FileReader();
+    reader.onload = function () {
+      var data;
+      try { data = JSON.parse(String(reader.result || '')); }
+      catch (e) { toast('导入失败', '文件不是有效的 JSON 备份', true); return; }
+      var r = Store.importData(data);
+      if (!r.ok) { toast('导入失败', r.error || ('写入失败：' + (r.failed || []).join('、')), true); return; }
+      closeModal();
+      renderPage(S.page);
+      renderMe();
+      toast('已恢复 ' + r.restored + ' 项数据', r.failed && r.failed.length ? ('部分项因空间不足未写入：' + r.failed.join('、')) : '与本机数据合并去重，未覆盖已有内容', !!(r.failed && r.failed.length));
+    };
+    reader.onerror = function () { toast('导入失败', '读取文件出错', true); };
+    reader.readAsText(file, 'utf-8');
   }
 
   /* ---------- 我的 / 检查更新 / 返回手势 ---------- */
@@ -6412,6 +6467,8 @@
     var vEl = $('#meVersion'), vRow = $('#meVersionRow');
     if (vEl) vEl.textContent = '当前版本 v' + APP_VERSION;
     if (vRow) vRow.textContent = 'v' + APP_VERSION;
+    var stRow = $('#meStorageRow');
+    if (stRow) stRow.textContent = '已用 ' + fmtBytes(Store.storageUsed());
     renderSettings();
   }
   function cmpVer(a, b) {
@@ -6738,6 +6795,7 @@
       }
       else if (action === 'detail') { openDetail(secid, btn.getAttribute('data-tab'), btn.getAttribute('data-name') || ''); }
       else if (action === 'close-detail') { closeDetail(); }
+      else if (action === 'open-backup') { openBackupModal(); }
       else if (action === 'check-update') { checkUpdate(); }
       else if (action === 'do-update') { doUpdate(); }
       else if (action === 'show-about') { showAbout(); }
@@ -7202,7 +7260,18 @@
       else if (action === 'goto-llm-settings') { /* 1.7.8 起隐藏设置入口，保留动作名兼容旧缓存页面 */ }
       else if (action === 'gen-report') { generateDailyReport().then(function () { renderHistory(); toast('报告已生成', '仅用于个人复盘学习'); }); }
       else if (action === 'pick-date') { S.historyDate = btn.getAttribute('data-date'); renderHistory(); }
-      else if (action === 'export') { exportData(); }
+      else if (action === 'export') { exportData('full'); }
+      else if (action === 'backup-lite') { exportData('lite'); }
+      else if (action === 'backup-full') { exportData('full'); }
+      else if (action === 'import-backup') {
+        var fi = $('#backupImportFile');
+        if (fi) { fi.value = ''; fi.click(); }
+      }
+      else if (action === 'clean-old-snapshots') {
+        var res = Store.pruneSnapshotsBefore(30);
+        openBackupModal();
+        toast(res.days ? '已清理旧快照' : '无需清理', res.days ? ('删除 ' + res.days + ' 天，释放 ' + fmtBytes(res.bytes)) : '最近 30 天内已是全部快照');
+      }
       else if (action === 'clear-history') {
         if (window.confirm('【重要提示】此操作将清空本机保存的行情快照、提醒记录和统计报告，且不可恢复。建议先导出数据。确定继续？')) {
           Store.clearHistory(); S.historyDate = null; renderHistory(); toast('本地历史已清空');
@@ -7232,6 +7301,7 @@
       if (t.id === 'setInterval') { Store.setSettings({ intervalSec: parseInt(t.value, 10) || 10 }); scheduleTimer(); syncNativeAlerts(); toast('刷新间隔已更新'); }
       if (t.id === 'setAmp') { Store.setSettings({ ampThreshold: parseFloat(t.value) || 3 }); syncNativeAlerts(); }
       if (t.id === 'setQuick') { Store.setSettings({ quickThreshold: parseFloat(t.value) || 1.2 }); syncNativeAlerts(); }
+      if (t.id === 'backupImportFile' && t.files && t.files[0]) importBackupFile(t.files[0]);
       if (t.id === 'quietStart' || t.id === 'quietEnd') {
         var qs = {};
         qs[t.id] = t.value || (t.id === 'quietStart' ? '22:00' : '07:00');
@@ -7304,7 +7374,15 @@
     }
   }
 
+  var _lastStorageWarn = 0;
   function init() {
+    /* v1.15.19：任何 localStorage 写入失败都冒泡到界面，不再静默丢自选/预警/复盘 */
+    if (Store.setWriteErrorHandler) Store.setWriteErrorHandler(function (key) {
+      var now = Date.now();
+      if (now - _lastStorageWarn < 20000) return;
+      _lastStorageWarn = now;
+      toast('本机存储空间不足', '「' + key + '」未能保存，请到「我的 → 数据备份与恢复」清理旧快照', true);
+    });
     /* v1.13.0 量化策略实验室：启动即注入工具（toast/弹窗/图表），保证 #quant hash 直达可用 */
     if (window.QuantInit) { window.QuantInit({ esc: esc, toast: toast, openModal: openModal, closeModal: closeModal, makeChart: makeChart, destroyCharts: destroyCharts }); window.QuantInit = null; }
     if (window.Quant2Init && window.Quant) { window.Quant2Init(window.Quant); window.Quant2Init = null; }

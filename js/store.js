@@ -4,6 +4,12 @@ window.Store = (function () {
 
   var PREFIX = 'sdtool_';
   var KEEP_DAYS = 90;
+  /* v1.15.19：分时快照按体积裁剪的预算（字符数，约 2.4MB UTF-16）。
+     WebView 的 localStorage 通常按 5MB 计，给自选/预警/复盘/配置留出约 2.6MB 余量，
+     避免快照把配额吃光后所有写入静默失败。 */
+  var SNAP_BUDGET_CHARS = 1200000;
+  var _writeErrorHandler = null;
+  var _snapCache = null;
 
   var DEFAULT_WATCH = [
     { secid: '1.600519', code: '600519', name: '贵州茅台', pinned: true, addedAt: Date.now() },
@@ -18,8 +24,17 @@ window.Store = (function () {
       return raw ? JSON.parse(raw) : fallback;
     } catch (e) { return fallback; }
   }
+  function setWriteErrorHandler(fn) { _writeErrorHandler = fn; }
   function write(key, value) {
-    try { localStorage.setItem(PREFIX + key, JSON.stringify(value)); return true; } catch (e) { return false; }
+    try {
+      localStorage.setItem(PREFIX + key, JSON.stringify(value));
+      return true;
+    } catch (e) {
+      if (typeof _writeErrorHandler === 'function') {
+        try { _writeErrorHandler(key, e); } catch (ignored) {}
+      }
+      return false;
+    }
   }
   function pad(n) { return n < 10 ? '0' + n : '' + n; }
   function dateStr(d) {
@@ -45,8 +60,8 @@ window.Store = (function () {
     var item = { secid: stock.secid, code: stock.code, name: stock.name, pinned: false, addedAt: Date.now() };
     if (stock.group) item.group = String(stock.group);
     list.push(item);
-    setWatch(list);
-    return true;
+    /* 写不进去就不能报「添加成功」，否则重启后自选凭空消失 */
+    return setWatch(list);
   }
   function setWatchGroup(secid, group) {
     var list = getWatch();
@@ -118,13 +133,22 @@ window.Store = (function () {
   function getSettings() { return Object.assign({}, DEFAULT_SETTINGS, read('settings', {})); }
   function setSettings(patch) { return write('settings', Object.assign(getSettings(), patch)); }
 
-  function getSnapshots() { return read('snapshots', {}); }
+  function getSnapshots() {
+    /* 交易时段每 10 秒读写一次，整包 JSON.parse 太重；进程内缓存一份，
+       仅在 clearHistory / 导入恢复 / 写入失败时失效。 */
+    if (!_snapCache) {
+      var v = read('snapshots', null);
+      _snapCache = (v && typeof v === 'object' && !Array.isArray(v)) ? v : {};
+    }
+    return _snapCache;
+  }
+  function invalidateSnapshots() { _snapCache = null; }
   function getDay(date) {
     var all = getSnapshots();
     return all[date] || { quotes: {} };
   }
   function saveQuotes(quotes) {
-    if (!quotes || !quotes.length) return;
+    if (!quotes || !quotes.length) return false;
     var all = getSnapshots();
     var date = dateStr();
     var day = all[date] || { quotes: {} };
@@ -146,11 +170,45 @@ window.Store = (function () {
     });
     all[date] = day;
     prune(all);
-    write('snapshots', all);
+    var ok = write('snapshots', all);
+    if (!ok) invalidateSnapshots();
+    return ok;
   }
   function prune(all) {
     var dates = Object.keys(all).sort();
     while (dates.length > KEEP_DAYS) { delete all[dates.shift()]; }
+    /* 按体积从旧到新丢弃，直到低于快照预算；只按天数留 90 天会在
+       自选股较多时把 localStorage 撑爆，且写入失败没有任何提示。 */
+    var sizes = {}, total = 0;
+    function dayChars(d) {
+      if (sizes[d] == null) {
+        try { sizes[d] = JSON.stringify(all[d]).length; } catch (e) { sizes[d] = 0; }
+      }
+      return sizes[d];
+    }
+    dates.forEach(function (d) { total += dayChars(d); });
+    while (dates.length > 1 && total > SNAP_BUDGET_CHARS) {
+      var old = dates.shift();
+      total -= dayChars(old);
+      delete all[old];
+      delete sizes[old];
+    }
+  }
+  /* 用户主动清理旧快照：保留最近 keepDays 天，返回清理天数与释放字节数 */
+  function pruneSnapshotsBefore(keepDays) {
+    var all = getSnapshots();
+    var cutoff = dateStr(new Date(Date.now() - (keepDays || 30) * 86400000));
+    var removed = 0, freed = 0;
+    Object.keys(all).sort().forEach(function (d) {
+      if (d >= cutoff) return;
+      try { freed += JSON.stringify(all[d]).length * 2; } catch (e) {}
+      delete all[d];
+      removed++;
+    });
+    if (removed) {
+      if (!write('snapshots', all)) invalidateSnapshots();
+    }
+    return { days: removed, bytes: freed };
   }
 
   function getAlertLogs() { var a = read('alertLogs', []); return Array.isArray(a) ? a : []; }
@@ -458,34 +516,161 @@ window.Store = (function () {
     var sdates = Object.keys(snaps).sort();
     while (sdates.length) {
       delete snaps[sdates.shift()];
-      write('snapshots', snaps);
+      if (!write('snapshots', snaps)) invalidateSnapshots();
       if (write('reviews', all)) return true;
     }
     return false;
   }
   /* 本机已用存储（字节，粗估：UTF-16 每字符 2 字节） */
-  function storageUsed() {
-    var used = 0;
+  function storageUsed() { return storageBreakdown().total; }
+  function storageBreakdown() {
+    var items = [], total = 0;
     try {
       for (var i = 0; i < localStorage.length; i++) {
         var k = localStorage.key(i);
-        if (k && k.indexOf(PREFIX) === 0) used += (k.length + (localStorage.getItem(k) || '').length) * 2;
+        if (!k || k.indexOf(PREFIX) !== 0) continue;
+        var bytes = (k.length + (localStorage.getItem(k) || '').length) * 2;
+        items.push({ key: k.slice(PREFIX.length), bytes: bytes });
+        total += bytes;
       }
     } catch (e) {}
-    return used;
+    items.sort(function (a, b) { return b.bytes - a.bytes; });
+    return { total: total, items: items };
   }
 
-  function exportAll() {
-    return {
+  /* ---------- 备份与恢复（v1.15.19） ----------
+     两档导出：lite=全部配置与记录（不含分时快照，几十 KB，换机够用）；
+     full=在 lite 基础上附带 snapshots（可能几 MB，适合长期归档）。
+     导入一律「合并去重、本地优先」，绝不覆盖现有自选/预警/密钥，避免误导入把数据冲掉。 */
+  var DATA_KEYS = [
+    'watch', 'alerts', 'settings', 'strategyCfg', 'lowZoneCfg', 'pickCfg',
+    'signalSubs', 'signalLogs', 'lastSignals', 'newsMarks', 'btSchemes',
+    'alertLogs', 'reports', 'reviews'
+  ];
+  function rawGet(key) {
+    try { return localStorage.getItem(PREFIX + key); } catch (e) { return null; }
+  }
+  function exportAll(mode) {
+    var full = mode === 'full';
+    var out = {
+      app: 'stockpan', schema: 2, mode: full ? 'full' : 'lite',
       exportAt: new Date().toISOString(),
       note: '个人金融数据学习用途，不构成任何投资建议。',
       watch: getWatch(), alerts: getAlerts(), settings: getSettings(),
-      snapshots: getSnapshots(), alertLogs: getAlertLogs(), reports: getReports(),
-      reviews: getReviews()
+      strategyCfg: read('strategyCfg', {}), lowZoneCfg: getLowZoneCfg(), pickCfg: getPickCfg(),
+      signalSubs: read('signalSubs', {}), signalLogs: getSignalLogs(), lastSignals: getLastSignals(),
+      newsMarks: getNewsMarks(), btSchemes: getBtSchemes(),
+      alertLogs: getAlertLogs(), reports: getReports(), reviews: getReviews()
     };
+    var prov = rawGet('llm_provider');
+    if (prov) out.llmProvider = prov;
+    var llmCfg = read('llm_cfg', null);
+    if (llmCfg) out.llmCfg = llmCfg;
+    if (full) out.snapshots = getSnapshots();
+    return out;
+  }
+  function mergeWatch(local, incoming) {
+    var out = Array.isArray(local) ? local.slice() : [];
+    var have = {};
+    out.forEach(function (s) { if (s && s.secid) have[s.secid] = 1; });
+    (Array.isArray(incoming) ? incoming : []).forEach(function (s) {
+      if (!s || !s.secid || have[s.secid]) return;
+      have[s.secid] = 1;
+      out.push(s);
+    });
+    return out;
+  }
+  function mergeById(local, incoming, max) {
+    var seen = {}, out = [];
+    function add(list) {
+      (Array.isArray(list) ? list : []).forEach(function (it) {
+        if (!it || typeof it !== 'object') return;
+        var id = String(it.id || it.key || it.ts || JSON.stringify(it).slice(0, 80));
+        if (seen[id]) return;
+        seen[id] = 1;
+        out.push(it);
+      });
+    }
+    add(local); add(incoming);
+    if (out.length && out[0].ts != null) {
+      out.sort(function (a, b) { return (Number(b.ts) || 0) - (Number(a.ts) || 0); });
+    }
+    return max ? out.slice(0, max) : out;
+  }
+  function mergeDateDict(local, incoming, mergeDay) {
+    var out = Object.assign({}, local && typeof local === 'object' ? local : {});
+    if (!incoming || typeof incoming !== 'object') return out;
+    Object.keys(incoming).sort().forEach(function (d) {
+      var a = out[d], b = incoming[d];
+      if (!a) { out[d] = b; return; }
+      if (!b || typeof b !== 'object' || typeof a !== 'object') return;
+      out[d] = mergeDay ? mergeDay(a, b) : a;
+    });
+    return out;
+  }
+  function importData(data) {
+    if (!data || typeof data !== 'object' || Array.isArray(data)) return { ok: false, error: '备份文件格式不正确' };
+    var known = DATA_KEYS.filter(function (k) { return data[k] !== undefined; });
+    if (known.indexOf('snapshots') < 0 && data.snapshots !== undefined) known.push('snapshots');
+    if (data.llmProvider !== undefined) known.push('llmProvider');
+    if (data.llmCfg !== undefined) known.push('llmCfg');
+    if (!known.length) return { ok: false, error: '未识别到可恢复的数据字段' };
+    var failed = [];
+    function save(key, value) {
+      if (!write(key, value)) failed.push(key);
+    }
+    if (data.watch !== undefined) save('watch', mergeWatch(getWatch(), data.watch));
+    if (data.alerts !== undefined) save('alerts', mergeById(getAlerts(), data.alerts, 2000));
+    if (data.settings !== undefined) {
+      /* 不能直接拿 getSettings() 兜底：它带默认值，会把备份里的间隔/皮肤等覆盖回默认 */
+      var localSettings = read('settings', null);
+      if (!localSettings || typeof localSettings !== 'object') localSettings = {};
+      save('settings', Object.assign({}, data.settings, localSettings));
+    }
+    if (data.strategyCfg !== undefined) save('strategyCfg', Object.assign({}, data.strategyCfg, read('strategyCfg', {})));
+    if (data.lowZoneCfg !== undefined) save('lowZoneCfg', Object.assign({}, data.lowZoneCfg, getLowZoneCfg()));
+    if (data.pickCfg !== undefined) save('pickCfg', Object.assign({}, data.pickCfg, getPickCfg()));
+    if (data.signalSubs !== undefined) save('signalSubs', Object.assign({}, data.signalSubs, read('signalSubs', {})));
+    if (data.signalLogs !== undefined) save('signalLogs', mergeById(getSignalLogs(), data.signalLogs, 200));
+    if (data.lastSignals !== undefined) save('lastSignals', Object.assign({}, data.lastSignals, getLastSignals()));
+    if (data.newsMarks !== undefined) {
+      var nm = getNewsMarks(), im = data.newsMarks || {};
+      save('newsMarks', {
+        read: Object.assign({}, im.read || {}, nm.read || {}),
+        fav: Object.assign({}, im.fav || {}, nm.fav || {})
+      });
+    }
+    if (data.btSchemes !== undefined) save('btSchemes', mergeById(getBtSchemes(), data.btSchemes, 10));
+    if (data.alertLogs !== undefined) save('alertLogs', mergeById(getAlertLogs(), data.alertLogs, 400));
+    if (data.reports !== undefined) save('reports', mergeDateDict(getReports(), data.reports));
+    if (data.reviews !== undefined) {
+      save('reviews', mergeDateDict(getReviews(), data.reviews, function (a, b) {
+        var items = Object.assign({}, (b && b.items) || {});
+        Object.keys((a && a.items) || {}).forEach(function (sid) { items[sid] = a.items[sid]; });
+        return Object.assign({}, b, a, { items: items });
+      }));
+    }
+    if (data.snapshots !== undefined) {
+      var snaps = mergeDateDict(getSnapshots(), data.snapshots, function (a, b) {
+        var q = Object.assign({}, (b && b.quotes) || {});
+        Object.keys((a && a.quotes) || {}).forEach(function (sid) { q[sid] = a.quotes[sid]; });
+        return Object.assign({}, b, a, { quotes: q });
+      });
+      prune(snaps);
+      save('snapshots', snaps);
+      invalidateSnapshots();
+    }
+    /* LLM 服务方与密钥只在本地尚未设置时补入，绝不覆盖用户当前密钥 */
+    if (data.llmProvider !== undefined && !rawGet('llm_provider')) {
+      try { localStorage.setItem(PREFIX + 'llm_provider', String(data.llmProvider)); }
+      catch (e) { failed.push('llmProvider'); }
+    }
+    if (data.llmCfg !== undefined && !rawGet('llm_cfg')) save('llm_cfg', data.llmCfg);
+    return { ok: failed.length === 0, restored: known.length - failed.length, failed: failed, mode: data.mode || 'legacy' };
   }
   function clearHistory() {
-    ['snapshots', 'alertLogs', 'reports'].forEach(function (k) { localStorage.removeItem(PREFIX + k); });
+    ['snapshots', 'alertLogs', 'reports', 'signalLogs'].forEach(function (k) { localStorage.removeItem(PREFIX + k); });
+    invalidateSnapshots();
   }
 
   return {
@@ -508,7 +693,9 @@ window.Store = (function () {
     getReports: getReports, saveReport: saveReport,
     getReviews: getReviews, saveReviews: saveReviews, getReviewDay: getReviewDay, setReviewItem: setReviewItem,
     saveReviewDay: saveReviewDay, isReviewDayDone: isReviewDayDone, isProvisionalItem: isProvisionalItem,
-    settledReviewItems: settledReviewItems, migrateLegacyReviewDays: migrateLegacyReviewDays, storageUsed: storageUsed,
-    exportAll: exportAll, clearHistory: clearHistory
+    settledReviewItems: settledReviewItems, migrateLegacyReviewDays: migrateLegacyReviewDays,
+    storageUsed: storageUsed, storageBreakdown: storageBreakdown,
+    pruneSnapshotsBefore: pruneSnapshotsBefore, setWriteErrorHandler: setWriteErrorHandler,
+    exportAll: exportAll, importData: importData, clearHistory: clearHistory
   };
 })();

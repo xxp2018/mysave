@@ -1,18 +1,19 @@
 {
-  "version": "1.15.18",
-  "versionCode": 115,
-  "date": "2026-12-30",
+  "version": "1.15.19",
+  "versionCode": 116,
+  "date": "2027-01-01",
   "url": "https://softprogram.tos-cn-beijing.volces.com/mysoft/stockpan-update.bin",
   "notes": [
-    "选股页出现结果列表后同样显示回到顶部小火箭",
-    "小火箭与喷火火焰整体缩小，减少遮挡",
+    "分时快照改为按体积自动裁剪，写入失败时明确提示，不再静默丢自选与记录",
+    "「我的」新增数据备份与恢复：精简/完整两档导出，补齐全部配置字段，支持导入合并去重",
+    "新增本机存储用量显示与一键清理 30 天前快照",
     "以上为历史统计与行情信息展示，不构成投资建议"
   ],
   "force": false,
-  "sha256": "2042ea63336d917e18535672ac4b38f1b3074a351b428409a255f502b6375426",
+  "sha256": "cd3d421ba0ec8acb6e95756b2253c510c5f0f381ca7798d1d35101640484ee3a",
   "integrity": {
     "alg": "RS256",
-    "payload": "eyJkYXRlIjoiMjAyNi0xMi0zMCIsImZvcmNlIjpmYWxzZSwibm90ZXMiOlsi6YCJ6IKh6aG15Ye6546w57uT5p6c5YiX6KGo5ZCO5ZCM5qC35pi+56S65Zue5Yiw6aG26YOo5bCP54Gr566tIiwi5bCP54Gr566t5LiO5Za354Gr54Gr54Sw5pW05L2T57yp5bCP77yM5YeP5bCR6YGu5oyhIiwi5Lul5LiK5Li65Y6G5Y+y57uf6K6h5LiO6KGM5oOF5L+h5oGv5bGV56S677yM5LiN5p6E5oiQ5oqV6LWE5bu66K6uIl0sInNoYTI1NiI6IjIwNDJlYTYzMzM2ZDkxN2UxODUzNTY3MmFjNGIzOGYxYjMwNzRhMzUxYjQyODQwOWEyNTVmNTAyYjYzNzU0MjYiLCJ1cmwiOiJodHRwczovL3NvZnRwcm9ncmFtLnRvcy1jbi1iZWlqaW5nLnZvbGNlcy5jb20vbXlzb2Z0L3N0b2NrcGFuLXVwZGF0ZS5iaW4iLCJ2ZXJzaW9uIjoiMS4xNS4xOCIsInZlcnNpb25Db2RlIjoxMTV9",
-    "signature": "OMBmL5kInfNsUJN7Ky4TXj/K7z//ZyPhLA0NPje/INe41A8UQbndecY3W+1IwSda02TLTZnsoosQltqnNd8R2fMgmbthlyPYdW8sk25/pBzJFRrrnDT9Lnr5Lt8qeIMJ9rHHlQmQUhZ5ABoGHEDRnmRn6hY3EW/30cDD/o6wEZ7g/jEbqZgZL01KRtqqNK9Mz9VoqB1e99/fS7c2gESV/wlfiGO+qnacFuC0ZATLAQoC2y6vgIUn684khzFiflHpPeS5XiaVhaf9FhSXKeda2cm1qoGa2YnIC1chbHb7iXqDR7A7XfP1Z4Kpl8YOpzN0P/PwI6L2zlN8LJCOT4Bl5DN3XQ0247f3/KDgfAT1boFhmzfub7fI2XXudEgtb5i0yKeoCUIeyJTtgOcwcJN1tftokcg+LBc+qx39QedGdZbDOG7pkxnRqBxcCCbPuKh6b3cfij6a0ReMVw+QSq3rTC6BKHfR5QLhj1lvsucO+9cjeaFkXE1UCJHaojAj6U5P"
+    "payload": "eyJkYXRlIjoiMjAyNy0wMS0wMSIsImZvcmNlIjpmYWxzZSwibm90ZXMiOlsi5YiG5pe25b+r54Wn5pS55Li65oyJ5L2T56ev6Ieq5Yqo6KOB5Ymq77yM5YaZ5YWl5aSx6LSl5pe25piO56Gu5o+Q56S677yM5LiN5YaN6Z2Z6buY5Lii6Ieq6YCJ5LiO6K6w5b2VIiwi44CM5oiR55qE44CN5paw5aKe5pWw5o2u5aSH5Lu95LiO5oGi5aSN77ya57K+566AL+WujOaVtOS4pOaho+WvvOWHuu+8jOihpem9kOWFqOmDqOmFjee9ruWtl+aute+8jOaUr+aMgeWvvOWFpeWQiOW5tuWOu+mHjSIsIuaWsOWinuacrOacuuWtmOWCqOeUqOmHj+aYvuekuuS4juS4gOmUrua4heeQhiAzMCDlpKnliY3lv6vnhaciLCLku6XkuIrkuLrljoblj7Lnu5/orqHkuI7ooYzmg4Xkv6Hmga/lsZXnpLrvvIzkuI3mnoTmiJDmipXotYTlu7rorq4iXSwic2hhMjU2IjoiY2QzZDQyMWJhMGVjOGFjYjZlOTU3NTZiMjI1M2M1MTBjNWYwZjM4MWNhNzc5OGQxZDM1MTAxNjQwNDg0ZWUzYSIsInVybCI6Imh0dHBzOi8vc29mdHByb2dyYW0udG9zLWNuLWJlaWppbmcudm9sY2VzLmNvbS9teXNvZnQvc3RvY2twYW4tdXBkYXRlLmJpbiIsInZlcnNpb24iOiIxLjE1LjE5IiwidmVyc2lvbkNvZGUiOjExNn0=",
+    "signature": "CZjm3HLYXWTx3NHE35qdzS1tRun5nLIN5dPQancsNsu4l56AxqwMH37sE7QgfbFZ7IWyeg+ZRjWbJ6Ikcx3j8moRLpSqX2r6jG6xE8Q1SnV+gsPE2xqTWhsT8aWnLfAXlwA1YoGoIjEtjSE2bzPxwDeits3W+y/9kJcoZHiiMGCm+8+i1I0rZ3kr06iHSh4RGX7B6CAwI3cGSCCG/9yb0NElAMwAPzttspYVxITEK4ajML/M/hPP0A/VSOEdtGIEz61DLLhRM3fmbQeOUk7/rwh3lslqGQroukrtEjPhVCilIOMO5UOVusgFOz0lk7TG2a1x8aKxtDsJkrr7XeSsc9kBDjBIcwRsQ2yJitkqSWAOUyjrh62bsq4mpS6mAMPst1Ht+gfLDyeqbiNmL53Ld2DmQ2AScsHFhNPnzoy3yXKQGZS8XaaqOazPIr66Gf2McI+5mxSQM3tStNhGXRZlvk2D6gUnsRHwJTi+OgCGx0/4pa2Hg9SwTueHH7LixSO5"
   }
 }
