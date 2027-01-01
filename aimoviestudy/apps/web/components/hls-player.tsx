@@ -16,6 +16,7 @@ export function HlsPlayer({
   className,
   shellStyle,
   wide = false,
+  ar,
 }: {
   src: string;
   fallback?: string;
@@ -23,6 +24,9 @@ export function HlsPlayer({
   className?: string;
   shellStyle?: CSSProperties;
   wide?: boolean;
+  /** 成片宽高比（宽/高）。必须显式给：只靠 `height:auto` 时，HLS 还没出首帧，
+   *  浏览器的“固有比例”会退到封面图（1280×720 的 16:9），竖屏片就被压成横的。 */
+  ar?: number;
 }) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const [mode, setMode] = useState<"hls" | "mp4">("hls");
@@ -92,6 +96,7 @@ export function HlsPlayer({
           playsInline
           preload="metadata"
           poster={poster}
+          style={ar && ar > 0 ? { aspectRatio: String(ar) } : undefined}
           src={mode === "mp4" ? fallback : undefined}
         />
       </div>

@@ -3,7 +3,7 @@ import { db } from "@repo/db";
 import { diagnoses, notifications, videoAssets, videoMetrics, videos } from "@repo/db/schema";
 import type { VideoMetricsData } from "@repo/shared";
 import { failDiagnosisJob, type ClaimedDiagnosisJob } from "../queue";
-import { resolveStoragePath } from "../storage";
+import { materialize } from "../storage";
 import { analyzeVideo, type ClipSpan } from "./analyze";
 
 /**
@@ -66,7 +66,8 @@ export async function runDiagnosisJob(job: ClaimedDiagnosisJob): Promise<void> {
     const result = await analyzeVideo({
       videoId: video.videoId,
       userId: video.authorId,
-      outputFile: resolveStoragePath(video.storageKey),
+      // v83：成片出片后已经从本地挪进 TOS，这里统一 materialize（本地有就用本地，没有就拉回来）
+      outputFile: await materialize(video.storageKey),
       duration,
       clips,
       assetId: video.outputAssetId,

@@ -112,8 +112,10 @@ export async function tosHead(storageKey: string): Promise<{ size: number; conte
     const contentType = (data["content-type"] as string | undefined) ?? null;
     return { size, contentType };
   } catch (err) {
-    const code = (err as { code?: string })?.code;
-    if (code === "NoSuchKey" || code === "NotFound" || code === "404") return null;
+    // 同 worker 侧：TOS 判断"对象不存在"可能只给 ec=0017-00000003，code 为空、message 为空串
+    const e = err as { code?: string; ec?: string; statusCode?: number; status?: number } | null;
+    if (e?.code === "NoSuchKey" || e?.code === "NotFound" || e?.code === "404") return null;
+    if (e?.ec === "0017-00000003" || e?.statusCode === 404 || e?.status === 404) return null;
     throw err;
   }
 }

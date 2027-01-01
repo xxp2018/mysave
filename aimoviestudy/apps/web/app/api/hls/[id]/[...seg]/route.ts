@@ -6,7 +6,8 @@ import { and, eq } from "drizzle-orm";
 import { db } from "@repo/db";
 import { videos } from "@repo/db/schema";
 import { getCurrentUser } from "@/lib/auth";
-import { resolveStoragePath } from "@/lib/storage";
+import { resolveStoragePath, storageDriver } from "@/lib/storage";
+import { tosExists, tosSignedGetUrl } from "@/lib/tos";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -55,6 +56,21 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string; seg
   try {
     stat = await fsp.stat(filePath);
   } catch {
+    // v83：出片后切片已经搬进 TOS，本地没有就 302 到预签名 URL（hls.js 自己会跟 302）
+    if (storageDriver() === "tos") {
+      const key = `${rootKey}/${rel}`;
+      const head = await tosExists(key).catch(() => false);
+      if (head) {
+        return new Response(null, {
+          status: 302,
+          headers: {
+            Location: tosSignedGetUrl(key, 1800),
+            "Cache-Control": "private, max-age=60",
+            "Content-Length": "0",
+          },
+        });
+      }
+    }
     return new Response("file missing", { status: 404 });
   }
 

@@ -47,8 +47,11 @@ export async function tosHead(storageKey: string): Promise<{ size: number } | nu
     const res = await tos().headObject({ bucket: cfg()!.bucket, key: storageKey });
     return { size: Number(res.data?.["content-length"] ?? 0) };
   } catch (err) {
-    const code = (err as { code?: string })?.code;
-    if (code === "NoSuchKey" || code === "NotFound" || code === "404") return null;
+    // TOS 的"对象不存在"有三种落法：code=NoSuchKey、statusCode=404、或者只给 ec=0017-00000003
+    // （SDK 有时把 message 抹成空串，只留 ec，所以三种都得认，否则"桶里还没有"会被当成网络错误）
+    const e = err as { code?: string; ec?: string; statusCode?: number; status?: number } | null;
+    if (e?.code === "NoSuchKey" || e?.code === "NotFound" || e?.code === "404") return null;
+    if (e?.ec === "0017-00000003" || e?.statusCode === 404 || e?.status === 404) return null;
     throw err;
   }
 }

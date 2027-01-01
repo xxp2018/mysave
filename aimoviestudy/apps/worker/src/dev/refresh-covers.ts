@@ -11,9 +11,11 @@
  *   pnpm --filter @repo/worker exec tsx src/dev/refresh-covers.ts <videoId> # 只刷一条
  *   pnpm --filter @repo/worker exec tsx src/dev/refresh-covers.ts --at 3    # 抽第 3 秒（默认 1）
  *   pnpm --filter @repo/worker exec tsx src/dev/refresh-covers.ts --dry     # 只列清单不动手
+ *   pnpm --filter @repo/worker exec tsx src/dev/refresh-covers.ts --pull    # 本地没有就从 TOS 拉回来再刷
  *
  * 说明：
- * - 只处理「本地已有成片 mp4」的条目；成片只在 TOS 上的会跳过（不为了刷封面去拉整条片子）。
+ * - 默认只处理「本地已有成片 mp4」的条目；成片只在 TOS 上的会跳过（不为了刷封面去拉整条片子）。
+ *   v83 之后新片都归档进 TOS 了，要刷它们得加 --pull（会先把整条 mp4 拉回本地，慢）。
  * - 抽帧秒数会被钳到 [0, duration-0.1]，跟 jobs/render.ts 完全同一套收口。
  * - 不动用户的投稿封面图（v59 之后新投稿若用了自己的图，这里用 --since 之类需要另说；
  *   目前口径就是「重抽成片帧」，要保留自己的图就别跑或者单条跑别的 id）。
@@ -23,7 +25,8 @@ import path from "node:path";
 import { eq } from "drizzle-orm";
 import { db } from "@repo/db";
 import { videoAssets, videos } from "@repo/db/schema";
-import { STORAGE_ROOT, resolveStoragePath } from "../storage";
+import { STORAGE_ROOT, materialize, resolveStoragePath } from "../storage";
+import { archiveEnabled, pushFiles } from "../jobs/archive";
 import { COVER_H, COVER_W, FFMPEG_BIN, coverArgs, probe } from "../ffmpeg";
 import { spawn } from "node:child_process";
 
@@ -42,6 +45,7 @@ function run(bin: string, args: string[]): Promise<void> {
 async function main() {
   const argv = process.argv.slice(2);
   const dry = argv.includes("--dry");
+  const pull = argv.includes("--pull");
   const atFlag = argv.indexOf("--at");
   const forcedAt = atFlag >= 0 ? Number(argv[atFlag + 1]) : null;
   const only = argv.find((a) => /^[0-9a-f-]{36}$/i.test(a)) ?? null;
@@ -72,12 +76,13 @@ async function main() {
   for (const t of targets) {
     let source: string;
     try {
-      source = resolveStoragePath(t.storageKey);
+      // v83：老片可能已经归档进 TOS，本地没有；--pull 时才愿意花时间把整条片子拉回来
+      source = pull ? await materialize(t.storageKey) : resolveStoragePath(t.storageKey);
       const st = await fs.stat(source);
       if (st.size <= 0) throw new Error("0 字节");
     } catch {
       skipped += 1;
-      console.log(`  · 跳过 ${t.id}（本地没有成片，未去 TOS 拉取）`);
+      console.log(`  · 跳过 ${t.id}（本地没有成片${pull ? "，TOS 也没有" : "，未去 TOS 拉取；加 --pull 可拉"}）`);
       continue;
     }
 
@@ -101,6 +106,8 @@ async function main() {
 
     try {
       await run(FFMPEG_BIN, coverArgs(source, out, at));
+      // v83：新封面同步进桶，否则页面读的是本地这一张、别人拿到的是旧对象
+      if (archiveEnabled()) await pushFiles([out], { skipExisting: false });
       const st = await fs.stat(out);
       console.log(`  ✔ ${t.id}「${t.title}」at=${at.toFixed(2)}s → ${(st.size / 1024).toFixed(1)}KB`);
       done += 1;

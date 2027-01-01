@@ -206,28 +206,43 @@ async function dirSize(dir: string): Promise<{ bytes: number; files: number }> {
 /** 存储用量：开了对象存储就按 TOS 前缀统计，没开的扫本地盘 */
 export async function measureStorage(): Promise<{ totalBytes: number; buckets: StorageBucket[] }> {
   if (storageDriver() === "tos") {
+    // v83：成片 / 切片 / 封面 / 用户原片都在桶里，只有头像、主页背景、分镜包还留本机
+    const ON_TOS = new Set(["outputs", "uploads", "covers"]);
     const buckets: StorageBucket[] = [];
     let total = 0;
-    for (const item of STORAGE_LABEL) {
-      // 目前只有用户原片搬到了 TOS；成片、头像、背景图、分镜包还在本机
-      const onTos = item.dir === "uploads";
+
+    const push = async (dir: string, label: string, onTos: boolean) => {
       const r = onTos
-        ? await tosUsage(item.dir)
+        ? await tosUsage(dir)
             .then((u) => ({ bytes: u.bytes, files: u.objects }))
             .catch(() => ({ bytes: 0, files: 0 }))
-        : await dirSize(path.join(STORAGE_ROOT, item.dir));
+        : await dirSize(path.join(STORAGE_ROOT, dir));
       buckets.push({
-        key: item.dir,
-        label: onTos ? `${item.label}（TOS）` : `${item.label}（本地）`,
+        key: dir,
+        label: `${label}（${onTos ? "TOS" : "本地"}）`,
         bytes: r.bytes,
         files: r.files,
       });
       total += r.bytes;
+    };
+
+    for (const item of STORAGE_LABEL) await push(item.dir, item.label, ON_TOS.has(item.dir));
+    if (!STORAGE_LABEL.some((x) => x.dir === "covers")) await push("covers", "作品封面", true);
+
+    // 本机还剩的那些（临时目录、导出、老封面残留）合成一条，总账才对得上
+    const rootEntries = await fs.readdir(STORAGE_ROOT, { withFileTypes: true }).catch(() => []);
+    const counted = new Set([...STORAGE_LABEL.map((x) => x.dir), "covers"]);
+    let otherBytes = 0;
+    let otherFiles = 0;
+    for (const e of rootEntries) {
+      if (!e.isDirectory() || counted.has(e.name)) continue;
+      const r = await dirSize(path.join(STORAGE_ROOT, e.name));
+      otherBytes += r.bytes;
+      otherFiles += r.files;
     }
-    const localOther = await dirSize(path.join(STORAGE_ROOT, "covers"));
-    if (localOther.bytes > 0) {
-      buckets.push({ key: "other", label: "封面与其它（本地）", bytes: localOther.bytes, files: localOther.files });
-      total += localOther.bytes;
+    if (otherBytes > 0 || otherFiles > 0) {
+      buckets.push({ key: "other", label: "本机其它（临时/导出）", bytes: otherBytes, files: otherFiles });
+      total += otherBytes;
     }
     return { totalBytes: total, buckets };
   }

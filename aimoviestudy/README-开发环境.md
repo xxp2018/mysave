@@ -803,6 +803,22 @@ v80 把「深度诊断」跑通了，但它只解决「现在这一版该怎么�
 - 回归：`check-orders.mjs` **30/30**，`check-deep-history.mjs` 25/25、`check-deep.mjs` 30/30 不受影响，`tsc --noEmit` 干净，构建已重建并重启。
 - 留白：① 不接支付网关（内测阶段人工对账本来就是对的，接了支付宝要么走个体户资质、要么走第三方，都还不到时候）；② 不做「上传付款截图」（多一步上传 + 多一份存储，人工对账靠订单号备注够用）；③ 不做自动续费 / 退款 / 开票 —— 自动续费还要接代扣协议，退款得等真有收入再定规则；④ 订单列表不分页（只列最近 20 张，够用）。
 
+### 三·五十五、成片 / 切片 / 封面搬进对象存储（v83）
+
+- **为什么做**：v57 之后原片已经进桶，但**用户真正看的东西**（成片 mp4、HLS 三档切片、封面 jpg）还全在本机 `outputs/`、`covers/` 里。于是有两个后果：① 换机器 / 重新部署，全部作品一夜之间变成 404；② 成本看板的「存储构成」里桶只算原片，桶外那几百 MB 变成了看不见的账。这一版把三样东西按前缀搬上去：`outputs/<videoId>.mp4`、`outputs/<videoId>/hls/v{0,1,2}/*.ts|*.m3u8`、`covers/<videoId>.jpg`。
+- **归档放在写库之前**（`apps/worker/src/jobs/archive.ts` + `jobs/render.ts`）：出片 → 拼封面 → 建 ABR → `pushFiles()` 进桶 → **再** `db.transaction` 写 `videos.status='published'`。这样「published ⇒ 桶里一定已经有」；归档失败只 `warn` 并 `archived=null`，片子照常发、行为退回 v82，不会因为对象存储抖动把作品卡在 draft。
+- **清本地要等诊断读完成片**：出片后会自动跑一次浅诊断（`analyzeVideo` 要读本地 mp4 算镜长/黑场），所以清理放在诊断**之后**：`okKeys = keys ∪ skipped` 的文件 + `hls/` 整个目录一起删，日志打 `[archive] <id> 本地已清 …（释放 X MB）`。想留一份本地做兜底就设 `ARCHIVE_KEEP_LOCAL=1`（默认不留）；整个归档开关是 `TOS_OUTPUTS=0`。
+- **读路径一行没改前端**：`/api/hls/[id]/[...seg]` 本地 `stat` 失败 → 若 `STORAGE_DRIVER=tos` 且桶里有这个 key → **302 到 30 分钟预签名**（`Cache-Control: private, max-age=60`），否则才 404。成片与封面沿用 `/api/media/[assetId]` 的 302 范式，Range 由 TOS 处理，`<video>` 拖进度条仍是 206。播放页、刷片流、卡片封面全都不需要知道文件在哪。
+- **诊断侧改成 `materialize()`**：`jobs/diagnosis-job.ts` 与 `dev/analyze-backfill.ts` 原来直接 `resolveStoragePath(outputKey)` 读本机，现在先按需把成片拉回本地再 ffprobe —— 成片已经不在本机了，这一步是必须的。
+- **存量搬迁脚本** `apps/worker/src/dev/push-to-tos.ts`：把 v83 之前的老片一次性推上去。`--dry` 只报计划、`--delete` 推完删本地、`--force` 覆盖、`--video <id>` / `--limit N` 收窄范围；默认 `skipExisting` 幂等（桶里已有就跳过），`--delete` 也只删「本次确认已上传或桶里本来就有」的文件，不会把没传成功的本地文件删掉。跑完打印「本地还占：outputs … / covers …」。
+- **成本看板改口径**（`lib/ai-cost.ts` 的 `measureStorage()`）：`STORAGE_DRIVER=tos` 时逐项 `tosUsage()` 统计 `outputs/`、`uploads/`、`covers/` 三个前缀，标签后缀标「（TOS）」，本机剩余目录合成一条「本机其它（临时/导出）」。之前桶里只看到上传原片，现在成片与转码、作品封面都在同一张图上。
+- **顺手修掉一个会被静默吞掉的坑**：`tosHead()` 判「对象不存在」原来只认 `code === "NoSuchKey"`，而 TOS SDK 实测只给 `statusCode 404` + 头 `x-tos-ec: 0017-00000003`（`code` 为空、`message` 空串）。`pushFiles()` 的「先 HEAD 再决定传不传」因此把 12 个文件全判成失败、一个都没传，日志里只有一句空消息的 `首个失败`。worker 与 web 两处 `tosHead` 都补上 `ec === "0017-00000003" || statusCode === 404`。这个坑之前 `check-tos.mjs` 用 `.catch(() => null)` 兜住了，所以一直没暴露。
+- **播放器画幅的连带修复**：成片进桶之后，HLS 首帧到位前 `video` 的「固有比例」会退到 `poster`（封面恒 1280×720 的 16:9），竖屏片就被摊成 398×224 的横盒子。`HlsPlayer` 增 `ar` 参数、`watch/[id]` 两条播放分支都显式写 `style={{ aspectRatio }}`，竖屏恢复 398×708（手机 390 下 344×612）。
+- **验收**：新增 `scripts/check-tos-output.mjs`（**27 项**，现造 3 段竖屏 + 2 段横屏素材）—— ①出片 ②`storage_key` ③④本地成片/封面已删 ⑤⑥桶里有且 `video/mp4` ⑦⑧`/api/media` 302 + Range 206 ⑨⑩封面 1280×720、匿名 302/200 ⑪⑫⑬⑭ HLS master 三档 v0/v1/v2、切片 302 且首字节 `0x47` ⑮⑯横屏片 1920×1080 同样三档 ⑰私密片匿名与别家 403、作者 302 ⑱播放页仍挂 `/api/hls` ⑲造存量场景 ⑳ dry-run ㉑实跑幂等（传 0 / 跳过 1）㉒`--delete` 只删已确认 ㉓成本看板三个（TOS）标签 ㉔㉕㉖桌面竖屏 398×708 / 横屏 646×363 / 手机 344×612 ㉗存储构成合计 193.2MB。截图 `design\v83-watch-tos-desk.png`、`design\v83-watch-wide-desk.png`、`design\v83-watch-tos-mobile.png`、`design\v83-cost-storage-desk.png`。
+- 踩坑：① 验收脚本里 `spawnSync(pnpm.cmd, …)` 在 Node 22 直接 `EINVAL`（拿到 `status=null`、输出为空），`.cmd` 必须走 `cmd.exe /c`；② 子进程不会自己读 `.env`，tsx 脚本进去就判「TOS 没开」直接退出，脚本里补了 `ENV` 注入；③ Playwright 自带 Chromium 不含 H.264/AAC，HLS 一律报 `manifestIncompatibleCodecsError`，验收改用本机 Chrome（`%LOCALAPPDATA%\Google\Chrome`）才测得出真实播放状态；④ `.next/cache/.tsbuildinfo` 攒坏会让 `next build` 崩在 `Debug Failure. Expected D:/… === D:\\…`，删掉 `apps/web/.next/cache` 即可；⑤ 两次构建并发跑同一个 `.next` 会互相踩，`Collecting build traces` 直接卡死，重建前先确认没有残留 `next build` 进程。
+- 回归：`check-tos-output.mjs` **27/27**，`check-tos.mjs` 32/32、`check-orders.mjs` 30/30 不受影响，web/worker 双端 `tsc --noEmit` 干净。
+- 留白：① 历史本地文件没有全量搬（只保证新片进桶，老片按需 `push-to-tos.ts`，避免一次性几百 MB 流量）；② 桶上没有生命周期规则（原片 90 天转低频、临时文件 24h 删仍按需求文档留着）；③ 不做 CDN / 自定义域名，仍走桶直连 + 预签名 302。
+
 ## 四、验证方式
 
 ```powershell
@@ -826,6 +842,7 @@ pnpm exec node scripts\check-deep-history.mjs # 深度诊断记录页 + 报告�
 pnpm exec node scripts\check-orders.mjs # 会员订单链路：下单 ¥29/¥268、同档幂等、提交凭证不抬会员、过期算出来、取消/驳回、续费不吞天数、只有 admin 能确认到账、到期页面回落免费版（30 项，不需素材，30 秒）
 .\scripts\e2e-social.ps1       # 双用户互评：得分/水评/重复评/评自己/越权/积分不足/兑换/首页推荐位/删评论回退
 pnpm exec node scripts\check-tos.mjs  # 对象存储直传：签发/上传/入库/302 播放/中转兜底（32 项）
+pnpm exec node scripts\check-tos-output.mjs  # 成片/切片/封面搬 TOS：出片即进桶+本地清空、302+Range、三档 HLS、存量搬迁脚本幂等、成本口径、竖屏/横屏画幅（27 项，现造 5 段素材，约 3 分钟）
 pnpm exec node scripts\check-upload-direct.mjs  # 创作台真·浏览器直传：塞文件进 input，等 ready，验 302（11 项）
 pnpm exec node scripts\check-theme.mjs  # 外观皮肤整站换色 + 会员锁 + 封面版式 8 种 + 手机底部 Tab「我的」+ 创作台草稿 + 一键开拍 + 草稿角标 + 术语浮层（110 项，出 design\v47-*.png … v55-*.png）
 pwsh -File scripts\rebuild.ps1 # 停 web → next build → 重启（构建日志 logs\build.log）

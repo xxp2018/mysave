@@ -7,7 +7,16 @@ import { handleConcat, buildAbr } from "./concat";
 import { analyzeVideo } from "./analyze";
 import { markDone, markFailed, type ClaimedJob } from "../queue";
 import { coverArgs, coverImageArgs, FFMPEG_BIN, probe, run } from "../ffmpeg";
-import { materialize, STORAGE_ROOT } from "../storage";
+import { materialize, resolveStoragePath, STORAGE_ROOT } from "../storage";
+import {
+  archiveEnabled,
+  keepLocalCopies,
+  listHlsFiles,
+  pushFiles,
+  relKeyOf,
+  removeLocalArtifacts,
+  type PushResult,
+} from "./archive";
 
 function relKey(absolute: string): string {
   return path.relative(STORAGE_ROOT, absolute).split(path.sep).join("/");
@@ -108,6 +117,38 @@ export async function renderJob(job: ClaimedJob): Promise<void> {
       console.warn(`[render] 封面生成失败 ${job.videoId}`, err instanceof Error ? err.message : err);
     }
 
+    // v83：成片 / 封面 / ABR 切片先推进 TOS，之后才允许删本地。
+    // 顺序是硬的：上传成功 ⇒ 写库（发布即代表"桶里有"）⇒ 诊断还要读本地 mp4 ⇒ 最后清本地。
+    // 上传失败（TOS 抽风 / 没配）不阻断出片，本地文件原样留着，行为和 v82 一致。
+    let archived: PushResult | null = null;
+    let artifactPaths: string[] = [];
+    let hlsDir: string | null = null;
+    if (archiveEnabled()) {
+      hlsDir = hlsManifest ? path.dirname(resolveStoragePath(hlsManifest)) : null;
+      artifactPaths = [result.output];
+      try {
+        await fs.access(coverPath);
+        artifactPaths.push(coverPath);
+      } catch {
+        // 没封面就不传，正常
+      }
+      if (hlsDir) artifactPaths = artifactPaths.concat(await listHlsFiles(hlsDir));
+      try {
+        archived = await pushFiles(artifactPaths);
+        console.log(
+          `[archive] ${job.videoId} 进桶 ${archived.keys.length} 个对象（${(archived.bytes / 1048576).toFixed(1)}MB），` +
+            `跳过 ${archived.skipped.length}，失败 ${archived.failed.length}`,
+        );
+        if (archived.failed.length) {
+          const f = archived.failed[0]!;
+          console.warn(`[archive] 首个失败：${f.key} ${f.error}`);
+        }
+      } catch (err) {
+        console.warn(`[archive] ${job.videoId} 归档整体失败，保留本地文件`, err instanceof Error ? err.message : err);
+        archived = null;
+      }
+    }
+
     await db.transaction(async (tx) => {
       const [author] = await tx
         .select({ authorId: videos.authorId })
@@ -199,6 +240,17 @@ export async function renderJob(job: ClaimedJob): Promise<void> {
       }
     } catch (err) {
       console.warn(`[analyze] ${job.videoId} 诊断失败`, err instanceof Error ? err.message : err);
+    }
+
+    // 诊断跑完（它要读本地 mp4 抓帧），这时才把本地收掉：一条片在本机只占几秒钟的工作区
+    if (archived && archived.failed.length === 0 && !keepLocalCopies()) {
+      const okKeys = new Set([...archived.keys, ...archived.skipped]);
+      const removable = artifactPaths.filter((p) => okKeys.has(relKeyOf(p)));
+      const gone = await removeLocalArtifacts(removable, hlsDir ? [hlsDir] : []);
+      console.log(
+        `[archive] ${job.videoId} 本地已清 ${gone.removed} 个文件（释放 ${(gone.bytes / 1048576).toFixed(1)}MB），` +
+          `往后播放/诊断都从桶里取`,
+      );
     }
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);

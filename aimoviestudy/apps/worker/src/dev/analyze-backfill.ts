@@ -5,7 +5,7 @@
 import { eq } from "drizzle-orm";
 import { db } from "@repo/db";
 import { clips as clipsTable, videoAssets, videos } from "@repo/db/schema";
-import { resolveStoragePath } from "../storage";
+import { materialize } from "../storage";
 import { analyzeVideo } from "../jobs/analyze";
 
 async function clipSpans(videoId: string) {
@@ -52,7 +52,7 @@ async function main() {
       const result = await analyzeVideo({
         videoId: t.id,
         userId: t.authorId,
-        outputFile: resolveStoragePath(t.storageKey),
+        outputFile: await materialize(t.storageKey),
         duration: Number(t.durationSec ?? 0) || clips.reduce((a, c) => a + c.dur, 0),
         clips,
         assetId: t.outputAssetId,

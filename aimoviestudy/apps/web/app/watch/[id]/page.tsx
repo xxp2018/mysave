@@ -303,6 +303,7 @@ export default async function WatchPage({ params }: { params: Promise<{ id: stri
             poster={video.coverAssetId ? `/api/media/${video.coverAssetId}` : undefined}
             shellStyle={fit.style}
             wide={fit.landscape}
+            ar={fit.ar}
           />
         ) : (
           <div className={fit.landscape ? "playershell wide" : "playershell"} style={fit.style}>
@@ -312,6 +313,7 @@ export default async function WatchPage({ params }: { params: Promise<{ id: stri
               playsInline
               preload="metadata"
               poster={video.coverAssetId ? `/api/media/${video.coverAssetId}` : undefined}
+              style={{ aspectRatio: String(fit.ar) }}
               src={`/api/media/${video.outputAssetId}`}
             />
           </div>
