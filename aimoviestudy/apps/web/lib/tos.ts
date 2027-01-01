@@ -198,3 +198,29 @@ export async function tosUsage(prefix = ""): Promise<{ bytes: number; objects: n
   }
   return { bytes, objects };
 }
+
+/**
+ * 列前缀下的对象（键 + 大小）。v84 存储对账用：把桶里摊开跟库里逐个比。
+ * 上限 max 条，超了截断（对账会标 partial，不装作全对）。
+ */
+export async function tosListKeys(
+  prefix: string,
+  max = 20_000,
+): Promise<{ keys: { key: string; size: number }[]; truncated: boolean }> {
+  const keys: { key: string; size: number }[] = [];
+  let marker: string | undefined;
+  for (let guard = 0; guard < 40; guard++) {
+    const input = marker
+      ? { bucket: tosBucket(), prefix, maxKeys: 1000, marker }
+      : { bucket: tosBucket(), prefix, maxKeys: 1000 };
+    const res = await tosClient().listObjects(input);
+    const data = res.data ?? { Contents: [] };
+    for (const o of data.Contents ?? []) {
+      if (o.Key) keys.push({ key: String(o.Key), size: Number(o.Size ?? 0) });
+    }
+    if (!data.IsTruncated) return { keys, truncated: false };
+    marker = data.NextMarker ?? undefined;
+    if (!marker || keys.length >= max) break;
+  }
+  return { keys: keys.slice(0, max), truncated: true };
+}

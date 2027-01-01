@@ -1,0 +1,191 @@
+/* v84 存储对账卡片：跟 admin 页其它 panel 同一套 token（--s1/--ink/--ink3/--overlay），
+   不自己写死颜色 —— 写死过一次，浅色卡片配深色主题直接看不见字。 */
+.sa {
+  margin: 26px 0;
+  padding: 16px 18px 18px;
+  border: 1px solid rgba(var(--overlay), 0.08);
+  border-radius: 12px;
+  background: var(--s1);
+}
+
+.sa-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+
+.sa-head h2 {
+  margin: 0;
+  font-family: var(--serif);
+  font-size: 17px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.sa-verdict {
+  font-size: 11px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid currentColor;
+}
+
+.sa-verdict.is-ok {
+  color: #7ac8a0;
+}
+
+.sa-verdict.is-warn {
+  color: #ffb59b;
+}
+
+.sa-verdict.is-idle {
+  color: var(--ink3);
+}
+
+.sa-where {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--ink3);
+}
+
+.sa-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 1px;
+  border-radius: 10px;
+  overflow: hidden;
+  background: rgba(var(--overlay), 0.07);
+}
+
+.sa-stat {
+  padding: 10px 12px;
+  background: var(--s1);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.sa-stat b {
+  font-family: var(--serif);
+  font-size: 21px;
+  font-weight: 600;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.sa-stat b.is-warn {
+  color: #ffb59b;
+}
+
+.sa-stat span {
+  font-size: 11px;
+  color: var(--ink3);
+}
+
+.sa-block {
+  margin-top: 16px;
+}
+
+.sa-block h3 {
+  margin: 0 0 8px;
+  font-size: 12px;
+  color: var(--ink3);
+  font-weight: 600;
+}
+
+.sa-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.sa-list li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 12px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  background: rgba(var(--overlay), 0.05);
+  color: var(--ink2);
+}
+
+/* 全局 code 样式在深色底上太淡，这里显式抬一档，key 必须读得清 */
+.sa-list code {
+  font-size: 12px;
+  word-break: break-all;
+  color: var(--ink);
+  background: none;
+  padding: 0;
+}
+
+.sa-meta {
+  margin-left: auto;
+  white-space: nowrap;
+  font-size: 11px;
+  color: var(--ink3);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.sa-meta a {
+  color: var(--ink2);
+  text-decoration: underline;
+}
+
+/* 缺件的两种状态：能动手补的 / 只能认赔的，颜色要一眼分开 */
+.sa-flag {
+  flex: none;
+  font-size: 10.5px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  border: 1px solid currentColor;
+}
+
+.sa-flag.is-fix {
+  color: #f0c274;
+}
+
+.sa-flag.is-lost {
+  color: #ffb59b;
+}
+
+.sa-hint {
+  margin: 10px 0 0;
+  font-size: 11px;
+  line-height: 1.7;
+  color: var(--ink3);
+}
+
+.sa-hint code {
+  color: var(--ink2);
+  background: none;
+  padding: 0;
+}
+
+@media (max-width: 720px) {
+  .sa {
+    padding: 14px 14px 16px;
+  }
+
+  .sa-where {
+    margin-left: 0;
+    width: 100%;
+  }
+
+  .sa-list li {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .sa-meta {
+    margin-left: 0;
+    white-space: normal;
+    flex-wrap: wrap;
+  }
+}

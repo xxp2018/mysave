@@ -98,3 +98,35 @@ export async function tosDelete(storageKey: string): Promise<void> {
     console.warn(`[tos] 删除失败 ${storageKey}`, err instanceof Error ? err.message : err);
   }
 }
+
+/**
+ * 列前缀下的对象（键 + 大小），按 1000 一批翻完。
+ *
+ * v84 存储对账要用它把桶里的东西摊开跟库里比；注意 marker 不能传 undefined
+ * （签名与实参对不上会 SignatureDoesNotMatch），只能按需拼进入参。
+ */
+export async function tosListObjects(
+  prefix: string,
+  max = 20_000,
+): Promise<{ key: string; size: number }[]> {
+  const out: { key: string; size: number }[] = [];
+  let marker: string | undefined;
+  for (let guard = 0; guard < 40 && out.length < max; guard++) {
+    const input = marker
+      ? { bucket: cfg()!.bucket, prefix, maxKeys: 1000, marker }
+      : { bucket: cfg()!.bucket, prefix, maxKeys: 1000 };
+    const res = await tos().listObjects(input);
+    const data = (res.data ?? {}) as {
+      Contents?: Array<{ Key?: string; Size?: string | number }>;
+      IsTruncated?: boolean;
+      NextMarker?: string;
+    };
+    for (const o of data.Contents ?? []) {
+      if (o.Key) out.push({ key: o.Key, size: Number(o.Size ?? 0) });
+    }
+    if (!data.IsTruncated) break;
+    marker = data.NextMarker ?? undefined;
+    if (!marker) break;
+  }
+  return out;
+}

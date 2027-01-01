@@ -170,9 +170,57 @@ async function main() {
     }
   }
 
+  // v84 补漏：库里有资产行、但没被任何「已发布作品」引用的（草稿片、失败重渲染、换过封面的历史资产），
+  // 上面按作品遍历永远碰不到它们 —— 存储对账里的那批「缺件」基本都是这样漏下来的。
+  if (!onlyVideo) {
+    const seen = new Set<string>();
+    for (const t of targets) {
+      seen.add(t.outputKey);
+      if (t.coverKey) seen.add(t.coverKey);
+    }
+    const allAssets = await db.select({ storageKey: videoAssets.storageKey }).from(videoAssets);
+    const SCOPE = ["outputs/", "covers/"];
+    const leftover = allAssets
+      .map((a) => a.storageKey)
+      .filter((k) => SCOPE.some((p) => k.startsWith(p)) && !seen.has(k));
+    if (leftover.length) {
+      console.log(`\n补漏：${leftover.length} 个资产行没被已发布作品引用，逐个看本地还在不在`);
+    }
+    for (const key of leftover) {
+      const abs = resolveStoragePath(key);
+      if (!(await exists(abs))) continue;
+      const files = [abs];
+      // 成片旁边可能还挂着三档切片目录
+      const stem = key.replace(/^outputs\//, "").replace(/\.[a-z0-9]+$/i, "");
+      const hlsDirGuess = path.join(STORAGE_ROOT, "outputs", stem, "hls");
+      const hlsFiles = await listHlsFiles(hlsDirGuess).catch(() => []);
+      files.push(...hlsFiles);
+
+      if (dry) {
+        const size = await Promise.all(files.map((f) => fs.stat(f).then((s) => s.size).catch(() => 0)));
+        console.log(
+          `· ${key} 会传 ${files.length} 个对象（${(size.reduce((a, b) => a + b, 0) / 1048576).toFixed(1)}MB）`,
+        );
+        uploaded += files.length;
+        continue;
+      }
+      try {
+        const r = await pushFiles(files, { skipExisting: !force });
+        uploaded += r.keys.length;
+        skipped += r.skipped.length;
+        failed += r.failed.length;
+        bytes += r.bytes;
+        console.log(`· ${key} 传 ${r.keys.length} / 跳过 ${r.skipped.length} / 失败 ${r.failed.length}`);
+        for (const f of r.failed.slice(0, 3)) console.log(`    ↳ ${f.key}：${f.error}`);
+      } catch (err) {
+        failed += 1;
+        console.log(`· ${key} 失败：${err instanceof Error ? err.message : err}`);
+      }
+    }
+  }
+
   const outDir = await dirSize(path.join(STORAGE_ROOT, "outputs"));
   const coverDir = await dirSize(path.join(STORAGE_ROOT, "covers"));
-
   console.log(
     `\n完成：上传 ${uploaded} 个对象（${(bytes / 1048576).toFixed(1)}MB），跳过 ${skipped}，失败 ${failed}` +
       `${willDelete ? `；本地清掉 ${cleaned} 个文件（${(cleanedBytes / 1048576).toFixed(1)}MB）` : ""}`,

@@ -819,6 +819,20 @@ v80 把「深度诊断」跑通了，但它只解决「现在这一版该怎么�
 - 回归：`check-tos-output.mjs` **27/27**，`check-tos.mjs` 32/32、`check-orders.mjs` 30/30 不受影响，web/worker 双端 `tsc --noEmit` 干净。
 - 留白：① 历史本地文件没有全量搬（只保证新片进桶，老片按需 `push-to-tos.ts`，避免一次性几百 MB 流量）；② 桶上没有生命周期规则（原片 90 天转低频、临时文件 24h 删仍按需求文档留着）；③ 不做 CDN / 自定义域名，仍走桶直连 + 预签名 302。
 
+### 三·五十六、存储对账 + 清孤儿（v84）
+
+- **为什么做**：v83 把成片/切片/封面搬进桶之后，桶和库变成两份账，谁对谁已经没人能一眼说清。实测跑一次就翻出三类问题：① 桶里躺着没人认领的对象（老 render 残留、上传中断、删片没删对象）；② 库里有 `storage_key`、桶里却没有的「缺件」（历史测试数据被手删、换封面留下的旧资产行）；③ 老片的 `outputs/<id>/hls/` 切片因为 `hls_manifest` 为空被误判成孤儿 —— 这类判错最要命，运维按清单删一次就把老片点成默认档 404。
+- **一份判据，两处执行**：`apps/web/lib/storage-audit.ts`（后台卡片 + 接口）与 `apps/worker/src/dev/storage-gc.ts`（命令行清理）用**同一套**三档规则：`key ∈ video_assets.storage_key` 算有主；`outputs/<id>/hls/…` 且该 id 在 `videos` 里、或 `outputs/<id>.mp4` 在资产表里登记过，算切片；其余才是孤儿。页面显示的和脚本会删的是同一批 key，不会「页面说干净、脚本却动手」。
+- **缺件分三种**：`recoverable`（本机还留着一份，能靠 `push-to-tos` 补）、`lost`（哪都没有，只能补备份或重出片）、`inUse`（有在架作品在用它 —— 这种是用户能直接看到的坏片，优先级最高）。列表按 `inUse → recoverable` 排序，第一眼看到的就是该动手的那几条。
+- **看的地方**（`GET /api/admin/storage`，只有 admin，普通用户 403）：后台「审核与数据」页新增 `AdminStorage` 卡片（`app/storage-audit.css` 的 `.sa*`，全部走 `--s1/--ink/--ink3/--overlay` token），四个数 + 两段清单：桶内对象数与体积、`present/expected` 主件、HLS 切片数、孤儿数与体积；下面分别列缺件（带「在架缺件/可补推/已丢失」标记 + 片名可点去 `/watch`）和孤儿（前 20 条，按体积倒排）。
+- **清理脚本** `packages/worker/src/dev/storage-gc.ts`：默认只对账（打印孤儿/缺件清单 + 「未加 --delete」），`--delete` 才真删；删除前对每个 key 再核一遍「在 SCOPE 前缀下、且不在资产表里」，绕不过判据的一律 `跳过（判据复查不通过）`，删完重新列一遍桶复核数量。
+- **`push-to-tos.ts` 补漏段**（v84 新增）：v83 版本只遍历 `status='published'` 的作品，**草稿片、失败重渲染、换过封面的历史资产行永远碰不到** —— 实测库里 82 个主件有 30 个缺件就是这类。现在主循环跑完会再扫一遍「没被已发布作品引用」的资产行，本地还在就补推（连 `outputs/<id>/hls/` 一起），不在就跳过。本轮实跑：上传 211 个对象 177.1MB → 补漏补进 9 个 → 桶内 220 个对象 177.2MB，缺件从 82 降到 30（剩下 30 个本机也没有，属历史测试数据）。
+- **`lib/tos.ts` 增 `tosListKeys(prefix, max)`**：TOS 的 `listObjects` 没有「返回 key 列表」的封装，`tosUsage` 只给合计。新函数按 1000 一批翻页（`IsTruncated` 才取 `NextMarker`，marker 不能传 `undefined`，否则签名与实参对不上报 `SignatureDoesNotMatch`），并在超过 `max` 时标 `truncated`，对账页会显示「本次扫描截断」，不装作全对。
+- **验收**：新增 `scripts/check-storage-audit.mjs`（**26 项**，不造视频，约 1 分钟）—— ①匿名 401 ②普通用户 403 ③admin 200 且字段齐 ④`present+missing===expected` ⑤缺件三分账 ⑥`bucket.objects/bytes` 与独立 `listObjects` 复算一致 ⑦`expected` 等于库里资产行数 ⑧孤儿 ⑨已丢失缺件 ⑩可补推缺件 ⑪老片切片不算孤儿 ⑫gc 不加 `--delete` 只对账 ⑬dry 后对象还在 ⑭`push-to-tos` 补漏段生效 ⑮补完桶里有 ⑯补完不再报缺件 ⑰`--delete` 删并复核 ⑱删完 HEAD 404 ⑲只删桶里的、库里的账不动 ⑳–㉓卡片结论/四类数字/缺件标记/孤儿列表 ㉔桌面 1280 不横溢 ㉕手机 390 两列不横溢 ㉖普通用户 `/admin` 404 且看不到卡片。截图 `design\v84-audit-desk.png`、`design\v84-audit-card.png`、`design\v84-audit-mobile.png`。
+- 踩坑：① 卡片第一版把颜色写死成 `#fff`/`#f7f7f7`，而这个站是深色主题，截图上 key 几乎看不见 —— 改成项目 token（`--s1/--ink/--ink3/--overlay`）后才正常；② `next start` 必须**先 `. .\scripts\env.ps1`** 再起，否则 `STORAGE_DRIVER` 没进来，对账会退到本地口径，页面上「桶内 493 个对象 382MB」其实是本机 `outputs/`+`covers/` 的文件数，而独立 `listObjects` 只有 220 个 —— 验收 ⑥ 就是靠这个口径对不上才发现的；③ 上一版构建残留的 `next build` 进程会一直握着 `.next\trace`（`Remove-Item` 报 `Access denied`、目录删不掉），必须先用 WMI `Invoke-CimMethod -MethodName Terminate` 把它们清掉，否则下一次 build 卡在 `Creating an optimized production build` 不动。
+- 回归：`check-storage-audit.mjs` **26/26**，`tsc --noEmit` 双端干净，web 重构建并重启、worker 已重启。
+- 留白：① 老片搬完仍保留本机副本（`--delete` 只清桶里的孤儿，不动 `outputs/` 那 381MB 本地原件，要不要清是另一个决定）；② 缺件不自动删资产行（先让「在架缺件」可见，再决定是补件还是让它下架）；③ 桶生命周期规则仍未配（需求文档 15.5 挂着）。
+
 ## 四、验证方式
 
 ```powershell
@@ -843,6 +857,7 @@ pnpm exec node scripts\check-orders.mjs # 会员订单链路：下单 ¥29/¥268
 .\scripts\e2e-social.ps1       # 双用户互评：得分/水评/重复评/评自己/越权/积分不足/兑换/首页推荐位/删评论回退
 pnpm exec node scripts\check-tos.mjs  # 对象存储直传：签发/上传/入库/302 播放/中转兜底（32 项）
 pnpm exec node scripts\check-tos-output.mjs  # 成片/切片/封面搬 TOS：出片即进桶+本地清空、302+Range、三档 HLS、存量搬迁脚本幂等、成本口径、竖屏/横屏画幅（27 项，现造 5 段素材，约 3 分钟）
+pnpm exec node scripts\check-storage-audit.mjs  # 存储对账：桶 vs 库三档判据、缺件三分账、孤儿清理脚本、补漏搬迁、后台卡片与手机视口（26 项，不需素材，约 1 分钟）
 pnpm exec node scripts\check-upload-direct.mjs  # 创作台真·浏览器直传：塞文件进 input，等 ready，验 302（11 项）
 pnpm exec node scripts\check-theme.mjs  # 外观皮肤整站换色 + 会员锁 + 封面版式 8 种 + 手机底部 Tab「我的」+ 创作台草稿 + 一键开拍 + 草稿角标 + 术语浮层（110 项，出 design\v47-*.png … v55-*.png）
 pwsh -File scripts\rebuild.ps1 # 停 web → next build → 重启（构建日志 logs\build.log）

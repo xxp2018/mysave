@@ -8,8 +8,11 @@ import { AdminModerate, type AuditRow, type ReportRow, type VideoRow } from "@/c
 import { AdminPeople, type PeopleRow } from "@/components/admin-people";
 import { AdminDashboard } from "@/components/admin-dashboard";
 import { CostBoard } from "@/components/cost-board";
+import { AdminStorage } from "@/components/admin-storage";
 import { getDashboard } from "@/lib/admin-metrics";
 import { getCostBoard } from "@/lib/ai-cost";
+import { auditStorage } from "@/lib/storage-audit";
+import "../storage-audit.css";
 
 export const metadata = { title: "审核与数据 · 取景" };
 export const dynamic = "force-dynamic";
@@ -35,7 +38,8 @@ export default async function AdminPage() {
   const me = await getCurrentUser();
   if (!me || (me.role !== "admin" && me.role !== "moderator")) notFound();
 
-  const [reportRows, videoRows, auditRows, todayVideos, pendingCount, dashboard, costBoard, peopleRows] = await Promise.all([
+  const [reportRows, videoRows, auditRows, todayVideos, pendingCount, dashboard, costBoard, storageAudit, peopleRows] =
+    await Promise.all([
     db
       .select({
         id: reports.id,
@@ -83,6 +87,8 @@ export default async function AdminPage() {
     db.select({ n: sql<number>`count(*)::int` }).from(reports).where(eq(reports.handled, false)),
     getDashboard(),
     getCostBoard(),
+    // v84 存储对账：桶里的对象 vs 库里登记的成片/封面，不一屏看不清
+    auditStorage(),
     // 用户处置面板：最近 20 个没注销的账号 + 各自的公开作品数
     db
       .select({
@@ -206,6 +212,7 @@ export default async function AdminPage() {
       <AdminDashboard data={dashboard} />
 
       <CostBoard data={costBoard} />
+      <AdminStorage audit={storageAudit} />
       <AdminPeople people={peopleList} />
       <AdminModerate reports={reportList} videos={videoList} audits={auditList} />
     </>
