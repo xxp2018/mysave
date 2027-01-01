@@ -70,7 +70,27 @@ async function getDirectory(limit = 8) {
   }
 }
 
-async function getWall(limit = 24, topicId?: string | null) {
+/**
+ * v76 同题墙筛选：原来那排 chip 只是 `<span>`，点了什么都不发生——访客看到一排
+ * 「看着能点、点了没反应」的按钮，比没有更糟。现在它们是真链接（服务端排序）：
+ * `?sort=latest|comments|boost`、`?short=1`（只看三镜以内），且可以叠加。
+ * 手排位（v75）永远排在筛选之上：运营把某条提上来，不因为换个排序就被冲掉。
+ */
+const SORTS = { latest: "最新提交", comments: "最多互评", boost: "推荐位" } as const;
+type SortKey = keyof typeof SORTS;
+
+const asSort = (s?: string): SortKey => (s === "comments" || s === "boost" ? s : "latest");
+
+const newer = sql`coalesce(${videos.publishedAt}, ${videos.createdAt})`;
+
+/** 三种排序：最新 / 最多互评 / 推荐位（同分都退到发布时间） */
+function orderOf(sort: SortKey) {
+  if (sort === "comments") return [desc(videos.commentCount), sql`${newer} desc`];
+  if (sort === "boost") return [sql`${videos.boostUntil} desc nulls last`, sql`${newer} desc`];
+  return [sql`${newer} desc`];
+}
+
+async function getWall(limit = 24, topicId?: string | null, sort: SortKey = "latest", shortOnly = false) {
   try {
     return await db
       .select({
@@ -92,17 +112,17 @@ async function getWall(limit = 24, topicId?: string | null) {
           eq(videos.status, "published"),
           eq(videos.visibility, "public"),
           topicId ? eq(videos.topicId, topicId) : sql`true`,
+          // 「三镜以内」按交片时写的分镜稿段数算：没填过分镜稿的不知道几镜，宁可不显示也不瞎猜
+          shortOnly ? sql`jsonb_array_length(coalesce(${videos.shotPlan}, '[]'::jsonb)) between 1 and 3` : sql`true`,
         ),
       )
       // v75：运营手排过的排最前（后台看到「哪条带得动人」能直接把它提上来），
-      // 没手排的仍按推荐位 + 发布时间走
-      .orderBy(
-        sql`${videos.topicRank} asc nulls last`,
-        sql`${videos.boostUntil} desc nulls last`,
-        desc(sql`coalesce(${videos.publishedAt}, ${videos.createdAt})`),
-      )
+      // 手排之外才轮到访客选的排序
+      .orderBy(sql`${videos.topicRank} asc nulls last`, ...orderOf(sort))
       .limit(limit);
-  } catch {
+  } catch (err) {
+    // 别静默吞：查询炸了墙面会空一片，日志里得留下原因（v76 的 `desc desc` 就是这么被发现的）
+    console.error("[topic] getWall failed", err);
     return [];
   }
 }
@@ -123,16 +143,33 @@ async function getStats() {
   }
 }
 
-export default async function TopicPage({ searchParams }: { searchParams: Promise<{ t?: string }> }) {
+export default async function TopicPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ t?: string; sort?: string; short?: string }>;
+}) {
   const sp = await searchParams;
   const pickedId = typeof sp?.t === "string" && sp.t ? sp.t : null;
+  const sort = asSort(typeof sp?.sort === "string" ? sp.sort : undefined);
+  const shortOnly = sp?.short === "1";
   const [topic, directory, stats] = await Promise.all([getTopic(pickedId ?? undefined), getDirectory(), getStats()]);
   // 指定了某一期就只看这一期的同题；没指定就走全站最新
   const wallTopicId = pickedId ?? null;
-  const wall = await getWall(24, wallTopicId);
+  const wall = await getWall(24, wallTopicId, sort, shortOnly);
   const boostedCount = wall.filter((v) => v.boostUntil && v.boostUntil.getTime() > Date.now()).length;
   const deadline = deadlineOf(topic?.deadlineAt ?? null);
   const closed = deadline.closed || topic?.status === "closed";
+
+  /** 保留另一维参数换这一维：勾了「三镜以内」再换排序，筛选不该被清掉 */
+  const hrefWith = (patch: { sort?: SortKey | null; short?: boolean }) => {
+    const q = new URLSearchParams();
+    if (pickedId) q.set("t", pickedId);
+    const nextSort = patch.sort === undefined ? sort : patch.sort;
+    if (nextSort) q.set("sort", nextSort);
+    const nextShort = patch.short === undefined ? shortOnly : patch.short;
+    if (nextShort) q.set("short", "1");
+    return `/topic?${q.toString()}`;
+  };
 
   return (
     <>
@@ -237,22 +274,45 @@ export default async function TopicPage({ searchParams }: { searchParams: Promis
       <section>
         <div className="sec-head">
           <h2 className="sec-title">同题墙</h2>
-          <span className="sec-sub">
-            {wall.length} 条作品 · {pickedId ? "只这一期" : "全部专题"} · 推荐位优先
+          <span className="sec-sub" data-wall-sub>
+            {wall.length} 条作品 · {pickedId ? "只这一期" : "全部专题"} · {SORTS[sort]}
+            {shortOnly ? " · 三镜以内" : ""}
           </span>
         </div>
 
-        <div className="filter">
-          <span className="fchip on">最新提交</span>
-          <span className="fchip">最多互评</span>
-          <span className="fchip">推荐位</span>
-          <span className="fchip">只看三镜以内</span>
-        </div>
+        {/* v76：这里原来是四个不会响的 span，现在是真的筛选（服务端排序，可叠加） */}
+        <nav className="filter" aria-label="同题墙筛选">
+          {(Object.keys(SORTS) as SortKey[]).map((k) => (
+            <Link
+              key={k}
+              href={hrefWith({ sort: k })}
+              className={`fchip ${sort === k ? "on" : ""}`}
+              data-chip={k}
+              data-on={sort === k ? "1" : "0"}
+              aria-current={sort === k ? "true" : undefined}
+            >
+              {SORTS[k]}
+            </Link>
+          ))}
+          <Link
+            href={hrefWith({ short: !shortOnly })}
+            className={`fchip ${shortOnly ? "on" : ""}`}
+            data-chip="short"
+            data-on={shortOnly ? "1" : "0"}
+            aria-current={shortOnly ? "true" : undefined}
+          >
+            只看三镜以内
+          </Link>
+        </nav>
 
         {wall.length === 0 ? (
           <div className="card" style={{ padding: 20 }}>
             <p className="muted" style={{ margin: 0 }}>
-              {pickedId ? "这一期还没人交。你是第一个的话，后面的人就有参照了。" : "墙上还空着。你是第一个交的人，后面的人就有参照了。"}
+              {shortOnly
+                ? "这一期还没有三镜以内的作品（分镜稿没填的也算不出来）。去掉「只看三镜以内」看看全部。"
+                : pickedId
+                  ? "这一期还没人交。你是第一个的话，后面的人就有参照了。"
+                  : "墙上还空着。你是第一个交的人，后面的人就有参照了。"}
             </p>
           </div>
         ) : (

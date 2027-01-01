@@ -689,6 +689,24 @@ v73 一天只有一根柱子（打开人数），它答不了最要紧的那个�
 - 回归：`check-topic-funnel.mjs` **50/50**、`check-dashboard.mjs` **16/16**，`pnpm -r typecheck` 干净，构建已重建并重启（`/api/health` 200 `db:up`）。
 - 留白：① 只能「提到第 1」，不能拖成任意顺序（真要做就得给整套排位一个排序面板）；② 排位只管专题页同题墙，刷片流 / 精选 / 首页推荐不受影响；③ 取消手排不做位次归并（留空洞），反正排序只认相对大小。
 
+### 三·四十八、同题墙那排筛选，从「点了没反应」变成真的筛（v76）
+
+v75 之后 `/topic` 的同题墙上有一排 chip：最新提交 / 最多互评 / 推荐位 / 只看三镜以内。它们是 `<span>`——**看着能点，点了什么都不发生**。一排假按钮比没有更糟：访客按了「最多互评」，页面毫不动静，会以为这站坏了。v76 把它们接成真的服务端筛选。
+
+- **排序交给 URL**：`?sort=latest|comments|boost`、`?short=1`，服务端 `orderBy`，刷新和分享都保持同一视图（不做客户端状态，访客按浏览器后退也不会露出不一致的墙）。
+- **三种排序的口径**：最新 = `coalesce(published_at, created_at) desc`（还没发布时间就用创建时间，草稿转发布那一刻也不会掉到队尾）；最多互评 = `comment_count desc` 再看发布时间；推荐位 = `boost_until desc nulls last` 再看发布时间。同分的都退到发布时间，不会因为并列而顺序乱跳。
+- **「三镜以内」按分镜稿段数算**：`jsonb_array_length(coalesce(shot_plan, '[]')) between 1 and 3`。**没填过分镜稿的一律不算**——不知道几条镜头就不猜，宁可少显示，也不能把 5 镜的长片塞进「三镜以内」骗人。
+- **两维可叠加且不互相清掉**：`hrefWith()` 用 `URLSearchParams` 保留另一维参数，所以勾着「三镜以内」再换排序，筛选还在；chip 上是 `<Link>`，选中态走 `data-on="1"` + `aria-current`。
+- **手排位永远压过排序**：`orderBy` 第一位仍是 v75 的 `topic_rank asc nulls last`，所以运营提到第 1 的那条，访客换成「最多互评」也照样在第一。运营的位不该被筛选冲掉。
+- **标题行说清当前视图**：`sec-sub` 写成「N 条作品 · 只这一期 · 最多互评 · 三镜以内」，不让访客猜自己现在看的是什么排序。
+- **空态分两种话**：筛选后为空时说「这一期还没有三镜以内的作品（分镜稿没填的也算不出来）。去掉『只看三镜以内』看看全部」——空着还诱导人反复点最糟；没人交片时才说「你是第一个的话，后面的人就有参照了」。
+- **链接要自己去下划线**：chip 从 `<span>` 换成 `<a>` 会带下划线、也会进键盘 Tab 序列，`proto.css` 补 `a.fchip{text-decoration:none;cursor:pointer}` 与 `:focus-visible` 描边，否则一排筛选看起来像一堆正文链接。
+- **顺手修掉一个静默吞错**：写排序时把已经带 `desc` 的 `newer` 又套了一层 `desc()`，SQL 变成 `coalesce(...) desc desc`，`getWall` 的 `catch { return [] }` 把语法错误吞掉——页面不报错、墙上 0 条。现在 `catch` 里补了 `console.error`，这类「查询炸了但页面只是空一片」的问题下次能在服务端日志里看见。
+- **验收**：新增 `scripts/check-topic-filter.mjs`（**10 项**），现造四条形状不同的作品（3 评 3 镜 / 1 评 5 镜 / 0 评没填分镜 / 0 评 2 镜且在推荐位），断言：① 四个 chip 都是带 `sort=` / `short=1` 的链接且默认只选「最新提交」；② 默认按发布时间倒序；③ 最多互评按评论数、同分退发布时间；④ 推荐位的那条第一；⑤ 三镜以内只剩 3 镜与 2 镜两条（5 镜与没填的被排除）；⑥ 叠加时 chip 的 href 仍带着另一维；⑦ 后台把 0 评那条提到第 1 后，换「最多互评」它仍在第一且卡片挂「运营第 N 位」；⑧⑨ 桌面 1280 一行四个、叠加时两个同时高亮、无下划线、不横向溢出；⑩ 手机 390 宽 chip 收在屏内。截图 `design\v76-topic-filter-desk.png` / `-mobile.png`（对着「最多互评 + 三镜以内」两维叠加的状态拍）。
+- 踩坑：`psql -c` 传带中文的 SQL 在 GBK 控制台下报 `invalid byte sequence for encoding "UTF8"`，脚本里的 `sql()` 改成写 UTF-8 临时文件走 `psql -f` + `PGCLIENTENCODING=UTF8`；断言里「当前哪个 chip 选中」不能只看「第一个 `data-on`」，叠加时会有两个同时亮，要按 key 找。
+- 回归：`check-topic-filter.mjs` **10/10**、`check-topic-funnel.mjs` **50/50**、`check-dashboard.mjs` **16/16**，`pnpm --filter @repo/web exec tsc --noEmit` 干净，构建已重建并重启（`/api/health` 200 `db:up`）。
+- 留白：① 排序状态只在 URL 里，切到别的专题会回到「最新提交」（没有跨页记住偏好）；② 「最多互评」用的是 `comment_count` 这个冗余计数，跟 v74 的按人去重不同口径（一个数评论条数、一个数人数），页面上两处都标了前缀，暂不统一；③ 没有「只看有封面的」这类更多维度，也没做分页（24 条封顶）。
+
 ## 四、验证方式
 
 ```powershell
@@ -703,6 +721,7 @@ pnpm exec node scripts\check-posts.mjs      # 图文作品：图集 2–12 张�
 pnpm exec node scripts\check-reports.mjs    # 我的举报：举报能查、重复只记一次、按人隔离；审核下架/判不违规后状态跟着变，桌面与手机两视口（21 项）
 pnpm exec node scripts\check-dashboard.mjs  # 数据看板：DAU 按北京时间切天去重、专题页→点作品→互评 三级人数漏斗可复算，桌面与手机两视口（16 项）
 pnpm exec node scripts\check-topic-funnel.mjs # 单专题转化：每期打开/点开/点开后互评按人去重求交集、未挂专题不丢、按打开人数排、行可展开看每条作品带进几个人、在架作品数、作品名可点去 /watch、就地下架与恢复（含 audit_logs）、下架与移出本期都要两步确认、移出只解绑 topic_id 且作品仍 public、改挂下拉可把作品换到别的期（含已下线的期并标注）、可批量勾选一次移出/改挂/下架（一串发 moderate、一条请求走 topic-work、审计逐条写）、首日上线当天带进来的人数与之后分开算（窗口盖不到首日显示 —）、近 7 天每天打开/点开/互评三条柱看首日之后怎么衰减、作品可「提到第 1」把带得动人的顶到专题墙最前并同步到 /topic（同期其余让位、可取消手排）、手机表格自己横向滚（50 项）
+pnpm exec node scripts\check-topic-filter.mjs # 专题页同题墙筛选：最新/最多互评/推荐位/只看三镜以内是真链接与真排序，两维可叠加，手排位压过筛选，桌面与手机两视口（10 项）
 .\scripts\e2e-social.ps1       # 双用户互评：得分/水评/重复评/评自己/越权/积分不足/兑换/首页推荐位/删评论回退
 pnpm exec node scripts\check-tos.mjs  # 对象存储直传：签发/上传/入库/302 播放/中转兜底（32 项）
 pnpm exec node scripts\check-upload-direct.mjs  # 创作台真·浏览器直传：塞文件进 input，等 ready，验 302（11 项）

@@ -348,6 +348,9 @@ footer{margin-top:72px;padding-top:24px;border-top:1px solid var(--line);color:v
 .filter{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;margin-bottom:16px}
 .filter::-webkit-scrollbar{display:none}
 .fchip{flex:none;height:30px;padding:0 14px;border-radius:999px;background:var(--s1);border:1px solid var(--line);color:var(--ink2);font-size:12px;display:inline-flex;align-items:center;gap:5px;transition:all .15s}
+/* v76：chip 从 <span> 换成真链接，得自己去掉下划线、并且能被键盘聚焦到 */
+a.fchip{text-decoration:none;cursor:pointer}
+a.fchip:focus-visible{outline:2px solid rgba(var(--accent-rgb),.6);outline-offset:2px}
 .fchip.on{background:var(--ink);border-color:var(--ink);color:var(--bg);font-weight:500}
 .fchip:hover:not(.on){background:var(--s2);color:var(--ink)}
 
