@@ -39,6 +39,7 @@ jobs:
             tests/v169-merge-import.test.js \
             tests/v185-no-white-flash.test.js \
             tests/v187-native-overlay-fallback.test.js \
+            tests/v209-open-ring-trend.test.js \
             tests/version-consistency.test.js
           do
             echo "===== $f ====="

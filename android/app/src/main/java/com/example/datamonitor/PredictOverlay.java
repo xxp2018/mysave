@@ -16,8 +16,10 @@ import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.WindowManager;
 import android.widget.LinearLayout;
+import android.widget.RelativeLayout;
 import android.widget.TextView;
 
 import java.util.Locale;
@@ -60,9 +62,14 @@ public final class PredictOverlay {
     private final Handler handler = MAIN;
 
     private WindowManager wm;
-    private LinearLayout root;
-    /** 左侧缩小版实时趋势图（高度跟随右侧内容列 → 悬浮窗总高度不变） */
+    private ViewGroup root;
+    /** 右侧缩小版实时趋势图（16 列 × 6 行，宽度固定见 TREND_W_DP） */
     private TrendView trendView;
+    /** 趋势图宽度（dp）：v2.09 由 160 放大到 200，格子更大、圈更清楚 */
+    private static final int TREND_W_DP = 200;
+    /** 悬浮窗内部视图 id（RelativeLayout 规则需要锚点） */
+    private static final int ID_TITLE = 0x7f0d0001;
+    private static final int ID_CLOSE = 0x7f0d0002;
     private TextView titleView;
     private TextView mainView;
     private TextView lastView;
@@ -177,35 +184,26 @@ public final class PredictOverlay {
 
             final float d = ctx.getResources().getDisplayMetrics().density;
 
-            root = new LinearLayout(ctx);
-            root.setOrientation(LinearLayout.VERTICAL);
+            // 用 RelativeLayout 而不是嵌套 LinearLayout：悬浮窗是 WRAP_CONTENT 窗口，
+            // 「关闭叉贴窗口右上角」需要对齐父容器右边界，RelativeLayout 的 ALIGN_PARENT_RIGHT
+            // 在宽高都由内容决定的窗口里才拿得到准确位置（LinearLayout 的 weight/ MATCH_PARENT
+            // 在 AT_MOST 下会退化成按子视图自身宽度，叉会跑到文字列右边而不是窗口角上）。
+            root = new RelativeLayout(ctx);
             bg = new GradientDrawable();
             bg.setColor(COLOR_BG);
             bg.setCornerRadius(d * 16f);
             bg.setStroke(Math.max(1, Math.round(d)), COLOR_GOLD);
             root.setBackground(bg);
-            root.setPadding(dp(12), dp(7), dp(8), dp(8));
+            root.setPadding(dp(12), dp(6), dp(8), dp(8));
             root.setElevation(d * 6f);
 
-            // 顶行：标题 + 关闭按钮
-            LinearLayout head = new LinearLayout(ctx);
-            head.setOrientation(LinearLayout.HORIZONTAL);
-            head.setGravity(Gravity.CENTER_VERTICAL);
-
-            titleView = new TextView(ctx);
-            titleView.setTextColor(0xB3FFFFFF);
-            titleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
-            titleView.setText("算力预测");
-            titleView.setSingleLine(true);
-            LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(0,
-                    LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-            head.addView(titleView, tlp);
-
+            // 关闭叉：贴窗口最右上角
             TextView close = new TextView(ctx);
+            close.setId(ID_CLOSE);
             close.setText("×");
-            close.setTextColor(0x99FFFFFF);
-            close.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
-            close.setPadding(dp(8), 0, dp(4), dp(2));
+            close.setTextColor(0xCCFFFFFF);
+            close.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
+            close.setPadding(dp(12), dp(1), dp(4), dp(3));
             close.setClickable(true);
             close.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) {
@@ -218,7 +216,29 @@ public final class PredictOverlay {
                     } catch (Throwable ignored) {}
                 }
             });
-            head.addView(close);
+            RelativeLayout.LayoutParams clp = new RelativeLayout.LayoutParams(
+                    RelativeLayout.LayoutParams.WRAP_CONTENT,
+                    RelativeLayout.LayoutParams.WRAP_CONTENT);
+            clp.addRule(RelativeLayout.ALIGN_PARENT_TOP);
+            clp.addRule(RelativeLayout.ALIGN_PARENT_RIGHT);
+            root.addView(close, clp);
+
+            // 顶行：标题（左上，占满到关闭叉左侧）
+            titleView = new TextView(ctx);
+            titleView.setId(ID_TITLE);
+            titleView.setTextColor(0xB3FFFFFF);
+            titleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
+            titleView.setText("算力预测");
+            titleView.setSingleLine(true);
+            titleView.setGravity(Gravity.CENTER_VERTICAL);
+            RelativeLayout.LayoutParams tlp = new RelativeLayout.LayoutParams(
+                    RelativeLayout.LayoutParams.WRAP_CONTENT,
+                    RelativeLayout.LayoutParams.WRAP_CONTENT);
+            tlp.addRule(RelativeLayout.ALIGN_PARENT_LEFT);
+            tlp.addRule(RelativeLayout.LEFT_OF, ID_CLOSE);
+            tlp.addRule(RelativeLayout.ALIGN_TOP, ID_CLOSE);
+            tlp.addRule(RelativeLayout.ALIGN_BOTTOM, ID_CLOSE);
+            root.addView(titleView, tlp);
 
             mainView = new TextView(ctx);
             mainView.setTextColor(0xFFFFFFFF);
@@ -237,16 +257,15 @@ public final class PredictOverlay {
             lastView.setPadding(0, dp(2), dp(4), 0);
             lastView.setVisibility(View.GONE);
 
-            // 左侧内容列（结构与原 root 内层完全一致：标题行 / 主文字 / 命中记录）
+            // 左侧内容列：主文字 + 前五期命中记录（标题行已上移到窗口顶行）
             LinearLayout col = new LinearLayout(ctx);
             col.setOrientation(LinearLayout.VERTICAL);
-            col.addView(head);
             col.addView(mainView);
             col.addView(lastView);
 
-            // 右侧缩小版实时趋势图（16 列 × 6 行）：宽度固定，高度由 6 行网格自身决定
+            // 右侧缩小版实时趋势图（16 列 × 6 行）：宽度固定 200dp，高度由 6 行网格自身决定
             trendView = new TrendView(ctx);
-            final LinearLayout.LayoutParams trlp = new LinearLayout.LayoutParams(dp(160),
+            final LinearLayout.LayoutParams trlp = new LinearLayout.LayoutParams(dp(TREND_W_DP),
                     LinearLayout.LayoutParams.WRAP_CONTENT);
             trlp.leftMargin = dp(6);
 
@@ -257,8 +276,14 @@ public final class PredictOverlay {
                     LinearLayout.LayoutParams.WRAP_CONTENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT));
             row.addView(trendView, trlp);
-            root.addView(row);
-            // 高度说明：趋势图网格固定 16 列 × 6 行，自身高度随宽度定死（约 63dp）。
+            // 顶行（标题 + 叉）在上，下面一行才是「文字列 + 趋势图」
+            RelativeLayout.LayoutParams rlp = new RelativeLayout.LayoutParams(
+                    RelativeLayout.LayoutParams.WRAP_CONTENT,
+                    RelativeLayout.LayoutParams.WRAP_CONTENT);
+            rlp.addRule(RelativeLayout.ALIGN_PARENT_LEFT);
+            rlp.addRule(RelativeLayout.BELOW, ID_TITLE);
+            root.addView(row, rlp);
+            // 高度说明：趋势图网格固定 16 列 × 6 行，自身高度随宽度定死（200dp 宽约 78dp）；
             // 行高取「内容列高」与「网格高」的较大值（LinearLayout 默认按子视图最大高度撑开），
             // 网格在行内垂直居中；因此内容少时高度由 6 行网格决定，内容多时仍以内容列为准。
 
@@ -530,14 +555,14 @@ public final class PredictOverlay {
     }
 
     /**
-     * 悬浮窗右侧的「缩小版实时趋势图」（固定 16 列 × 6 行）。
+     * 悬浮窗右下方的「缩小版实时趋势图」（固定 16 列 × 6 行）。
      *
      * 与首页 js/chart.js 同口径、但为小尺寸做了简化：
      *  - "R" 红大 → 红色空心圈；"B" 蓝大 → 蓝色空心圈；
      *  - "6" 终极6 → 红圈中央一个小 6；"T" 和局 → 不占格，在上一期圈上横穿绿线。
      * 视觉：铺满白色半透明小格（空格也画，形成横条网格），结果圈落在格心，最新一期在最右下角。
      * 尺寸：固定 16 列 × 6 行（格边长由宽度反推，高度随宽度定死），整体在视图内垂直居中；
-     *       视图高度由父容器撑成与内容列等高，所以不会改变悬浮窗总高度。
+     *       宽度由 PredictOverlay.TREND_W_DP 给定（200dp，格边长约 11dp），高度约 78dp。
      */
     static final class TrendView extends View {
         private static final int RED = 0xFFFF5A5F;
@@ -592,7 +617,7 @@ public final class PredictOverlay {
             if (cell <= 0) return;
             float step = cell + gap;
             int rows = MAX_ROWS;
-            // 网格整体在视图内垂直居中：视图高度被父容器撑到与右侧内容列相同时，上下留白均分
+            // 网格整体在视图内垂直居中：行高由内容列撑高时，上下留白均分
             float gridH = pad * 2 + step * rows - gap;
             float offY = Math.max(0, (h - gridH) / 2f);
 

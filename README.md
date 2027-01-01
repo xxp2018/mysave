@@ -19,7 +19,7 @@ npm start
 
 ## 一·补：测试与仓库约定
 
-- **回归测试**：`npm test`（`tests/run.js`）依次运行 `tests/*.test.js`，多数用例依赖 Playwright + 本机 Chrome。纯 Node / Java 的状态机用例（`version-consistency`、`backup-validation`、`issue-guard`、`issue-sequence`、`v164` / `v165` / `v167`、`v169-merge-import`、`v185`、`v187`）可在无浏览器环境直接运行。
+- **回归测试**：`npm test`（`tests/run.js`）依次运行 `tests/*.test.js`，多数用例依赖 Playwright + 本机 Chrome。纯 Node / Java 的状态机用例（`version-consistency`、`backup-validation`、`issue-guard`、`issue-sequence`、`v164` / `v165` / `v167`、`v169-merge-import`、`v185`、`v187`、`v209-open-ring-trend`）可在无浏览器环境直接运行。
 - **CI**：`.github/workflows/ci.yml` 在 push / PR 时执行 `node --check` 语法检查 + 上述环境无关用例（JDK 17）。Java 用例通过 `tests/jdk.js` 自动定位本机 JDK（`DM_JAVA_BIN` → `JAVA_HOME` → 仓库内置工具链 → `PATH`）。
 - **不入库的生成物**（见 `.gitignore`）：`output/`（皮肤预览与导出图）、`searched-images/`（素材搜索缓存）、根目录 `AI模型包-*.json`（模型导出备份）、`build-temp/`、`*.apk`、`tests/glass-app.png`（测试截图）、`.workbuddy/`。需要留档的成品请上传 TOS 或放进资料库。
 - **文档**：本文件只保留当前用法与当前版本要点；历版发布说明见 [CHANGELOG.md](CHANGELOG.md)；应用内「我的 → 关于预测系统 → 更新记录」读取 `js/app.js` 内的 `CHANGELOG` 数组，发版时两处都要补。
@@ -145,7 +145,13 @@ Web 环境**无法真实读取屏幕内容或绕过目标应用的 FLAG_SECURE �
 
 ## 四、Android APK（已打包）
 
-当前版本 **v2.08**（`versionCode 208 / versionName 2.08`）。逐版历史发布说明已迁到 **[CHANGELOG.md](CHANGELOG.md)**，下面只保留当前版本的要点。
+当前版本 **v2.09**（`versionCode 209 / versionName 2.09`）。逐版历史发布说明已迁到 **[CHANGELOG.md](CHANGELOG.md)**，下面只保留当前版本的要点。
+
+**v2.09 要点（2027-01-01）**
+
+- **红 9 识别成 6 修复**：孔洞检测抽成纯 Java `RingDetector`；原图 / 膨胀 1px 都找不到环（开口环：9 的环底与竖尾之间留 2~3px 缝）时，继续膨胀到 2~3px 封口，只认 ≥10% 字框的大孔（无环数字假孔 ≤4.5%）。红 9 补出偏上单环 → 6/9 环位裁决改回 9；0 / 8 的常规路径不变。
+- **悬浮窗**：趋势图宽度 160dp → 200dp（仍 16 列 × 6 行，格边长约 11dp、高约 78dp）；关闭叉 × 移到悬浮窗最右上角（根容器改 RelativeLayout 锚定右边界，下方一行才是文字列 + 趋势图），字号 15 → 17sp。
+- **回归保护**：`tests/v209-open-ring-trend.test.js`（Java 9/9 + 静态 5/5，含实拍掩码夹具 `tests/fixtures/v209-red-nine-mask.png`）、`tests/version-consistency.test.js`（5/5）。
 
 **v2.08 要点（2027-01-01）**
 

@@ -293,12 +293,10 @@ final class GlyphShape {
         }
         g.fill = inkN / (double) (bw * bh);
 
-        // 孔洞：原掩码 + 「膨胀 1px」的掩码各算一次，取环数多的那次。
-        // 笔画细、有抗锯齿时，环上只要缺一个像素就不算「闭合」，8 会被当成无环的 3/2/5；
-        // 膨胀一下正好补上这种 1px 的缝（0 的大环哪怕缩了一圈也还是环）。
-        HoleStats hs = holeStats(g.mask, bw, bh);
-        HoleStats hd = holeStats(dilate(g.mask, bw, bh), bw, bh);
-        HoleStats use = hd.holes > hs.holes ? hd : hs;
+        // 孔洞（闭合环）：常规用「原图 / 膨胀 1px」各算一次（细笔画、抗锯齿时环上缺 1px 也能补上）；
+        // 两级都没环时，RingDetector 会继续膨胀到 2~3px 给「开口环」（9 右下、6 左上收笔处留 2~3px 缝）
+        // 封口 —— 否则真 9 会被当成「没环」，6/9 裁决整个缺席，只剩 OCR/模板猜（红 9 读成 6 的根因）。
+        RingDetector.Stats use = RingDetector.detect(g.mask, bw, bh);
         g.holes = use.holes;
         g.loop = use.holes > 0;
         g.holeRatio = use.bigArea / (double) (bw * bh);
@@ -328,14 +326,6 @@ final class GlyphShape {
         return g;
     }
 
-    /** 孔洞统计结果 */
-    private static final class HoleStats {
-        int holes;
-        int bigArea;
-        int bigTop = -1, bigBot = -1;
-        double cx, cy;
-    }
-
     /**
      * 量一条横带里的墨迹横向跨度（相对字宽 0..1）。
      * 取带内每一行最左/最右墨点的并集，再除以字宽：
@@ -358,88 +348,7 @@ final class GlyphShape {
         if (top) g.topBandW = span; else g.botBandW = span;
     }
 
-    /** 从边界灌不进去的背景区域就是孔洞（闭合环的内部） */
-    private static HoleStats holeStats(boolean[] mask, int bw, int bh) {
-        HoleStats out = new HoleStats();
-        boolean[] seen = new boolean[mask.length];
-        int[] stack = new int[mask.length];
-        int sp = 0;
-        for (int x = 0; x < bw; x++) {
-            int a = x, b = (bh - 1) * bw + x;
-            if (!mask[a] && !seen[a]) { seen[a] = true; stack[sp++] = a; }
-            if (!mask[b] && !seen[b]) { seen[b] = true; stack[sp++] = b; }
-        }
-        for (int y = 0; y < bh; y++) {
-            int a = y * bw, b = y * bw + bw - 1;
-            if (!mask[a] && !seen[a]) { seen[a] = true; stack[sp++] = a; }
-            if (!mask[b] && !seen[b]) { seen[b] = true; stack[sp++] = b; }
-        }
-        while (sp > 0) {
-            int p = stack[--sp];
-            int x = p % bw, y = p / bw;
-            if (x > 0) { int q = p - 1; if (!mask[q] && !seen[q]) { seen[q] = true; stack[sp++] = q; } }
-            if (x < bw - 1) { int q = p + 1; if (!mask[q] && !seen[q]) { seen[q] = true; stack[sp++] = q; } }
-            if (y > 0) { int q = p - bw; if (!mask[q] && !seen[q]) { seen[q] = true; stack[sp++] = q; } }
-            if (y < bh - 1) { int q = p + bw; if (!mask[q] && !seen[q]) { seen[q] = true; stack[sp++] = q; } }
-        }
-
-        int minHole = Math.max(3, Math.round(bw * bh * 0.012f));
-        for (int i = 0; i < mask.length; i++) {
-            if (mask[i] || seen[i]) continue;
-            int cnt = 0;
-            double sx = 0, sy = 0;
-            int minY = bh, maxY = -1;
-            int ls = 0;
-            stack[ls++] = i;
-            seen[i] = true;
-            while (ls > 0) {
-                int p = stack[--ls];
-                int x = p % bw, y = p / bw;
-                cnt++;
-                sx += x;
-                sy += y;
-                if (y < minY) minY = y;
-                if (y > maxY) maxY = y;
-                if (x > 0) { int q = p - 1; if (!mask[q] && !seen[q]) { seen[q] = true; stack[ls++] = q; } }
-                if (x < bw - 1) { int q = p + 1; if (!mask[q] && !seen[q]) { seen[q] = true; stack[ls++] = q; } }
-                if (y > 0) { int q = p - bw; if (!mask[q] && !seen[q]) { seen[q] = true; stack[ls++] = q; } }
-                if (y < bh - 1) { int q = p + bw; if (!mask[q] && !seen[q]) { seen[q] = true; stack[ls++] = q; } }
-            }
-            if (cnt < minHole) continue;
-            out.holes++;
-            if (cnt > out.bigArea) {
-                out.bigArea = cnt;
-                out.bigTop = minY;
-                out.bigBot = maxY;
-                out.cx = sx / cnt / bw;
-                out.cy = sy / cnt / bh;
-            }
-        }
-        return out;
-    }
-
-    /** 3×3 膨胀：把断开的笔画连起来，缝隙里的环才认得出来 */
-    private static boolean[] dilate(boolean[] mask, int bw, int bh) {
-        boolean[] out = new boolean[mask.length];
-        for (int y = 0; y < bh; y++) {
-            for (int x = 0; x < bw; x++) {
-                int i = y * bw + x;
-                if (mask[i]) { out[i] = true; continue; }
-                boolean on = false;
-                for (int dy = -1; dy <= 1 && !on; dy++) {
-                    int ny = y + dy;
-                    if (ny < 0 || ny >= bh) continue;
-                    for (int dx = -1; dx <= 1; dx++) {
-                        int nx = x + dx;
-                        if (nx < 0 || nx >= bw) continue;
-                        if (mask[ny * bw + nx]) { on = true; break; }
-                    }
-                }
-                out[i] = on;
-            }
-        }
-        return out;
-    }
+    // 孔洞统计与膨胀已拆到 RingDetector（纯 Java，可在桌面 / CI 直接跑回归）
 
     // ---------------------------------------------------------------- 模板匹配
 

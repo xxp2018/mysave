@@ -151,13 +151,16 @@ const glyphSrc = path.join(ROOT, 'android/app/src/main/java/com/example/datamoni
 const harnessSrc = path.join(OUT, 'ZeroRingHarness.java');
 const rectSrc = path.join(OUT, 'Rect.java');
 fs.copyFileSync(glyphSrc, path.join(OUT, 'GlyphShape.java'));
+// GlyphShape 的孔洞检测在 v2.09 起拆到 RingDetector（纯 Java），要一起编译
+fs.copyFileSync(path.join(ROOT, 'android/app/src/main/java/com/example/datamonitor/RingDetector.java'),
+  path.join(OUT, 'RingDetector.java'));
 fs.writeFileSync(harnessSrc, HARNESS, 'utf8');
 fs.writeFileSync(rectSrc, RECT_STUB, 'utf8');
 
 const c0 = spawnSync(javac, ['-encoding', 'UTF-8', '-d', OUT, rectSrc], { encoding: 'utf8' });
 if (c0.status !== 0) { console.error('javac Rect 失败:', c0.stderr); process.exit(1); }
 const c = spawnSync(javac, ['-encoding', 'UTF-8', '-cp', OUT + path.delimiter + ANDROID_JAR, '-d', OUT,
-  path.join(OUT, 'GlyphShape.java'), harnessSrc], { encoding: 'utf8' });
+  path.join(OUT, 'RingDetector.java'), path.join(OUT, 'GlyphShape.java'), harnessSrc], { encoding: 'utf8' });
 if (c.status !== 0) {
   console.error('javac 失败:', c.stderr);
   process.exit(1);
