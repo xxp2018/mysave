@@ -833,6 +833,18 @@ v80 把「深度诊断」跑通了，但它只解决「现在这一版该怎么�
 - 回归：`check-storage-audit.mjs` **26/26**，`tsc --noEmit` 双端干净，web 重构建并重启、worker 已重启。
 - 留白：① 老片搬完仍保留本机副本（`--delete` 只清桶里的孤儿，不动 `outputs/` 那 381MB 本地原件，要不要清是另一个决定）；② 缺件不自动删资产行（先让「在架缺件」可见，再决定是补件还是让它下架）；③ 桶生命周期规则仍未配（需求文档 15.5 挂着）。
 
+### 三·五十七、本机工作盘回收（v85）
+
+- **为什么做**：v83 把成片/切片/封面搬进桶之后，桶是系统记录，本机 `outputs/`+`covers/` 那份就只剩「出片时的工作区」身份 —— 但没人敢删，于是本机一直压着 493 个文件 382.5MB。v84 的对账只回答了「桶 vs 库」，没回答「本机这一坨能不能清」，这版补上。
+- **判据**：`apps/worker/src/dev/prune-local.ts` 把本机文件跟桶里的 key 对起来，分三档 —— ①**已在桶里（可清）**：删了不影响任何页面播放；②**桶里还没有（要留）**：本机是唯一一份，先 `push-to-tos.ts` 补推，`--delete` 也**不会**碰它；③**本地孤儿**：桶里没有、`videos`/`video_assets` 也都认不到（老 render、删片没删目录的残渣），默认同样不删，要删得同时加 `--orphan`。认主规则跟 `storage-gc.ts`、后台卡片逐条一致（老片 `hls_manifest` 为空，只要作品 id 有行或 `outputs/<id>.mp4` 登记过，切片就算有主）。
+- **三道安全闸**（任何一条不满足就不删）：①`STORAGE_DRIVER` 不是 `tos`、或 `TOS_*` 不全 → 直接退 0 不干活（本地模式下「桶」就是本机盘，删了就是删库）；②`ARCHIVE_KEEP_LOCAL=1` → 退非 0（用户明确要留本地副本）；③每个待删文件在删前复查「绝对路径在 `STORAGE_ROOT` 之内、key 落在 `outputs/`|`covers/` 前缀、且桶里确实有」，绕不过的一律 `跳过（复查不通过）`。
+- **参数**：默认只对账（打印三档清单 + 「未加 --delete」）；`--delete` 删「已在桶里」那批；`--orphan` 连本地孤儿一起；`--scratch` 连下划线开头的验收临时目录（`_e2e`、`_deep`…）一起；`--limit N` 试水。删完自动后序删空目录（`outputs/<id>/hls` 删完只剩空壳），并打印复核行「本地还占 X 个文件 … ；桶内 N 个对象（删前 M 个，应当不变）」。
+- **页面上看得见**：`GET /api/admin/storage` 增 `localDisk`（`files` / `bytes` / `reclaimFiles` / `reclaimBytes`），后台「存储对账」卡片多一行「**本机工作盘**：outputs/ 与 covers/ 还压着 N 个文件 X MB，其中 K 个 Y MB 已在桶里 `可回收` … `tsx src/dev/prune-local.ts --delete`」；本地模式下这行会写「本地模式下这就是唯一存储」，可回收恒为 0。
+- **本轮实跑**：`--dry` 493 个文件 382.5MB → 已在桶里 220 个 177.2MB / 待补推 0 / 本地孤儿 273 个 205.3MB（都是已删作品的 `hls` 目录，24 个 id 在 `videos`、`video_assets` 里都查不到行）。`--delete` 清 220 个（177.2MB，桶内 220 个对象一个没少）→ `--delete --orphan --scratch` 再清 273 个孤儿（205.3MB）+ 9 个 `_*` 验收目录（45.5MB）。本机 `storage` 从 **629.8MB → 201.7MB**，剩下的全是 `uploads/`（158 个原片 201MB，按需求文档 15.5 留 90 天，本脚本不碰）+ avatars/profile-covers/tmp 三个小目录。
+- **验收**：新增 `scripts/check-local-prune.mjs`（**22 项**，不造视频，约 1 分钟）—— ①dry 三档都在 ②可清档 ③待补推档 ④本地孤儿档 ⑤下划线目录单独报 ⑥dry 不动盘 ⑦`ARCHIVE_KEEP_LOCAL=1` 拒绝删 ⑧`STORAGE_DRIVER=local` 直接不干活 ⑨`--delete` 只删已在桶里那批并打印复核 ⑩可清文件真删了 ⑪本机独有的两个文件一个没动 ⑫临时目录没被动 ⑬桶一个对象没少 ⑭`--orphan --scratch` 才扩范围 ⑮`--orphan` 也不删「待补推」那份 ⑯库里的账全程不动 ⑰`localDisk` 与独立 fs 走查一致 ⑱`reclaimFiles` 与「本地 ∩ 桶」独立复算一致 ⑲–㉑卡片多出这一行、桌面 1280 与手机 390 都不横溢 ㉒**全部 24 条在架作品的成片/三档切片都在桶里**（本机副本删干净也照常播）。截图 `design\v85-local-disk.png`。
+- 踩坑：`process.exit(2)` 经过 `pnpm exec tsx` 会被 pnpm 统一改写成退出码 1（还会附一句误导性的 `Command "tsx" not found`），所以验收里只能断言「非 0 退出 + 提示文案」，不要断言具体码值。
+- 留白：① 那 31 条「已丢失」缺件（库里资产行、桶和本机都没有）仍没删行 —— 删行等于把账改成「一致」，是否要动是产品决定；② 桶生命周期规则仍未配（需求文档 15.5）。
+
 ## 四、验证方式
 
 ```powershell
@@ -858,6 +870,7 @@ pnpm exec node scripts\check-orders.mjs # 会员订单链路：下单 ¥29/¥268
 pnpm exec node scripts\check-tos.mjs  # 对象存储直传：签发/上传/入库/302 播放/中转兜底（32 项）
 pnpm exec node scripts\check-tos-output.mjs  # 成片/切片/封面搬 TOS：出片即进桶+本地清空、302+Range、三档 HLS、存量搬迁脚本幂等、成本口径、竖屏/横屏画幅（27 项，现造 5 段素材，约 3 分钟）
 pnpm exec node scripts\check-storage-audit.mjs  # 存储对账：桶 vs 库三档判据、缺件三分账、孤儿清理脚本、补漏搬迁、后台卡片与手机视口（26 项，不需素材，约 1 分钟）
+pnpm exec node scripts\check-local-prune.mjs  # 本机工作盘回收：三档判据、三道安全闸、只删已在桶里那批、孤儿与临时目录、卡片本机盘一行、在架作品照常播（22 项，不需素材，约 1 分钟）
 pnpm exec node scripts\check-upload-direct.mjs  # 创作台真·浏览器直传：塞文件进 input，等 ready，验 302（11 项）
 pnpm exec node scripts\check-theme.mjs  # 外观皮肤整站换色 + 会员锁 + 封面版式 8 种 + 手机底部 Tab「我的」+ 创作台草稿 + 一键开拍 + 草稿角标 + 术语浮层（110 项，出 design\v47-*.png … v55-*.png）
 pwsh -File scripts\rebuild.ps1 # 停 web → next build → 重启（构建日志 logs\build.log）

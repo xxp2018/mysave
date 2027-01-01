@@ -64,6 +64,25 @@ export function AdminStorage({ audit }: { audit: StorageAudit }) {
         </div>
       </div>
 
+      {audit.localDisk.files > 0 && (
+        <p className="sa-local">
+          <b>本机工作盘</b>：outputs/ 与 covers/ 还压着 {audit.localDisk.files} 个文件 {mb(audit.localDisk.bytes)}
+          {audit.driver === "tos" ? (
+            audit.localDisk.reclaimFiles > 0 ? (
+              <>
+                ，其中 {audit.localDisk.reclaimFiles} 个 {mb(audit.localDisk.reclaimBytes)} 已在桶里
+                <span className="sa-flag is-fix">可回收</span>
+                <code>… tsx src/dev/prune-local.ts --delete</code>
+              </>
+            ) : (
+              <>，都已不在桶里（本机是唯一一份，别删）</>
+            )
+          ) : (
+            <>，本地模式下这就是唯一存储</>
+          )}
+        </p>
+      )}
+
       {audit.missing.length > 0 && (
         <div className="sa-block">
           <h3>

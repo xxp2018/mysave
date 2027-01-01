@@ -55,6 +55,17 @@ export interface StorageAudit {
   missingLost: number;
   /** 缺件里被在架作品引用着的（用户能直接看到的坏片） */
   missingInUse: number;
+  /**
+   * 本机工作盘（v85）：outputs/ + covers/ 还压着多少。
+   * 桶已经是系统记录，本地这批只是出片时的工作区 —— 已经在桶里的那部分删了不影响播放。
+   */
+  localDisk: {
+    files: number;
+    bytes: number;
+    /** 已在桶里、可回收的文件数与体积（本地模式下恒为 0：那时「桶」就是本机盘） */
+    reclaimFiles: number;
+    reclaimBytes: number;
+  };
 }
 
 const SCOPE = ["outputs/", "covers/"] as const;
@@ -182,6 +193,21 @@ export async function auditStorage(): Promise<StorageAudit> {
   }
   const missing = missingAll;
 
+  // v85 本机工作盘：本地还压着多少、其中多少已经进了桶（可以回收）。
+  // 本地模式下 bucketKeys 就是本机文件，说「已进桶」没意义，一律报 0。
+  const localAll: AuditObject[] = [];
+  for (const prefix of SCOPE) localAll.push(...(await walkLocal(prefix)));
+  let reclaimFiles = 0;
+  let reclaimBytes = 0;
+  if (driver === "tos") {
+    for (const f of localAll) {
+      if (bucketKeys.has(f.key)) {
+        reclaimFiles += 1;
+        reclaimBytes += f.size;
+      }
+    }
+  }
+
   return {
     driver,
     scannedAt: new Date().toISOString(),
@@ -206,5 +232,11 @@ export async function auditStorage(): Promise<StorageAudit> {
     missingRecoverable: missing.filter((m) => m.recoverable).length,
     missingLost: missing.filter((m) => !m.recoverable).length,
     missingInUse: missing.filter((m) => m.inUse).length,
+    localDisk: {
+      files: localAll.length,
+      bytes: localAll.reduce((n, f) => n + f.size, 0),
+      reclaimFiles,
+      reclaimBytes,
+    },
   };
 }
