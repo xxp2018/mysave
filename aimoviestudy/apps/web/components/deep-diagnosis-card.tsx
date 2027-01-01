@@ -145,6 +145,9 @@ export function DeepDiagnosisCard({
           <Link href={reportHref} className="btn btn-ghost btn-sm" data-deep-report>
             导出诊断报告（可打印 / 存为 PDF）→
           </Link>
+          <Link href="/me/diagnoses" className="btn btn-ghost btn-sm" data-deep-history>
+            我跑过的每一版 →
+          </Link>
           <span className="muted">
             报告里带这一页的全部内容与逐镜明细；机器结论，仅供参考。作品 {videoId.slice(0, 6)}…
           </span>

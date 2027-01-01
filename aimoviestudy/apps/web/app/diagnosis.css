@@ -186,6 +186,35 @@
   flex-wrap: wrap;
   margin: 0 0 16px;
 }
+/* v81 版本条：作者翻看这条片跑过的第几版；旁人看不到（别人的练手版本不往外露） */
+.rptver {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+  margin: 0 0 14px;
+  padding: 9px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--s1, rgba(255, 255, 255, 0.02));
+}
+.rptver-now {
+  font-family: var(--mono);
+  font-size: 11.5px;
+  color: var(--ink);
+  letter-spacing: 0.02em;
+}
+.rptver-now em {
+  font-style: normal;
+  color: var(--ink3);
+}
+.rptver-tip {
+  font-size: 11.5px;
+  color: var(--ink3);
+}
+.rptver .wl-btn {
+  margin: 0;
+}
 .rpt {
   border: 1px solid var(--line);
   border-radius: 12px;
@@ -337,6 +366,79 @@
 /* ---------------------------------------------------------------------------
  * 手机：661–899 以下两栏收成一栏，逐镜行不再并排挤
  * ------------------------------------------------------------------------- */
+/* ---------------------------------------------------------------------------
+ * v81 诊断记录页（/me/diagnoses）：一条片一组，组内每版一块
+ * ------------------------------------------------------------------------- */
+.dhgroup {
+  align-items: flex-start;
+}
+.dhvers {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 10px;
+  min-width: 0;
+}
+.dhver {
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  padding: 9px 11px;
+  background: rgba(var(--overlay), 0.02);
+}
+.dhv-top {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+}
+.dhv-no {
+  font-family: var(--mono);
+  font-size: 12.5px;
+  letter-spacing: 0.02em;
+  color: var(--ink);
+}
+.dhv-no em {
+  font-style: normal;
+  font-family: inherit;
+  font-size: 11px;
+  color: var(--ink3);
+}
+.dhv-when {
+  font-size: 11.5px;
+  color: var(--ink3);
+}
+.dhv-new {
+  font-size: 10.5px;
+  line-height: 1.6;
+  color: var(--accent);
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  padding: 0 6px;
+}
+.dhv-meta {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 4px;
+  font-size: 11.5px;
+  color: var(--ink3);
+}
+.dhv-head {
+  margin: 5px 0 0;
+  font-size: 12.5px;
+  line-height: 1.75;
+  color: var(--ink2);
+}
+.dhv-pair {
+  margin: 4px 0 0;
+  font-size: 11.5px;
+  line-height: 1.7;
+  color: var(--ink3);
+}
+.dhv-link {
+  margin-top: 8px;
+  display: inline-block;
+}
+
 @media (max-width: 899px) {
   .dgscope,
   .rptscope {
@@ -408,6 +510,22 @@
   .rpthead h1 {
     font-size: 20px;
   }
+
+  /* v81 诊断记录页：版本条在手机上换成两行，别把「看这一版报告」挤出屏 */
+  .rptver {
+    padding: 8px 10px;
+  }
+  .rptver-tip {
+    flex-basis: 100%;
+  }
+  .dhv-top {
+    flex-wrap: wrap;
+    row-gap: 2px;
+  }
+  .dhv-link {
+    width: 100%;
+    text-align: center;
+  }
 }
 
 /* ---------------------------------------------------------------------------
@@ -467,6 +585,10 @@
   .rptsec h2 {
     border-bottom: 1px solid #ddd;
     padding-bottom: 4px;
+  }
+  /* 版本条是屏幕上的切换器，打进纸里没有意义 */
+  .rptver {
+    display: none !important;
   }
   a {
     color: #111 !important;

@@ -349,6 +349,9 @@ export default async function MePage() {
         <Link href="/me/mutes" className="me-hint-link">
           我划过不感兴趣的 ↗
         </Link>
+        <Link href="/me/diagnoses" className="me-hint-link">
+          我的深度诊断记录 ↗
+        </Link>
       </p>
 
       <section className="me-sec">

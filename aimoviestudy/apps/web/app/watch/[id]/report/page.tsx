@@ -16,8 +16,15 @@ export const dynamic = "force-dynamic";
  * 现在没有这套依赖；浏览器打印出来的是矢量的、可搜索的、带页码的真 PDF，
  * 而且分数一个人都不用装东西就能交作业。报告页本身就把打印样式写死了（@media print）。
  */
-export default async function DiagnosisReportPage({ params }: { params: Promise<{ id: string }> }) {
+export default async function DiagnosisReportPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ id: string }>;
+  searchParams: Promise<{ d?: string }>;
+}) {
   const { id } = await params;
+  const sp = await searchParams;
 
   const rows = await db
     .select({ video: videos, nickname: users.nickname })
@@ -35,15 +42,23 @@ export default async function DiagnosisReportPage({ params }: { params: Promise<
   const openable = video.status === "published" && video.visibility === "public";
   if (!mine && !openable) notFound();
 
+  // v81：这条片跑过的每一版都取出来（最多 30 版），默认渲染最新一版；
+  // 作者可以带 ?d=<诊断id> 翻到任意一版，旁人只能看最新那份（别人的练手版本不往外露）。
   const diagRows = await db
     .select({ id: diagnoses.id, score: diagnoses.score, createdAt: diagnoses.createdAt })
     .from(diagnoses)
     .where(and(eq(diagnoses.videoId, id), eq(diagnoses.depth, "deep"), eq(diagnoses.status, "done")))
     .orderBy(desc(diagnoses.createdAt))
-    .limit(1);
+    .limit(30);
 
-  const diag = diagRows[0] ?? null;
+  const wanted = mine && sp.d && diagRows.some((r) => r.id === sp.d) ? sp.d : null;
+  const at = wanted ? diagRows.findIndex((r) => r.id === wanted) : 0;
+  const diag = diagRows[at] ?? null;
   const deep = (diag?.score as unknown as DeepDiagnosisResult | null) ?? null;
+  const totalVersions = diagRows.length;
+  const versionNo = totalVersions - at;
+  const newer = at > 0 ? diagRows[at - 1]! : null;
+  const older = diagRows[at + 1] ?? null;
 
   if (!deep) {
     return (
@@ -94,6 +109,35 @@ export default async function DiagnosisReportPage({ params }: { params: Promise<
         </span>
       </div>
 
+      {/* v81：版本条 —— 只有作者能看到、也只有跑过不止一版时才出现 */}
+      {mine && totalVersions > 1 ? (
+        <div className="rptver" data-report-ver data-ver-now={versionNo} data-ver-count={totalVersions}>
+          <span className="rptver-now">
+            第 {versionNo} 版 <em>/ 共 {totalVersions} 版</em>
+          </span>
+          {older ? (
+            <Link href={`/watch/${video.id}/report?d=${older.id}`} className="wl-btn" data-ver-older>
+              ← 看更早的第 {versionNo - 1} 版
+            </Link>
+          ) : (
+            <span className="wl-btn off">已经是最早那版</span>
+          )}
+          {newer ? (
+            <Link href={`/watch/${video.id}/report?d=${newer.id}`} className="wl-btn" data-ver-newer>
+              更新一版（第 {versionNo + 1} 版）→
+            </Link>
+          ) : (
+            <span className="wl-btn off">这是最新一版</span>
+          )}
+          {at > 0 ? (
+            <Link href={`/watch/${video.id}/report`} className="wl-btn" data-ver-latest>
+              回最新一版
+            </Link>
+          ) : null}
+          <span className="rptver-tip">换版只是换看哪一份结论，不改作品、不消耗额度</span>
+        </div>
+      ) : null}
+
       <article className="rpt">
         <header className="rpthead">
           <div className="rptbrand">取景 · AI 深度诊断报告</div>
@@ -101,6 +145,7 @@ export default async function DiagnosisReportPage({ params }: { params: Promise<
           <p className="rptsub">
             {row.nickname} · {video.durationSec ? `${Math.round(video.durationSec)}s` : "时长未知"} ·{" "}
             {notes.length} 镜 · 生成于 {fmtTime(reportAt)}
+            {totalVersions > 1 ? ` · 第 ${versionNo} 版（共 ${totalVersions} 版）` : ""}
           </p>
           <p className="rptai">
             <span className="ai-tag">AI 生成</span>
@@ -160,7 +205,7 @@ export default async function DiagnosisReportPage({ params }: { params: Promise<
 
         <section className="rptsec">
           <h2>三、跟上一次逐镜对一遍</h2>
-          <p className="rptlead">{deep.pairSummary}</p>
+          {pairs.length ? <p className="rptlead">{deep.pairSummary}</p> : null}
           {pairs.length ? (
             <div className="rpttablewrap">
               <table className="rpttable">
