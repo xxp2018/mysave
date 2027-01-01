@@ -1,6 +1,6 @@
 /**
  * 「专题转化按专题拆开」验收（v65）+ 单期下钻（v66）+ 下钻里的处置（v67）+ 两步确认与移出本期（v68）
- * + 改挂到别的期（v69）+ 已下线的期也能改挂（v70）：
+ * + 改挂到别的期（v69）+ 已下线的期也能改挂（v70）+ 一期里一次收拾几条（v71）：
  * **看板能回答「哪一期带得动人、是被哪条作品带进来的、这条不行就地下架、挂错了就换一期」。**
  *
  * 断三层：
@@ -14,7 +14,9 @@
  *    移出 → topic_id 置空 + 从明细消失 + 在架数减一 + 作品仍 public + audit_logs 记 topic_detach；
  *    v69 再加：attach 能把移出的作品挂回来、明细里的「改挂」下拉可换到另一期（不列自己这期），
  *    换边后甲期在架减一、乙期加一，审计记 topic_attach 且留 fromTopicId；
- *    v70 再加：候选放开到已下线的期（下拉里标「（已下线）」），改挂老期也能成，复盘不卡。
+ *    v70 再加：候选放开到已下线的期（下拉里标「（已下线）」），改挂老期也能成，复盘不卡；
+ *    v71 再加：明细上方的批量条能全选这一期的每条，一次改挂（一条请求、逐条审计）、
+ *    一次移出（照样两步确认，三条一起解绑、作品仍 public），批量下架走串行 moderate。
  *
  * 用法：node scripts\check-topic-funnel.mjs
  * 前置：web 在 3000、PG 已启动。
@@ -626,8 +628,121 @@ try {
       `topic=${sql(`select coalesce(topic_id,'NULL') from videos where id='${postA}'`).slice(0, 8)} 审计=${closedAttachAudit}`,
     );
 
-    // 首作挂回甲期再截图，免得截图里像「这一期被搬空了」
-    sql(`update videos set topic_id='${topicA}' where id='${postA}'`);
+    // v71 批量：三条先各回本位（甲期两条、乙期一条），再从甲期整期勾走
+    sql(`update videos set topic_id='${topicA}' where id in ('${postA}','${postA2}')`);
+    await send(ws, "Page.navigate", { url: `${BASE}/admin` });
+    await sleep(2600);
+    await evalJs(
+      ws,
+      `(() => {
+        const tog = document.querySelector('.db-tp tbody tr[data-topic="${topicA}"] .db-tp-tog');
+        if (tog && tog.getAttribute("aria-expanded") !== "true") tog.click();
+        return true;
+      })()`,
+    );
+    await sleep(500);
+
+    await evalJs(ws, `document.querySelector('.db-tp-batch input[data-pick="__all"]').click(); true`);
+    await sleep(300);
+    const pickedState = await evalJs(
+      ws,
+      `(() => {
+        const bar = document.querySelector(".db-tp-batch");
+        return { n: bar.getAttribute("data-picked"), boxes: [...document.querySelectorAll('.db-tp-works input[data-pick]')].filter((b) => b.checked).length };
+      })()`,
+    );
+    console.log("[全选]", JSON.stringify(pickedState));
+    check(
+      "㉟ 明细里的批量条：点全选就勾上这一期的每一条，并报出已选条数",
+      pickedState.n === "2" && pickedState.boxes === 2,
+      JSON.stringify(pickedState),
+    );
+
+    await evalJs(
+      ws,
+      `(() => {
+        const sel = document.querySelector('select[data-move="__batch"]');
+        const set = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value").set;
+        set.call(sel, "${topicB}");
+        sel.dispatchEvent(new Event("change", { bubbles: true }));
+        return true;
+      })()`,
+    );
+    await sleep(1500);
+    const batchMoved = sql(
+      `select count(*) from videos where id in ('${postA}','${postA2}') and topic_id='${topicB}'`,
+    );
+    const batchAttachAudits = sql(
+      `select count(*) from audit_logs where action='topic_attach' and target_id in ('${postA}','${postA2}') and detail ->> 'fromTopicId' = '${topicA}' and detail ->> 'topicId' = '${topicB}'`,
+    );
+    check(
+      "㊱ 一次批量改挂把两条都换到乙期（一条请求、两条审计，各留原专题）",
+      batchMoved === "2" && Number(batchAttachAudits) >= 2,
+      `换边=${batchMoved} 审计=${batchAttachAudits}`,
+    );
+
+    // 再到乙期把三条一起批量移出：先验两步确认，再看真的都解绑了
+    await send(ws, "Page.navigate", { url: `${BASE}/admin` });
+    await sleep(2600);
+    await evalJs(
+      ws,
+      `(() => {
+        const tog = document.querySelector('.db-tp tbody tr[data-topic="${topicB}"] .db-tp-tog');
+        if (tog && tog.getAttribute("aria-expanded") !== "true") tog.click();
+        return true;
+      })()`,
+    );
+    await sleep(500);
+    await evalJs(ws, `document.querySelector('.db-tp-batch input[data-pick="__all"]').click(); true`);
+    await sleep(300);
+    const pickCount = await evalJs(ws, `document.querySelector(".db-tp-batch").getAttribute("data-picked")`);
+
+    await evalJs(
+      ws,
+      `(() => {
+        const btn = [...document.querySelectorAll(".db-tp-batch .db-tp-act")].find((b) => b.textContent.includes("移出"));
+        btn.click();
+        return true;
+      })()`,
+    );
+    await sleep(350);
+    const batchStep1 = await evalJs(
+      ws,
+      `(() => {
+        const btn = [...document.querySelectorAll(".db-tp-batch .db-tp-act")].find((b) => b.textContent.includes("移出"));
+        return { text: btn?.textContent.trim(), ask: btn?.classList.contains("ask") };
+      })()`,
+    );
+    const stillThere = sql(`select count(*) from videos where id in ('${postA}','${postA2}','${postB}') and topic_id is not null`);
+    check(
+      "㊲ 批量移出也要两步：第一次只换「确认移出本期」文案，库里的挂靠一条没动",
+      pickCount === "3" && batchStep1.text === "确认移出本期" && batchStep1.ask === true && stillThere === "3",
+      `${JSON.stringify(batchStep1)} 仍挂着=${stillThere}`,
+    );
+
+    await evalJs(
+      ws,
+      `(() => {
+        const btn = [...document.querySelectorAll(".db-tp-batch .db-tp-act")].find((b) => b.textContent.includes("移出"));
+        btn.click();
+        return true;
+      })()`,
+    );
+    await sleep(1600);
+    const batchDetachAudits = sql(
+      `select count(*) from audit_logs where action='topic_detach' and target_id in ('${postA}','${postA2}','${postB}')`,
+    );
+    check(
+      "㊳ 第二次点下去，三条一起移出本期：topic_id 全空、作品仍 public、审计三条",
+      sql(`select count(*) from videos where id in ('${postA}','${postA2}','${postB}') and topic_id is null`) === "3" &&
+        sql(`select count(*) from videos where id in ('${postA}','${postA2}','${postB}') and visibility='public'`) === "3" &&
+        Number(batchDetachAudits) >= 3,
+      `审计=${batchDetachAudits}`,
+    );
+
+    // 三条各回本位再截图，免得截图里像「这一期被搬空了」
+    sql(`update videos set topic_id='${topicA}' where id in ('${postA}','${postA2}')`);
+    sql(`update videos set topic_id='${topicB}' where id='${postB}'`);
     await send(ws, "Page.navigate", { url: `${BASE}/admin` });
     await sleep(2600);
     await evalJs(

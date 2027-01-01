@@ -30,11 +30,18 @@ export function TopicTable({ rows, options }: { rows: TopicRow[]; options: Topic
   const [err, setErr] = useState<string>("");
   /** 正在等第二次确认的按钮 key：`${videoId}:${kind}`，两个动作各自确认 */
   const [confirming, setConfirming] = useState<string | null>(null);
+  /** v71 批量：勾了哪几条。只服务当前展开的那一期，换行就清空 */
+  const [picked, setPicked] = useState<string[]>([]);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => () => {
     if (timer.current) clearTimeout(timer.current);
   }, []);
+
+  // 展开换到另一期时，上一期的勾选留着会让人误以为「还在选」，一律清掉
+  useEffect(() => {
+    setPicked([]);
+  }, [open]);
 
   if (!rows.length) {
     return <p className="db-tp-empty">这 7 天还没有专题页的访问数据。等有人从首页点进专题，这里会按「哪一期」排出来。</p>;
@@ -107,6 +114,54 @@ export function TopicTable({ rows, options }: { rows: TopicRow[]; options: Topic
     }
   }
 
+  /* ---- v71 批量：勾几条，一次改挂 / 移出 / 下架 ---- */
+
+  function togglePick(id: string) {
+    setPicked((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  }
+
+  /** 批量下架：后台的 moderate 只收单条，这里串行发；串行是为了让「哪条失败」能对上号 */
+  async function batchModerate(action: "remove" | "restore") {
+    if (!picked.length) return;
+    if (action === "remove" && needConfirm("batch:remove")) return;
+    setBusy("batch");
+    setErr("");
+    try {
+      const failed: string[] = [];
+      for (const id of picked) {
+        const res = await fetch("/api/admin/moderate", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ kind: "video", id, action }),
+        });
+        if (!res.ok) failed.push(id.slice(0, 8));
+      }
+      if (failed.length) setErr(`${failed.length} 条没成功（${failed.join("、")}）`);
+      setPicked([]);
+      router.refresh();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "操作失败");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  /** 批量移出 / 改挂：一条请求，服务端一条一条写审计 */
+  async function batchTopicWork(action: "detach" | "attach", topicId?: string) {
+    if (!picked.length || (action === "attach" && !topicId)) return;
+    if (action === "detach" && needConfirm("batch:detach")) return;
+    setBusy("batch");
+    setErr("");
+    try {
+      await post("/api/admin/topic-work", { videoIds: picked, action, ...(topicId ? { topicId } : {}) });
+      setPicked([]);
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "操作失败");
+    } finally {
+      setBusy(null);
+    }
+  }
+
   return (
     <div className="db-tp-wrap">
       {err ? <p className="db-tp-err">处置失败：{err}</p> : null}
@@ -158,74 +213,149 @@ export function TopicTable({ rows, options }: { rows: TopicRow[]; options: Topic
                 <tr key={`${key}-detail`} className="db-tp-detail">
                   <td colSpan={7}>
                     {r.works.length ? (
-                      <ul className="db-tp-works">
-                        {r.works.map((w) => {
-                          const off = w.visibility !== "public";
-                          const pending = busy === w.id;
-                          const askRemove = confirming === `${w.id}:remove`;
-                          const askDetach = confirming === `${w.id}:detach`;
-                          return (
-                            <li key={w.id} data-work={w.id} data-visibility={w.visibility}>
-                              <span className="db-tp-kind">{kindLabel(w.kind)}</span>
-                              <Link className="db-tp-wt" href={`/watch/${w.id}`} target="_blank" rel="noreferrer">
-                                {w.title}
-                              </Link>
-                              {off ? <span className="db-tp-off">已下架</span> : null}
-                              <span className="db-tp-wn">
-                                点开 {w.openUV} 人 · 互评 {w.commentUV} 人
-                              </span>
-                              <span className="db-tp-acts">
-                                {/* 改挂到别的期：把本行所属的这一期从候选里剔掉，免得「改挂到自己」 */}
-                                {(() => {
-                                  const targets = options.filter((o) => o.id !== r.id);
-                                  if (!targets.length) return null;
-                                  return (
-                                    <select
-                                      className="db-tp-move"
-                                      data-move={w.id}
-                                      disabled={pending}
-                                      defaultValue=""
-                                      onChange={(e) => {
-                                        const v = e.currentTarget.value;
-                                        // 选完立刻回到「改挂…」占位：挂靠变了行会重新渲染，
-                                        // 留着上一次的选中值会让人以为「已经挂在那儿了」
-                                        e.currentTarget.value = "";
-                                        void attach(w.id, v);
-                                      }}
-                                    >
-                                      <option value="">改挂…</option>
-                                      {targets.map((o) => (
-                                        <option key={o.id} value={o.id}>
-                                          {o.activeDate ? `${o.activeDate.slice(5)} ${o.title}` : o.title}
-                                          {o.status === "open" ? "" : "（已下线）"}
-                                        </option>
-                                      ))}
-                                    </select>
-                                  );
-                                })()}
-                                <button
-                                  type="button"
-                                  className={`db-tp-act ${off ? "on" : ""} ${askRemove ? "ask" : ""}`}
-                                  disabled={pending}
-                                  onClick={() => moderate(w.id, off ? "restore" : "remove")}
-                                >
-                                  {pending ? "…" : off ? "恢复" : askRemove ? "确认下架" : "下架"}
-                                </button>
-                                {off ? null : (
+                      <>
+                        {/* v71 批量条：勾了才亮，没勾就只提示「先勾」 */}
+                        <div className="db-tp-batch" data-picked={picked.length}>
+                          <label className="db-tp-all">
+                            <input
+                              type="checkbox"
+                              className="db-tp-pick"
+                              data-pick="__all"
+                              checked={r.works.length > 0 && picked.length === r.works.length}
+                              onChange={(e) => setPicked(e.currentTarget.checked ? r.works.map((w) => w.id) : [])}
+                            />
+                            全选
+                          </label>
+                          <span className="db-tp-count">已选 {picked.length} 条</span>
+                          {(() => {
+                            const targets = options.filter((o) => o.id !== r.id);
+                            if (!targets.length) return null;
+                            return (
+                              <select
+                                className="db-tp-move"
+                                data-move="__batch"
+                                disabled={!picked.length || busy === "batch"}
+                                defaultValue=""
+                                onChange={(e) => {
+                                  const v = e.currentTarget.value;
+                                  e.currentTarget.value = "";
+                                  void batchTopicWork("attach", v);
+                                }}
+                              >
+                                <option value="">批量改挂…</option>
+                                {targets.map((o) => (
+                                  <option key={o.id} value={o.id}>
+                                    {o.activeDate ? `${o.activeDate.slice(5)} ${o.title}` : o.title}
+                                    {o.status === "open" ? "" : "（已下线）"}
+                                  </option>
+                                ))}
+                              </select>
+                            );
+                          })()}
+                          <button
+                            type="button"
+                            className={`db-tp-act ${confirming === "batch:detach" ? "ask" : ""}`}
+                            disabled={!picked.length || busy === "batch"}
+                            onClick={() => void batchTopicWork("detach")}
+                          >
+                            {confirming === "batch:detach" ? "确认移出本期" : "移出本期"}
+                          </button>
+                          <button
+                            type="button"
+                            className={`db-tp-act ${confirming === "batch:remove" ? "ask" : ""}`}
+                            disabled={!picked.length || busy === "batch"}
+                            onClick={() => void batchModerate("remove")}
+                          >
+                            {confirming === "batch:remove" ? "确认下架" : "下架"}
+                          </button>
+                          {picked.length ? (
+                            <button type="button" className="db-tp-act" onClick={() => setPicked([])}>
+                              清空
+                            </button>
+                          ) : null}
+                        </div>
+                        <ul className="db-tp-works">
+                          {r.works.map((w) => {
+                            const off = w.visibility !== "public";
+                            const pending = busy === w.id;
+                            const askRemove = confirming === `${w.id}:remove`;
+                            const askDetach = confirming === `${w.id}:detach`;
+                            return (
+                              <li
+                                key={w.id}
+                                data-work={w.id}
+                                data-visibility={w.visibility}
+                                className={picked.includes(w.id) ? "picked" : ""}
+                              >
+                                <input
+                                  type="checkbox"
+                                  className="db-tp-pick"
+                                  data-pick={w.id}
+                                  checked={picked.includes(w.id)}
+                                  onChange={() => togglePick(w.id)}
+                                  aria-label={`勾选 ${w.title}`}
+                                />
+                                <span className="db-tp-kind">{kindLabel(w.kind)}</span>
+                                <Link className="db-tp-wt" href={`/watch/${w.id}`} target="_blank" rel="noreferrer">
+                                  {w.title}
+                                </Link>
+                                {off ? <span className="db-tp-off">已下架</span> : null}
+                                <span className="db-tp-wn">
+                                  点开 {w.openUV} 人 · 互评 {w.commentUV} 人
+                                </span>
+                                <span className="db-tp-acts">
+                                  {/* 改挂到别的期：把本行所属的这一期从候选里剔掉，免得「改挂到自己」 */}
+                                  {(() => {
+                                    const targets = options.filter((o) => o.id !== r.id);
+                                    if (!targets.length) return null;
+                                    return (
+                                      <select
+                                        className="db-tp-move"
+                                        data-move={w.id}
+                                        disabled={pending}
+                                        defaultValue=""
+                                        onChange={(e) => {
+                                          const v = e.currentTarget.value;
+                                          // 选完立刻回到「改挂…」占位：挂靠变了行会重新渲染，
+                                          // 留着上一次的选中值会让人以为「已经挂在那儿了」
+                                          e.currentTarget.value = "";
+                                          void attach(w.id, v);
+                                        }}
+                                      >
+                                        <option value="">改挂…</option>
+                                        {targets.map((o) => (
+                                          <option key={o.id} value={o.id}>
+                                            {o.activeDate ? `${o.activeDate.slice(5)} ${o.title}` : o.title}
+                                            {o.status === "open" ? "" : "（已下线）"}
+                                          </option>
+                                        ))}
+                                      </select>
+                                    );
+                                  })()}
                                   <button
                                     type="button"
-                                    className={`db-tp-act ${askDetach ? "ask" : ""}`}
+                                    className={`db-tp-act ${off ? "on" : ""} ${askRemove ? "ask" : ""}`}
                                     disabled={pending}
-                                    onClick={() => detach(w.id)}
+                                    onClick={() => moderate(w.id, off ? "restore" : "remove")}
                                   >
-                                    {askDetach ? "确认移出" : "移出本期"}
+                                    {pending ? "…" : off ? "恢复" : askRemove ? "确认下架" : "下架"}
                                   </button>
-                                )}
-                              </span>
-                            </li>
-                          );
-                        })}
-                      </ul>
+                                  {off ? null : (
+                                    <button
+                                      type="button"
+                                      className={`db-tp-act ${askDetach ? "ask" : ""}`}
+                                      disabled={pending}
+                                      onClick={() => detach(w.id)}
+                                    >
+                                      {askDetach ? "确认移出" : "移出本期"}
+                                    </button>
+                                  )}
+                                </span>
+                              </li>
+                            );
+                          })}
+                        </ul>
+                      </>
                     ) : (
                       <p className="db-tp-none">这一期还没有公开在架作品。</p>
                     )}

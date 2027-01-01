@@ -761,6 +761,45 @@
   cursor: default;
 }
 
+/* v71 批量条：一排勾选框 + 三个动作，勾了才亮 */
+.db-tp-batch {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 6px 2px 8px;
+  border-bottom: 1px dashed var(--line);
+  color: var(--ink3);
+  font-size: 11px;
+}
+
+.db-tp-all {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+}
+
+.db-tp-pick {
+  margin: 0 2px 0 0;
+  accent-color: var(--accent, #f60);
+  vertical-align: middle;
+}
+
+.db-tp-count {
+  color: var(--ink3);
+}
+
+/* 批量条上的按钮：勾了才显得出来，没勾就是灰的 */
+.db-tp-batch .db-tp-act:disabled {
+  opacity: 0.4;
+}
+
+.db-tp-works li.picked {
+  background: rgba(255, 148, 82, 0.06);
+  border-radius: 6px;
+}
+
 .db-tp-act:disabled {
   opacity: 0.5;
   cursor: default;
@@ -806,6 +845,15 @@
   }
   .db-tp-works {
     width: calc(100vw - 34px);
+  }
+  /* 批量条同理：别按 984px 的表宽排，按屏幕宽排并允许换行 */
+  .db-tp-batch {
+    width: calc(100vw - 34px);
+    max-width: 100%;
+    gap: 6px 8px;
+  }
+  .db-tp-batch .db-tp-move {
+    max-width: 108px;
   }
   .db-tp-works li {
     flex-wrap: wrap;
