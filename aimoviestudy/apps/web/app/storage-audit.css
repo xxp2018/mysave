@@ -200,6 +200,69 @@
   font-size: 11px;
 }
 
+/* v87 一键补推：按钮 + 结果行（只增不删，所以不套二次确认） */
+.sa-push-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  margin-top: 12px;
+}
+
+.sa-push {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.sa-btn {
+  appearance: none;
+  cursor: pointer;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 7px 13px;
+  border-radius: 8px;
+  color: #1a1207;
+  background: #f0c274;
+  border: 1px solid #f0c274;
+}
+
+.sa-btn:hover:not(:disabled) {
+  background: #f6d093;
+  border-color: #f6d093;
+}
+
+.sa-btn:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.sa-push-msg {
+  font-size: 11.5px;
+  color: var(--ink2);
+}
+
+.sa-push-msg.is-ok {
+  color: #9ad9a0;
+}
+
+.sa-push-msg.is-bad {
+  color: #ffb59b;
+}
+
+.sa-push-note {
+  margin: 0;
+}
+
+@media (max-width: 720px) {
+  .sa-push-row {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+}
+
 @media (max-width: 720px) {
   .sa {
     padding: 14px 14px 16px;

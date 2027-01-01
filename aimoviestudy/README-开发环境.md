@@ -858,6 +858,18 @@ v80 把「深度诊断」跑通了，但它只解决「现在这一版该怎么�
 - 踩坑：`--limit` 只控制**清单打印条数**，不影响统计与删除范围；dry 时若把 `--limit` 设成 10，30 条可清账只列 10 条，容易误以为只有 10 条 —— 核对总数看统计行，不看清单行。
 - 留白：① 缺件行删了之后 `video_assets` 里那批 id 就永久没了，若后续想「补件」得重新上传（本轮 30 条都是 size 0 的测试残渣，无补件价值）；② 桶生命周期规则仍未配（需求文档 15.5）。
 
+### 三·五十九、一键补推可补推缺件（v87）
+
+- **为什么做**：v86 把「桶和本机都没有」的废行清了，但另一类缺件一直只能手工救：**库里有行、桶里没有、本机还留着一份**（出片当时 TOS 抽风、或 `--delete` 之前的老片）。这类不用删、只该补回去，可过去的路径是「开终端 → `. scripts\env.ps1` → `push-to-tos.ts`」，忘一步就报「TOS 未配置」。v87 把它做成后台一个按钮。
+- **接口**：`POST /api/admin/storage/push`（admin only，`runtime = nodejs`，`force-dynamic`）。判据与对账卡片**同源**：直接吃 `auditStorage()` 算出来的 `recoverable` 清单，页面说能补的那几条就是它会推的那几条。单次最多 20 条（几百 MB 的成片一口气推会把请求拖死），超出部分留在 `remaining` 里让运维再点一次。
+- **四道闸**（每条独立判，坏一条跳过一条，不影响别的）：①`STORAGE_DRIVER` 不是 `tos` → 整单 400（本地模式下「桶」就是本机盘，推等于自欺欺人）；②key 必须落 `outputs/`\|`covers/` 且 `resolveStoragePath` 不许跳出 `STORAGE_ROOT`（防路径穿越）；③本机文件必须存在且 `size > 0`（别把 0 字节残片推上去冒充）；④推之前再 `tosHead` 一次，桶里有就「跳过（桶里已经有了）」—— **幂等，可反复点**。
+- **推完立刻校验**：`tosHead` 拿到的大小必须与本机一致，不一致记「失败」并把两个数字都写进 `reason`（上传静默截断比报错更难查）。content-type 按扩展名给（mp4→`video/mp4`、jpg→`image/jpeg`、m3u8→`application/vnd.apple.mpegurl`、ts→`video/mp2t`、vtt→`text/vtt`），不给 `octet-stream`，否则浏览器播放器可能不认。缓存头沿用 `private, max-age=31536000, immutable`（key 带 uuid，内容不变）。
+- **只增不删**：不写库、不删本机文件、不动桶里已有对象。所以按钮不套二次确认 —— 点错也不会丢东西。
+- **页面上看得见**：`GET /api/admin/storage` 的缺件条目多 `localSize`（本机那一份的真实字节数，历史行 `size_bytes` 常是 0，不能用它报体积），顶层多 `missingRecoverableBytes`。卡片在缺件段里渲染客户端组件 `admin-storage-push.tsx`：一颗「**补推这 N 件 · X MB**」按钮 + 一句「只增不删，可反复点」，点完就地显示「补推 N 件（X MB）· 跳过 K · 失败 M」，再 `router.refresh()` 重算对账（按钮随之消失）。
+- **验收**：新增 `scripts/check-missing-push.mjs`（**16 项**，造 2 个小文件，约 1 分钟）—— ①两条假缺件都进「可补推」且报得出体积 ②`localSize` 是本机真实大小（不是库里那个 0）③补推前桶里确实没有 ④匿名 401 ⑤普通用户 403 ⑥卡片出现「补推这 N 件 · X」按钮 ⑦按钮旁说明含「只增不删」⑧桌面 1280 不横溢 ⑨点按钮后界面回报「补推 N 件（X）」⑩补推完按钮消失 ⑪桶里两个对象都在且大小与本机一致 ⑫content-type 对（video/mp4 + image/jpeg）⑬本机那份没被删 ⑭库里的资产行没被动 ⑮这两条不再是缺件、`present` +2 ⑯再点一次幂等 `pushed=0`。截图 `design\v87-push-before.png`（52/54 + 「补推这 2 件 · 243.2 KB」）、`design\v87-push-after.png`（54/54 桶与库一致，本机那 2 个文件变成「可回收」）。
+- 踩坑：①接口用 `ok()` 返回时字段是**铺在顶层**的（`{ok:true, pushed, ...}`），客户端第一版按 `body.data.pushed` 取，直接 `undefined` 抛异常 → 连 `router.refresh()` 都没执行，表现为「点了没反应、按钮还在」；②`router.refresh()` 之后要对账重算（要重新扫一遍桶），验收里必须轮询等按钮消失，固定 `sleep(2200)` 会假失败；③`pg` 可能悄悄挂掉（`/api/health` 回 `db: down`），跑验收前先 `pwsh -File scripts\db.ps1 status|start`。
+- 留白：① 只补 `outputs/`/`covers/`，HLS 切片目录不在补推范围（切片的认主规则由 `storage-gc` 管，七零八落补容易补错档）；② 桶生命周期规则仍未配（需求文档 15.5）。
+
 ## 四、验证方式
 
 ```powershell
@@ -885,6 +897,7 @@ pnpm exec node scripts\check-tos-output.mjs  # 成片/切片/封面搬 TOS：出
 pnpm exec node scripts\check-storage-audit.mjs  # 存储对账：桶 vs 库三档判据、缺件三分账、孤儿清理脚本、补漏搬迁、后台卡片与手机视口（26 项，不需素材，约 1 分钟）
 pnpm exec node scripts\check-local-prune.mjs  # 本机工作盘回收：三档判据、三道安全闸、只删已在桶里那批、孤儿与临时目录、卡片本机盘一行、在架作品照常播（22 项，不需素材，约 1 分钟）
 pnpm exec node scripts\check-missing-resolve.mjs # 缺件清账：可清账/不许清两档判据、--delete 三重复核、被引用的一条不动、桶对象不变、卡片提示（16 项，不需素材，约 1 分钟）
+pnpm exec node scripts\check-missing-push.mjs    # 一键补推：四道闸、点按钮真推、体积与 content-type 校验、幂等、只增不删、补完缺件归 0、按钮消失（16 项，造 2 个小文件，约 1 分钟）
 pnpm exec node scripts\check-upload-direct.mjs  # 创作台真·浏览器直传：塞文件进 input，等 ready，验 302（11 项）
 pnpm exec node scripts\check-theme.mjs  # 外观皮肤整站换色 + 会员锁 + 封面版式 8 种 + 手机底部 Tab「我的」+ 创作台草稿 + 一键开拍 + 草稿角标 + 术语浮层（110 项，出 design\v47-*.png … v55-*.png）
 pwsh -File scripts\rebuild.ps1 # 停 web → next build → 重启（构建日志 logs\build.log）

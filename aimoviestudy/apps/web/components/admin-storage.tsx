@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { AdminStoragePush } from "@/components/admin-storage-push";
 import type { StorageAudit } from "@/lib/storage-audit";
 
 /**
@@ -125,6 +126,14 @@ export function AdminStorage({ audit }: { audit: StorageAudit }) {
               可清账：<code>… tsx src/dev/resolve-missing.ts --delete</code>
               —— 被引用的一条都不会删。
             </p>
+          )}
+          {audit.missingRecoverable > 0 && audit.driver === "tos" && (
+            <div className="sa-push-row">
+              <AdminStoragePush count={audit.missingRecoverable} bytes={audit.missingRecoverableBytes} />
+              <span className="sa-hint sa-push-note">
+                本机还有一份、桶里没有的这类缺件点一下就能补回去（只增不删，可反复点）。
+              </span>
+            </div>
           )}
           <p className="sa-hint">
             补件：<code>… tsx src/dev/push-to-tos.ts</code> 会把本机还有的缺件补进桶（v84 起会连草稿/换封面的历史资产一起扫）。

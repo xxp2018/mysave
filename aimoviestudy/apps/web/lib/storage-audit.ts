@@ -27,6 +27,8 @@ export interface MissingObject extends AuditObject {
   videos: { id: string; title: string }[];
   /** 本机还留着一份（能靠 push-to-tos 补推），否则就是彻底丢了 */
   recoverable: boolean;
+  /** 本机那一份的真实字节数（0 = 本机没有）；可补推体积按它算，不用库里的 size_bytes（历史行常是 0） */
+  localSize: number;
   /** 有在架作品在用它 —— 这种缺件是用户能直接看到的坏片，不是废行 */
   inUse: boolean;
   /**
@@ -57,6 +59,8 @@ export interface StorageAudit {
   missingCount: number;
   /** 缺件里本机还留着的（能补推）与彻底丢了的各多少 */
   missingRecoverable: number;
+  /** 能补推的那批在本机占多少字节（v87 一键补推按钮上要报体积） */
+  missingRecoverableBytes: number;
   missingLost: number;
   /** 缺件里被在架作品引用着的（用户能直接看到的坏片） */
   missingInUse: number;
@@ -191,10 +195,11 @@ export async function auditStorage(): Promise<StorageAudit> {
   for (const a of scopedAssets) {
     if (bucketKeys.has(a.storageKey)) continue;
     // 本机还有没有一份？有就是「能补推」，没有就是「彻底丢了」，页面要能分开
-    const recoverable = await fs
+    const localSize = await fs
       .stat(path.join(STORAGE_ROOT, a.storageKey))
-      .then((st) => st.size > 0)
-      .catch(() => false);
+      .then((st) => st.size)
+      .catch(() => 0);
+    const recoverable = localSize > 0;
     missingAll.push({
       key: a.storageKey,
       assetId: a.id,
@@ -204,6 +209,7 @@ export async function auditStorage(): Promise<StorageAudit> {
       inUse: (useMap.get(a.id) ?? []).some((v) => v.live),
       referenced: (useMap.get(a.id) ?? []).length > 0 || otherRefs.has(a.id),
       recoverable,
+      localSize,
     });
   }
   const missing = missingAll;
@@ -245,6 +251,7 @@ export async function auditStorage(): Promise<StorageAudit> {
       ),
     missingCount: missing.length,
     missingRecoverable: missing.filter((m) => m.recoverable).length,
+    missingRecoverableBytes: missing.filter((m) => m.recoverable).reduce((n, m) => n + m.localSize, 0),
     missingLost: missing.filter((m) => !m.recoverable).length,
     missingInUse: missing.filter((m) => m.inUse).length,
     missingUnused: missing.filter((m) => !m.recoverable && !m.referenced).length,
