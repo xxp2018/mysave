@@ -1,7 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { db } from "@repo/db";
-import { videoAssets, videos } from "@repo/db/schema";
+import { clips, diagnoses, videoAssets, videoImages, videos } from "@repo/db/schema";
 import { STORAGE_ROOT, storageDriver } from "@/lib/storage";
 import { tosListKeys } from "@/lib/tos";
 
@@ -29,6 +29,11 @@ export interface MissingObject extends AuditObject {
   recoverable: boolean;
   /** 有在架作品在用它 —— 这种缺件是用户能直接看到的坏片，不是废行 */
   inUse: boolean;
+  /**
+   * 还被别的表指着（诊断 / 切片 / 图集，含草稿作品）—— 删这条行会把对方点成空，
+   * 所以只有「桶里没有 + 本机没有 + 谁都没引用」才允许清账（v86）
+   */
+  referenced: boolean;
 }
 
 export interface StorageAudit {
@@ -55,6 +60,8 @@ export interface StorageAudit {
   missingLost: number;
   /** 缺件里被在架作品引用着的（用户能直接看到的坏片） */
   missingInUse: number;
+  /** 缺件里桶和本机都没有、且谁都没引用（可清账的条数，v86 给 resolve-missing 用） */
+  missingUnused: number;
   /**
    * 本机工作盘（v85）：outputs/ + covers/ 还压着多少。
    * 桶已经是系统记录，本地这批只是出片时的工作区 —— 已经在桶里的那部分删了不影响播放。
@@ -174,6 +181,13 @@ export async function auditStorage(): Promise<StorageAudit> {
   orphans.sort((a, b) => b.size - a.size);
 
   const missingAll: MissingObject[] = [];
+  // v86：除了 videos 的两列，诊断 / 切片 / 图集也各自挂着 asset_id —— 谁指着就不许清账。
+  // 判据跟 worker 的 `dev/resolve-missing.ts` 一模一样，页面说「可清账」的脚本才删。
+  const otherRefs = new Set<string>();
+  for (const d of await db.select({ assetId: diagnoses.assetId }).from(diagnoses)) if (d.assetId) otherRefs.add(d.assetId);
+  for (const c of await db.select({ assetId: clips.assetId }).from(clips)) if (c.assetId) otherRefs.add(c.assetId);
+  for (const i of await db.select({ assetId: videoImages.assetId }).from(videoImages)) if (i.assetId) otherRefs.add(i.assetId);
+
   for (const a of scopedAssets) {
     if (bucketKeys.has(a.storageKey)) continue;
     // 本机还有没有一份？有就是「能补推」，没有就是「彻底丢了」，页面要能分开
@@ -188,6 +202,7 @@ export async function auditStorage(): Promise<StorageAudit> {
       size: a.sizeBytes ?? 0,
       videos: (useMap.get(a.id) ?? []).map((v) => ({ id: v.id, title: v.title })),
       inUse: (useMap.get(a.id) ?? []).some((v) => v.live),
+      referenced: (useMap.get(a.id) ?? []).length > 0 || otherRefs.has(a.id),
       recoverable,
     });
   }
@@ -232,6 +247,7 @@ export async function auditStorage(): Promise<StorageAudit> {
     missingRecoverable: missing.filter((m) => m.recoverable).length,
     missingLost: missing.filter((m) => !m.recoverable).length,
     missingInUse: missing.filter((m) => m.inUse).length,
+    missingUnused: missing.filter((m) => !m.recoverable && !m.referenced).length,
     localDisk: {
       files: localAll.length,
       bytes: localAll.reduce((n, f) => n + f.size, 0),

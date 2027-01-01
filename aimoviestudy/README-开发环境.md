@@ -845,6 +845,19 @@ v80 把「深度诊断」跑通了，但它只解决「现在这一版该怎么�
 - 踩坑：`process.exit(2)` 经过 `pnpm exec tsx` 会被 pnpm 统一改写成退出码 1（还会附一句误导性的 `Command "tsx" not found`），所以验收里只能断言「非 0 退出 + 提示文案」，不要断言具体码值。
 - 留白：① 那 31 条「已丢失」缺件（库里资产行、桶和本机都没有）仍没删行 —— 删行等于把账改成「一致」，是否要动是产品决定；② 桶生命周期规则仍未配（需求文档 15.5）。
 
+### 三·五十八、缺件清账（v86）
+
+- **为什么做**：v85 把本机那 382MB 清完了，但后台对账仍写着「52 / 82 主件在桶里 · 缺件 30 条」，账永远不绿。那 30 条全是**库里登记了 key、桶里没有、本机也没有**的资产行（早先删测试作品只删了作品、没删资产行），它们既不占空间也播不出来，只是把对账的数字拖成红色。v86 决定：**按「有没有人引用」分两档，没人引用的才允许清行**。
+- **判据**（`apps/worker/src/dev/resolve-missing.ts`）：只处理 `outputs/`、`covers/` 两个前缀 → 先 `tosListObjects` 拿桶 key，再拉 `video_assets` 全表筛出这两个前缀的行 → 「桶里没有 + 本机 `STORAGE_ROOT/<key>` 不存在或 0 字节」= 缺件。引用关系**全量**查四张外键表：`videos.output_asset_id`、`videos.cover_asset_id`（含 draft/private 等所有状态）、`diagnoses.asset_id`、`clips.asset_id`、`video_images.asset_id`。分两档：
+  - **可清账 `unused`**：没人引用 —— 删这行不会让任何页面变空；
+  - **不许清 `referenced`**：还被指着，逐条打印 `key ← 作品「标题」（draft）/ 诊断 abcd1234 / 切片 xxx / 图集 xxx`。
+- **`--delete` 的三重复核**：真要删的行，删前逐条再查一遍「桶里仍没有 + 本机仍没有 + 仍无引用」，三条同时成立才 `delete`；外键也会兜底，撞上就 catch 成「跳过（数据库拦下）」而不是整批失败。默认 dry 只列账，`--limit N` 控制清单条数。删完打印复核行「库里 outputs/covers 资产行 N 条（删前 M 条），桶内 K 个对象，仍缺件 X 条」。
+- **页面上看得见**：`GET /api/admin/storage` 的每条缺件多一个 `referenced` 字段，顶层多 `missingUnused`（可清账条数）。后台「存储对账」卡片的缺件段多一行「其中 **N 条**桶和本机都没有、也没被任何作品/诊断/切片/图集引用（历史测试数据），可清账：`… tsx src/dev/resolve-missing.ts --delete` —— 被引用的一条都不会删」。页面口径与脚本口径**逐条对齐**（同样查四张外键表），所以卡片说「可清账 30 条」时脚本删的就是那 30 条。
+- **本轮实跑**：dry 出 `库里 outputs/covers 资产行 82 条 · 桶里在 52 条 / 缺件 30 条 → 可清账 30 条 0 B / 不许清 0 条`，30 条全是 15 个已删测试作品的成对 `outputs/<uuid>.mp4` + `covers/<uuid>.jpg`，`size_bytes` 全 0。`--delete` 后库里剩 52 条资产行、桶内 52 个对象（一个没动），缺件归 0，对账从「52 / 82」变成「52 / 52 全在」。
+- **验收**：新增 `scripts/check-missing-resolve.mjs`（**16 项**，不造视频，约 1 分钟）—— ①`missingUnused` 是缺件的子集 ②dry 打印两档统计与「未加 --delete」 ③没人引用的那条落在「可清账」 ④被草稿作品指着的那条落在「不许清」并带引用来源 ⑤dry 不动账 ⑥卡片出现「其中 N 条…可清账」与命令 ⑦桌面 1280 不横溢 ⑧手机 390 不横溢 ⑨`--delete` 只删可清账那档并打印复核 ⑩可清账那条真没了 ⑪被引用那条安然无恙 ⑫引用它的草稿作品没被动 ⑬桶一个对象没动 ⑭删完 `missingUnused` 归 0、缺件只剩被引用那条 ⑮缺件清单不再有可清账 key ⑯被引用那条标 `referenced`。页面断言放在删除**之前**（清完就没「可清账」提示了）。截图 `design\v86-missing-cleanup.png`（清账前：缺件两条、提示可清账 1 条）、`design\v86-missing-green.png`（清账后：52/52 全在、0 缺件、0 孤儿）。
+- 踩坑：`--limit` 只控制**清单打印条数**，不影响统计与删除范围；dry 时若把 `--limit` 设成 10，30 条可清账只列 10 条，容易误以为只有 10 条 —— 核对总数看统计行，不看清单行。
+- 留白：① 缺件行删了之后 `video_assets` 里那批 id 就永久没了，若后续想「补件」得重新上传（本轮 30 条都是 size 0 的测试残渣，无补件价值）；② 桶生命周期规则仍未配（需求文档 15.5）。
+
 ## 四、验证方式
 
 ```powershell
@@ -871,6 +884,7 @@ pnpm exec node scripts\check-tos.mjs  # 对象存储直传：签发/上传/入�
 pnpm exec node scripts\check-tos-output.mjs  # 成片/切片/封面搬 TOS：出片即进桶+本地清空、302+Range、三档 HLS、存量搬迁脚本幂等、成本口径、竖屏/横屏画幅（27 项，现造 5 段素材，约 3 分钟）
 pnpm exec node scripts\check-storage-audit.mjs  # 存储对账：桶 vs 库三档判据、缺件三分账、孤儿清理脚本、补漏搬迁、后台卡片与手机视口（26 项，不需素材，约 1 分钟）
 pnpm exec node scripts\check-local-prune.mjs  # 本机工作盘回收：三档判据、三道安全闸、只删已在桶里那批、孤儿与临时目录、卡片本机盘一行、在架作品照常播（22 项，不需素材，约 1 分钟）
+pnpm exec node scripts\check-missing-resolve.mjs # 缺件清账：可清账/不许清两档判据、--delete 三重复核、被引用的一条不动、桶对象不变、卡片提示（16 项，不需素材，约 1 分钟）
 pnpm exec node scripts\check-upload-direct.mjs  # 创作台真·浏览器直传：塞文件进 input，等 ready，验 302（11 项）
 pnpm exec node scripts\check-theme.mjs  # 外观皮肤整站换色 + 会员锁 + 封面版式 8 种 + 手机底部 Tab「我的」+ 创作台草稿 + 一键开拍 + 草稿角标 + 术语浮层（110 项，出 design\v47-*.png … v55-*.png）
 pwsh -File scripts\rebuild.ps1 # 停 web → next build → 重启（构建日志 logs\build.log）

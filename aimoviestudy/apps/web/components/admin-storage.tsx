@@ -119,6 +119,13 @@ export function AdminStorage({ audit }: { audit: StorageAudit }) {
               <code>… tsx src/dev/storage-gc.ts --limit 200</code> 看完整清单。
             </p>
           )}
+          {audit.missingUnused > 0 && (
+            <p className="sa-hint">
+              其中 <b>{audit.missingUnused} 条</b>桶和本机都没有、也没被任何作品/诊断/切片/图集引用（历史测试数据），
+              可清账：<code>… tsx src/dev/resolve-missing.ts --delete</code>
+              —— 被引用的一条都不会删。
+            </p>
+          )}
           <p className="sa-hint">
             补件：<code>… tsx src/dev/push-to-tos.ts</code> 会把本机还有的缺件补进桶（v84 起会连草稿/换封面的历史资产一起扫）。
           </p>
