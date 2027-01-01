@@ -3,6 +3,7 @@ import { and, desc, eq, gte, sql } from "drizzle-orm";
 import { db } from "@repo/db";
 import { topics, users, videos } from "@repo/db/schema";
 import { TopicViewTrack, TopicWorkLink } from "@/components/topic-track";
+import { SortMemory } from "@/components/sort-memory";
 
 export const dynamic = "force-dynamic";
 
@@ -90,7 +91,15 @@ function orderOf(sort: SortKey) {
   return [sql`${newer} desc`];
 }
 
-async function getWall(limit = 24, topicId?: string | null, sort: SortKey = "latest", shortOnly = false) {
+/** 一页 24 条：v76 之前是硬截断（第 25 条永远看不到），v77 起翻页看 */
+const PAGE_SIZE = 24;
+
+const asPage = (s: unknown): number => {
+  const n = typeof s === "string" ? Number.parseInt(s, 10) : 1;
+  return Number.isFinite(n) && n >= 1 && n <= 999 ? n : 1;
+};
+
+async function getWall(limit = PAGE_SIZE + 1, offset = 0, topicId?: string | null, sort: SortKey = "latest", shortOnly = false) {
   try {
     return await db
       .select({
@@ -119,11 +128,33 @@ async function getWall(limit = 24, topicId?: string | null, sort: SortKey = "lat
       // v75：运营手排过的排最前（后台看到「哪条带得动人」能直接把它提上来），
       // 手排之外才轮到访客选的排序
       .orderBy(sql`${videos.topicRank} asc nulls last`, ...orderOf(sort))
-      .limit(limit);
+      .limit(limit)
+      .offset(offset);
   } catch (err) {
     // 别静默吞：查询炸了墙面会空一片，日志里得留下原因（v76 的 `desc desc` 就是这么被发现的）
     console.error("[topic] getWall failed", err);
     return [];
+  }
+}
+
+/** 这一期（或全站）在推荐位上的作品条数：翻页不该改变这个数 */
+async function getBoostedCount(topicId?: string | null) {
+  try {
+    const [row] = await db
+      .select({ n: sql<number>`count(*)::int` })
+      .from(videos)
+      .where(
+        and(
+          eq(videos.status, "published"),
+          eq(videos.visibility, "public"),
+          topicId ? eq(videos.topicId, topicId) : sql`true`,
+          sql`${videos.boostUntil} is not null and ${videos.boostUntil} > now()`,
+        ),
+      );
+    return row?.n ?? 0;
+  } catch (err) {
+    console.error("[topic] getBoostedCount failed", err);
+    return 0;
   }
 }
 
@@ -146,34 +177,43 @@ async function getStats() {
 export default async function TopicPage({
   searchParams,
 }: {
-  searchParams: Promise<{ t?: string; sort?: string; short?: string }>;
+  searchParams: Promise<{ t?: string; sort?: string; short?: string; page?: string }>;
 }) {
   const sp = await searchParams;
   const pickedId = typeof sp?.t === "string" && sp.t ? sp.t : null;
   const sort = asSort(typeof sp?.sort === "string" ? sp.sort : undefined);
   const shortOnly = sp?.short === "1";
+  const page = asPage(sp?.page);
   const [topic, directory, stats] = await Promise.all([getTopic(pickedId ?? undefined), getDirectory(), getStats()]);
   // 指定了某一期就只看这一期的同题；没指定就走全站最新
   const wallTopicId = pickedId ?? null;
-  const wall = await getWall(24, wallTopicId, sort, shortOnly);
-  const boostedCount = wall.filter((v) => v.boostUntil && v.boostUntil.getTime() > Date.now()).length;
+  // 多取一条只为判断「后面还有没有」，不显示出来
+  const fetched = await getWall(PAGE_SIZE + 1, (page - 1) * PAGE_SIZE, wallTopicId, sort, shortOnly);
+  const hasMore = fetched.length > PAGE_SIZE;
+  const wall = fetched.slice(0, PAGE_SIZE);
+  // 推荐位条数是这一期的总数，不能只数本页（翻了页就不该从 3 变 1）
+  const boostedCount = await getBoostedCount(wallTopicId);
   const deadline = deadlineOf(topic?.deadlineAt ?? null);
   const closed = deadline.closed || topic?.status === "closed";
 
-  /** 保留另一维参数换这一维：勾了「三镜以内」再换排序，筛选不该被清掉 */
-  const hrefWith = (patch: { sort?: SortKey | null; short?: boolean }) => {
+  /** 保留其他维参数换这一维：勾了「三镜以内」再换排序、翻了页再换排序，都不该把别的条件清掉 */
+  const hrefWith = (patch: { sort?: SortKey | null; short?: boolean; page?: number | null }) => {
     const q = new URLSearchParams();
     if (pickedId) q.set("t", pickedId);
     const nextSort = patch.sort === undefined ? sort : patch.sort;
     if (nextSort) q.set("sort", nextSort);
     const nextShort = patch.short === undefined ? shortOnly : patch.short;
     if (nextShort) q.set("short", "1");
+    const nextPage = patch.page === undefined ? page : patch.page;
+    // 第 1 页不写 page，URL 干净
+    if (nextPage && nextPage > 1) q.set("page", String(nextPage));
     return `/topic?${q.toString()}`;
   };
 
   return (
     <>
       <TopicViewTrack topicId={topic?.id ?? pickedId ?? null} />
+      <SortMemory sort={sort} />
       <div className="crumb">
         <Link href="/">首页</Link>
         <span>/</span>
@@ -277,6 +317,7 @@ export default async function TopicPage({
           <span className="sec-sub" data-wall-sub>
             {wall.length} 条作品 · {pickedId ? "只这一期" : "全部专题"} · {SORTS[sort]}
             {shortOnly ? " · 三镜以内" : ""}
+            {page > 1 ? ` · 第 ${page} 页` : ""}
           </span>
         </div>
 
@@ -308,12 +349,21 @@ export default async function TopicPage({
         {wall.length === 0 ? (
           <div className="card" style={{ padding: 20 }}>
             <p className="muted" style={{ margin: 0 }}>
-              {shortOnly
-                ? "这一期还没有三镜以内的作品（分镜稿没填的也算不出来）。去掉「只看三镜以内」看看全部。"
-                : pickedId
-                  ? "这一期还没人交。你是第一个的话，后面的人就有参照了。"
-                  : "墙上还空着。你是第一个交的人，后面的人就有参照了。"}
+              {page > 1
+                ? `第 ${page} 页没有作品了——这一期没有你想的那么多条。`
+                : shortOnly
+                  ? "这一期还没有三镜以内的作品（分镜稿没填的也算不出来）。去掉「只看三镜以内」看看全部。"
+                  : pickedId
+                    ? "这一期还没人交。你是第一个的话，后面的人就有参照了。"
+                    : "墙上还空着。你是第一个交的人，后面的人就有参照了。"}
             </p>
+            {page > 1 ? (
+              <p style={{ margin: "12px 0 0" }}>
+                <Link className="btn btn-ghost btn-sm" href={hrefWith({ page: 1 })} data-first>
+                  回到第 1 页
+                </Link>
+              </p>
+            ) : null}
           </div>
         ) : (
           <div className="wall">
@@ -349,6 +399,30 @@ export default async function TopicPage({
             })}
           </div>
         )}
+
+        {/* v77：以前 24 条一刀切，第 25 条永远看不到。现在墙底能翻页，页码进 URL 可分享 */}
+        {(hasMore || page > 1) && wall.length > 0 ? (
+          <nav className="pager" aria-label="同题墙翻页" data-pager data-page={page}>
+            {page > 1 ? (
+              <Link className="btn btn-ghost btn-sm" href={hrefWith({ page: page - 1 })} data-prev>
+                ← 上一页
+              </Link>
+            ) : null}
+            <span className="pager-now">
+              第 {page} 页{hasMore ? "" : "（最后一页）"}
+            </span>
+            {hasMore ? (
+              <Link className="btn btn-ghost btn-sm" href={hrefWith({ page: page + 1 })} data-next>
+                看更早的 24 条 →
+              </Link>
+            ) : null}
+            {page > 1 ? (
+              <Link className="btn btn-ghost btn-sm" href={hrefWith({ page: 1 })} data-first>
+                回到最新
+              </Link>
+            ) : null}
+          </nav>
+        ) : null}
       </section>
 
       <section>

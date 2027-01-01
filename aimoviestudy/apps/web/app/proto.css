@@ -348,6 +348,10 @@ footer{margin-top:72px;padding-top:24px;border-top:1px solid var(--line);color:v
 .filter{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;margin-bottom:16px}
 .filter::-webkit-scrollbar{display:none}
 .fchip{flex:none;height:30px;padding:0 14px;border-radius:999px;background:var(--s1);border:1px solid var(--line);color:var(--ink2);font-size:12px;display:inline-flex;align-items:center;gap:5px;transition:all .15s}
+/* v77：墙底翻页 —— 左边上一页、中间当前页、右边看更早的，手机上允许折行 */
+.pager{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:20px;padding-top:16px;border-top:1px solid var(--line)}
+.pager-now{font-size:12.5px;color:var(--ink2)}
+
 /* v76：chip 从 <span> 换成真链接，得自己去掉下划线、并且能被键盘聚焦到 */
 a.fchip{text-decoration:none;cursor:pointer}
 a.fchip:focus-visible{outline:2px solid rgba(var(--accent-rgb),.6);outline-offset:2px}
