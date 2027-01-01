@@ -1,4 +1,4 @@
-import { and, eq, gte, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, sql } from "drizzle-orm";
 import { db } from "@repo/db";
 import { comments, events, shotExports, topics, users, videoTags, tags, videos } from "@repo/db/schema";
 
@@ -44,6 +44,16 @@ export interface Dashboard {
   topic: Metric[];
   /** v65：把上面这条漏斗拆到单个专题，看哪一期最能带人进作品 */
   topicRows: TopicRow[];
+  /** v69：明细里「改挂」下拉的可选期（近 9 期，按命题日期倒序） */
+  topicOptions: TopicOption[];
+}
+
+/** 「改挂到哪一期」的候选项（v69）。只带 id 和标题，够下拉显示就行 */
+export interface TopicOption {
+  id: string;
+  title: string;
+  /** YYYY-MM-DD，可空（兜底常驻题没有生效日期） */
+  activeDate: string | null;
 }
 
 /** 单个专题的三级人数（v65）。`id` 为 null 表示这些数据没挂专题（历史或手滑） */
@@ -169,6 +179,7 @@ export async function getDashboard(): Promise<Dashboard> {
     topicOpenByVideo,
     commentByVideo,
     topicWorkRows,
+    topicOptionRows,
   ] =
     await Promise.all([
       peopleOf("home_view", since),
@@ -273,6 +284,13 @@ export async function getDashboard(): Promise<Dashboard> {
         .select({ id: videos.id, title: videos.title, kind: videos.kind, visibility: videos.visibility, topicId: videos.topicId })
         .from(videos)
         .where(eq(videos.status, "published")),
+      // v69 改挂的候选期：只给还在开的近 9 期，越新的越靠前（改挂基本都是「挂错了，换这一期」）
+      db
+        .select({ id: topics.id, title: topics.title, activeDate: topics.activeDate })
+        .from(topics)
+        .where(eq(topics.status, "open"))
+        .orderBy(desc(topics.activeDate))
+        .limit(9),
     ]);
 
   const watchOpen = watchOpenRows[0]?.n ?? 0;
@@ -444,6 +462,12 @@ export async function getDashboard(): Promise<Dashboard> {
     .sort((a, b) => b.viewUV - a.viewUV || b.openUV - a.openUV || b.commentUV - a.commentUV)
     .slice(0, 8);
 
+  const topicOptions: TopicOption[] = topicOptionRows.map((r) => ({
+    id: r.id,
+    title: r.title,
+    activeDate: r.activeDate,
+  }));
+
   return {
     since,
     days: DAYS,
@@ -604,6 +628,7 @@ export async function getDashboard(): Promise<Dashboard> {
       },
     ],
     topicRows,
+    topicOptions,
   };
 }
 

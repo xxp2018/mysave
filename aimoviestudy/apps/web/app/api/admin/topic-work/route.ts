@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
 import { db } from "@repo/db";
-import { auditLogs, videos } from "@repo/db/schema";
+import { auditLogs, topics, videos } from "@repo/db/schema";
 import { requireUser } from "@/lib/auth";
 import { BadRequest, fail, ok, readJson, toErrorResponse } from "@/lib/http";
 
@@ -8,19 +8,22 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 /**
- * 作品与专题的挂靠关系（v68）。
+ * 作品与专题的挂靠关系（v68 移出 / v69 改挂）。
  *
- * 看板下钻里看到「这条不错但不属于这一期」时，原来的两个动作都不合适：
- * 下架会把作品从全站拿掉，恢复又什么都没做。所以单独开一个「移出这一期」：
- * 只把 videos.topic_id 置空，作品本身仍是公开的，作者主页、精选、刷片流都不受影响。
+ * 看板下钻里看到一条作品挂错了期，原来的两个动作都不合适：
+ * 下架会把作品从全站拿掉，恢复又什么都没做。所以单独开一个挂靠接口：
+ * - `detach`（v68）：只把 videos.topic_id 置空，作品保持公开，作者主页/精选/刷片流都不受影响；
+ * - `attach`（v69）：把作品挂到另一期（含从「未挂专题」挂回去），同样不动可见性。
  *
- * 只做解绑，不做改挂别的专题——那属于「换期」，要选目标期、还要看截止与规则，
- * 是另一件事；先把最常用的「移出去」做扎实，动作可审计、可复盘（detail 里留原专题）。
+ * 两个动作都写 audit_logs（`topic_detach` / `topic_attach`），detail 里留原专题和目标专题，
+ * 「这条是怎么被挪走的」事后能复盘。挂靠只增删关系，不改 duration/封面/审核态。
  */
 
 interface Body {
   videoId?: string;
-  action?: "detach";
+  action?: "detach" | "attach";
+  /** action=attach 时必填：目标期 */
+  topicId?: string;
   note?: string;
 }
 
@@ -31,7 +34,7 @@ export async function POST(req: Request) {
     const body = await readJson<Body>(req);
     const videoId = body.videoId?.trim() ?? "";
     if (!videoId) throw new BadRequest("缺少作品 id");
-    if (body.action !== "detach") throw new BadRequest("动作只能是 detach");
+    if (body.action !== "detach" && body.action !== "attach") throw new BadRequest("动作只能是 detach / attach");
 
     const rows = await db
       .select({ id: videos.id, topicId: videos.topicId, title: videos.title })
@@ -40,18 +43,50 @@ export async function POST(req: Request) {
       .limit(1);
     const video = rows[0];
     if (!video) return fail("没有这条作品", 404);
-    // 没有专题可解绑：返回成功但不写审计，前端按「已经在未挂专题里」处理
-    if (!video.topicId) return ok({ videoId, detached: false, alreadyDetached: true });
 
-    await db.update(videos).set({ topicId: null, updatedAt: new Date() }).where(eq(videos.id, videoId));
+    if (body.action === "detach") {
+      // 没有专题可解绑：返回成功但不写审计，前端按「已经在未挂专题里」处理
+      if (!video.topicId) return ok({ videoId, detached: false, alreadyDetached: true });
+      await db.update(videos).set({ topicId: null, updatedAt: new Date() }).where(eq(videos.id, videoId));
+      await db.insert(auditLogs).values({
+        actorId: me.id,
+        action: "topic_detach",
+        targetType: "video",
+        targetId: videoId,
+        detail: { topicId: video.topicId, title: video.title.slice(0, 80), note: body.note?.slice(0, 200) ?? null },
+      });
+      return ok({ videoId, detached: true, fromTopicId: video.topicId });
+    }
+
+    // attach：目标期必须真存在（前端下拉是数据源，但接口不能只信前端）
+    const topicId = body.topicId?.trim() ?? "";
+    if (!topicId) throw new BadRequest("缺少目标专题 id");
+    const target = await db
+      .select({ id: topics.id, title: topics.title })
+      .from(topics)
+      .where(eq(topics.id, topicId))
+      .limit(1);
+    if (!target[0]) return fail("没有这个专题", 404);
+    // 已经在这一期：不重复写库、不堆审计（下拉里理论上不会出现自己，但直接打接口的人会有）
+    if (video.topicId === topicId) {
+      return ok({ videoId, attached: false, alreadyThere: true, topicId });
+    }
+
+    await db.update(videos).set({ topicId, updatedAt: new Date() }).where(eq(videos.id, videoId));
     await db.insert(auditLogs).values({
       actorId: me.id,
-      action: "topic_detach",
+      action: "topic_attach",
       targetType: "video",
       targetId: videoId,
-      detail: { topicId: video.topicId, title: video.title.slice(0, 80), note: body.note?.slice(0, 200) ?? null },
+      detail: {
+        fromTopicId: video.topicId,
+        topicId,
+        topicTitle: target[0].title.slice(0, 80),
+        title: video.title.slice(0, 80),
+        note: body.note?.slice(0, 200) ?? null,
+      },
     });
-    return ok({ videoId, detached: true, fromTopicId: video.topicId });
+    return ok({ videoId, attached: true, fromTopicId: video.topicId, topicId });
   } catch (err) {
     return toErrorResponse(err);
   }

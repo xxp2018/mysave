@@ -736,7 +736,29 @@
 .db-tp-acts {
   flex: none;
   display: inline-flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   gap: 6px;
+}
+
+/* v69：改挂下拉。做成和旁边按钮同高同圆角的胶囊，不然一排控件口径不一 */
+.db-tp-move {
+  flex: none;
+  height: 23px;
+  max-width: 132px;
+  padding: 1px 7px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: none;
+  color: var(--ink3);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.db-tp-move:disabled {
+  opacity: 0.5;
+  cursor: default;
 }
 
 .db-tp-act:disabled {

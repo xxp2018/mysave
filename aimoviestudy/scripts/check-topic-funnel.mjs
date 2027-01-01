@@ -1,6 +1,7 @@
 /**
- * 「专题转化按专题拆开」验收（v65）+ 单期下钻（v66）+ 下钻里的处置（v67）+ 两步确认与移出本期（v68）：
- * **看板能回答「哪一期带得动人、是被哪条作品带进来的、这条不行就地下架、挂错了就移出这一期」。**
+ * 「专题转化按专题拆开」验收（v65）+ 单期下钻（v66）+ 下钻里的处置（v67）+ 两步确认与移出本期（v68）
+ * + 改挂到别的期（v69）：
+ * **看板能回答「哪一期带得动人、是被哪条作品带进来的、这条不行就地下架、挂错了就换一期」。**
  *
  * 断三层：
  * ① 建数据 —— 后台配两期专题、甲期挂两条作品（一条被 2 人点开、一条被 1 人点开）；
@@ -10,7 +11,9 @@
  *    v67 再加：作品名指向 /watch/<id>（新标签）、下架 → 库里 private + 明细挂「已下架」+ 在架数减一、
  *    下架进 audit_logs、点「恢复」回到 public；
  *    v68 再加：下架与移出都要两步（第一下只换文案、库里不动，第二下才生效）、
- *    移出 → topic_id 置空 + 从明细消失 + 在架数减一 + 作品仍 public + audit_logs 记 topic_detach。
+ *    移出 → topic_id 置空 + 从明细消失 + 在架数减一 + 作品仍 public + audit_logs 记 topic_detach；
+ *    v69 再加：attach 能把移出的作品挂回来、明细里的「改挂」下拉可换到另一期（不列自己这期），
+ *    换边后甲期在架减一、乙期加一，审计记 topic_attach 且留 fromTopicId。
  *
  * 用法：node scripts\check-topic-funnel.mjs
  * 前置：web 在 3000、PG 已启动。
@@ -484,8 +487,106 @@ try {
     );
     check("㉘ 移出动作进审计，detail 里留着原来的专题（被挪去哪能复盘）", Number(detachAudits) >= 1, `审计条数=${detachAudits}`);
 
-    // 把次作挂回这期再截图，免得截图里像「这一期只有一条作品」
-    sql(`update videos set topic_id='${topicA}' where id='${postA2}'`);
+    // 挂回去这一条（从「没挂专题」挂回甲期）：同一个接口的 attach 分支，先证明它能把作品带回来
+    const backStatus = await evalJs(
+      ws,
+      `fetch("/api/admin/topic-work", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ videoId: "${postA2}", action: "attach", topicId: "${topicA}" }),
+      }).then((r) => r.status)`,
+    );
+    check(
+      "㉙ 移出之后还能挂回来：attach 把没挂专题的作品挂回甲期，返回 200",
+      backStatus === 200 && sql(`select coalesce(topic_id,'NULL') from videos where id='${postA2}'`) === topicA,
+      `status=${backStatus} topic=${sql(`select coalesce(topic_id,'NULL') from videos where id='${postA2}'`).slice(0, 8)}`,
+    );
+
+    await send(ws, "Page.navigate", { url: `${BASE}/admin` });
+    await sleep(2600);
+    await evalJs(
+      ws,
+      `(() => {
+        const tog = document.querySelector('.db-tp tbody tr[data-topic="${topicA}"] .db-tp-tog');
+        if (tog && tog.getAttribute("aria-expanded") !== "true") tog.click();
+        return true;
+      })()`,
+    );
+    await sleep(600);
+
+    // v69 改挂：把甲期的首作直接挂到乙期，看挂靠关系换边（可见性还是 public）
+    const moveOpts = await evalJs(
+      ws,
+      `(() => {
+        const sel = document.querySelector('li[data-work="${postA}"] select.db-tp-move');
+        if (!sel) return null;
+        return { options: [...sel.options].map((o) => o.value), current: sel.value };
+      })()`,
+    );
+    console.log("[改挂候选]", JSON.stringify(moveOpts));
+    check(
+      "㉚ 改挂下拉不列自己这一期（避免「改挂到自己」），默认停在占位项",
+      Array.isArray(moveOpts?.options) &&
+        !moveOpts.options.includes(topicA) &&
+        moveOpts.options.includes(topicB) &&
+        moveOpts.current === "",
+      JSON.stringify(moveOpts?.options?.slice(0, 4)),
+    );
+
+    await evalJs(
+      ws,
+      `(() => {
+        const sel = document.querySelector('li[data-work="${postA}"] select.db-tp-move');
+        const set = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value").set;
+        set.call(sel, "${topicB}");
+        sel.dispatchEvent(new Event("change", { bubbles: true }));
+        return true;
+      })()`,
+    );
+    await sleep(1400);
+    const attachAudit = sql(
+      `select count(*) from audit_logs where action='topic_attach' and target_id='${postA}' and detail ->> 'fromTopicId' = '${topicA}' and detail ->> 'topicId' = '${topicB}'`,
+    );
+    const topicAfterAttach = sql(`select coalesce(topic_id,'NULL') from videos where id='${postA}'`);
+    check(
+      "㉛ 改挂到乙期：topic_id 换成乙期、仍 public、审计记 topic_attach 且留着原专题",
+      topicAfterAttach === topicB &&
+        sql(`select visibility from videos where id='${postA}'`) === "public" &&
+        Number(attachAudit) >= 1,
+      `topic=${topicAfterAttach.slice(0, 8)} 审计=${attachAudit}`,
+    );
+
+    // 换边后再刷新一次，确认页面上的归属也真的跟着换了（不是只改了库）
+    await send(ws, "Page.navigate", { url: `${BASE}/admin` });
+    await sleep(2600);
+    await evalJs(
+      ws,
+      `(() => {
+        const tog = document.querySelector('.db-tp tbody tr[data-topic="${topicB}"] .db-tp-tog');
+        if (tog && tog.getAttribute("aria-expanded") !== "true") tog.click();
+        return true;
+      })()`,
+    );
+    await sleep(600);
+    const moved = await evalJs(
+      ws,
+      `(() => {
+        const a = document.querySelector('tr[data-topic="${topicA}"]').getAttribute("data-works");
+        const b = document.querySelector('tr[data-topic="${topicB}"]').getAttribute("data-works");
+        const inB = !!document.querySelector('li[data-work="${postA}"]');
+        const opts = [...(document.querySelector('li[data-work="${postA}"] select.db-tp-move')?.options ?? [])].map((o) => o.value);
+        return { a, b, inB, hasA: opts.includes("${topicA}"), hasB: opts.includes("${topicB}") };
+      })()`,
+    );
+    console.log("[换边后]", JSON.stringify(moved));
+    check(
+      "㉜ 换边在后台上生效：甲期 2→1、乙期 1→2，这条出现在乙期明细里、下拉里能选回甲期",
+      moved.a === "1" && moved.b === "2" && moved.inB === true && moved.hasA === true && moved.hasB === false,
+      JSON.stringify(moved),
+    );
+
+    // 首作挂回甲期再截图，免得截图里像「这一期被搬空了」
+    sql(`update videos set topic_id='${topicA}' where id='${postA}'`);
     await send(ws, "Page.navigate", { url: `${BASE}/admin` });
     await sleep(2600);
     await evalJs(

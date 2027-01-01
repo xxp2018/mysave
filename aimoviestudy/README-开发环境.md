@@ -601,6 +601,18 @@ v67 的按钮是「点一下立刻改前台」。一期里挂着十几条时，�
 - 回归：`check-topic-funnel.mjs` **28/28**，`pnpm -r typecheck` 干净，构建已重建并重启（`/api/health` 200 `db:up`）。
 - 留白：① 只有「移出」，没有「加回这一期」或「改挂到乙期」的入口；② 确认态 4 秒，页面一滚走就复原，没做「全部撤销」；③ 移出不改 `published_at`，专题页的排序不会因为移出而变。
 
+### 三·四十一、挂错期了能改挂（v69）
+
+v68 只做了「移出」，移出之后想挂回去、或者发现一条作品本该在乙期却没有入口——只能去改数据库。v69 把挂靠关系补成套：
+
+- **接口加 `attach`**：`POST /api/admin/topic-work` 现在收 `{videoId, action:'attach'|'detach', topicId}`。`attach` 先查目标期是否真存在（不信前端下拉）、再避开「挂到自己这一期」的空写库，然后只改 `videos.topic_id`，`visibility` / `status` / 审核态一律不动，写 `audit_logs` 的 `topic_attach`，`detail` 里同时留 `fromTopicId`（原来在哪期，可能为 null）与目标期的 `topicId`/`topicTitle`。两个动作合起来就是「这条作品在专题之间怎么流动」的完整流水。
+- **明细里加「改挂…」下拉**：候选来自 `lib/admin-metrics.ts` 新增的 `topicOptions`（`status='open'` 的近 9 期，按 `active_date` 倒序，带日期做前缀便于区分同名命题）。候选里**剔掉本行所属的这一期**——`select` 自己一眼能看出在哪一期，留着「改挂到甲期」只会误导。
+- **不叠第二步确认**：下拉本身就是「打开 + 选一项」两下，与 v68 按钮的两步确认相比已经够重；选完立刻回到占位项（`e.currentTarget.value = ""`），因为挂靠一变行就会重新渲染，留着上次的选中值会让人误以为「已经挂在这儿了」。
+- **样式**：`.db-tp-move` 做成与旁边胶囊按钮同高同圆角（23px、`999px`、11px 字），`.db-tp-acts` 加 `flex-wrap` —— 手机上三个控件（改挂 / 下架 / 移出本期）挤不进一行时换行，也不撑破页面。
+- **验收**：`scripts/check-topic-funnel.mjs` 扩到 **32 项**，新增 ㉙ 移出后用 `attach` 从「没挂专题」挂回甲期（200 且 `topic_id` 回来）、㉚ 下拉不列自己这一期且停在占位项、㉛ 改挂到乙期后 `topic_id` 换边 + 作品仍 `public` + 审计 `topic_attach` 留着原专题、㉜ 重进后台：甲期在架 2→1、乙期 1→2，这条出现在乙期明细且下拉里能选回甲期。
+- 回归：`check-topic-funnel.mjs` **32/32**、`check-dashboard.mjs` **16/16**，`pnpm -r typecheck` 干净，构建已重建并重启（`/api/health` 200 `db:up`）。
+- 留白：① 只能挂到「还在开」的期，已截止/已下线的期挂不进去（当时是想防误挂，但复盘老片时就卡住了）；② 改挂不改 `published_at`，专题页里这条的位置不会跟着新期走；③ 没有批量勾选改挂，一期十几条要一条条点。
+
 ## 四、验证方式
 
 ```powershell
@@ -614,7 +626,7 @@ pnpm exec node scripts\check-discover.mjs   # 动态流：推荐排序可复算/
 pnpm exec node scripts\check-posts.mjs      # 图文作品：图集 2–12 张按序入库、文字 40–5000 字、越权拦得住；作品页换画法、刷片流与发现流都收得到，桌面与手机两视口（25 项）
 pnpm exec node scripts\check-reports.mjs    # 我的举报：举报能查、重复只记一次、按人隔离；审核下架/判不违规后状态跟着变，桌面与手机两视口（21 项）
 pnpm exec node scripts\check-dashboard.mjs  # 数据看板：DAU 按北京时间切天去重、专题页→点作品→互评 三级人数漏斗可复算，桌面与手机两视口（16 项）
-pnpm exec node scripts\check-topic-funnel.mjs # 单专题转化：每期打开/点开/点开后互评按人去重求交集、未挂专题不丢、按打开人数排、行可展开看每条作品带进几个人、在架作品数、作品名可点去 /watch、就地下架与恢复（含 audit_logs）、下架与移出本期都要两步确认、移出只解绑 topic_id 且作品仍 public、手机表格自己横向滚（28 项）
+pnpm exec node scripts\check-topic-funnel.mjs # 单专题转化：每期打开/点开/点开后互评按人去重求交集、未挂专题不丢、按打开人数排、行可展开看每条作品带进几个人、在架作品数、作品名可点去 /watch、就地下架与恢复（含 audit_logs）、下架与移出本期都要两步确认、移出只解绑 topic_id 且作品仍 public、改挂下拉可把作品换到别的期（审计 topic_attach）、手机表格自己横向滚（32 项）
 .\scripts\e2e-social.ps1       # 双用户互评：得分/水评/重复评/评自己/越权/积分不足/兑换/首页推荐位/删评论回退
 pnpm exec node scripts\check-tos.mjs  # 对象存储直传：签发/上传/入库/302 播放/中转兜底（32 项）
 pnpm exec node scripts\check-upload-direct.mjs  # 创作台真·浏览器直传：塞文件进 input，等 ready，验 302（11 项）

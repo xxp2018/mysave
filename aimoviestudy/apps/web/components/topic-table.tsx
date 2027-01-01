@@ -3,16 +3,17 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import type { TopicRow } from "@/lib/admin-metrics";
+import type { TopicOption, TopicRow } from "@/lib/admin-metrics";
 
 /**
- * v65 的单专题转化表 + v66 的下钻 + v67 的处置 + v68 的「移出这一期」与两步确认。
+ * v65 的单专题转化表 + v66 的下钻 + v67 的处置 + v68 的「移出这一期」与两步确认 + v69 的「改挂」。
  *
  * v65 只回答「哪一期最能带人进作品」；v66 让行可点开，看是被哪条作品带进来的；
  * v67 把「看到这条不行怎么办」接上：作品名点开就在新标签看片（后台不跳走），
  * 旁边一个下架 / 恢复按钮，跟 /api/admin/moderate 共用同一套动作与审计日志；
  * v68 补两件：下架与移出要先点一次「确认」（前台可见性变了不能一按就炸），
- * 以及「移出这一期」——只解绑 topic_id，作品仍然公开可见。
+ * 以及「移出这一期」——只解绑 topic_id，作品仍然公开可见；
+ * v69 再补「改挂」：移出之后还能挂回某一期，挂错期也能直接换过去（还是不动可见性）。
  */
 
 const pctText = (v: number | null) => (v === null ? "--" : `${v}%`);
@@ -22,7 +23,7 @@ const kindLabel = (kind: string) => (kind === "gallery" ? "图集" : kind === "t
 /** 需要确认的动作，4 秒没再点就复原，免得「确认」按钮一直挂着被误点 */
 const CONFIRM_MS = 4000;
 
-export function TopicTable({ rows }: { rows: TopicRow[] }) {
+export function TopicTable({ rows, options }: { rows: TopicRow[]; options: TopicOption[] }) {
   const router = useRouter();
   const [open, setOpen] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -85,6 +86,20 @@ export function TopicTable({ rows }: { rows: TopicRow[] }) {
     setErr("");
     try {
       await post("/api/admin/topic-work", { videoId: id, action: "detach" });
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "操作失败");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  /** 改挂到另一期（v69）：下拉本身就是「打开 + 选一项」这两个动作，不再叠一步确认 */
+  async function attach(id: string, topicId: string) {
+    if (!topicId) return;
+    setBusy(id);
+    setErr("");
+    try {
+      await post("/api/admin/topic-work", { videoId: id, action: "attach", topicId });
     } catch (e) {
       setErr(e instanceof Error ? e.message : "操作失败");
     } finally {
@@ -160,6 +175,33 @@ export function TopicTable({ rows }: { rows: TopicRow[] }) {
                                 点开 {w.openUV} 人 · 互评 {w.commentUV} 人
                               </span>
                               <span className="db-tp-acts">
+                                {/* 改挂到别的期：把本行所属的这一期从候选里剔掉，免得「改挂到自己」 */}
+                                {(() => {
+                                  const targets = options.filter((o) => o.id !== r.id);
+                                  if (!targets.length) return null;
+                                  return (
+                                    <select
+                                      className="db-tp-move"
+                                      data-move={w.id}
+                                      disabled={pending}
+                                      defaultValue=""
+                                      onChange={(e) => {
+                                        const v = e.currentTarget.value;
+                                        // 选完立刻回到「改挂…」占位：挂靠变了行会重新渲染，
+                                        // 留着上一次的选中值会让人以为「已经挂在那儿了」
+                                        e.currentTarget.value = "";
+                                        void attach(w.id, v);
+                                      }}
+                                    >
+                                      <option value="">改挂…</option>
+                                      {targets.map((o) => (
+                                        <option key={o.id} value={o.id}>
+                                          {o.activeDate ? `${o.activeDate.slice(5)} ${o.title}` : o.title}
+                                        </option>
+                                      ))}
+                                    </select>
+                                  );
+                                })()}
                                 <button
                                   type="button"
                                   className={`db-tp-act ${off ? "on" : ""} ${askRemove ? "ask" : ""}`}
