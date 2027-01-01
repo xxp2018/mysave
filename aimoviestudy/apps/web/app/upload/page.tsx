@@ -131,6 +131,8 @@ export default function UploadPage() {
   const [planKey, setPlanKey] = useState(0);
   // 从播放页「按这份稿补交」跳过来时，带的是上一条片子的分镜稿
   const [fromPlan, setFromPlan] = useState<{ plan: ShotDraft[]; title: string; clips: number } | null>(null);
+  // v89：从套餐墙「一键套用」跳过来的那份套餐 —— 交片时挂上它，套餐页就会出现这条实测样片
+  const [fromPrompt, setFromPrompt] = useState<{ id: string; title: string; body: string; tool: string } | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [quota, setQuota] = useState<QuotaInfo | null>(null);
@@ -215,10 +217,21 @@ export default function UploadPage() {
   }, [title, description, visibility, styleCode, tagPick, rows]);
 
   // 补交入口：/upload?from=<videoId>&style=A9，把旧稿和风格一起带进来
+  // 套用套餐进来的：/upload?fromPrompt=<promptId>，把那份写法带进来（v89）
   useEffect(() => {    const qs = new URLSearchParams(window.location.search);
     const from = qs.get("from");
     const style = qs.get("style");
+    const promptId = qs.get("fromPrompt");
     if (style) setStyleCode(style);
+    if (promptId) {
+      fetch(`/api/prompts/${encodeURIComponent(promptId)}`)
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d: { ok?: boolean; prompt?: { id: string; title: string; body: string; tool?: string } } | null) => {
+          if (!d?.ok || !d.prompt) return;
+          setFromPrompt({ id: d.prompt.id, title: d.prompt.title, body: d.prompt.body, tool: d.prompt.tool ?? "" });
+        })
+        .catch(() => undefined);
+    }
     if (!from) return;
     let alive = true;
     fetch(`/api/videos/${encodeURIComponent(from)}/shotplan`)
@@ -517,6 +530,8 @@ export default function UploadPage() {
           // 传了自己的封面图就用图；否则按选的秒数从成片里抽一帧
           coverAssetId: coverAsset?.id ?? null,
           coverTimeSec: coverAsset ? null : Number(coverTimeSec) || 1,
+          // v89：这条片用了哪份提示词套餐（从套餐墙套用进来时带上）
+          promptId: fromPrompt?.id ?? null,
         }),
       });
       const data = (await res.json()) as { ok: boolean; videoId?: string; error?: string };
@@ -560,6 +575,26 @@ export default function UploadPage() {
         <b>交片</b>（系统把每段统一成 1080×1920 / 30fps 再拼成一条成片）。
         素材单段 ≤ {MAX_ASSET_MB}MB、最多 {MAX_CLIPS} 段。
       </p>
+
+      {fromPrompt ? (
+        <div className="sp-pack" style={{ marginBottom: 14 }}>
+          <p className="sp-pack-lead" style={{ margin: 0 }}>
+            你在套用《<b>{fromPrompt.title}</b>》这套写法{fromPrompt.tool ? `（${fromPrompt.tool}）` : ""}：
+            全文已经取到了（浏览器允许时也放进了剪贴板），按镜粘进你的工具生成；这段片交上去时会挂上这份套餐，套餐页就会出现你这条实测样片。
+          </p>
+          <p className="muted" style={{ margin: "8px 0 0", fontSize: 12, lineHeight: 1.7 }}>
+            这不是这条片必须遵守的稿子 —— 你写自己的分镜就行，套餐只表示「受了它启发」。
+          </p>
+          <div className="row" style={{ marginTop: 8, gap: 8 }}>
+            <a href={`/prompts/${fromPrompt.id}`} className="btn btn-ghost btn-sm">
+              回看这份套餐
+            </a>
+            <button type="button" className="btn btn-ghost btn-sm" onClick={() => setFromPrompt(null)}>
+              这条片不用它
+            </button>
+          </div>
+        </div>
+      ) : null}
 
       {draft ? (
         <div className="draftbar">

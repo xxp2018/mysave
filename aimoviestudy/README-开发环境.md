@@ -884,6 +884,19 @@ v80 把「深度诊断」跑通了，但它只解决「现在这一版该怎么�
 - 踩坑：①通知渲染的 `else` 兜底（见上）—— 新 type 不改两处就会串成别人的文案；②`--push` 之后必须复核 HEAD，`pushFiles` 的 `skipped` 里可能混着「桶里其实有但 HEAD 通」的情况，光看返回值会误报成功；③跑 worker 的 tsx 要跟 web 同一套 `.env`，验收脚本直接把 `.env` 铺进子进程环境（不要依赖 `env.ps1`，`spawnSync` 拿不到父 shell 的变量）。
 - 留白：① 下架只改 `visibility`，不重建 HLS、不删库里的资产行（留着证据，作者重传后是另一条）；② 巡检是手动脚本，还没挂到定时任务（等有真实用户量再说，现在缺件是运维事件不是常态）。
 
+### 三·六十一、提示词套餐：成套写法能存、能看、能一键套，且永不售卖（v89）
+
+- **为什么做**：`prompts` 表从需求 v0.18 起一直零引用 —— F-5.8 要的是「成套提示词 + 参数 + 实测样片 → 可收藏、可一键套用的**免费**内容（作者署名）」，而社区里最值钱的东西（一套真能复现的写法）恰恰没地方放。v89 把它补上，也是 PRD 里 Prompt 这一半的最后一块。
+- **数据层**（迁移 `0027_prompt_likes`，已施加 `daoyan_dev`）：新建 `prompt_likes(user_id, prompt_id)` 双列主键 + 两个 cascade 外键 + `prompt_likes_user_time_idx`；加 `prompts_hot_idx(visibility, like_count desc, copy_count desc)` 与 `videos_prompt_idx`。**`videos.prompt_id` 早在表上但一直没人写过值**，从这一版起「这条片用了哪份套餐」有据可查。表里**没有价格字段**，也没有下单接口 —— 收费那条路只属于会员订单（v82），套餐一律免费。
+- **服务层** `apps/web/lib/prompts.ts`：`hydrate()` 一次补齐作者（昵称/头像）、实测样片（挂这份套餐、且 `status=published` + `visibility=public`，每份最多 3 条）、我收藏了没；`fetchPrompts()` 排序两种 —— **最有用**按 `like_count*2 + copy_count` 降序（收藏比套用权重更高，因为收藏是「留着以后用」），**最新**按时间；`createPrompt()` 卡标题 4–60 字、正文 20–6000 字，`params` 只留五字段白名单（`tool/aspect/durationSec/shots/sampleVideoId`），**`sampleVideoId` 只认自己的作品**（别人的作品不绑定、也不改那条作品）；`usePrompt()` 返回全文并 `copy_count +1`；`togglePromptLike()` 一删一插，`like_count` 走 `greatest(x-1, 0)`，点不爆。
+- **接口四个**（都 `runtime="nodejs"` + `force-dynamic`）：`GET/POST /api/prompts`（匿名可读、登录才能发，发前 `assertCanInteract`）、`GET /api/prompts/[id]`（**私密套餐旁人 404**，不泄露存在性）、`POST /api/prompts/[id]/copy`（**匿名也能套用** —— 内容免费，只是不计数归属）、`POST /api/prompts/[id]/like`（要登录）。
+- **前端**：`/prompts` 套餐墙（hero 第一句就是「这里没有价格，也不卖模板」，两枚排序 tab，卡片带参数 chips、作者署名、被套用/被收藏计数、实测样片缩略图、两个按钮）、`/prompts/[id]` 详情（正文全文等宽展示、参数、样片网格、三个动作：一键套用 / 收藏这套 / 只复制全文）、侧栏新增「套餐」入口（`I.pack`）。样式独立成 `app/prompts.css`（720px 以下单列、详情正文限 46vh）。
+- **写出套餐的入口在创作台**：分镜稿底部「存成提示词套餐」—— 把每镜拼成 `【镜 N · 景别 · 运镜 · 秒】+ 该镜提示词`，默认标题 = 风格 + 镜数 + 秒 + 工具名，点一下存成公开套餐并给「去看看 →」。
+- **闭环回到创作**：点「一键套用」先把全文写进剪贴板、`copy_count +1`，再带 `?fromPrompt=<id>` 跳创作台；创作台顶部一条横幅说清「你在套用哪份、提示词已复制、这条片会挂上它」，另有「这条片不用它」的退出口；交片时 `POST /api/videos` 带 `promptId`（`resolvePromptForVideo()` 验「存在且公开，或就是自己的」）。作品页因此在描述下面多一行「这条片用了提示词套餐《…》」，点回套餐详情 —— **实测样片是自动长出来的**，不需要谁手工挑。
+- **验收**：新增 `scripts/check-prompts.mjs`（**25 项**，约 2 分钟，不造素材）—— 匿名可读/写操作 401、长度卡得住、params 白名单（塞进去的杂字段不落库）、私密 404 且不进列表、套用计数与返回正文一致、匿名可套用、私密匿名套用 404、收藏 toggle 一加一减不点爆、匿名收藏 401、「最有用」把两赞的排前、样片只认已发布公开（转私密后消失）、拿别人的作品当样片不认、套餐墙文案与两枚按钮、详情全文与样片、点「一键套用」真的带 `fromPrompt` 进创作台且横幅点名、手机 390 单列不横溢。截图 `design\v89-wall.png`、`v89-detail.png`、`v89-wall-mobile.png`。
+- 踩坑：① 断言「brief 里说能补的」这种跨层数字前面已经踩过，这次同类坑是**详情接口的形状**：`ok()` 把字段铺在顶层，但这里刻意包了一层 `{prompt: {...}}`（与列表的 `{items}` 对齐），验收脚本按 `body.prompt.samples` 取才不会踩空；② 私密套餐的 404 是「不泄露存在性」的硬口径，别改成 403（403 等于告诉对方「这 id 存在」）。
+- 留白：① 「我收藏的套餐」列表页还没做（`fetchMyPromptLikes()` 已就位，暂无入口）；② 套餐不能编辑/删（写错只能重新发一份）；③ 没有按工具/画幅筛与搜索。
+
 ## 四、验证方式
 
 ```powershell
@@ -913,6 +926,7 @@ pnpm exec node scripts\check-local-prune.mjs  # 本机工作盘回收：三档�
 pnpm exec node scripts\check-missing-resolve.mjs # 缺件清账：可清账/不许清两档判据、--delete 三重复核、被引用的一条不动、桶对象不变、卡片提示（16 项，不需素材，约 1 分钟）
 pnpm exec node scripts\check-missing-push.mjs    # 一键补推：四道闸、点按钮真推、体积与 content-type 校验、幂等、只增不删、补完缺件归 0、按钮消失（16 项，造 2 个小文件，约 1 分钟）
 pnpm exec node scripts\check-heal-missing.mjs    # 在架缺件巡检：两档判据、dry 不动库、--push 救回仍 public、--unpublish 转私密+通知作者+审计、重复跑幂等、消息页渲染成「作品已转为私密」（18 项，造 1 个本地文件 + 1 个彻底丢的，约 2–3 分钟）
+pnpm exec node scripts\check-prompts.mjs        # 提示词套餐：发布/白名单/私密 404、套用计数、收藏 toggle、最有用排序、样片只认已发布公开、匿名可套用、一键套用真带 fromPrompt 进创作台、手机单列（25 项，不造素材，约 2 分钟）
 pnpm exec node scripts\check-upload-direct.mjs  # 创作台真·浏览器直传：塞文件进 input，等 ready，验 302（11 项）
 pnpm exec node scripts\check-theme.mjs  # 外观皮肤整站换色 + 会员锁 + 封面版式 8 种 + 手机底部 Tab「我的」+ 创作台草稿 + 一键开拍 + 草稿角标 + 术语浮层（110 项，出 design\v47-*.png … v55-*.png）
 pwsh -File scripts\rebuild.ps1 # 停 web → next build → 重启（构建日志 logs\build.log）

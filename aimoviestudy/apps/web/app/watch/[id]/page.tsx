@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import { db } from "@repo/db";
-import { clips as clipsTable, comments, diagnoses, favorites, follows, likes, renderJobs, tags as tagsTable, users, videoAssets, videoTags, videos } from "@repo/db/schema";
+import { clips as clipsTable, comments, diagnoses, favorites, follows, likes, prompts as promptsTable, renderJobs, tags as tagsTable, users, videoAssets, videoTags, videos } from "@repo/db/schema";
 import type { DeepDiagnosisResult, DiagnosisResult } from "@repo/shared";
 import { limitOf } from "@repo/shared";
 import { STYLES } from "@/content/styles";
@@ -48,6 +48,17 @@ export default async function WatchPage({ params }: { params: Promise<{ id: stri
   const row = rows[0];
   if (!row) notFound();
   const { video } = row;
+
+  // v89：这条片用了哪份提示词套餐（只取标题，正文在套餐页看）
+  const promptRef = video.promptId
+    ? (
+        await db
+          .select({ id: promptsTable.id, title: promptsTable.title })
+          .from(promptsTable)
+          .where(eq(promptsTable.id, video.promptId))
+          .limit(1)
+      )[0] ?? null
+    : null;
   const coverLayout = resolveCoverLayout(row.authorCoverLayout);
   // 作品类型（v62）：图集 / 文字没有成片，播放器位置换成画廊或正文
   const isPost = video.kind === "gallery" || video.kind === "text";
@@ -200,7 +211,7 @@ export default async function WatchPage({ params }: { params: Promise<{ id: stri
 
         <p className="ai-note">
           <span className="ai-tag">AI 生成</span>
-          本片由作者使用第三方 AI 工具生成，非真人实拍。
+          作者用第三方 AI 工具生成，非真人实拍。
           <Link href="/rules#ai">标识说明</Link>
         </p>
 
@@ -242,17 +253,22 @@ export default async function WatchPage({ params }: { params: Promise<{ id: stri
           </span>
           {boosted ? <span className="tag accent">★ 推荐位</span> : null}
           {isPost ? <span className="tag accent">{kindLabel(video.kind)}</span> : null}
-          {styleTag ? (
-            <Link href={`/style#${styleTag.code}`} className="tag">
-              {styleTag.code} {styleTag.name}
-            </Link>
-          ) : null}
-          {extraTags.map((t) => (
-            <Link key={t.code} href={`/style?d=${t.dim}&tag=${t.code.toLowerCase()}`} className="tag">
-              {t.label}
-            </Link>
-          ))}
         </div>
+        {/* 风格/题材/情绪签单独一行：数据行不再混排胶囊，语义和视觉都分清 */}
+        {styleTag || extraTags.length ? (
+          <div className="cover-tags">
+            {styleTag ? (
+              <Link href={`/style#${styleTag.code}`} className="tag">
+                {styleTag.code} {styleTag.name}
+              </Link>
+            ) : null}
+            {extraTags.map((t) => (
+              <Link key={t.code} href={`/style?d=${t.dim}&tag=${t.code.toLowerCase()}`} className="tag">
+                {t.label}
+              </Link>
+            ))}
+          </div>
+        ) : null}
       </div>
 
       {playable || isPost ? (
@@ -334,8 +350,18 @@ export default async function WatchPage({ params }: { params: Promise<{ id: stri
         </p>
       ) : null}
 
+      {promptRef ? (
+        <p className="muted" style={{ marginTop: 10, fontSize: 13, lineHeight: 1.8 }}>
+          这条片用了提示词套餐{" "}
+          <Link href={`/prompts/${promptRef.id}`} style={{ color: "inherit" }}>
+            《{promptRef.title}》
+          </Link>
+          —— 点开能看它当时怎么写的，也能一键套到自己下一条。
+        </p>
+      ) : null}
+
       {!isPost && plan.length ? (
-        <section style={{ marginTop: 22 }}>
+        <section style={{ marginTop: 28 }}>
           <div className="sec-head">
             <h2 className="sec-title">交片前写的分镜稿</h2>
             <span className="sec-sub">

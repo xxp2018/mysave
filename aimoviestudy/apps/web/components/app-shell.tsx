@@ -45,6 +45,12 @@ const I = {
       <circle cx="16" cy="15" r="4" />
     </svg>
   ),
+  pack: (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
+      <path d="M4 4h16v6H4zM4 14h16v6H4z" />
+      <path d="M7 7h4M7 17h7" />
+    </svg>
+  ),
   learn: (
     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
       <path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5z" />
@@ -161,6 +167,7 @@ export function AppShell({
             {railItem(user ? "/following" : "/login", "关注", I.follow)}
             {railItem("/learn", "学习", I.learn)}
             {railItem("/style", "风格馆", I.style)}
+            {railItem("/prompts", "套餐", I.pack)}
             {railItem("/upload", "创作台", I.create)}
             {railItem(
               user ? "/messages" : null,
@@ -272,7 +279,8 @@ export function AppShell({
         <aside className="rightbar" style={pathname.startsWith("/admin") ? { display: "none" } : undefined}>
           <div className="rblock">
             <h3>我的进度</h3>
-            <div className="ring">
+            {/* v89：类名不能叫 ring —— Tailwind v4 的 .ring 工具类是「1px 白圈 box-shadow」，会把环形进度框成一个白框 */}
+            <div className="prog-ring">
               <svg className="ring-svg" viewBox="0 0 36 36">
                 <circle cx="18" cy="18" r="15" fill="none" stroke="#26262A" strokeWidth="3" />
                 <circle

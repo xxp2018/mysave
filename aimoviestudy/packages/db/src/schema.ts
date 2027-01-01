@@ -370,6 +370,26 @@ export const prompts = pgTable("prompts", {
   createdAt: createdAt(),
 });
 
+// v89：套餐收藏。一个人一份套餐只留一行，再点一次就是取消收藏（删行）。
+// 与 likes 的区别：那个是给作品的公开赞，这个只影响「我收藏的套餐」列表，
+// 同时给作者涨 like_count 让好套餐被看见（F-5.8 免费内容、作者署名、不售卖）。
+export const promptLikes = pgTable(
+  "prompt_likes",
+  {
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    promptId: text("prompt_id")
+      .notNull()
+      .references(() => prompts.id, { onDelete: "cascade" }),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.userId, t.promptId], name: "prompt_likes_user_id_prompt_id_pk" }),
+    index("prompt_likes_user_time_idx").on(t.userId, desc(t.createdAt)),
+  ],
+);
+
 export const workVersions = pgTable(
   "work_versions",
   {

@@ -15,6 +15,7 @@ import { assertNotBanned } from "@/lib/dispose";
 import { BadRequest, ok, readJson, toErrorResponse } from "@/lib/http";
 import { LIMITS } from "@/lib/storage";
 import { normalizeTagCodes, tagLabel } from "@/content/tag-dict";
+import { resolvePromptForVideo } from "@/lib/prompts";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -34,6 +35,8 @@ interface ComposeBody {
   coverTimeSec?: number | string | null;
   /** 自定义封面图 assetId（v59）：自己传的图，传了就不抽帧 */
   coverAssetId?: string | null;
+  /** 这条片用了哪份提示词套餐（v89）：只认存在且公开（或自己的）那份，别的一律当没传 */
+  promptId?: string | null;
 }
 
 /**
@@ -173,6 +176,9 @@ export async function POST(req: Request) {
     }
     const coverTimeSec = parseCoverTime(body.coverTimeSec, totalDuration);
 
+    // 提示词套餐（v89）：套用了哪份就挂哪份；传了不存在的 id 当没传（不因为一个可选字段拦交片）
+    const promptId = await resolvePromptForVideo(body.promptId ?? null, user.id);
+
     const videoId = await db.transaction(async (tx) => {
       const insertedVideo = await tx
         .insert(videos)
@@ -185,6 +191,7 @@ export async function POST(req: Request) {
           // 出片前先拿一张顶上：用户传了封面图就用它，否则先用第一段素材当占位海报
           coverAssetId: coverImage?.id ?? prepared[0]!.asset.id,
           shotPlan: parseShotPlan(body.shotPlan),
+          promptId,
         })
         .returning({ id: videos.id });
 

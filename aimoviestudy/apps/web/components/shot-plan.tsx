@@ -58,6 +58,12 @@ export function ShotPlan({
   const [toolId, setToolId] = useState(PROMPT_TOOLS[0]!.id);
   const [posterBusy, setPosterBusy] = useState(false);
   const [posterErr, setPosterErr] = useState<string | null>(null);
+  // v89 提示词套餐：把当前这套写法（工具 + 各镜提示词 + 时长）存下来给别人套用
+  const [packOpen, setPackOpen] = useState(false);
+  const [packTitle, setPackTitle] = useState("");
+  const [packBusy, setPackBusy] = useState(false);
+  const [packErr, setPackErr] = useState<string | null>(null);
+  const [packDone, setPackDone] = useState<string | null>(null);
   const applied = useRef(false);
   const tool = promptTool(toolId);
 
@@ -228,6 +234,55 @@ export function ShotPlan({
 
   const overBudget = totalSec > 15;
 
+  /** 套餐正文：只放「能直接粘走」的那部分 —— 每镜一行提示词，前面标镜号与时长 */
+  function packBody(): string {
+    return shots
+      .map((s, i) => `【镜 ${i + 1} · ${s.size} · ${s.move} · ${Math.max(0, Number(s.dur) || 0)}s】\n${promptOf(s, i)}`)
+      .join("\n\n");
+  }
+
+  function openPack() {
+    setPackErr(null);
+    setPackDone(null);
+    setPackTitle(
+      `${style.label ? style.label.replace(/^[A-Z]\d+\s*/, "") + " · " : ""}${shots.length} 镜 ${Math.round(totalSec)} 秒（${tool.name}写法）`,
+    );
+    setPackOpen(true);
+  }
+
+  async function savePack() {
+    if (packBusy) return;
+    setPackBusy(true);
+    setPackErr(null);
+    try {
+      const res = await fetch("/api/prompts", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          title: packTitle,
+          body: packBody(),
+          params: {
+            tool: tool.name,
+            aspect: "9:16",
+            durationSec: Math.round(totalSec),
+            shots: shots.length,
+          },
+        }),
+      });
+      const data = (await res.json().catch(() => ({}))) as { ok?: boolean; id?: string; error?: string };
+      if (!res.ok || !data.ok || !data.id) {
+        setPackErr(res.status === 401 ? "先登录才能存套餐" : (data.error ?? "存套餐失败"));
+        return;
+      }
+      setPackDone(data.id);
+      setPackOpen(false);
+    } catch (e) {
+      setPackErr(e instanceof Error ? e.message : "存套餐失败");
+    } finally {
+      setPackBusy(false);
+    }
+  }
+
   return (
     <section className="card shotplan">
       <div className="sp-head">
@@ -358,8 +413,41 @@ export function ShotPlan({
         <button type="button" className="btn btn-ghost btn-sm" onClick={() => void exportPoster()} disabled={posterBusy}>
           {posterBusy ? "正在画长图…" : "导出长图 .png"}
         </button>
+        <button type="button" className="btn btn-ghost btn-sm" onClick={openPack}>
+          存成提示词套餐
+        </button>
         <span className="muted sp-hint">{posterErr ?? "草稿自动存在这台设备，下次进来还在"}</span>
       </div>
+
+      {packOpen ? (
+        <div className="sp-pack">
+          <p className="sp-pack-lead">
+            把这套写法存成套餐：{shots.length} 镜、合计 {Math.round(totalSec)} 秒、按「{tool.name}」的习惯写。
+            别人能一键套用，你署着名；<b>不售卖</b>，只是让别人少走一次弯路。
+          </p>
+          <div className="sp-pack-row">
+            <input
+              className="input"
+              value={packTitle}
+              onChange={(e) => setPackTitle(e.target.value.slice(0, 60))}
+              placeholder="给这套写法起个名（4–60 字）"
+              maxLength={60}
+            />
+            <button type="button" className="btn btn-primary btn-sm" onClick={() => void savePack()} disabled={packBusy}>
+              {packBusy ? "正在保存…" : "保存套餐"}
+            </button>
+            <button type="button" className="btn btn-ghost btn-sm" onClick={() => setPackOpen(false)} disabled={packBusy}>
+              算了
+            </button>
+          </div>
+          {packErr ? <p className="sp-pack-err">{packErr}</p> : null}
+        </div>
+      ) : null}
+      {packDone ? (
+        <p className="sp-pack-done">
+          已存成套餐。<a href={`/prompts/${packDone}`}>去看看 →</a>
+        </p>
+      ) : null}
     </section>
   );
 }

@@ -239,7 +239,7 @@ footer{margin-top:72px;padding-top:24px;border-top:1px solid var(--line);color:v
 .rightbar{position:sticky;top:0;height:100dvh;padding:84px 24px 24px 8px;display:flex;flex-direction:column;gap:16px;overflow:auto}
 .rblock{padding:16px;border-radius:12px;background:var(--s1);border:1px solid var(--line)}
 .rblock h3{font-family:var(--serif);font-size:14px;font-weight:600;margin:0 0 12px;letter-spacing:.02em}
-.rblock .ring{display:flex;align-items:center;gap:12px;margin-bottom:10px}
+.rblock .prog-ring{display:flex;align-items:center;gap:12px;margin-bottom:10px}
 .ring-svg{width:48px;height:48px;flex:none}
 .ring-txt b{display:block;font-size:13px;font-weight:500}
 .ring-txt small{font-size:11px;color:var(--ink3)}

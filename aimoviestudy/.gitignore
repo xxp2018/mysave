@@ -9,3 +9,5 @@ scripts/env.local.ps1
 storage/
 tmp/
 *.tsbuildinfo
+
+.next-v89/
