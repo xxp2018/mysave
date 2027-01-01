@@ -1693,7 +1693,8 @@
       } else if (d.recogIssue !== null && d.recogIssue !== undefined) {
         // 与抓帧实拍里的期号数字始终一致；并标注是否已写入，避免「识别出却没判定」的错觉
         var saved = d.savedIssue !== null && d.savedIssue !== undefined ? d.savedIssue : null;
-        issueMain = '期 ' + d.recogIssue + (saved === d.recogIssue ? ' · 已写入' : ' · 判定中');
+        issueMain = '期 ' + d.recogIssue + (d.dupIssue === d.recogIssue ? ' · 已存在，未新增'
+          : (saved === d.recogIssue ? ' · 已写入' : ' · 判定中'));
       } else {
         issueMain = (d.lastIssue || '等待读出') + ' · 期号未读出';
       }
@@ -1749,7 +1750,7 @@
     // 期号相关统计（界面展示 + 核对）
     // lastIssue 记「已写入」期号；recogIssue 记「本帧抓帧识别」期号，
     // 两者分开存，保证「期号判定」与抓帧格数字同步。
-    issueEnabled: false, lastIssue: null, recogIssue: null, savedIssue: null, lastIssueFrame: null,
+    issueEnabled: false, lastIssue: null, recogIssue: null, savedIssue: null, dupIssue: null, lastIssueFrame: null,
     // 最近一次识别/写入的蓝、红数字：倒计时读秒阶段抓帧实拍表头直接显示这两个数字，
     // 不再显示「倒计时中」（v1.82）
     lastBlue: null, lastRed: null,
@@ -1953,14 +1954,16 @@
     if (noteEl) {
       var noteText;
       if (num) {
-        noteText = (saved === num || nativeDiag.lastIssue === '期 ' + num) ? '已写入' : '识别中';
+        if (nativeDiag.dupIssue === num) noteText = '已存在';
+        else noteText = (saved === num || nativeDiag.lastIssue === '期 ' + num) ? '已写入' : '识别中';
       } else if (issueCaption && issueCaption.indexOf('未启用') >= 0) {
         noteText = '未启用选区';
       } else if (issueCaption && issueCaption.indexOf('等待新一期') >= 0) {
         // v1.82：倒计时读秒阶段不再写「倒计时中」，直接沿用上一期识别/已写入的期号状态
         var prevIssue = nativeDiag.recogIssue || saved;
         if (prevIssue) {
-          if (saved === prevIssue || nativeDiag.lastIssue === '期 ' + prevIssue) noteText = '已写入';
+          if (nativeDiag.dupIssue === prevIssue) noteText = '已存在';
+          else if (saved === prevIssue || nativeDiag.lastIssue === '期 ' + prevIssue) noteText = '已写入';
           else if (nativeDiag.recogIssue === prevIssue) noteText = '识别中';
           else noteText = '上一期 ' + prevIssue;
         } else noteText = '等待抓帧…';
@@ -1989,6 +1992,7 @@
       var el = $(id); if (el) el.classList.remove('side-num');
     });
     nativeDiag.recogIssue = null;
+    nativeDiag.dupIssue = null;
     nativeDiag.lastBlue = null; nativeDiag.lastRed = null;
     var numEl = $('frameIssueNum');
     if (numEl) { numEl.textContent = '等待抓帧'; numEl.classList.add('waiting'); }
@@ -2045,20 +2049,16 @@
         renderLog();
       },
       onData: function (red, blue, time, issue) {
-        // 原生侧每帧识别成功都会回传，这里照单全收（不再按期号去重）
+        // 原生侧每帧识别成功都会回传；同一期号是否重复由 Engine.pushRecord 在保存前判断
+        //（期号已存在则不再新增记录，返回 null，只在首次重复时记一条操作日志）
         nativeDiag.lastEventAt = Date.now();
         var issueText = issue ? String(issue) : '';
+        var num = null;
         if (issueText) {
-          var num = global.IssueTrack && global.IssueTrack.normalizeIssue
+          num = global.IssueTrack && global.IssueTrack.normalizeIssue
             ? global.IssueTrack.normalizeIssue(issueText) : null;
           nativeDiag.issueEnabled = true;
           nativeDiag.lastIssue = '期 ' + (num !== null ? num : issueText.replace(/[^0-9]/g, ''));
-          nativeDiag.savedIssue = num;
-          nativeDiag.issueSaves++;
-          if (num !== null && nativeDiag.recogIssue === num) {
-            var fn = $('frameIssueNote');
-            if (fn) fn.textContent = '已写入';
-          }
         }
         nativeDiag.lastIssueFrame = { time: time || Date.now(), issue: issueText || null, blue: blue, red: red };
         // v1.82：缓存本期识别/写入的蓝、红数字，倒计时读秒阶段表头直接显示这两个数字
@@ -2069,12 +2069,30 @@
           if (bv !== null) setSideNote('frameBlueNote', nativeDiag.lastBlue);
           if (rv !== null) setSideNote('frameRedNote', nativeDiag.lastRed);
         }
-        Engine.pushRecord({
+        var savedRec = Engine.pushRecord({
           red: red, blue: blue, time: time || Date.now(),
           issue: issueText || null,
           source: 'screen',
           note: issueText ? ('系统选区 · 离线识别 · ' + issueText) : '系统选区 · 离线识别（期号未读出）'
         });
+        if (issueText) {
+          if (savedRec) {
+            if (num !== null) nativeDiag.savedIssue = num;
+            nativeDiag.dupIssue = null;
+            nativeDiag.issueSaves++;
+            if (num !== null && nativeDiag.recogIssue === num) {
+              var fn = $('frameIssueNote');
+              if (fn) fn.textContent = '已写入';
+            }
+          } else if (num !== null) {
+            // 期号已存在：本帧重复，未新增记录（界面上标出「已存在」而不是「已写入」）
+            nativeDiag.dupIssue = num;
+            nativePushTimeline('ok', '期号 ' + num + ' 已存在 · 未新增',
+              '与历史记录同一期号，本帧不重复保存（蓝 ' + blue + ' / 红 ' + red + '）');
+            var fn2 = $('frameIssueNote');
+            if (fn2 && nativeDiag.recogIssue === num) fn2.textContent = '已存在';
+          }
+        }
         renderCapture(nativeDiag);
       },
       onPreviewPair: function (blueUrl, redUrl, blueCaption, redCaption, issueUrl, issueCaption, issueNumber, savedIssue) {
@@ -2501,6 +2519,7 @@
     nativeDiag.frames = 0;
     nativeDiag.recognized = 0; nativeDiag.failed = 0; nativeDiag.timeline = [];
     nativeDiag.lastIssue = null; nativeDiag.recogIssue = null; nativeDiag.savedIssue = null;
+    nativeDiag.dupIssue = null;
     nativeDiag.lastIssueFrame = null;
     nativeDiag.lastBlue = null; nativeDiag.lastRed = null;
     nativeDiag.issueSaves = 0;
@@ -3449,10 +3468,11 @@
   }
 
   /* ---------------- 关于预测系统 ---------------- */
-  var APP_VERSION = '1.99';
+  var APP_VERSION = '2.00';
   /** 版本更新记录（最新的在最前）。date 用于展示，desc 为该版改动摘要。 */
   var CHANGELOG = [
-    { ver: '1.99', date: '2026-12-31', tag: '当前版本', desc: '历史记录可编辑 / 删除 / 补录（删除后 6 秒内可撤销，补录按时间插入并自动校正待校验期号）；首页新增「复盘卡片」按钮，把当前期比分、四项概率、下一期推测与最近 10 期命中回放导出为 PNG；检查到新版本后「关于预测系统」与「检查更新」显示红点，新增「仅 Wi-Fi 下载更新」开关（默认开启），更新包支持断点续传并校验 SHA-256。' },
+    { ver: '2.00', date: '2027-01-01', tag: '当前版本', desc: '抓帧识别保存前按期号去重：同一期号已存在就不再新增记录（同一期连续多帧只保留第一条，日志只记一次，抓帧期号格显示「已存在」）；数字 9 偶发识别成 6 再加固：6/9 字形裁决加入模板相似度证据（权重 2），环位/笔画量打平时以模板兜底，单项几何证据出错不再把真 9 判成 6。' },
+    { ver: '1.99', date: '2026-12-31', desc: '历史记录可编辑 / 删除 / 补录（删除后 6 秒内可撤销，补录按时间插入并自动校正待校验期号）；首页新增「复盘卡片」按钮，把当前期比分、四项概率、下一期推测与最近 10 期命中回放导出为 PNG；检查到新版本后「关于预测系统」与「检查更新」显示红点，新增「仅 Wi-Fi 下载更新」开关（默认开启），更新包支持断点续传并校验 SHA-256。' },
     { ver: '1.98', date: '2026-12-30', desc: '历史页底部「清空全部历史」改名为「清空数据」，并挪到上方按钮栏「导入数据」后面；底部危险区整块移除，页面更紧凑。' },
     { ver: '1.97', date: '2026-12-30', desc: '小火箭尾焰换成「星尘银河」风格：金粉星屑从喷口散开后减速上浮，约三分之一是旋转闪烁的十字星芒，带残影拖尾与喷口柔光；深色皮肤发光叠加，浅色皮肤自动改用饱和色实绘，两种底色都清晰可见。' },
     { ver: '1.96', date: '2026-12-30', desc: '小火箭粒子喷火重做（火焰随年龄从白热连续降温到暗红、火星受重力下坠并拖尾、冷烟上浮、粒子按速度拉伸运动模糊、点火闪光与喷口炽光），观感更接近真实尾焰；「我的」页面滑到底部也出现小火箭。' },

@@ -850,13 +850,19 @@ public final class ScreenCaptureManager {
         int ring69 = GlyphShape.ringVerdict69(glyph);
         if (ring69 >= 0 && (picked == 6 || picked == 9) && picked != ring69
                 && GlyphShape.verdictStrength69(glyph, ring69) >= 2) {
-            how = "字形环位裁决(" + picked + "→" + ring69 + "，环在字的"
-                    + (ring69 == 6 ? "下半" : "上半") + ")";
+            how = "字形 6/9 裁决(" + picked + "→" + ring69 + "，环位/笔画/模板一致)";
             picked = ring69;
         }
         boolean pickedIs69 = picked == 6 || picked == 9;
+        // 6↔9 互翻：几何环位已给结论（ring69 ≥ 0）时以几何为准（上面 ① 已处理），模板不得再翻；
+        // 几何给不出结论（ring69 < 0：环没检出 / 环位与笔画量打平）时放行模板，但门槛更硬：
+        // 模板最佳就是另一方、相似度 ≥0.70、领先次佳 ≥0.08，且 9/6 两张模板的相似度差 ≥0.10
+        //（下面统一校验）。旧代码对 6/9 一律禁止模板插手，于是「环没检出 + OCR 读成 6」的
+        // 真 9 没有任何纠错路径 —— 这就是 9 偶发被识别成 6 的剩余来源。
+        boolean tmplMayFlip69 = ring69 < 0 && glyph != null
+                && glyph.matchScore >= 0.70f && glyph.matchMargin >= 0.08f;
         if (picked >= 0 && glyph != null && glyph.matchDigit >= 0 && glyph.matchDigit != picked
-                && !(pickedIs69 && (glyph.matchDigit == 6 || glyph.matchDigit == 9))
+                && (!(pickedIs69 && (glyph.matchDigit == 6 || glyph.matchDigit == 9)) || tmplMayFlip69)
                 && glyph.per != null && glyph.matchScore >= 0.70f
                 && glyph.per[glyph.matchDigit] - glyph.per[picked] >= 0.10f
                 && !(centeredBigRing && picked == 0

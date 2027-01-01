@@ -43,7 +43,29 @@
     });
   }
 
-  /** 录入一期数据（统一入口） */
+  /** 从期号文本（"期 1205" / "第1205期" / 1205）取期号数字，取不到返回 0 */
+  function issueNoOf(issue) {
+    if (issue === null || issue === undefined) return 0;
+    var m = String(issue).match(/\d+/);
+    return m ? parseInt(m[0], 10) : 0;
+  }
+
+  /** 同一期号是否已存在：从最新一条往前找，期号数字相同即视为同一期 */
+  function findExistingByIssue(issueNo) {
+    var recs = (Store.state && Store.state.records) || [];
+    for (var i = recs.length - 1; i >= 0; i--) {
+      var r = recs[i];
+      if (r && issueNoOf(r.issue) === issueNo) return r;
+    }
+    return null;
+  }
+  // 重复提示只在本期首次遇到时记一条日志，避免同一期每帧刷屏
+  var lastDupIssue = 0;
+
+  /** 录入一期数据（统一入口）。
+   *  保存前先按期号去重：同一个期号已存在则不再新增记录，返回 null。
+   *  （抓帧识别每帧都会回传，期号没变时同一期会被反复识别，这里只留第一条。）
+   *  只对调用方带的期号生效；自动生成的「期 N」由 nextIssueNo 递增，天然唯一。 */
   function pushRecord(payload) {
     var s = Store.state.settings;
     var red = payload.red, blue = payload.blue;
@@ -51,6 +73,16 @@
     var result = abnormal ? 'tie' : Stats.judge(red, blue);
     // 先让 nextIssueNo() 内部同步到已有记录的最大期号，再用其返回值，避免期号与记录脱钩
     var issue = payload.issue || ('期 ' + Store.nextIssueNo());
+
+    var issueNo = issueNoOf(payload.issue);
+    if (issueNo > 0 && findExistingByIssue(issueNo)) {
+      if (lastDupIssue !== issueNo) {
+        lastDupIssue = issueNo;
+        emitLog('期号 ' + issueNo + ' 已存在，跳过重复保存（不新增记录）');
+      }
+      return null;
+    }
+    lastDupIssue = 0;
 
     var rec = {
       id: 'r' + now() + Math.random().toString(36).slice(2, 6),

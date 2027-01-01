@@ -9,7 +9,16 @@ const path = require('path');
 
 const ROOT = path.resolve(__dirname, '..');
 const { javac, java } = require('./jdk');
-const ANDROID_JAR = path.join(ROOT, 'sdk', 'platforms', 'android-34', 'android.jar');
+// Android SDK 位置按「仓库内 sdk/ → .workbuddy/tools/sdk → ANDROID_HOME」顺序找，换机器也能跑
+const ANDROID_JAR = (function () {
+  const cands = [
+    path.join(ROOT, 'sdk', 'platforms', 'android-34', 'android.jar'),
+    path.join(ROOT, '.workbuddy', 'tools', 'sdk', 'platforms', 'android-34', 'android.jar')
+  ];
+  if (process.env.ANDROID_HOME) cands.push(path.join(process.env.ANDROID_HOME, 'platforms', 'android-34', 'android.jar'));
+  for (const c of cands) if (fs.existsSync(c)) return c;
+  return cands[0];
+})();
 const OUT = path.join(ROOT, 'build-temp', 'zero-ring-test');
 
 const results = [];

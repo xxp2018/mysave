@@ -30,8 +30,8 @@ check('APP_VERSION / sw.js / build.gradle 一致', () => {
   assert.strictEqual(swV, appV, `sw=${swV} app=${appV}`);
   assert.strictEqual(gradleV, appV, `gradle=${gradleV} app=${appV}`);
 });
-check('versionCode 与版本尾号一致', () => {
-  const tail = parseInt(appV.split('.')[1], 10) + 100;
+check('versionCode 与版本号一致（主版本×100 + 两位小数）', () => {
+  const tail = parseInt(appV.split('.')[0], 10) * 100 + parseInt(appV.split('.')[1], 10);
   assert.strictEqual(gradleCode, tail, `code=${gradleCode} expect=${tail}`);
 });
 check('package.json 版本与 APP_VERSION 对应', () => {

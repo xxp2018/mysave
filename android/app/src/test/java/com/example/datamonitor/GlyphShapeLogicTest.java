@@ -166,6 +166,62 @@ public class GlyphShapeLogicTest {
         assertEquals("质心被带偏时，外接框中心 + 环外笔画量应把 9 救回来", 9, GlyphShape.ringVerdict69(g));
     }
 
+    /** 给 rich() 出来的字形补上 9/6 两张模板的相似度（其他数字 0.30 左右） */
+    private static void setPer(GlyphShape.Glyph g, float p6, float p9) {
+        g.per = new float[]{0.30f, 0.28f, 0.35f, 0.33f, 0.40f, 0.31f, p6, 0.30f, 0.45f, p9};
+    }
+
+    /** 模板证据 D 单独定案：几何全弃权（环居中、无环外墨、横带一样宽），模板明确 9 → 9 */
+    @Test
+    public void templatePrefAloneDecidesNine() {
+        GlyphShape.Glyph g = rich(1, 0.19, 0.50, 0.44, 0, 0, 0, 0, 9, 34, 46);
+        setPer(g, 0.58f, 0.82f);
+        g.matchScore = 0.82f;
+        g.matchMargin = 0.24f;
+        assertEquals("几何弃权时模板 9 明显高于 6（0.82 vs 0.58）应判 9", 9, GlyphShape.ringVerdict69(g));
+        assertTrue(GlyphShape.verdictStrength69(g, 9) >= 2);
+    }
+
+    /** A 错投 6（环心被带偏到下半），B 指 9 + 模板 9 → 9 以 4:2 胜出 */
+    @Test
+    public void templatePrefRescuesNineWhenOneGeometryVoteWrong() {
+        GlyphShape.Glyph g = rich(1, 0.20, 0.63, 0.45, 70, 260, 0.90, 0.86, 9, 34, 46);
+        setPer(g, 0.60f, 0.80f);
+        g.matchScore = 0.80f;
+        g.matchMargin = 0.20f;
+        assertEquals("单项几何证据错投 6 不应翻掉真 9", 9, GlyphShape.ringVerdict69(g));
+    }
+
+    /** A 错投 6 且 B/C 无意见：D 给 9 后 2:2 打平 → 弃权（交给模板兜底，不在环位裁决里硬翻成 6） */
+    @Test
+    public void templatePrefTiesWrongGeometryAndAbstains() {
+        GlyphShape.Glyph g = rich(1, 0.19, 0.63, 0.44, 0, 0, 0, 0, 9, 34, 46);
+        setPer(g, 0.60f, 0.80f);
+        g.matchScore = 0.80f;
+        g.matchMargin = 0.20f;
+        assertEquals("2:2 打平应弃权，不得硬判 6", -1, GlyphShape.ringVerdict69(g));
+        assertEquals(0, GlyphShape.verdictStrength69(g, 6));
+    }
+
+    /** 模板相似度太低（<0.55）或 9/6 太接近（差 <0.07）：D 不投票，维持原行为 */
+    @Test
+    public void weakTemplatePrefDoesNotVote() {
+        GlyphShape.Glyph g = rich(1, 0.19, 0.50, 0.44, 0, 0, 0, 0, 9, 34, 46);
+        setPer(g, 0.50f, 0.52f);
+        assertEquals("模板相似度不足时不投票", -1, GlyphShape.ringVerdict69(g));
+        GlyphShape.Glyph h = rich(1, 0.19, 0.50, 0.44, 0, 0, 0, 0, 9, 34, 46);
+        setPer(h, 0.66f, 0.70f);
+        assertEquals("9/6 模板太接近时不投票", -1, GlyphShape.ringVerdict69(h));
+    }
+
+    /** 模板说 9 但几何强指 6（环在下 + 上方墨多）：模板不得单独翻盘 */
+    @Test
+    public void templatePrefCannotOverrideClearGeometry() {
+        GlyphShape.Glyph g = rich(1, 0.20, 0.68, 0.45, 290, 80, 0.85, 0.88, 6, 34, 46);
+        setPer(g, 0.80f, 0.60f);
+        assertEquals("几何强指 6 时应保持 6", 6, GlyphShape.ringVerdict69(g));
+    }
+
     /** 只有横带证据（A、B 都给不出意见）：权重不够，必须弃权而不是硬猜 */
     @Test
     public void weakEvidenceAloneAbstains() {

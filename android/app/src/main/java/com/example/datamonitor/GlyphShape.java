@@ -751,6 +751,19 @@ final class GlyphShape {
             if (g.topBandW >= g.botBandW * 1.45) nine += 1;
             else if (g.botBandW >= g.topBandW * 1.45) six += 1;
         }
+
+        // D. 模板相对偏好（权重 2）：9 与 6 互为上下翻转，18×24 覆盖率网格对两者的区分
+        //    完全不依赖「环是否闭合 / 环心在哪」，与 A/B/C 几何证据相互独立。
+        //    只有两张模板相似度都够高（≥0.55）且相差 ≥0.07 时才投票，避免切错字形乱投。
+        //    单独一项即可定案；任一项几何证据被裁边 / 粘连带偏时，另一项几何 + D 仍占多数，
+        //    不会因为单一几何证据翻车把真 9 判成 6（或把真 6 判成 9）。
+        if (g.per != null && g.per.length > 9) {
+            float p9 = g.per[9], p6 = g.per[6];
+            float best = Math.max(p9, p6);
+            float diff = p9 - p6;
+            if (best >= 0.55f && diff >= 0.07f) nine += 2;
+            else if (best >= 0.55f && diff <= -0.07f) six += 2;
+        }
         return new int[]{nine, six};
     }
 

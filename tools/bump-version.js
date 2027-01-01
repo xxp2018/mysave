@@ -20,7 +20,8 @@ if (!/^\d+\.\d{2}$/.test(v || '')) {
 const major = v.split('.')[0];
 const minor2 = v.split('.')[1];
 const pkgVersion = major + '.' + minor2[0] + '.' + minor2.slice(1);
-const versionCode = parseInt(minor2, 10) + 100;
+// 版本码 = 主版本×100 + 两位小数（1.99 → 199，2.00 → 200），跨主版本仍单调递增
+const versionCode = parseInt(major, 10) * 100 + parseInt(minor2, 10);
 
 function edit(file, pairs) {
   const p = path.join(ROOT, file);
