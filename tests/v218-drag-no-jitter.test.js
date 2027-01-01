@@ -46,12 +46,8 @@ check('封顶逻辑仍以窗口实际宽度为准（宽度恒定不来回跳）'
   assert.ok(/centerProbOverTrend\(colF\);/.test(body), '宽度重算后概率未同步居中');
 });
 
-check('版本号四处同步到 2.18 且 CHANGELOG 有 2.18 条目', () => {
-  assert.ok(/APP_VERSION = '2\.18'/.test(appJs), 'APP_VERSION 未到 2.18');
-  assert.ok(/versionCode 218/.test(gradle), 'versionCode 未到 218');
+check('CHANGELOG 有 2.18 条目（版本号断言交给 version-consistency）', () => {
   assert.ok(/ver: '2\.18'/.test(appJs), 'CHANGELOG 缺 2.18 条目');
-  const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
-  assert.ok(pkg.version === '2.1.8', 'package.json 版本未到 2.1.8');
 });
 
 const pass = results.filter(x => x.ok).length;

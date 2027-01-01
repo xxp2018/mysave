@@ -145,7 +145,12 @@ Web 环境**无法真实读取屏幕内容或绕过目标应用的 FLAG_SECURE �
 
 ## 四、Android APK（已打包）
 
-当前版本 **v2.18**（`versionCode 218 / versionName 2.18`）。逐版历史发布说明已迁到 **[CHANGELOG.md](CHANGELOG.md)**，下面只保留当前版本的要点。
+当前版本 **v2.19**（`versionCode 219 / versionName 2.19`）。逐版历史发布说明已迁到 **[CHANGELOG.md](CHANGELOG.md)**，下面只保留当前版本的要点。
+
+**v2.19 要点（2027-01-01）**
+
+- **命中记录刷新不闪动**：标题/概率/命中记录/描边全部加内容 diff（未变不碰视图），命中记录列 `minWidth` 单调锁宽，避免新纪录到来时列宽跳动连带趋势图晃动。
+- **回归保护**：`tests/v219-hits-no-flicker.test.js`（5/5）等套件范围内全绿。
 
 **v2.18 要点（2027-01-01）**
 

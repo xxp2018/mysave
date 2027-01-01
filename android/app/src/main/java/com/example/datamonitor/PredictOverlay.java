@@ -79,6 +79,12 @@ public final class PredictOverlay {
     private TextView titleView;
     private TextView mainView;
     private TextView lastView;
+    /** v2.19：文本/描边缓存——定时刷新时内容未变就跳过 setText/setStroke，避免 WRAP_CONTENT 窗口每秒整块重排闪动 */
+    private String cachedTitle = "";
+    private String cachedMain = "";
+    private String cachedHits = "";
+    private int cachedStrokeColor = 0;
+    private int maxHitsWidth = 0;
     private GradientDrawable bg;
     private WindowManager.LayoutParams lp;
     private boolean attached;
@@ -320,6 +326,12 @@ public final class PredictOverlay {
                     PixelFormat.TRANSLUCENT);
             lp.gravity = Gravity.TOP | Gravity.START;
             positioned = false;
+            // v2.19：重建视图时清空内容/描边/列宽缓存，避免新视图沿用旧缓存导致不刷新
+            cachedTitle = "";
+            cachedMain = "";
+            cachedHits = "";
+            cachedStrokeColor = 0;
+            maxHitsWidth = 0;
 
             root.setOnTouchListener(new View.OnTouchListener() {
                 private float downRawX, downRawY;
@@ -456,30 +468,46 @@ public final class PredictOverlay {
         String issue = sp.getString(DesktopState.K_LAST_ISSUE, "");
         if (issue == null) issue = "";
         if (pick == null || pick.isEmpty()) {
-            titleView.setText(source + " · 等待数据");
-            mainView.setText("尚未预测");
+            setTextIfChanged(titleView, source + " · 等待数据", true);
+            setTextIfChanged(mainView, "尚未预测", false);
             mainView.setTextColor(0xFFFFFFFF);
             if (lastView != null) lastView.setVisibility(View.GONE);
+            cachedHits = "";
             if (contentRow != null) contentRow.setGravity(Gravity.TOP);
             if (trendView != null) trendView.setSeq(DesktopState.getTrend(ctx));
-            if (bg != null) bg.setStroke(Math.max(1, dp(1)), COLOR_GOLD);
+            setStrokeIfChanged(COLOR_GOLD);
             scheduleFitTrendWidth();
             return;
         }
         boolean red = "red".equals(pick);
         String pickLabel = sp.getString(DesktopState.K_PICK_LABEL, red ? "红大" : "蓝大");
-        String otherLabel = sp.getString(DesktopState.K_OTHER_LABEL, red ? "蓝大" : "红大");
         float pickProb = sp.getFloat(DesktopState.K_PICK_PROB, 0f);
-        float otherProb = sp.getFloat(DesktopState.K_OTHER_PROB, 0f);
         int color = red ? COLOR_RED : COLOR_BLUE;
-        titleView.setText(source + (issue.isEmpty() ? "" : " · " + issue));
+        setTextIfChanged(titleView, source + (issue.isEmpty() ? "" : " · " + issue), true);
         // 第二行只显示概率大的一侧（倾向侧）
-        mainView.setText(pickLabel + " " + pct(pickProb));
+        setTextIfChanged(mainView, pickLabel + " " + pct(pickProb), false);
         mainView.setTextColor(color);
         applyRecentHits(sp.getString(DesktopState.K_RECENT, ""));
         if (trendView != null) trendView.setSeq(DesktopState.getTrend(ctx));
-        if (bg != null) bg.setStroke(Math.max(1, dp(1)), color);
+        setStrokeIfChanged(color);
         scheduleFitTrendWidth();
+    }
+
+    /** 文本未变化时不调用 setText，杜绝每秒无谓 requestLayout（v2.19） */
+    private void setTextIfChanged(TextView v, String text, boolean isTitle) {
+        if (v == null) return;
+        String cache = isTitle ? cachedTitle : cachedMain;
+        String safe = text == null ? "" : text;
+        if (safe.equals(cache)) return;
+        v.setText(safe);
+        if (isTitle) cachedTitle = safe; else cachedMain = safe;
+    }
+
+    /** 描边颜色未变化时不调用 setStroke（GradientDrawable.setStroke 每次都会 invalidate 背景） */
+    private void setStrokeIfChanged(int color) {
+        if (bg == null || cachedStrokeColor == color) return;
+        bg.setStroke(Math.max(1, dp(1)), color);
+        cachedStrokeColor = color;
     }
 
     /**
@@ -594,6 +622,7 @@ public final class PredictOverlay {
         if (lastView == null) return;
         if (raw == null || raw.isEmpty()) {
             lastView.setVisibility(View.GONE);
+            cachedHits = "";
             if (contentRow != null) contentRow.setGravity(Gravity.TOP);
             return;
         }
@@ -618,12 +647,18 @@ public final class PredictOverlay {
                 colorRanges.add(new int[]{start, sb.length(), "hit".equals(hit) ? COLOR_HIT : COLOR_MISS});
                 lines++;
             }
-            if (sb.length() == 0) {
+            String text = sb.toString();
+            if (text.isEmpty()) {
                 lastView.setVisibility(View.GONE);
+                cachedHits = "";
                 if (contentRow != null) contentRow.setGravity(Gravity.TOP);
                 return;
             }
-            android.text.SpannableString ss = new android.text.SpannableString(sb.toString());
+            // v2.19：内容一字未变就完全不碰 lastView / contentRow，杜绝每秒整块重排闪动；
+            // 只有新纪录真正到来时才重建 Spannable 并设置，且锁住记录列最小宽度，
+            // 避免「和 / 命中 / 未中」字数差异让列宽跳动、连带趋势图宽度左右晃。
+            if (text.equals(cachedHits) && lastView.getVisibility() == View.VISIBLE) return;
+            android.text.SpannableString ss = new android.text.SpannableString(text);
             for (int i = 0; i < colorRanges.size(); i++) {
                 int[] r = colorRanges.get(i);
                 ss.setSpan(new android.text.style.ForegroundColorSpan(r[2]), r[0], r[1],
@@ -631,11 +666,23 @@ public final class PredictOverlay {
             }
             lastView.setText(ss);
             lastView.setVisibility(View.VISIBLE);
+            cachedHits = text;
             if (contentRow != null) {
                 contentRow.setGravity(lines >= 6 ? Gravity.BOTTOM : Gravity.TOP);
             }
+            final TextView hits = lastView;
+            hits.post(new Runnable() {
+                @Override public void run() {
+                    if (lastView != hits || hits.getWidth() <= 0) return;
+                    if (hits.getWidth() > maxHitsWidth) {
+                        maxHitsWidth = hits.getWidth();
+                        hits.setMinWidth(maxHitsWidth);
+                    }
+                }
+            });
         } catch (Throwable t) {
             lastView.setVisibility(View.GONE);
+            cachedHits = "";
             if (contentRow != null) contentRow.setGravity(Gravity.TOP);
         }
     }
