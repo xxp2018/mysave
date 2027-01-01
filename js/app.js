@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var APP_VERSION = '1.16.1';
+  var APP_VERSION = '1.16.2';
   /* 更新清单（火山引擎 TOS softprogram/mysoft/version.json）：
      {version, versionCode, date, url, notes, force, sha256, integrity:{alg:'RS256',payload,signature}}
      integrity 为发布端对清单正文的 RS256 签名（私钥仅存发布机，不入库不入包）。
@@ -4571,6 +4571,18 @@
     if (S.heatSector) { renderSectorStocks(box); return; }
     renderSectorHeat(box);
   }
+  /* v1.16.2：顶部「我的订阅板块」条 HTML，整块重绘与订阅局部更新共用 */
+  function mySectorsHtml(subs, rows) {
+    var byCode = {};
+    (rows || []).forEach(function (r) { byCode[String(r.code)] = r; });
+    var myRows = (subs || []).map(function (s) { return byCode[String(s.code)]; }).filter(Boolean);
+    return '<div class="panel-title">我的订阅板块（' + (subs || []).length + '）</div>' +
+      '<div class="my-sector-row">' + (myRows.length ? myRows.map(function (r) {
+        return '<button class="selector-chip" data-action="open-sector" data-code="' + esc(r.code) + '" data-name="' + esc(r.name) + '">' +
+          esc(r.name) + ' <b class="' + dirClass(r.pct) + '">' + signNum(r.pct) + '%</b></button>';
+      }).join('') : '<span class="hint">当前分类下暂无订阅板块，切换「行业 / 概念」查看</span>') + '</div>' +
+      '<p class="hint">收盘后首次打开会汇总推送订阅板块涨跌；星标可取消订阅。</p>';
+  }
   function renderSectorHeat(box) {
     box.innerHTML = '<div class="selector-bar">' +
       '<button class="selector-chip' + (S.heatKind === 'industry' ? ' active' : '') + '" data-action="heat-kind" data-kind="industry">行业板块</button>' +
@@ -4583,15 +4595,7 @@
       var subs = Store.getSectorSubs();
       var subCodes = {};
       subs.forEach(function (s) { if (s && s.code) subCodes[String(s.code)] = 1; });
-      var byCode = {};
-      rows.forEach(function (r) { byCode[String(r.code)] = r; });
-      var myRows = subs.map(function (s) { return byCode[String(s.code)]; }).filter(Boolean);
-      var myHtml = subs.length ? '<div class="panel my-sectors"><div class="panel-title">我的订阅板块（' + subs.length + '）</div>' +
-        '<div class="my-sector-row">' + (myRows.length ? myRows.map(function (r) {
-          return '<button class="selector-chip" data-action="open-sector" data-code="' + esc(r.code) + '" data-name="' + esc(r.name) + '">' +
-            esc(r.name) + ' <b class="' + dirClass(r.pct) + '">' + signNum(r.pct) + '%</b></button>';
-        }).join('') : '<span class="hint">当前分类下暂无订阅板块，切换「行业 / 概念」查看</span>') + '</div>' +
-        '<p class="hint">收盘后首次打开会汇总推送订阅板块涨跌；星标可取消订阅。</p></div>' : '';
+      var myHtml = subs.length ? '<div class="panel my-sectors" id="mySectorsPanel">' + mySectorsHtml(subs, rows) + '</div>' : '';
       box.innerHTML = myHtml + '<div class="panel" style="padding:0;margin-top:4px">' + rows.map(function (r, i) {
         var cls = dirClass(r.pct);
         var width = Math.min(100, Math.abs(r.pct || 0) / 8 * 100);
@@ -7636,7 +7640,32 @@
         var sc = btn.getAttribute('data-code') || '', sn = btn.getAttribute('data-name') || '';
         var sk = btn.getAttribute('data-kind') || S.heatKind;
         var on = Store.toggleSectorSub(sc, sn, sk);
-        renderSectorHeat($('#heatContent'));
+        /* v1.16.2：只局部更新星标与顶部订阅条，不整块重绘列表。
+           重绘会先塞入 loading 占位使高度骤减，浏览器强制回退滚动位置，
+           页面看起来会「往下动」；顶部面板高度变化时按差值补偿滚动。 */
+        btn.classList.toggle('on', on);
+        btn.textContent = on ? '★ 已订阅' : '☆ 订阅';
+        var box = $('#heatContent'), panel = $('#mySectorsPanel');
+        var oldH = panel ? panel.offsetHeight : 0;
+        var y = window.scrollY || window.pageYOffset || 0;
+        var subs = Store.getSectorSubs();
+        var cached = S.heatCache['sectors_' + sk];
+        var rows = cached && cached.data ? cached.data : [];
+        if (!subs.length) {
+          if (panel) panel.remove();
+        } else if (!panel) {
+          panel = document.createElement('div');
+          panel.className = 'panel my-sectors';
+          panel.id = 'mySectorsPanel';
+          panel.innerHTML = mySectorsHtml(subs, rows);
+          var bar = box && box.querySelector('.selector-bar');
+          if (box) box.insertBefore(panel, bar && bar.nextSibling ? bar.nextSibling : box.firstChild);
+        } else {
+          panel.innerHTML = mySectorsHtml(subs, rows);
+        }
+        var delta = (panel ? panel.offsetHeight : 0) - oldH;
+        if (delta) { try { window.scrollTo(0, y + delta); } catch (e) {} }
+        updateRocketTop();
         toast(on ? '板块已订阅' : '已取消订阅', on ? (sn + ' · 收盘后汇总提醒板块涨跌') : sn);
       }
       else if (action === 'back-heat') { S.heatSector = null; renderHeat(); }

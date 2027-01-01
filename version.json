@@ -1,19 +1,18 @@
 {
-  "version": "1.16.1",
-  "versionCode": 120,
+  "version": "1.16.2",
+  "versionCode": 121,
   "date": "2027-01-01",
   "url": "https://softprogram.tos-cn-beijing.volces.com/mysoft/stockpan-update.bin",
   "notes": [
-    "首页自选搜索支持拼音首字母（如 gzmt 搜贵州茅台、cqyh 搜重庆银行）",
-    "覆盖 3755 个常用汉字与股票名称常见二级字、多音字按语境修正",
-    "批量管理全选沿用同一搜索口径",
+    "修复板块热度页点击订阅/取消订阅时页面滚动位置跳变的问题",
+    "订阅改为星标与顶部订阅条局部更新，并按面板高度变化补偿滚动",
     "以上为历史统计与行情信息展示，不构成投资建议"
   ],
   "force": false,
-  "sha256": "23a3b7cbb2c0583efbea5362572f2843666d0790dabe60e4ecefb50c0bf6dad1",
+  "sha256": "83903503ec1ca048e8736a0b8d68cf5a47ff83f38a2da4f1d9c0e2d7d306453f",
   "integrity": {
     "alg": "RS256",
-    "payload": "eyJkYXRlIjoiMjAyNy0wMS0wMSIsImZvcmNlIjpmYWxzZSwibm90ZXMiOlsi6aaW6aG16Ieq6YCJ5pCc57Si5pSv5oyB5ou86Z+z6aaW5a2X5q+N77yI5aaCIGd6bXQg5pCc6LS15bee6IyF5Y+w44CBY3F5aCDmkJzph43luobpk7booYzvvIkiLCLopobnm5YgMzc1NSDkuKrluLjnlKjmsYnlrZfkuI7ogqHnpajlkI3np7DluLjop4HkuoznuqflrZfjgIHlpJrpn7PlrZfmjInor63looPkv67mraMiLCLmibnph4/nrqHnkIblhajpgInmsr/nlKjlkIzkuIDmkJzntKLlj6PlvoQiLCLku6XkuIrkuLrljoblj7Lnu5/orqHkuI7ooYzmg4Xkv6Hmga/lsZXnpLrvvIzkuI3mnoTmiJDmipXotYTlu7rorq4iXSwic2hhMjU2IjoiMjNhM2I3Y2JiMmMwNTgzZWZiZWE1MzYyNTcyZjI4NDM2NjZkMDc5MGRhYmU2MGU0ZWNlZmI1MGMwYmY2ZGFkMSIsInVybCI6Imh0dHBzOi8vc29mdHByb2dyYW0udG9zLWNuLWJlaWppbmcudm9sY2VzLmNvbS9teXNvZnQvc3RvY2twYW4tdXBkYXRlLmJpbiIsInZlcnNpb24iOiIxLjE2LjEiLCJ2ZXJzaW9uQ29kZSI6MTIwfQ==",
-    "signature": "RguHnFZYOPF3TbnzhWon+oMrRDEQIOjt6Y+KthBY7kF5Y3avzDna73+uMEa860j5cspnM0hsF3OaAE1mEMw6ZlASiuPnqDJolYLglNjohpiJeVHjXS1TWSogN3i2Z0QD3ua3NcFdZb+T313W7Wl8vKZ5NapKqdMk9bnfg+WCeo1lXuGf3VOvgPANJHNH5nTDG9c1MQYzErGMj4Xb80LORhf7n7NFpXHVnyuZWJe/es9C7ISg1gMpx+Gz+oTnrFfUat3HshV6rWexkG1QH2D+pGHHujr35wabzf1C59TGma5eoRmbu2zCCD03qIhAGP04RTsDDbfx5IB2n7TeKGfv38sV+N2oZ7Ya9P53CNvyXRQvYy8FQkYLYMTZz8GsKe/aVqSCs6lRKyKye2EbJOYoqsNI1FcM3qcS4d03YGdGxz1pJH6vGMJ9J0HZ+4SUhFPoQjGlsoF2LK7T7jkIrGaWceWY/hX6kybvlJXwNUQFc+DUut4Ig4miSMeu87jDXWFs"
+    "payload": "eyJkYXRlIjoiMjAyNy0wMS0wMSIsImZvcmNlIjpmYWxzZSwibm90ZXMiOlsi5L+u5aSN5p2/5Z2X54Ot5bqm6aG154K55Ye76K6i6ZiFL+WPlua2iOiuoumYheaXtumhtemdoua7muWKqOS9jee9rui3s+WPmOeahOmXrumimCIsIuiuoumYheaUueS4uuaYn+agh+S4jumhtumDqOiuoumYheadoeWxgOmDqOabtOaWsO+8jOW5tuaMiemdouadv+mrmOW6puWPmOWMluihpeWBv+a7muWKqCIsIuS7peS4iuS4uuWOhuWPsue7n+iuoeS4juihjOaDheS/oeaBr+Wxleekuu+8jOS4jeaehOaIkOaKlei1hOW7uuiuriJdLCJzaGEyNTYiOiI4MzkwMzUwM2VjMWNhMDQ4ZTg3MzZhMGI4ZDY4Y2Y1YTQ3ZmY4M2YzOGEyZGE0ZjFkOWMwZTJkN2QzMDY0NTNmIiwidXJsIjoiaHR0cHM6Ly9zb2Z0cHJvZ3JhbS50b3MtY24tYmVpamluZy52b2xjZXMuY29tL215c29mdC9zdG9ja3Bhbi11cGRhdGUuYmluIiwidmVyc2lvbiI6IjEuMTYuMiIsInZlcnNpb25Db2RlIjoxMjF9",
+    "signature": "C8HSPCgCjQEbNbHq5oAN3uSmHd8P1QMl6ayVkv6qfWteqMegZXH4HtcEozDy7ERFgOjOXhR1mOPfFdZkpa1ZqSa6HH67xQDX78MN1mVX2JFV9ZpYSX5jkdT3ll/1yJiFuiRmQ4kVgGesp6WRtjrKOEY5C78D4YpwsvU11r2C9+At5PpzdJSlxna0qET5K+if6oXYtOVNjIyYeN6T9qmqYczMgTRuzRehZDdp8bt8Z/WEFVsmtjMNbc1xYWbckl2zT9oX04FAsYC4ZOICeghdvpoCS2gK0qFe4agdH/Ua5YHLD9RQA99UPM2WdHi+1Uass8dY1fMxVU13QQI/U6gW315iU+mNXMhP19x0gvrkFW4tmySRyn6X/2zCH+eIXEyrkVRY2ZB3N6RMCFAn+UQhOEfWdMI2anb4B4NjkOIveATzwV3737wCNO6Bw1YeWzvUUZ2DdqXqyjNUjqvJE7wKk+D+09mY/cbTPNHNA+KuLKO2DFZM4h/HSUkTqG+a2Wwm"
   }
 }
