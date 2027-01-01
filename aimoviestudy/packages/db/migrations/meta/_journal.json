@@ -183,6 +183,13 @@
       "when": 1798779600000,
       "tag": "0025_video_mutes",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1798866000000,
+      "tag": "0026_membership_orders",
+      "breakpoints": true
     }
   ]
 }

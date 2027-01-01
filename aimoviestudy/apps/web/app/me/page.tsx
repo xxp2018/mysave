@@ -354,6 +354,16 @@ export default async function MePage() {
         </Link>
       </p>
 
+      <p className="me-hint" data-my-orders>
+        会员（{me.tier === "pro" ? "现在是会员" : "免费版"}）的账在这：
+        <Link href="/me/orders" className="me-hint-link">
+          我的会员订单 ↗
+        </Link>
+        <Link href="/pro" className="me-hint-link">
+          看会员怎么买 ↗
+        </Link>
+      </p>
+
       <section className="me-sec">
         <div className="sec-head">
           <h2 className="sec-title">拆镜 → 交片 → 回填</h2>

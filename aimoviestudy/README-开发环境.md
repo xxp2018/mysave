@@ -788,6 +788,21 @@ v80 把「深度诊断」跑通了，但它只解决「现在这一版该怎么�
 - 回归：`check-deep-history.mjs` **25/25**、`check-deep.mjs` 30/30 不受影响，`tsc --noEmit` 干净，构建已重建并重启。
 - 留白：① 不做「两版并排对比」（逐镜对齐已经在报告页，再并排是重复造表，价值不高）；② 不做分页（只列最近 60 份）；③ 报告页仍不能删除旧版本 —— 深诊行是额度凭据，删了额度就对不上账。
 
+### 三·五十四、会员订单链路（v82）
+
+- **为什么做**：到 v81，会员权益（4 套皮肤 + 深度诊断 30 次/月）已经有真东西，但「怎么变成会员」只有一条路 —— 进数据库改一行 `users.tier`。`/pro` 上还挂着一句「支付未接通」。这不是缺一个支付网关的问题，是缺一整套「下单 → 对账 → 开通 → 到期」的记录：谁买的、买了多久、到期哪天，事后都得答得上来。
+- **数据**：新表 `orders`（迁移 `0026_membership_orders.sql`，journal idx 26）。字段 `order_no`（QJ+日期+6 位随机，唯一）、`user_id`（cascade）、`plan`（monthly / yearly）、`amount_fen`（**金额一律存整数分**，库里不放浮点）、`status`、`channel`（现在只有 manual）、`note`、`submitted_at` / `paid_at` / `period_start` / `period_end`、`reviewer_id`、`expires_at`。`status` 用 text 不建 enum：状态词以后还会加（refunded 之类），枚举迁移比加一行贵。
+- **状态机**（`apps/web/lib/orders.ts`，唯一入口）：`pending` →（用户点「我已完成支付」）→ `submitted` →（管理员确认）→ `paid`；`submitted` 可被驳回成 `rejected`；`pending` 可被用户 `cancelled`；超过 30 分钟未付读出来就是 `expired`。**过期是算出来的**（`showStatusOf()`），不养定时任务 —— 展示状态不该依赖 worker 是否在跑。
+- **到账口径（最要紧的一条）**：`confirmOrder()` 是整个仓库**唯一**会把 `users.tier` 抬成 `pro` 的地方。续期从「现在」和「现有 `tier_expires_at`」里取更晚的那个往后接 30 / 365 天，所以提前续费不会把剩下的天数吞掉（最容易记仇的一处）。到期回落靠 `entitlements.effectiveTier`（读的时候算，`tierExpiresAt` 早于现在就是 free），因此也不需要定时任务。每次确认 / 驳回都写一行 `audit_logs`（`order_paid` / `order_rejected`），能回答「这个人的会员是谁给的、哪一单」。
+- **幂等**：同一档还有 `pending` / `submitted` 的单，`POST /api/orders` 直接把那张还回来（`reused: true`），不重复造单 —— 不然用户连点两下就多出两张单，对账时分不清哪张是真的。
+- **接口**：`POST /api/orders`（下单，`plan` 白名单）、`GET /api/orders`（我的单）、`PATCH /api/orders`（`submit` / `cancel`）；`GET /api/admin/orders`（待确认队列 + 最近处理 + 本月成交/收入，**仅 admin**，moderator 不行）、`PATCH /api/admin/orders`（`confirm` / `reject`）。非 admin 打接口是 403、打页面是 404 —— 权限问题与「页面不存在」分开。
+- **页面**：`/pro` 加「买会员」区（当前状态 + 两档卡 + 下单按钮；下单后原地亮出单号、`我已完成支付`、`去我的订单`）；`/me/orders` 我的订单（摘要条 + 每单一卡：金额、单号、状态徽标、生效区间、待支付的两个动作）；`/admin/orders` 审核台（待确认队列带下单人昵称与邮箱，两个按钮都点两下才生效 —— 点错一次就是白送一年会员）。「我的」页与 `/admin` 都加了入口。
+- **样式**：新增 `app/orders.css`（`.mp*` / `.od*` / `.orv*`），三处共用一个状态色系（wait / ok / bad / off），左侧 3px 色带就是状态，扫一眼不用读字；899px 以下两档卡改单列、按钮拉满、`od-meta` 竖排。基础规则都在媒体查询之前。
+- **验收**：新增 `scripts/check-orders.mjs`（**30 项**，不造视频，30 秒量级）—— ① 没登录下单 401；② 假套餐 400 且库里没多单；③④ 月付 ¥29（2900 分）、单号格式、初始待支付、有效期 25–35 分钟；⑤ 同档再点复用同一张（`reused`）、库里仍 1 张；⑥ 另一档是新单、两张并存；⑦ 只看得到自己的单；⑧ 别人替我提交凭证 403；⑨ 提交凭证变 `submitted` 但**不抬会员**；⑩ 把 `expires_at` 拨到过去 → 列表显示「超时未付」、再提交被拒（无定时任务也算得出）；⑪⑫ 过期后能重新下单、取消后不能再提交；⑬ 用户自己确认到账 403；⑭ 管理员队列里能看到并计数；⑮ 确认到账 → `paid` + `tier=pro` + 到期≈30 天；⑯ `audit_logs` 有 `order_paid`；⑰ 提前续年付从原到期时间（+10 天）往后接 365 天（≈375 天）；⑱ 已生效的单不能再提交；⑲ 驳回 → `rejected`、tier 不动、写 `order_rejected`；⑳㉑ `/pro` 有下单区且会员状态对、游客有「先登录」提示；㉒㉓ `/me/orders` 两张单齐全、别人是空态；㉔ 到期后页面回落成免费版；㉕㉖ `/admin/orders` 有队列与两个按钮、普通用户 404；㉗–㉚ 桌面 1280 与手机 390 三页不横向溢出、按钮在屏内。截图 `design\v82-pro-desk.png`、`design\v82-orders-desk.png`、`design\v82-admin-orders-desk.png`、`design\v82-orders-mobile.png`。
+- 踩坑：① 第一版迁移 `CREATE TABLE orders` 里的 `id` **漏了 `DEFAULT gen_random_uuid()`** —— drizzle 侧写着 `.default(sql\`gen_random_uuid()\`)`，但 DB 没默认值，插入直接 NOT NULL 违规，全部下单接口 500。因为 0026 还没提交，改文件补上默认值，再 `ALTER TABLE orders ALTER COLUMN id SET DEFAULT gen_random_uuid();` 并把 `drizzle.__drizzle_migrations` 里那一行的 `hash` 更新成新文件内容的 sha256（否则下次 migrate 会以为这版没跑过、重跑 CREATE TABLE 报错）。
+- 回归：`check-orders.mjs` **30/30**，`check-deep-history.mjs` 25/25、`check-deep.mjs` 30/30 不受影响，`tsc --noEmit` 干净，构建已重建并重启。
+- 留白：① 不接支付网关（内测阶段人工对账本来就是对的，接了支付宝要么走个体户资质、要么走第三方，都还不到时候）；② 不做「上传付款截图」（多一步上传 + 多一份存储，人工对账靠订单号备注够用）；③ 不做自动续费 / 退款 / 开票 —— 自动续费还要接代扣协议，退款得等真有收入再定规则；④ 订单列表不分页（只列最近 20 张，够用）。
+
 ## 四、验证方式
 
 ```powershell
@@ -808,6 +823,7 @@ pnpm exec node scripts\check-watches.mjs      # 观看历史：只在作品页�
 pnpm exec node scripts\check-mutes.mjs        # 不感兴趣：划掉的在刷片流与推荐里都不再出现、作品本身不动、恢复立刻回流、两步恢复、刷片流按钮在屏内，桌面与手机两视口（23 项）
 pnpm exec node scripts\check-deep.mjs         # M4 深度诊断（会员）：免费 402/旁人 403、逐镜三项判定与一条改法、跟上一次按位置逐镜对齐、200 字计划、报告页可打印（print 媒体下左栏/顶栏/页脚全收掉）、额度用满 31 次 402，桌面与手机两视口（30 项，会现造素材，2–3 分钟）
 pnpm exec node scripts\check-deep-history.mjs # 深度诊断记录页 + 报告版本切换：一条片一组、组内新版在前、每版可 ?d= 直达那份报告、只作者能翻版本、旁人只看最新、跨片伪造 ?d= 不认、打印时版本条收掉，桌面与手机两视口（25 项，会现造 2 条素材片，3–4 分钟）
+pnpm exec node scripts\check-orders.mjs # 会员订单链路：下单 ¥29/¥268、同档幂等、提交凭证不抬会员、过期算出来、取消/驳回、续费不吞天数、只有 admin 能确认到账、到期页面回落免费版（30 项，不需素材，30 秒）
 .\scripts\e2e-social.ps1       # 双用户互评：得分/水评/重复评/评自己/越权/积分不足/兑换/首页推荐位/删评论回退
 pnpm exec node scripts\check-tos.mjs  # 对象存储直传：签发/上传/入库/302 播放/中转兜底（32 项）
 pnpm exec node scripts\check-upload-direct.mjs  # 创作台真·浏览器直传：塞文件进 input，等 ready，验 302（11 项）

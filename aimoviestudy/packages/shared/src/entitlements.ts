@@ -47,7 +47,8 @@ export interface EntitlementUser {
   tierExpiresAt?: Date | string | null;
 }
 
-function effectiveTier(user: EntitlementUser | null | undefined, now = new Date()): Tier {
+/** 有效档位：会员到期那天自动回落 free（不靠定时任务，读的时候算） */
+export function effectiveTier(user: EntitlementUser | null | undefined, now = new Date()): Tier {
   if (!user) return "free";
   if (user.tier !== "pro") return "free";
   if (!user.tierExpiresAt) return "pro";

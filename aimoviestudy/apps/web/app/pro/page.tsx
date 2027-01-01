@@ -1,9 +1,18 @@
 import Link from "next/link";
+import { effectiveTier } from "@repo/shared";
 import { AVATAR_SKINS } from "@/lib/avatar-presets";
+import { SKINS } from "@/lib/skins";
 import { getCurrentUser } from "@/lib/auth";
 import { SkinWall } from "@/components/skin-wall";
+import { MemberPlans } from "@/components/member-plans";
+import { PLANS, yuan } from "@/lib/orders";
 
 export const metadata = { title: "会员 · 取景" };
+
+function fmtDay(d: Date): string {
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
 
 const FREE = [
   "全部 L1～L5 学习内容与知识卡",
@@ -29,7 +38,11 @@ const FAQ = [
   },
   {
     q: "现在能付钱吗？",
-    a: "还不能。支付通道没接，现在点会员皮肤只会看到这一页。想先占个位置，去「我的」把简历和作品补齐 —— 内测第一批会从有作品、有互评的人里挑。",
+    a: "能下单，但还不能自动扣款：支付网关没接，这一版走人工对账。你在上面选一档 → 按订单号转账并备注 → 回来点「我已完成支付」→ 管理员确认到账后会员立刻生效，到期那天自动回落免费版（不会自动续费扣你钱）。",
+  },
+  {
+    q: "会员到期会怎样？",
+    a: "到期自动回到免费版：会员皮肤不再可选，深度诊断停止。学习内容、规则诊断、交片、互评、推荐位一样不受影响。想续就在会员页再下一单，续期从原来的到期时间往后接，不会把剩下的天数吞掉。",
   },
   {
     q: "会员会不会影响我的片被看见？",
@@ -41,6 +54,26 @@ export default async function ProPage() {
   const proSkins = AVATAR_SKINS.filter((s) => s.pro);
   const me = await getCurrentUser();
   const canUsePro = !!me && (me.tier === "pro" || me.role === "admin");
+
+  // v82：会员现在是真能买的（人工对账）—— 所以这一页不再只是「看权益」，要能下单
+  const isPro = !!me && (effectiveTier(me) === "pro" || me.role === "admin");
+  const memberNote = !me
+    ? "登录后可以下单，也可以先看完再决定。"
+    : me.role === "admin"
+      ? "管理员账号默认按会员处理，不用买。"
+      : isPro
+        ? me.tierExpiresAt
+          ? `到期时间 ${fmtDay(new Date(me.tierExpiresAt))}，到期自动回落免费版。`
+          : "没有到期时间（不会掉）。"
+        : `月付 ${yuan(PLANS.monthly.priceFen)} 或年付 ${yuan(PLANS.yearly.priceFen)}，随时可以变。`;
+
+  const planCards = [PLANS.monthly, PLANS.yearly].map((p) => ({
+    key: p.key,
+    label: p.label,
+    tagline: p.tagline,
+    priceLabel: yuan(p.priceFen),
+    perks: p.perks,
+  }));
 
   return (
     <>
@@ -56,19 +89,32 @@ export default async function ProPage() {
           皮肤，和把诊断说成人话。学习、交片、互评、推荐位，全部免费 —— 这个站不靠卖曝光赚钱。
         </p>
         <div className="chiprow">
-          <span className="chip">支付未接通</span>
-          <span className="chip">先看权益</span>
-          <span className="chip">内测优先</span>
+          <span className="chip">人工对账</span>
+          <span className="chip">不自动续费</span>
+          <span className="chip">到期自动回落</span>
         </div>
         <div className="row">
           <Link href="/upload" className="btn btn-ghost">
             先去交一条
+          </Link>
+          <Link href="/me/orders" className="btn btn-ghost">
+            我的订单
           </Link>
           <Link href="/me" className="btn btn-ghost">
             回「我的」
           </Link>
         </div>
       </div>
+
+      <section className="me-sec" style={{ marginTop: 8 }} data-membership>
+        <div className="sec-head">
+          <h2 className="sec-title">买会员</h2>
+          <span className="sec-sub">
+            {yuan(PLANS.monthly.priceFen)}/月 或 {yuan(PLANS.yearly.priceFen)}/年 · 下单后按订单号转账，管理员确认到账即生效
+          </span>
+        </div>
+        <MemberPlans plans={planCards} signedIn={!!me} isPro={isPro} memberNote={memberNote} />
+      </section>
 
       <section className="me-sec" style={{ marginTop: 8 }}>
         <div className="sec-head">
@@ -105,7 +151,7 @@ export default async function ProPage() {
                 ))}
               </ul>
               <p className="muted" style={{ margin: "8px 0 0", fontSize: "var(--text-xs)", lineHeight: 1.8 }}>
-                定价与开通时间未定；支付接通前，会员皮肤会显示但不可选。
+                {yuan(PLANS.monthly.priceFen)}/月 或 {yuan(PLANS.yearly.priceFen)}/年，人工对账开通，不自动续费。
               </p>
             </div>
           </article>
@@ -115,7 +161,10 @@ export default async function ProPage() {
       <section style={{ marginTop: 32 }}>
         <div className="sec-head">
           <h2 className="sec-title">整站皮肤</h2>
-          <span className="sec-sub">6 套 · 免费 3 + 会员 3 · 点一下就地换色</span>
+          <span className="sec-sub">
+            {SKINS.length} 套 · 免费 {SKINS.filter((s) => s.tier !== "pro").length} + 会员{" "}
+            {SKINS.filter((s) => s.tier === "pro").length} · 点一下就地换色
+          </span>
         </div>
         <SkinWall current={me?.skin ?? null} canUsePro={canUsePro} />
       </section>

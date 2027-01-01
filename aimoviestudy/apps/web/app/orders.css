@@ -1,0 +1,295 @@
+/* ---------------------------------------------------------------------------
+ * v82 会员订单：/pro 下单区、/me/orders、/admin/orders 共用
+ *
+ * 三处共用一个状态色系：wait（等钱）/ ok（已生效）/ bad（没认）/ off（作废）。
+ * 颜色全部走变量，换皮肤时不用改这份文件。
+ * 手机断点写 899px —— 和 diagnosis.css 一致，注意基础规则必须放在媒体查询之前。
+ * ------------------------------------------------------------------------- */
+
+/* ---------------------------- /pro 下单区 ---------------------------- */
+
+.mp-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.mp-state {
+  padding: 12px 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface-2, rgba(255, 255, 255, 0.03));
+  font-size: var(--text-sm);
+  line-height: 1.8;
+}
+
+.mp-plans {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.mp-plan {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 18px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg, var(--radius-md));
+  background: var(--surface, rgba(255, 255, 255, 0.02));
+}
+
+.mp-plan[data-plan-card="yearly"] {
+  border-color: var(--accent, var(--fg));
+}
+
+.mp-plan-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.mp-plan-name {
+  font-size: var(--text-md, 1.05rem);
+  font-weight: 600;
+}
+
+.mp-plan-price {
+  font-family: var(--font-mono);
+  font-size: 1.35rem;
+  letter-spacing: -0.02em;
+}
+
+.mp-plan-tag {
+  margin: 0;
+  font-size: var(--text-xs);
+  color: var(--muted);
+}
+
+.mp-perks {
+  margin: 0;
+  padding-left: 18px;
+  font-size: var(--text-xs);
+  line-height: 1.95;
+  color: var(--muted);
+  flex: 1;
+}
+
+.mp-hint {
+  margin: 0;
+  font-size: var(--text-xs);
+  color: var(--muted);
+}
+
+.mp-made {
+  border: 1px solid var(--accent, var(--line));
+  border-radius: var(--radius-md);
+  padding: 14px 16px;
+  background: var(--surface-2, rgba(255, 255, 255, 0.03));
+}
+
+.mp-made-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: var(--text-sm);
+}
+
+.mp-made-no {
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: var(--surface-3, rgba(255, 255, 255, 0.06));
+  letter-spacing: 0.04em;
+}
+
+.mp-made-body {
+  margin: 8px 0 12px;
+  font-size: var(--text-xs);
+  line-height: 1.9;
+  color: var(--muted);
+}
+
+.mp-made-row {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.mp-err {
+  margin: 0;
+  font-size: var(--text-xs);
+  color: var(--danger);
+}
+
+/* ---------------------------- 订单卡（我的 / 后台共用） ---------------------------- */
+
+.od-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.od-card {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  padding: 14px 16px;
+  background: var(--surface, rgba(255, 255, 255, 0.02));
+  /* 左边一条色带就是状态，扫一眼不用读字 */
+  border-left: 3px solid var(--line);
+}
+
+.od-card.od-wait {
+  border-left-color: #d9a441;
+}
+
+.od-card.od-ok {
+  border-left-color: #4c9a67;
+}
+
+.od-card.od-bad {
+  border-left-color: var(--danger);
+}
+
+.od-card.od-off {
+  border-left-color: var(--line);
+  opacity: 0.78;
+}
+
+.od-top {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.od-plan {
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
+.od-amount {
+  font-family: var(--font-mono);
+  font-size: var(--text-lg, 1.1rem);
+}
+
+.od-badge {
+  margin-left: auto;
+  font-size: var(--text-xs);
+  padding: 2px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  color: var(--muted);
+}
+
+.od-card.od-wait .od-badge {
+  border-color: #d9a441;
+  color: #d9a441;
+}
+
+.od-card.od-ok .od-badge {
+  border-color: #4c9a67;
+  color: #4c9a67;
+}
+
+.od-card.od-bad .od-badge {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
+.od-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  margin-top: 8px;
+  font-size: var(--text-xs);
+  color: var(--muted);
+}
+
+.od-meta b {
+  font-family: var(--font-mono);
+  color: var(--fg, inherit);
+  font-weight: 600;
+}
+
+.od-tip {
+  margin: 10px 0 0;
+  font-size: var(--text-xs);
+  line-height: 1.9;
+  color: var(--muted);
+}
+
+.od-acts,
+.orv-acts {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  align-items: center;
+  margin-top: 12px;
+}
+
+.od-err,
+.orv-err {
+  font-size: var(--text-xs);
+  color: var(--danger);
+}
+
+.orv-done {
+  display: inline-block;
+  margin-top: 12px;
+  font-size: var(--text-xs);
+  color: #4c9a67;
+}
+
+.od-link {
+  display: inline-block;
+  margin-top: 10px;
+  font-size: var(--text-xs);
+}
+
+.od-empty {
+  padding: 18px 20px;
+}
+
+/* ---------------------------- 手机 ---------------------------- */
+
+@media (max-width: 899px) {
+  .mp-plans {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .mp-made-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .mp-made-row .btn {
+    width: 100%;
+    text-align: center;
+  }
+
+  .od-badge {
+    margin-left: 0;
+  }
+
+  .od-acts,
+  .orv-acts {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .od-acts .btn,
+  .orv-acts .btn {
+    width: 100%;
+    text-align: center;
+  }
+
+  .od-meta {
+    flex-direction: column;
+    gap: 4px;
+  }
+}

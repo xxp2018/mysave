@@ -197,6 +197,9 @@ export default async function AdminPage() {
           <Link href="/admin/topics" className="btn btn-ghost btn-sm">
             专题配置 →
           </Link>
+          <Link href="/admin/orders" className="btn btn-ghost btn-sm">
+            会员订单审核 →
+          </Link>
         </div>
       </div>
 

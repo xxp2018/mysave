@@ -619,6 +619,50 @@ export const videoMutes = pgTable(
 );
 
 /* ---------------------------------------------------------------------------
+ * 会员订单（v82）
+ *
+ * 支付通道还没接，所以这一版走人工对账：用户下单（pending）→ 自己点了「我已完成支付」（submitted）
+ * → 管理员确认到账（paid，此时才把 users.tier 抬成 pro 并按 plan 续期）或驳回（rejected）。
+ * `status` 用 text 不建 enum：状态词以后还会加（比如 refunded），枚举迁移比加一行贵。
+ * 金额一律存「分」，不在库里放浮点数。
+ * ------------------------------------------------------------------------- */
+
+export const orders = pgTable(
+  "orders",
+  {
+    id: id(),
+    orderNo: text("order_no").notNull(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    /** monthly（¥29/月）/ yearly（¥268/年） */
+    plan: text("plan").notNull(),
+    amountFen: integer("amount_fen").notNull(),
+    /** pending | submitted | paid | rejected | cancelled | expired（过期是算出来的，落库只为留痕） */
+    status: text("status").default("pending").notNull(),
+    /** 渠道：现在只有 manual（人工对账）；接网关后加 alipay / wechat */
+    channel: text("channel").default("manual").notNull(),
+    /** 用户留言 / 管理员驳回理由 */
+    note: text("note"),
+    submittedAt: timestamp("submitted_at", { withTimezone: true }),
+    paidAt: timestamp("paid_at", { withTimezone: true }),
+    /** 这一单买到的会员区间，确认到账时写入，续费从上一段末尾接上 */
+    periodStart: timestamp("period_start", { withTimezone: true }),
+    periodEnd: timestamp("period_end", { withTimezone: true }),
+    reviewerId: text("reviewer_id"),
+    /** 待支付的有效期（下单后 30 分钟），过了就别再打扰管理员 */
+    expiresAt: timestamp("expires_at", { withTimezone: true }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    uniqueIndex("orders_order_no_uq").on(t.orderNo),
+    index("orders_user_time_idx").on(t.userId, desc(t.createdAt)),
+    index("orders_status_time_idx").on(t.status, desc(t.createdAt)),
+  ],
+);
+
+/* ---------------------------------------------------------------------------
  * 前端埋点（第 13 章漏斗的最小落点）
  *
  * 只记四类动作：精选曝光、精选点击、关注页打开、播放页打开。

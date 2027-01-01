@@ -9,6 +9,7 @@ import "./dynamic.css";
 import "./post.css";
 import "./reports.css";
 import "./diagnosis.css";
+import "./orders.css";
 import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import { db } from "@repo/db";
 import { notifications, topics, videos } from "@repo/db/schema";
