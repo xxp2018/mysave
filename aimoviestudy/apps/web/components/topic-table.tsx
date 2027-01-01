@@ -2,46 +2,89 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { TopicRow } from "@/lib/admin-metrics";
 
 /**
- * v65 的单专题转化表 + v66 的下钻 + v67 的处置。
+ * v65 的单专题转化表 + v66 的下钻 + v67 的处置 + v68 的「移出这一期」与两步确认。
  *
  * v65 只回答「哪一期最能带人进作品」；v66 让行可点开，看是被哪条作品带进来的；
  * v67 把「看到这条不行怎么办」接上：作品名点开就在新标签看片（后台不跳走），
- * 旁边一个下架 / 恢复按钮，跟 /api/admin/moderate 共用同一套动作与审计日志。
+ * 旁边一个下架 / 恢复按钮，跟 /api/admin/moderate 共用同一套动作与审计日志；
+ * v68 补两件：下架与移出要先点一次「确认」（前台可见性变了不能一按就炸），
+ * 以及「移出这一期」——只解绑 topic_id，作品仍然公开可见。
  */
 
 const pctText = (v: number | null) => (v === null ? "--" : `${v}%`);
 
 const kindLabel = (kind: string) => (kind === "gallery" ? "图集" : kind === "text" ? "图文" : "视频");
 
+/** 需要确认的动作，4 秒没再点就复原，免得「确认」按钮一直挂着被误点 */
+const CONFIRM_MS = 4000;
+
 export function TopicTable({ rows }: { rows: TopicRow[] }) {
   const router = useRouter();
   const [open, setOpen] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [err, setErr] = useState<string>("");
+  /** 正在等第二次确认的按钮 key：`${videoId}:${kind}`，两个动作各自确认 */
+  const [confirming, setConfirming] = useState<string | null>(null);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => () => {
+    if (timer.current) clearTimeout(timer.current);
+  }, []);
 
   if (!rows.length) {
     return <p className="db-tp-empty">这 7 天还没有专题页的访问数据。等有人从首页点进专题，这里会按「哪一期」排出来。</p>;
   }
 
+  /** 两步确认：第一次点只把按钮换成「确认××」，第二次点才真干 */
+  function needConfirm(key: string): boolean {
+    if (timer.current) clearTimeout(timer.current);
+    if (confirming === key) {
+      setConfirming(null);
+      return false;
+    }
+    setConfirming(key);
+    timer.current = setTimeout(() => setConfirming(null), CONFIRM_MS);
+    return true;
+  }
+
+  async function post(url: string, body: unknown) {
+    const res = await fetch(url, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    if (!res.ok) {
+      const json = await res.json().catch(() => ({}));
+      throw new Error(json?.error ?? `HTTP ${res.status}`);
+    }
+    router.refresh();
+  }
+
   /** 下架 / 恢复：走后台统一入口，写完 audit_logs 再刷新，让「在架作品」列当场变 */
   async function moderate(id: string, action: "remove" | "restore") {
+    if (action === "remove" && needConfirm(`${id}:remove`)) return;
     setBusy(id);
     setErr("");
     try {
-      const res = await fetch("/api/admin/moderate", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ kind: "video", id, action }),
-      });
-      if (!res.ok) {
-        const json = await res.json().catch(() => ({}));
-        throw new Error(json?.error ?? `HTTP ${res.status}`);
-      }
-      router.refresh();
+      await post("/api/admin/moderate", { kind: "video", id, action });
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "操作失败");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  /** 移出这一期：只解绑，不下架；作品从这期明细里消失，但仍公开可看 */
+  async function detach(id: string) {
+    if (needConfirm(`${id}:detach`)) return;
+    setBusy(id);
+    setErr("");
+    try {
+      await post("/api/admin/topic-work", { videoId: id, action: "detach" });
     } catch (e) {
       setErr(e instanceof Error ? e.message : "操作失败");
     } finally {
@@ -104,6 +147,8 @@ export function TopicTable({ rows }: { rows: TopicRow[] }) {
                         {r.works.map((w) => {
                           const off = w.visibility !== "public";
                           const pending = busy === w.id;
+                          const askRemove = confirming === `${w.id}:remove`;
+                          const askDetach = confirming === `${w.id}:detach`;
                           return (
                             <li key={w.id} data-work={w.id} data-visibility={w.visibility}>
                               <span className="db-tp-kind">{kindLabel(w.kind)}</span>
@@ -114,14 +159,26 @@ export function TopicTable({ rows }: { rows: TopicRow[] }) {
                               <span className="db-tp-wn">
                                 点开 {w.openUV} 人 · 互评 {w.commentUV} 人
                               </span>
-                              <button
-                                type="button"
-                                className={`db-tp-act ${off ? "on" : ""}`}
-                                disabled={pending}
-                                onClick={() => moderate(w.id, off ? "restore" : "remove")}
-                              >
-                                {pending ? "…" : off ? "恢复" : "下架"}
-                              </button>
+                              <span className="db-tp-acts">
+                                <button
+                                  type="button"
+                                  className={`db-tp-act ${off ? "on" : ""} ${askRemove ? "ask" : ""}`}
+                                  disabled={pending}
+                                  onClick={() => moderate(w.id, off ? "restore" : "remove")}
+                                >
+                                  {pending ? "…" : off ? "恢复" : askRemove ? "确认下架" : "下架"}
+                                </button>
+                                {off ? null : (
+                                  <button
+                                    type="button"
+                                    className={`db-tp-act ${askDetach ? "ask" : ""}`}
+                                    disabled={pending}
+                                    onClick={() => detach(w.id)}
+                                  >
+                                    {askDetach ? "确认移出" : "移出本期"}
+                                  </button>
+                                )}
+                              </span>
                             </li>
                           );
                         })}

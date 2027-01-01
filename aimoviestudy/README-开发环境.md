@@ -588,6 +588,19 @@ v66 能看到「这条作品带进来 2 个人」，但看完还得去人审队�
 - 回归：`check-topic-funnel.mjs` **24/24**，`pnpm -r typecheck` 干净，构建已重建并重启（`/api/health` 200 `db:up`）。
 - 留白：① 动作只有下架 / 恢复，没有「移出这一期」（改 `videos.topic_id`）与「置顶展示」；② 没有二次确认弹窗，靠动作本身可逆（恢复）+ 审计兜；③ 不显示作者与举报数，判断「该不该下」还得点进作品页。
 
+### 三·四十、两步确认与「移出这一期」（v68）
+
+v67 的按钮是「点一下立刻改前台」。一期里挂着十几条时，误点一下就下架了。v68 把两个动作都做成两步，并补上「这条挂错了专题」的出口：
+
+- **两步确认（不弹窗）**：第一下只把按钮文案换成「确认下架 / 确认移出」并转红（`.db-tp-act.ask`），**不发请求**；4 秒内再点同一按钮才真正调用接口，超时自动复原（`CONFIRM_MS = 4000`，`useEffect` 清理定时器）。选按钮文案而不是 `window.confirm`，一是无头验收能断言，二是这套后台整体没有弹窗语言，突然弹系统对话框很跳。
+- **移出这一期**：作品行右侧第二个按钮，走新接口 `POST /api/admin/topic-work`（`{videoId, action:'detach'}`，admin/moderator）。只把 `videos.topic_id` 置空，**作品本身不动**——仍 `status='published'`、`visibility='public'`，前台照旧能看，只是不再属于这一期。`audit_logs` 写 `topic_detach`，`detail` 里留 `topicId` / 专题标题 / 备注，事后能查「被挪去哪了」。
+- **接口的幂等**：作品本来就没挂这一期时返回 `{detached:false, alreadyDetached:true}`，不写审计——重复点不会堆垃圾日志。
+- **只在在架时出现**：已下架的行只留「恢复」，不给「移出本期」（先决定留不留，再决定挂不挂，两个动作别混在一行）。移出后该作品会从这一期明细里消失（明细按 `videos.topic_id` 归属），在架作品数当场减一，`router.refresh()` 不用手刷。
+- **样式**：`.db-tp-acts`（两个按钮成组）承接了原先 `≤719px` 的 `order:4; margin-left:auto`，所以手机上两个按钮一起落到最后一行的右端（只给单个按钮设 order 会把它拆到两行）。
+- **验收**：`scripts/check-topic-funnel.mjs` 扩到 **28 项**，新增 ㉕ 第一次点下架只换文案且库里仍 `public`、㉖ 第一次点移出只换文案且 `topic_id` 还在、㉗ 移出后 `topic_id` 置空 + 该条从明细消失 + 在架数 2→1 + 作品仍 `public`、㉘ `audit_logs` 有 `topic_detach` 且 `detail->>'topicId'` 是原专题。脚本跑完会把次作挂回去再截图（否则截图里像「这一期只有一条作品」）。
+- 回归：`check-topic-funnel.mjs` **28/28**，`pnpm -r typecheck` 干净，构建已重建并重启（`/api/health` 200 `db:up`）。
+- 留白：① 只有「移出」，没有「加回这一期」或「改挂到乙期」的入口；② 确认态 4 秒，页面一滚走就复原，没做「全部撤销」；③ 移出不改 `published_at`，专题页的排序不会因为移出而变。
+
 ## 四、验证方式
 
 ```powershell
@@ -601,7 +614,7 @@ pnpm exec node scripts\check-discover.mjs   # 动态流：推荐排序可复算/
 pnpm exec node scripts\check-posts.mjs      # 图文作品：图集 2–12 张按序入库、文字 40–5000 字、越权拦得住；作品页换画法、刷片流与发现流都收得到，桌面与手机两视口（25 项）
 pnpm exec node scripts\check-reports.mjs    # 我的举报：举报能查、重复只记一次、按人隔离；审核下架/判不违规后状态跟着变，桌面与手机两视口（21 项）
 pnpm exec node scripts\check-dashboard.mjs  # 数据看板：DAU 按北京时间切天去重、专题页→点作品→互评 三级人数漏斗可复算，桌面与手机两视口（16 项）
-pnpm exec node scripts\check-topic-funnel.mjs # 单专题转化：每期打开/点开/点开后互评按人去重求交集、未挂专题不丢、按打开人数排、行可展开看每条作品带进几个人、在架作品数、作品名可点去 /watch、就地下架与恢复（含 audit_logs）、手机表格自己横向滚（24 项）
+pnpm exec node scripts\check-topic-funnel.mjs # 单专题转化：每期打开/点开/点开后互评按人去重求交集、未挂专题不丢、按打开人数排、行可展开看每条作品带进几个人、在架作品数、作品名可点去 /watch、就地下架与恢复（含 audit_logs）、下架与移出本期都要两步确认、移出只解绑 topic_id 且作品仍 public、手机表格自己横向滚（28 项）
 .\scripts\e2e-social.ps1       # 双用户互评：得分/水评/重复评/评自己/越权/积分不足/兑换/首页推荐位/删评论回退
 pnpm exec node scripts\check-tos.mjs  # 对象存储直传：签发/上传/入库/302 播放/中转兜底（32 项）
 pnpm exec node scripts\check-upload-direct.mjs  # 创作台真·浏览器直传：塞文件进 input，等 ready，验 302（11 项）

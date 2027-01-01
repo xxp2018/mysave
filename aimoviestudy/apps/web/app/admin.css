@@ -727,6 +727,18 @@
   color: var(--accent, #f60);
 }
 
+/* v68：等第二次确认时按钮变红，读起来就是「这一步真会改前台」 */
+.db-tp-act.ask {
+  border-color: #ff7a59;
+  color: #ff7a59;
+}
+
+.db-tp-acts {
+  flex: none;
+  display: inline-flex;
+  gap: 6px;
+}
+
 .db-tp-act:disabled {
   opacity: 0.5;
   cursor: default;
@@ -789,7 +801,7 @@
     order: 3;
   }
   /* 按钮落到最后一行的右端，别挤在标题前面 */
-  .db-tp-act {
+  .db-tp-acts {
     order: 4;
     margin-left: auto;
   }

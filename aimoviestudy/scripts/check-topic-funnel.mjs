@@ -1,6 +1,6 @@
 /**
- * 「专题转化按专题拆开」验收（v65）+ 单期下钻（v66）+ 下钻里的处置（v67）：
- * **看板能回答「哪一期带得动人、是被哪条作品带进来的、这条不行就地下架」。**
+ * 「专题转化按专题拆开」验收（v65）+ 单期下钻（v66）+ 下钻里的处置（v67）+ 两步确认与移出本期（v68）：
+ * **看板能回答「哪一期带得动人、是被哪条作品带进来的、这条不行就地下架、挂错了就移出这一期」。**
  *
  * 断三层：
  * ① 建数据 —— 后台配两期专题、甲期挂两条作品（一条被 2 人点开、一条被 1 人点开）；
@@ -8,7 +8,9 @@
  * ③ 呈现 —— 表格按期并排、按打开人数排序、未挂专题的数据不丢、桌面与手机都不溢出；
  *    v66 再加：在架作品数、点行展开这一期的作品贡献、再点收起、「未挂专题」不给展开；
  *    v67 再加：作品名指向 /watch/<id>（新标签）、下架 → 库里 private + 明细挂「已下架」+ 在架数减一、
- *    下架进 audit_logs、点「恢复」回到 public。
+ *    下架进 audit_logs、点「恢复」回到 public；
+ *    v68 再加：下架与移出都要两步（第一下只换文案、库里不动，第二下才生效）、
+ *    移出 → topic_id 置空 + 从明细消失 + 在架数减一 + 作品仍 public + audit_logs 记 topic_detach。
  *
  * 用法：node scripts\check-topic-funnel.mjs
  * 前置：web 在 3000、PG 已启动。
@@ -363,7 +365,26 @@ try {
       JSON.stringify(link),
     );
 
-    // 下架：写库 + 审计 + 页面当场刷新（在架作品数掉一个、明细挂「已下架」）
+    // v68 两步确认：第一下只把按钮换成「确认下架」，库里一点不动
+    await evalJs(ws, `document.querySelector('li[data-work="${postA}"] .db-tp-act').click(); true`);
+    await sleep(350);
+    const step1 = await evalJs(
+      ws,
+      `(() => {
+        const li = document.querySelector('li[data-work="${postA}"]');
+        const btn = li ? [...li.querySelectorAll(".db-tp-act")][0] : null;
+        return { text: btn?.textContent.trim(), ask: btn?.classList.contains("ask") };
+      })()`,
+    );
+    console.log("[确认一步]", JSON.stringify(step1));
+    const visAfterStep1 = sql(`select visibility from videos where id='${postA}'`);
+    check(
+      "㉕ 第一次点「下架」只换成确认文案，库里还是 public（防误点）",
+      step1.text === "确认下架" && step1.ask === true && visAfterStep1 === "public",
+      `按钮=${step1.text} vis=${visAfterStep1}`,
+    );
+
+    // 第二下才真下架：写库 + 审计 + 页面当场刷新（在架作品数掉一个、明细挂「已下架」）
     await evalJs(ws, `document.querySelector('li[data-work="${postA}"] .db-tp-act').click(); true`);
     await sleep(1400);
     const afterRemove = await evalJs(
@@ -418,8 +439,55 @@ try {
       `vis=${sql(`select visibility from videos where id='${postA}'`)} 在架=${afterRestore.works}`,
     );
 
-    // 截图要对着表格：它在看板下方，先滚进来再拍，否则截到的是上面几组卡
-    // 明细在上面已经展开着，这里只补一次「没展开就点开」，别把已展开的又点收起来
+    // v68 移出这一期：只解绑 topic_id，作品仍然公开；同样要两步确认
+    await evalJs(ws, `[...document.querySelectorAll('li[data-work="${postA2}"] .db-tp-act')][1].click(); true`);
+    await sleep(350);
+    const detach1 = await evalJs(
+      ws,
+      `(() => {
+        const li = document.querySelector('li[data-work="${postA2}"]');
+        const btn = li ? [...li.querySelectorAll(".db-tp-act")][1] : null;
+        return { text: btn?.textContent.trim(), topic: document.querySelector('tr[data-topic="${topicA}"]')?.getAttribute("data-topic") };
+      })()`,
+    );
+    const topicAfterStep1 = sql(`select coalesce(topic_id,'NULL') from videos where id='${postA2}'`);
+    check(
+      "㉖ 第一次点「移出本期」也只换确认文案，topic_id 还在",
+      detach1.text === "确认移出" && topicAfterStep1 === topicA,
+      `按钮=${detach1.text} topic=${topicAfterStep1.slice(0, 8)}`,
+    );
+
+    await evalJs(ws, `[...document.querySelectorAll('li[data-work="${postA2}"] .db-tp-act')][1].click(); true`);
+    await sleep(1400);
+    const afterDetach = await evalJs(
+      ws,
+      `(() => {
+        const row = document.querySelector('.db-tp tbody tr[data-topic="${topicA}"]');
+        return {
+          stillThere: !!document.querySelector('li[data-work="${postA2}"]'),
+          works: row?.getAttribute("data-works"),
+          items: document.querySelectorAll(".db-tp-works li").length,
+        };
+      })()`,
+    );
+    console.log("[移出后]", JSON.stringify(afterDetach));
+    check(
+      "㉗ 移出这一期：topic_id 置空、这条从明细消失、在架作品数 2 → 1，作品本身仍 public",
+      sql(`select coalesce(topic_id,'NULL') from videos where id='${postA2}'`) === "NULL" &&
+        sql(`select visibility from videos where id='${postA2}'`) === "public" &&
+        afterDetach.stillThere === false &&
+        afterDetach.works === "1",
+      `topic=${sql(`select coalesce(topic_id,'NULL') from videos where id='${postA2}'`)} 在架=${afterDetach.works} 明细=${afterDetach.items}`,
+    );
+    const detachAudits = sql(
+      `select count(*) from audit_logs where action='topic_detach' and target_id='${postA2}' and detail ->> 'topicId' = '${topicA}'`,
+    );
+    check("㉘ 移出动作进审计，detail 里留着原来的专题（被挪去哪能复盘）", Number(detachAudits) >= 1, `审计条数=${detachAudits}`);
+
+    // 把次作挂回这期再截图，免得截图里像「这一期只有一条作品」
+    sql(`update videos set topic_id='${topicA}' where id='${postA2}'`);
+    await send(ws, "Page.navigate", { url: `${BASE}/admin` });
+    await sleep(2600);
     await evalJs(
       ws,
       `(() => {
