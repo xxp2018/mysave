@@ -23,6 +23,8 @@ type Payload = {
   fromNickname?: string;
   fromAvatar?: string | null;
   snippet?: string;
+  reason?: string;
+  note?: string;
 };
 
 function timeLabel(d: Date): string {
@@ -96,11 +98,14 @@ export default async function MessagesPage() {
       fromNickname: p.fromNickname ?? null,
       fromAvatar: p.fromAvatar ?? null,
       snippet: p.snippet ?? "",
+      note: p.note ?? "",
+      reason: p.reason ?? "",
     };
   });
 
   const commentCount = items.filter((i) => i.type === "comment").length;
   const followPostCount = items.filter((i) => i.type === "follow_post").length;
+  const offlineCount = items.filter((i) => i.type === "video_offline").length;
 
   return (
     <>
@@ -114,6 +119,7 @@ export default async function MessagesPage() {
         <h1>消息</h1>
         <p className="muted" style={{ maxWidth: "34em", marginTop: 0, marginBottom: 16, lineHeight: 1.85 }}>
           有人认真评了你的片、回复了你的互评，你关注的作者交了新片，或者你点的「重新诊断这条片」跑完了，都会汇总到这里。
+          源文件丢失、别人点开会黑屏的作品被转为私密时，也会在这里告诉你一声。
         </p>
         <div className="chiprow">
           <span className="chip">
@@ -125,6 +131,11 @@ export default async function MessagesPage() {
           <span className="chip">
             关注新片 <b>{followPostCount}</b>
           </span>
+          {offlineCount > 0 && (
+            <span className="chip">
+              转私密 <b>{offlineCount}</b>
+            </span>
+          )}
           <span className="chip">
             未读 <b>{Number(unread[0]?.n ?? 0)}</b>
           </span>

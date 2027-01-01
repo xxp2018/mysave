@@ -64,6 +64,10 @@ export interface StorageAudit {
   missingLost: number;
   /** 缺件里被在架作品引用着的（用户能直接看到的坏片） */
   missingInUse: number;
+  /** 在架缺件里本机还有一份的：跑一次补推就修好，作品不用动（v88） */
+  missingInUseRecoverable: number;
+  /** 在架缺件里桶和本机都没有的：只能转私密，作者那边要收通知（v88） */
+  missingInUseLost: number;
   /** 缺件里桶和本机都没有、且谁都没引用（可清账的条数，v86 给 resolve-missing 用） */
   missingUnused: number;
   /**
@@ -254,6 +258,10 @@ export async function auditStorage(): Promise<StorageAudit> {
     missingRecoverableBytes: missing.filter((m) => m.recoverable).reduce((n, m) => n + m.localSize, 0),
     missingLost: missing.filter((m) => !m.recoverable).length,
     missingInUse: missing.filter((m) => m.inUse).length,
+    // v88：在架缺件再分两档 —— 能补推（本机还有）和只能下架（彻底没了），
+    // 页面直接告诉运维「跑 --push 能救几条、跑 --unpublish 要摘几条」，不用自己去数
+    missingInUseRecoverable: missing.filter((m) => m.inUse && m.recoverable).length,
+    missingInUseLost: missing.filter((m) => m.inUse && !m.recoverable).length,
     missingUnused: missing.filter((m) => !m.recoverable && !m.referenced).length,
     localDisk: {
       files: localAll.length,

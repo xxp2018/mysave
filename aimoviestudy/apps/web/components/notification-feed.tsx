@@ -22,6 +22,9 @@ export interface FeedItem {
   fromNickname: string | null;
   fromAvatar: string | null;
   snippet: string;
+  /** v88：源文件缺失被转私密时，payload 里带的说明与原因 */
+  note: string;
+  reason: string;
 }
 
 const VERDICT: Record<string, { cls: string; label: string }> = {
@@ -66,6 +69,10 @@ export function NotificationFeed({ items }: { items: FeedItem[] }) {
     void markRead([item.id]);
     if (item.type === "comment" || item.type === "follow_post") {
       router.push(item.videoId ? `/watch/${item.videoId}#comments` : "/reels");
+      return;
+    }
+    if (item.type === "video_offline") {
+      router.push("/me");
       return;
     }
     router.push(item.videoId ? `/watch/${item.videoId}#diagnosis` : "/reels");
@@ -164,6 +171,45 @@ export function NotificationFeed({ items }: { items: FeedItem[] }) {
                     ) : null}
                     <Link href="/following" className="btn btn-ghost btn-sm">
                       关注的作者
+                    </Link>
+                  </div>
+                </div>
+              </div>
+            );
+          }
+          if (item.type === "video_offline") {
+            return (
+              <div key={item.id} className={`msgrow${item.read ? "" : " unread"}`}>
+                <div className="msgdot" aria-hidden />
+                <div className="msgbody">
+                  <div className="msgtop">
+                    <span className="msgkind">作品已转为私密</span>
+                    <span className="msgtarball">{item.time}</span>
+                  </div>
+                  <button type="button" className="msgtitle" onClick={() => open(item)}>
+                    《{item.videoTitle}》的源文件找不到了，先帮你转成私密
+                  </button>
+                  <p
+                    style={{
+                      margin: "6px 0 0",
+                      padding: "8px 10px",
+                      borderLeft: "2px solid var(--border)",
+                      color: "var(--ink2)",
+                      fontSize: 13,
+                      lineHeight: 1.75,
+                    }}
+                  >
+                    {item.note || `${item.reason || "源文件缺失"}，这条片别人暂时打不开了。`}
+                  </p>
+                  <div className="msgmeta">
+                    <span className="dtag t-worse">别人点开会是黑屏，所以先摘下来</span>
+                  </div>
+                  <div className="row" style={{ marginTop: 10, gap: 8 }}>
+                    <Link href="/me" className="btn btn-primary btn-sm">
+                      去我的作品重新上传
+                    </Link>
+                    <Link href="/upload/post" className="btn btn-ghost btn-sm">
+                      去创作台
                     </Link>
                   </div>
                 </div>

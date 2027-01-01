@@ -870,6 +870,20 @@ v80 把「深度诊断」跑通了，但它只解决「现在这一版该怎么�
 - 踩坑：①接口用 `ok()` 返回时字段是**铺在顶层**的（`{ok:true, pushed, ...}`），客户端第一版按 `body.data.pushed` 取，直接 `undefined` 抛异常 → 连 `router.refresh()` 都没执行，表现为「点了没反应、按钮还在」；②`router.refresh()` 之后要对账重算（要重新扫一遍桶），验收里必须轮询等按钮消失，固定 `sleep(2200)` 会假失败；③`pg` 可能悄悄挂掉（`/api/health` 回 `db: down`），跑验收前先 `pwsh -File scripts\db.ps1 status|start`。
 - 留白：① 只补 `outputs/`/`covers/`，HLS 切片目录不在补推范围（切片的认主规则由 `storage-gc` 管，七零八落补容易补错档）；② 桶生命周期规则仍未配（需求文档 15.5）。
 
+### 三·六十、在架缺件巡检：能救的补回去，救不了的摘下来并告诉作者（v88）
+
+- **为什么做**：v84~v87 一直在「把账算清、把能补的补回去」，但有一类账算清了却始终没人动手 —— **坏的是在架作品**（`status=published` 且 `visibility=public`）。这种缺件别人一点开就是黑屏，系统只在后台亮个红数字，作者也毫不知情。v88 补上这一环：能救的自动救回来，救不了的主动摘下来并通知作者。
+- **脚本**：`apps/worker/src/dev/heal-missing.ts`。判据与对账卡片**同源**（`live = published + public`，引 `outputs/`\|`covers/` 两个前缀），只看在架作品的成片（`outputs/`）与封面（`covers/`），一条作品缺哪几件逐件列出，然后分两档：
+  - **本机还有 → 补推**：复用归档的 `pushFiles({ skipExisting: true })`，推完再 `tosHead` 逐件复核（桶里真有了才算修好，上传静默截断比报错更难查）。作品不动，仍在架。
+  - **桶和本机都没有 → 只能下架**：`visibility` 改 `private`（**`status` 仍是 `published`** —— 审核状态是另一回事，缺文件不等于审核出了问题），给作者写一条 `video_offline` 通知，并留 `audit_logs`（`action=video.unpublish_missing`，`actor_id` 为空表示系统动作）。
+- **默认不发威**：不带参数跑只列账。`--push` 与 `--unpublish` 必须分别显式给 —— 下架会改变用户可见状态、会打扰作者，不能顺手一起做；`--limit N` 试水。
+- **三条安全闸**：①`STORAGE_DRIVER` 不是 `tos` 直接退 0（本地模式下「桶」就是本机盘，缺件判定全错）；②只碰 `outputs/`/`covers/`，绝不推 `uploads/`；③`--unpublish` 只对「桶和本机都没有」的成片生效，且不碰 `status`。
+- **页面上看得见**：`auditStorage()` 顶层多 `missingInUseRecoverable` / `missingInUseLost`（在架缺件再拆两档）。缺件条目的标签从含糊的「在架缺件」改成 **「在架 · 可补推」/「在架 · 只能下架」**；缺件段多一行「在架缺件 N 件（别人点开就是黑屏）：补推能救 X 件；补不回的 Y 件要转私密；`… tsx src/dev/heal-missing.ts --push --unpublish` 一次做完」。
+- **作者那边能看见**：消息页新增 `video_offline` 分支（**新增通知 type 必须同时改 `app/messages/page.tsx` 的 `Payload`/`items` 与 `components/notification-feed.tsx` 的渲染分支** —— 那个 `else` 兜底会把未知 type 全部显示成「诊断完成」，不改就会变成一句莫名其妙的话）。渲染成「作品已转为私密」+《片名》+ payload 里那句人话解释 + 两个入口（去我的作品重新上传 / 去创作台）；顶栏统计多一个「转私密」chip；点开这条消息跳 `/me`。
+- **验收**：新增 `scripts/check-heal-missing.mjs`（**18 项**，约 2–3 分钟）—— 造两条在架作品：A 成片本机有、桶没有；B 桶和本机都没有。断言：①两档数字对得上 ②两条都被认成在架引用 ③不带参数只列账 ④dry 后 B 仍 public、作者零通知、桶里仍没有 A ⑤dry 点名了「只能下架」那条 ⑥`--push` 真把 A 推进桶且大小一致 ⑦A 继续在架 ⑧补推不给作者发通知 ⑨`--push` 只补不摘（B 还在架）⑩`--unpublish` 把 B 转私密且 `status` 仍是 published ⑪作者收到 `video_offline` 且 payload 带人话说明 ⑫通知里带缺失的 key ⑬`audit_logs` 有记录且 `actor_id` 为空 ⑭重复跑 `--unpublish` 幂等（通知与审计都只有 1 条）⑮B 掉出「在架缺件」⑯消息页渲染成「作品已转为私密」而不是「诊断完成」⑰消息里解释了原因并给重传入口 ⑱顶部出现「转私密」chip。截图 `design\v88-msg-offline.png`。
+- 踩坑：①通知渲染的 `else` 兜底（见上）—— 新 type 不改两处就会串成别人的文案；②`--push` 之后必须复核 HEAD，`pushFiles` 的 `skipped` 里可能混着「桶里其实有但 HEAD 通」的情况，光看返回值会误报成功；③跑 worker 的 tsx 要跟 web 同一套 `.env`，验收脚本直接把 `.env` 铺进子进程环境（不要依赖 `env.ps1`，`spawnSync` 拿不到父 shell 的变量）。
+- 留白：① 下架只改 `visibility`，不重建 HLS、不删库里的资产行（留着证据，作者重传后是另一条）；② 巡检是手动脚本，还没挂到定时任务（等有真实用户量再说，现在缺件是运维事件不是常态）。
+
 ## 四、验证方式
 
 ```powershell
@@ -898,6 +912,7 @@ pnpm exec node scripts\check-storage-audit.mjs  # 存储对账：桶 vs 库三�
 pnpm exec node scripts\check-local-prune.mjs  # 本机工作盘回收：三档判据、三道安全闸、只删已在桶里那批、孤儿与临时目录、卡片本机盘一行、在架作品照常播（22 项，不需素材，约 1 分钟）
 pnpm exec node scripts\check-missing-resolve.mjs # 缺件清账：可清账/不许清两档判据、--delete 三重复核、被引用的一条不动、桶对象不变、卡片提示（16 项，不需素材，约 1 分钟）
 pnpm exec node scripts\check-missing-push.mjs    # 一键补推：四道闸、点按钮真推、体积与 content-type 校验、幂等、只增不删、补完缺件归 0、按钮消失（16 项，造 2 个小文件，约 1 分钟）
+pnpm exec node scripts\check-heal-missing.mjs    # 在架缺件巡检：两档判据、dry 不动库、--push 救回仍 public、--unpublish 转私密+通知作者+审计、重复跑幂等、消息页渲染成「作品已转为私密」（18 项，造 1 个本地文件 + 1 个彻底丢的，约 2–3 分钟）
 pnpm exec node scripts\check-upload-direct.mjs  # 创作台真·浏览器直传：塞文件进 input，等 ready，验 302（11 项）
 pnpm exec node scripts\check-theme.mjs  # 外观皮肤整站换色 + 会员锁 + 封面版式 8 种 + 手机底部 Tab「我的」+ 创作台草稿 + 一键开拍 + 草稿角标 + 术语浮层（110 项，出 design\v47-*.png … v55-*.png）
 pwsh -File scripts\rebuild.ps1 # 停 web → next build → 重启（构建日志 logs\build.log）

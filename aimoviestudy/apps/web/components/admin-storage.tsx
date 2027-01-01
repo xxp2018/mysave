@@ -95,8 +95,14 @@ export function AdminStorage({ audit }: { audit: StorageAudit }) {
             {audit.missing.slice(0, 12).map((m) => (
               <li key={m.key}>
                 <code>{m.key}</code>
-                <span className={`sa-flag ${m.inUse ? "is-lost" : m.recoverable ? "is-fix" : "is-lost"}`}>
-                  {m.inUse ? "在架缺件" : m.recoverable ? "可补推" : "已丢失"}
+                <span className={`sa-flag ${m.recoverable ? "is-fix" : "is-lost"}`}>
+                  {m.inUse
+                    ? m.recoverable
+                      ? "在架 · 可补推"
+                      : "在架 · 只能下架"
+                    : m.recoverable
+                      ? "可补推"
+                      : "已丢失"}
                 </span>
                 <span className="sa-meta">
                   {m.kind} · {m.size > 0 ? mb(m.size) : "大小未记录"}
@@ -118,6 +124,24 @@ export function AdminStorage({ audit }: { audit: StorageAudit }) {
             <p className="sa-hint">
               只列前 12 件（全 {missingCount} 件）：
               <code>… tsx src/dev/storage-gc.ts --limit 200</code> 看完整清单。
+            </p>
+          )}
+          {audit.missingInUse > 0 && (
+            <p className="sa-hint sa-inuse">
+              在架缺件 <b>{audit.missingInUse} 件</b>（别人点开就是黑屏）：
+              {audit.missingInUseRecoverable > 0 && (
+                <>
+                  {" "}
+                  补推能救 <b>{audit.missingInUseRecoverable}</b> 件；
+                </>
+              )}
+              {audit.missingInUseLost > 0 && (
+                <>
+                  {" "}
+                  补不回的 <b>{audit.missingInUseLost}</b> 件要转私密；
+                </>
+              )}{" "}
+              <code>… tsx src/dev/heal-missing.ts --push --unpublish</code> 一次做完，被转私密的作品会给作者发一条通知。
             </p>
           )}
           {audit.missingUnused > 0 && (
