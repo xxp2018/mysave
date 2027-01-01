@@ -84,6 +84,8 @@ export interface CurrentUser {
   goodAt: string;
   links: { kind: string; url: string }[];
   tier: "free" | "pro";
+  /** 会员到期时间：null = 不过期；早于现在就等于已经回到 free（见 entitlements） */
+  tierExpiresAt: Date | null;
   role: "user" | "moderator" | "admin";
   level: number;
   points: number;
@@ -118,6 +120,7 @@ export async function getCurrentUser(): Promise<CurrentUser | null> {
       goodAt: users.goodAt,
       links: users.links,
       tier: users.tier,
+      tierExpiresAt: users.tierExpiresAt,
       role: users.role,
       level: users.level,
       points: users.points,

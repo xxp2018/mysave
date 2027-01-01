@@ -3,13 +3,16 @@ import { notFound } from "next/navigation";
 import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import { db } from "@repo/db";
 import { clips as clipsTable, comments, diagnoses, favorites, follows, likes, renderJobs, tags as tagsTable, users, videoAssets, videoTags, videos } from "@repo/db/schema";
-import type { DiagnosisResult } from "@repo/shared";
+import type { DeepDiagnosisResult, DiagnosisResult } from "@repo/shared";
+import { limitOf } from "@repo/shared";
 import { STYLES } from "@/content/styles";
 import { dimOfCode, labelOfSlug, type TagDim } from "@/content/tag-dict";
 import { RenderPoller } from "@/components/render-poller";
 import { Comments, type CommentItem } from "@/components/comments";
 import { BoostButton } from "@/components/boost-button";
 import { DiagnosisCard } from "@/components/diagnosis-card";
+import { DeepDiagnosisCard } from "@/components/deep-diagnosis-card";
+import { DeepDiagnoseButton } from "@/components/deep-diagnose-button";
 import { RediagnoseButton } from "@/components/rediagnose-button";
 import { VisibilityToggle } from "@/components/visibility-toggle";
 import { FollowButton } from "@/components/follow-button";
@@ -53,7 +56,7 @@ export default async function WatchPage({ params }: { params: Promise<{ id: stri
   // c5「编号票根」的片号：用 id 前 4 位大写，稳定、不用改表
   const coverNo = String(video.id).replace(/-/g, "").slice(0, 4).toUpperCase();
 
-  const [clipRows, jobRows, commentRows, diagRows, activeRows, styleRows, me, postImages] = await Promise.all([
+  const [clipRows, jobRows, commentRows, diagRows, activeRows, deepRows, styleRows, me, postImages] = await Promise.all([
     db
       .select({
         orderIndex: clipsTable.orderIndex,
@@ -101,6 +104,13 @@ export default async function WatchPage({ params }: { params: Promise<{ id: stri
       .where(and(eq(diagnoses.videoId, id), inArray(diagnoses.status, ["queued", "running"])))
       .orderBy(desc(diagnoses.createdAt))
       .limit(1),
+    // v80 深度诊断：只取最新一份（会员跑的），有就渲染逐镜卡
+    db
+      .select({ score: diagnoses.score, createdAt: diagnoses.createdAt })
+      .from(diagnoses)
+      .where(and(eq(diagnoses.videoId, id), eq(diagnoses.depth, "deep"), eq(diagnoses.status, "done")))
+      .orderBy(desc(diagnoses.createdAt))
+      .limit(1),
     db
       .select({ name: tagsTable.name, slug: tagsTable.slug })
       .from(videoTags)
@@ -124,6 +134,9 @@ export default async function WatchPage({ params }: { params: Promise<{ id: stri
   // 仅自己可见：除作者本人外，拿着链接也打不开
   if (video.visibility === "private" && me?.id !== video.authorId) notFound();
   const analysis = (diag?.score as unknown as DiagnosisResult | null) ?? null;
+  // v80 深度诊断（会员）：最新一份，别人看已发布公开片也能看到这份结论
+  const deepResult = (deepRows[0]?.score as unknown as DeepDiagnosisResult | null) ?? null;
+  const deepLimit = me ? limitOf(me, "diagnosis:deep") : 0;
   const playable = video.status === "published" && video.outputAssetId;
   const boosted = !!video.boostUntil && video.boostUntil.getTime() > Date.now();
 
@@ -383,6 +396,24 @@ export default async function WatchPage({ params }: { params: Promise<{ id: stri
       ) : null}
 
       {!isPost && analysis ? <DiagnosisCard result={analysis} /> : null}
+
+      {/* v80：免费卡判整片结构，深度卡判每一镜 —— 两张卡故意并排，免费那份先出现 */}
+      {!isPost && deepResult ? (
+        <DeepDiagnosisCard
+          result={deepResult}
+          videoId={video.id}
+          reportHref={`/watch/${video.id}/report`}
+        />
+      ) : null}
+
+      {me && me.id === video.authorId && playable ? (
+        <DeepDiagnoseButton
+          videoId={video.id}
+          used={deepResult?.quota?.used ?? 0}
+          limit={deepLimit > 0 ? deepLimit : (deepResult?.quota?.limit ?? 30)}
+          needMember={deepLimit <= 0}
+        />
+      ) : null}
 
       {me && me.id === video.authorId && playable ? (
         <RediagnoseButton videoId={video.id} initialStatus={activeDiag?.status ?? null} />

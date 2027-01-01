@@ -756,6 +756,24 @@ v78 建好了「看过什么」，反过来还缺一个「再也不想看到什�
 - 回归：`check-mutes.mjs` **23/23**，`pnpm --filter @repo/web exec tsc --noEmit` 干净，构建已重建并重启（`/api/health` 200 `db:up`）。
 - 留白：① 只按「条」划，不做「整个作者不感兴趣」（那归拉黑）；② 没做「划多了自动降低同类题材」的画像回流 —— 用户明确说过不要那一套；③ 划掉的记录不分页，只看最近 100 条；④ 恢复不改埋点，`feed_mute` 与「恢复」不成对，暂时算不出「划掉后又后悔」的比例。
 
+### 三·五十二、M4 深度诊断（会员）（v80）
+
+M4 清单上最后一块是「深度诊断」。先把现状查清楚再动手：免费浅诊断（`apps/worker/src/jobs/analyze.ts` 的 `buildDiagnosis`）**其实已经带了前后 diff 和下一步计划**，`/api/diagnosis` 里 `level==='deep'` 那条分支却是一句写死的 402 占位（「还在开发，先用免费基础版」）。所以这一步真正缺的是三件：**逐镜判定 → 与上一次逐镜对齐 → 可导出的报告**。
+
+- **不假装看得见画面里的人**：本仓库没有视觉模型。深度版只判「**时长 × 画面变化量 × 明暗**」三项配不配，不判景别、不判机位、不判越轴，并把这条写进结果里（`scope.measured` / `scope.notMeasured`），卡片与报告页都原样印出来。这与仓库既有立场一致（越轴误报率高就宁可不判），也比「AI 说你构图不行」诚实。
+- **不加迁移**：`diagnoses.depth` 本来就是 text，深诊断写一行 `depth='deep'`、`status='done'`，结果整份塞进 `score` jsonb，`summary` 存一句话结论，`costTokens=0`（纯规则，没调模型）。**每次深诊断留一行不删** —— 额度按「本月建了几行」算，删旧行等于白送额度；免费浅诊断那句「只删 `depth='shallow'` 的旧行」不受影响。
+- **复用已有度量，不重跑 ffmpeg**：`video_metrics` 的 schema 注释本来就写着「深度诊断复用同一份 metrics」，所以深诊断是**纯函数 + 同步返回**：不碰 ffmpeg、不进 worker、不轮询。取最近两条 metrics，最新=这一版、上一条=上一次，用来做逐镜对齐。
+- **逐镜判定怎么给**（`apps/web/lib/deep-diagnosis.ts` 的 `judgeShot`）：按优先级取**第一条**命中的，每条只给**一条**改法 —— 不到 0.5s 读不完 / 长且静 / 猛且长 / 偏暗 / 过曝 / 发灰 / 与前一镜亮度差 ≥30（会被读成换场）/ 与前镜同档同长 / 末镜 < 0.8s / 正常。档位阈值与 worker 的 `shotFlags` 同一套（<0.015 静、<0.06 轻、<0.15 明显、否则过猛），免得免费版说「平」、深度版说「动」，两张卡打架。
+- **与上一次逐镜对齐**（`buildPairDeltas`）：按位置对齐到 `min(上次镜数, 这次镜数)` —— 镜数都变了，位置就没有意义，多出来的不进对比。每镜一句话：「短了 1.8s / 亮了 12 / 变化从安静变成明显运动」，一样就写「跟上次一样」；汇总是一句「4 镜能按位置对上，其中 1 镜有变化：1 镜变短」。
+- **200 字计划**（`buildPlan200`）：六段拼（结构 → 最该动的镜 → 第二件事 → 与上次比 → 练习 → 收尾），超过 260 字按「先砍对比 → 再砍第二件事 → 再砍练习」删，不足 180 字用三条通用句补齐。实测落在 187–202 字。它是一段能照着改的话，不是三条 bullet 换个说法。
+- **接口**（`apps/web/app/api/diagnosis/route.ts` 的 deep 分支）：`limitOf(user,"diagnosis:deep")` 拿额度（免费 0 / 会员 30）；`limit<=0` 回 **402 `need_member`**；本月用满回 **402 `quota_exhausted`**；两种都带 `quota` 与 `exits`（「先用免费基础版」/「开通会员」/「下月 1 日恢复」），不是一个干瘪的错误码。没有 metrics 回 **400 `no_metrics`**（「成片刚渲染完会自跑一次，等几秒」）。成功直接 200 `{jobId,status:'done',level:'deep',quota}`，前端不轮询。
+- **报告页** `/watch/[id]/report`：五节（一句话结论 → 逐镜诊断表 → 跟上一次逐镜对一遍 → 下一支只改这两件事 → 测了什么 / 没测什么），页脚带报告 id、作品 id、指标时间。**不做服务端 PDF** —— 中文 PDF 要嵌字体子集，仓库没有这个依赖；改成打印友好页 + `window.print()`，用户「另存为 PDF」即可，按钮文案直接写「导出诊断报告（可打印 / 存为 PDF）」。`@media print` 把左栏 / 顶栏 / 右栏 / 底部 Tab / 工具条 / 页脚全部 `display:none`，强制白底黑字，`@page margin:16mm 14mm`。
+- **入口**：作品页在免费卡下面渲染深度卡（逐镜行 `data-deep-shot` + 对比 `data-deep-pair` + 计划 `data-deep-plan` + 报告入口 `data-deep-report`），再下面是「跑一次深度诊断」按钮。免费卡页脚那句「景别与机位留给深度版」同步改口径（免费和深度都不做），免得前后矛盾。
+- **验收**：新增 `scripts/check-deep.mjs`（**30 项**），断言：① 出片自带 metrics + 免费版（深诊断的前提）；②③④ 匿名 401 / 旁人 403 / 不存在 404；⑤⑥ 免费用户 402 `need_member` 且给出口；⑦⑧ 会员跑得动、`depth=deep` 与浅诊断分开存；⑨ 结果外壳；⑩⑪⑫ 逐镜条数与成片对得上、每镜指得出证据、建议改的那几镜改法互不重复；⑬ 第一次没有上一版；⑭⑮ 计划 180–260 字且点名镜号；⑯ 明写景别与越轴不做；⑰⑱ 造一份「上一版」指标后额度 1→2、每次留一行；⑲⑳ 逐镜对齐（第 1 镜报「短了 1.8s」）与一句话汇总；㉒–㉖ 作品页卡与报告页（行数、计划、报告入口、打印按钮、两视口不横向溢出）；㉗ 切到 print 媒体后左栏 / 顶栏 / Tab / 工具条 / 页脚确实 `display:none`、底色转白；㉘ 手机作品页按钮整枚在屏内；㉙ 手机报告页逐镜改成「一镜一卡」（表头收掉、判定与改法都在屏内）；㉚ 没跑过深诊断的片子报告页给空态而不是白屏；㉛ 用满 30 次后第 31 次 402。截图 `design\v80-deep-desk.png`、`design\v80-report-desk.png`、`design\v80-report-mobile.png`。
+- 踩坑：① **Edge 158 的 headless 起不来了** —— `DevTools listening on ws://…` 打印出来之后进程 access violation（`0xC0000005`）直接死，端口连不上，验收里全变成 `fetch failed`。改用 Playwright 自带的 Chromium（`C:\Users\Administrator\AppData\Local\ms-playwright\chromium-1148\chrome-win\chrome.exe`，131.0.6778.33）跑同一套 CDP，一次就通；脚本里写成「有 Chromium 用 Chromium，没有退回 Edge」。② 页面验收**先 500**，日志里是 `Cannot read properties of undefined (reading 'used')`：额度占位行 `score='{}'` 插在了页面验收之前，作品页读到空壳行就炸。两头都改 —— 占位行改成复制真实那份 `score`，页面侧对 `quota` 做兜底（`result.quota ?? {used:0,limit:30}`），jsonb 本来就可能缺字段，不能让一行脏数据把整页打成 500。③ `psql -f` 默认 **不因 SQL 报错而返回非 0**（`-c` 会），脚本里的 `sql()` 一开始被骗过去了：`order by computed_at`（列真名是 `created_at`）静默失败，导致「上一版」指标压根没插进去、逐镜对比断言一直空。加上 `-v ON_ERROR_STOP=1` 才现形。④ 手机报告页的逐镜表一开始给了 `min-width:760px` 让它横滚，实测**最该看的「改法」列被推到屏幕外**，等于没有；改成 899px 以下「一镜一卡」（表头 `display:none`、`tr/td` 转 block、字段名靠 `td[data-label]::before` 顶出来），判定与改法就都在屏内了。
+- 回归：`check-deep.mjs` **30/30**，`pnpm --filter @repo/web exec tsc --noEmit` 干净，构建已重建并重启（`/api/health` 200 `db:up`）。
+- 留白：① 不接视觉模型，景别 / 机位 / 越轴仍然不判（这是产品立场，不是没做完）；② 报告不做真 PDF 文件，只有打印页；③ 深诊断历史行都留着，但页面只渲染最新一份，没做「报告列表页 / 多版报告对比」；④ 逐镜判定只按位置对齐，镜序一变（插入或删一镜）后面全部错位，当前不试图做智能匹配。
+
 ## 四、验证方式
 
 ```powershell
@@ -774,6 +792,7 @@ pnpm exec node scripts\check-topic-filter.mjs # 专题页同题墙筛选：最�
 pnpm exec node scripts\check-topic-page.mjs   # 专题页同题墙翻页 + 记住排序：一页 24 条不再截断、第 2 页拿到第 25–30 条、翻页与筛选叠加、页码越界给人话、URL 没写 sort 时沿用上次选的（11 项，会现造 30 条作品）
 pnpm exec node scripts\check-watches.mjs      # 观看历史：只在作品页记（匿名不记、私密不记）、同一条只留一行并累加次数、列表倒序 + 打不开的标出来、移出与清空都两步、桌面与手机两视口（21 项）
 pnpm exec node scripts\check-mutes.mjs        # 不感兴趣：划掉的在刷片流与推荐里都不再出现、作品本身不动、恢复立刻回流、两步恢复、刷片流按钮在屏内，桌面与手机两视口（23 项）
+pnpm exec node scripts\check-deep.mjs         # M4 深度诊断（会员）：免费 402/旁人 403、逐镜三项判定与一条改法、跟上一次按位置逐镜对齐、200 字计划、报告页可打印（print 媒体下左栏/顶栏/页脚全收掉）、额度用满 31 次 402，桌面与手机两视口（30 项，会现造素材，2–3 分钟）
 .\scripts\e2e-social.ps1       # 双用户互评：得分/水评/重复评/评自己/越权/积分不足/兑换/首页推荐位/删评论回退
 pnpm exec node scripts\check-tos.mjs  # 对象存储直传：签发/上传/入库/302 播放/中转兜底（32 项）
 pnpm exec node scripts\check-upload-direct.mjs  # 创作台真·浏览器直传：塞文件进 input，等 ready，验 302（11 项）

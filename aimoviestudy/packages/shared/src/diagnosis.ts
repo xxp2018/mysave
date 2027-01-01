@@ -127,6 +127,74 @@ export interface DiagnosisPlanStep {
   why: string;
 }
 
+/* ---------------------------------------------------------------------------
+ * 深度诊断（会员）：同一份 metrics 上的逐镜判定 + 与上一次逐镜对齐 + 200 字计划
+ * 见需求 11.8.6 —— 免费版不做景别/越轴，深度版也不假装看得见人；
+ * 这里判的是"这一镜的变化量、时长、明暗是否互相匹配"，全都可复算。
+ * ------------------------------------------------------------------------- */
+
+/** 画面变化量档位（由 shot.motion 分档，不看内容） */
+export type MotionBand = "still" | "slight" | "moving" | "busy" | "unknown";
+
+export interface DeepShotNote {
+  index: number;
+  start: number;
+  end: number;
+  dur: number;
+  luma: number | null;
+  contrast: number | null;
+  motion: number | null;
+  band: MotionBand;
+  /** 档位的中文说法：安静 / 轻动 / 明显运动 / 变化过猛 / 没测到 */
+  bandLabel: string;
+  /** 这一镜的一句话判定 */
+  verdict: string;
+  /** 这一镜的一条改法（具体到秒数或参数） */
+  advice: string;
+  /** ok 不用动 / watch 值得看一眼 / fix 建议改 */
+  level: "ok" | "watch" | "fix";
+}
+
+/** 与上一次诊断按位置对齐的一镜之差 */
+export interface DeepPairDelta {
+  index: number;
+  durPrev: number;
+  durNow: number;
+  lumaPrev: number | null;
+  lumaNow: number | null;
+  motionPrev: number | null;
+  motionNow: number | null;
+  bandPrev: MotionBand;
+  bandNow: MotionBand;
+  /** 一句话说明这一镜前后变了什么 */
+  note: string;
+}
+
+export interface DeepDiagnosisResult {
+  version: 1;
+  level: "deep";
+  engine: "deep-v1";
+  /** 一句话说这条片在结构上是什么 */
+  headline: string;
+  shotNotes: DeepShotNote[];
+  /** 上一次诊断按位置对齐；第一次做深度诊断就是空数组 */
+  pairDeltas: DeepPairDelta[];
+  /** 跟哪一次比（ISO 时间），没得比就是 null */
+  pairAgainst: string | null;
+  /** 对比的一句话结论 */
+  pairSummary: string;
+  /** 改进计划：下一支只改这两件事 + 一个练习，180–260 字 */
+  plan200: string;
+  plan200Len: number;
+  /** 这份报告测了什么、没测什么 —— 明写不做景别/越轴，别让人以为 AI 看懂了画面 */
+  scope: { measured: string[]; notMeasured: string[] };
+  /** 本月深度诊断用量（写结果时就地带上，省一次请求） */
+  quota: { used: number; limit: number };
+  /** 这份结论基于哪一版指标 */
+  metricsAt: string | null;
+  reportAt: string;
+}
+
 export interface StoredDiagnosis {
   result: DiagnosisResult;
   summary: string;

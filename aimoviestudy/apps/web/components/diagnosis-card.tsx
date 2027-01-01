@@ -273,7 +273,7 @@ export function DiagnosisCard({ result }: { result: DiagnosisResult }) {
 
         <div className="fbfoot">
           规则版说明：本卡由镜头时长、亮度、明暗差、画面变化量、静音、黑场算出来，只判结构，不做{glossify("越轴", { max: 1 })}/表演/叙事判断（越轴误报率高，宁可不判）。
-          前后对比与改进计划都已经在免费版里，不额外收费；{glossify("景别与机位", { max: 2 })}判定（需要看画面里的人和物）留给深度版。
+          前后对比与改进计划都已经在免费版里，不额外收费；{glossify("景别与机位", { max: 2 })}判定（需要看画面里的人和物）免费版和深度版都不做 —— 深度版逐镜给的是「时长 × 变化量 × 明暗」三项配不配。
         </div>
       </div>
     </section>
