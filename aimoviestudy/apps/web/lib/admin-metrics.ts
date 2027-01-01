@@ -110,6 +110,8 @@ export interface TopicWorkRow {
   openUV: number;
   /** 在这条作品下留过互评的人数 */
   commentUV: number;
+  /** v75：专题内手排位，1 最前；null = 没手排（按数据排） */
+  rank: number | null;
 }
 
 export interface DauPoint {
@@ -310,7 +312,7 @@ export async function getDashboard(): Promise<Dashboard> {
       // v67 顺手把已下架的也取出来（status 仍是 published，只是 visibility 变了）：
       // 否则下架一条就从明细里消失，既看不见「刚下的是哪条」，也点不回来恢复
       db
-        .select({ id: videos.id, title: videos.title, kind: videos.kind, visibility: videos.visibility, topicId: videos.topicId })
+        .select({ id: videos.id, title: videos.title, kind: videos.kind, visibility: videos.visibility, topicId: videos.topicId, topicRank: videos.topicRank })
         .from(videos)
         .where(eq(videos.status, "published")),
       // v69 改挂的候选期；v70 放开到包含已下线的期（复盘老片要把作品挂回去），
@@ -592,6 +594,7 @@ export async function getDashboard(): Promise<Dashboard> {
       visibility: w.visibility,
       openUV: openOfVideo.get(w.id) ?? 0,
       commentUV: commentOfVideo.get(w.id) ?? 0,
+      rank: w.topicRank ?? null,
     });
   }
   const topicRows: TopicRow[] = [...topicKeys]
@@ -631,9 +634,10 @@ export async function getDashboard(): Promise<Dashboard> {
         // 「未挂专题」是一堆散数据的合集，没有「这一期有几条作品」这回事
         workCount: id ? (worksOfT.get(key) ?? []).filter((w) => w.visibility === "public").length : null,
         // 下钻只列前 6 条：一期真有几十条时，看板要能一眼扫完，不是把作品墙搬过来
+        // v75：手排过的按排位在前（人定的顺序优先），没排的按点开人数排
         works: (worksOfT.get(key) ?? [])
           .slice()
-          .sort((a, b) => b.openUV - a.openUV || b.commentUV - a.commentUV)
+          .sort((a, b) => (a.rank ?? 999) - (b.rank ?? 999) || b.openUV - a.openUV || b.commentUV - a.commentUV)
           .slice(0, 6),
       };
     })

@@ -21,6 +21,8 @@
  *
  *    v73 再加：近 7 天一天一根柱子（补零、峰值上色），柱高按当天人数成比例。
  *    v74 再加：一天三根（打开 / 点开作品 / 互评），看人进来有没有往下走；手机上图例与柱子不撑破明细。
+ *    v75 再加：「提到第 1」把带得动人的作品顶到专题页最前（同期其余手排位让位，不撞车），专题页跟着换位，
+ *    可一键取消回到按数据排，动作写 audit_logs。
  *
  * 用法：node scripts\check-topic-funnel.mjs
  * 前置：web 在 3000、PG 已启动。
@@ -893,10 +895,136 @@ try {
         spark.bars.every((b) => /^\d\d-\d\d$/.test(b.label)),
       `peakCols=${spark.peakCols} 图例=${spark.legend.join("/")}`,
     );
+    /* ---------- v75 手排位：把「带得动人」直接提到专题页第一位 ---------- */
+    const rank0 = await evalJs(
+      ws,
+      `(() => {
+        const lis = [...document.querySelectorAll(".db-tp-works li[data-work]")];
+        return {
+          works: lis.map((li) => li.getAttribute("data-work")),
+          tops: lis.filter((li) => li.querySelector(".db-tp-top")).length,
+          badges: document.querySelectorAll(".db-tp-rank").length,
+          topText: lis[0]?.querySelector(".db-tp-top")?.textContent.trim() ?? "",
+        };
+      })()`,
+    );
+    check(
+      "㊻ 明细里每条在架作品都多一个「提到第 1」，还没手排时没有位次徽标",
+      rank0.works.length === 2 && rank0.tops === 2 && rank0.badges === 0 && rank0.topText === "提到第 1",
+      JSON.stringify(rank0),
+    );
+
+    // 提「点开 1 人」的那条（本来排在第二条）：能把它顶到第一才说明顺序真的被人改了
+    await evalJs(ws, `(() => { document.querySelector('.db-tp-works li[data-work="${postA2}"] .db-tp-top').click(); return true; })()`);
+    await sleep(2200);
+    const rank1 = await evalJs(
+      ws,
+      `(() => {
+        const rows = [...document.querySelectorAll(".db-tp-works li[data-work]")].map((li) => ({
+          id: li.getAttribute("data-work"),
+          rank: li.querySelector(".db-tp-rank")?.getAttribute("data-rank") ?? null,
+          text: li.querySelector(".db-tp-rank")?.textContent.trim() ?? "",
+          top: li.querySelector(".db-tp-top")?.textContent.trim() ?? "",
+        }));
+        return { rows };
+      })()`,
+    );
+    const rankA2 = sql(`select coalesce(topic_rank::text,'null') from videos where id='${postA2}'`);
+    const rankAudit = sql(`select count(*) from audit_logs where action='topic_rank' and target_id='${postA2}'`);
+    console.log("[手排后]", JSON.stringify(rank1));
+    check(
+      "㊼ 点「提到第 1」：这条顶到明细第一条、带「第 1 位」徽标、按钮变「已在第 1」，库里 topic_rank=1 且写审计",
+      rank1.rows[0]?.id === postA2 &&
+        rank1.rows[0]?.rank === "1" &&
+        rank1.rows[0]?.text === "第 1 位" &&
+        rank1.rows[0]?.top === "已在第 1" &&
+        rankA2 === "1" &&
+        Number(rankAudit) >= 1,
+      `${JSON.stringify(rank1.rows)} topic_rank=${rankA2} 审计=${rankAudit}`,
+    );
+
+    // 专题页同题墙也要跟着变：运营在后台提的位，读者那边得看到
+    const wall1 = await evalJs(
+      ws,
+      `(async () => {
+        const r = await fetch("${BASE}/topic?t=${topicA}");
+        // React 服务端渲染会在文本节点之间插 <!-- -->，不摘掉就匹配不到「运营第 1 位」
+        const t = (await r.text()).replace(/<!--.*?-->/g, "");
+        const ids = [...t.matchAll(/\\/watch\\/([0-9a-f-]{36})/g)].map((m) => m[1]);
+        return { status: r.status, first: [...new Set(ids)][0] ?? "", n: new Set(ids).size, badge: /运营第\\s*1\\s*位/.test(t) };
+      })()`,
+    );
+    check(
+      "㊽ 专题页同题墙跟着换位：被提到第 1 的那条排最前，卡片上挂「运营第 1 位」",
+      wall1.status === 200 && wall1.first === postA2 && wall1.badge === true,
+      JSON.stringify(wall1),
+    );
+
+    // 再提原来第一条（点开 2 人）：它拿第 1，前一个让位到第 2，一人一格不撞车
+    await evalJs(ws, `(() => { document.querySelector('.db-tp-works li[data-work="${postA}"] .db-tp-top').click(); return true; })()`);
+    await sleep(2200);
+    const rank2 = await evalJs(
+      ws,
+      `(() => {
+        const rows = [...document.querySelectorAll(".db-tp-works li[data-work]")].map((li) => ({
+          id: li.getAttribute("data-work"),
+          rank: li.querySelector(".db-tp-rank")?.getAttribute("data-rank") ?? null,
+        }));
+        return { rows };
+      })()`,
+    );
+    const rankPair = sql(
+      `select string_agg(topic_rank::text, ',' order by id) from videos where id in ('${postA}','${postA2}')`,
+    );
+    check(
+      "㊾ 再提另一条：它拿第 1、上一条自动让位到第 2（同期两份手排位不撞车）",
+      rank2.rows[0]?.id === postA &&
+        rank2.rows[0]?.rank === "1" &&
+        rank2.rows[1]?.rank === "2" &&
+        [...rankPair.split(",")].sort().join(",") === "1,2",
+      `${JSON.stringify(rank2.rows)} 库里=${rankPair}`,
+    );
+    // 手排位徽标只在「手排过」的时候存在，所以截图趁这时候拍
     await evalJs(ws, `document.querySelector(".db-tp-wrap").scrollIntoView({ block: "center" }); true`);
     await sleep(500);
     const shotD = await send(ws, "Page.captureScreenshot", { format: "png" });
     writeFileSync(`${DESIGN}\\v66-topic-drill-desk.png`, Buffer.from(shotD.data, "base64"));
+
+    // 取消手排：回到「按数据排」（点开 2 人的在前），徽标消失
+    await evalJs(
+      ws,
+      `(() => {
+        document.querySelectorAll(".db-tp-works .db-tp-act[data-unrank]").forEach((b) => b.click());
+        return true;
+      })()`,
+    );
+    await sleep(2600);
+    const rank3 = await evalJs(
+      ws,
+      `(() => ({
+        works: [...document.querySelectorAll(".db-tp-works li[data-work]")].map((li) => li.getAttribute("data-work")),
+        badges: document.querySelectorAll(".db-tp-rank").length,
+        unrankLeft: document.querySelectorAll(".db-tp-works .db-tp-act[data-unrank]").length,
+      }))()`,
+    );
+    const serverOkRank = await evalJs(
+      ws,
+      `(async () => {
+        const r = await fetch("${BASE}/topic?t=${topicA}");
+        const t = (await r.text()).replace(/<!--.*?-->/g, "");
+        return { status: r.status, badge: /运营第\\s*\\d+\\s*位/.test(t) };
+      })()`,
+    );
+    check(
+      "㊿ 取消手排：两条徽标都消失、作品回到按点开人数排，专题页也不再标「运营第 N 位」",
+      rank3.badges === 0 &&
+        rank3.unrankLeft === 0 &&
+        rank3.works[0] === postA &&
+        sql(`select count(*) from videos where id in ('${postA}','${postA2}') and topic_rank is null`) === "2" &&
+        serverOkRank.status === 200 &&
+        serverOkRank.badge === false,
+      `${JSON.stringify(rank3)} 专题页徽标=${serverOkRank.badge}`,
+    );
 
     await send(ws, "Emulation.setDeviceMetricsOverride", { width: 390, height: 900, deviceScaleFactor: 1, mobile: true });
     await send(ws, "Page.navigate", { url: `${BASE}/admin` });

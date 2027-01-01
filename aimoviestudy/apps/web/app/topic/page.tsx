@@ -83,6 +83,7 @@ async function getWall(limit = 24, topicId?: string | null) {
         authorNickname: users.nickname,
         publishedAt: videos.publishedAt,
         boostUntil: videos.boostUntil,
+        topicRank: videos.topicRank,
       })
       .from(videos)
       .innerJoin(users, eq(users.id, videos.authorId))
@@ -93,7 +94,13 @@ async function getWall(limit = 24, topicId?: string | null) {
           topicId ? eq(videos.topicId, topicId) : sql`true`,
         ),
       )
-      .orderBy(sql`${videos.boostUntil} desc nulls last`, desc(sql`coalesce(${videos.publishedAt}, ${videos.createdAt})`))
+      // v75：运营手排过的排最前（后台看到「哪条带得动人」能直接把它提上来），
+      // 没手排的仍按推荐位 + 发布时间走
+      .orderBy(
+        sql`${videos.topicRank} asc nulls last`,
+        sql`${videos.boostUntil} desc nulls last`,
+        desc(sql`coalesce(${videos.publishedAt}, ${videos.createdAt})`),
+      )
       .limit(limit);
   } catch {
     return [];
@@ -264,6 +271,7 @@ export default async function TopicPage({ searchParams }: { searchParams: Promis
                       </div>
                     )}
                     {boosted ? <span className="wcard-fb">★ 推荐位</span> : null}
+                    {v.topicRank !== null ? <span className="wcard-rank">运营第 {v.topicRank} 位</span> : null}
                   </div>
                   <div className="wcard-body">
                     <div className="wcard-title">{v.title}</div>

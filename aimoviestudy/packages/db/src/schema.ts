@@ -194,6 +194,8 @@ export const videos = pgTable(
     hlsManifest: text("hls_manifest"),
     // 主页置顶位（需求 F-3.13）：1–3，null = 没置顶；所有用户同权，最多 3 条
     pinPosition: integer("pin_position"),
+    // 专题内的手排位（v75）：1 最前，null = 没手排（专题页同题墙按数据排）
+    topicRank: integer("topic_rank"),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },

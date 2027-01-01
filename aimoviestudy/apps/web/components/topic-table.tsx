@@ -116,6 +116,19 @@ export function TopicTable({ rows, options, days }: { rows: TopicRow[]; options:
     }
   }
 
+  /** v75 排位：提到第 1 / 取消手排。可逆、不影响可见性，不再叠两步确认 */
+  async function rank(id: string, action: "top" | "unrank") {
+    setBusy(id);
+    setErr("");
+    try {
+      await post("/api/admin/topic-work", { videoId: id, action });
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "操作失败");
+    } finally {
+      setBusy(null);
+    }
+  }
+
   /* ---- v71 批量：勾几条，一次改挂 / 移出 / 下架 ---- */
 
   function togglePick(id: string) {
@@ -365,6 +378,8 @@ export function TopicTable({ rows, options, days }: { rows: TopicRow[]; options:
                                   {w.title}
                                 </Link>
                                 {off ? <span className="db-tp-off">已下架</span> : null}
+                                {/* v75：手排过的作品带一个位次徽标，运营一眼知道「这条是人提上来的」 */}
+                                {w.rank !== null ? <span className="db-tp-rank" data-rank={w.rank}>第 {w.rank} 位</span> : null}
                                 <span className="db-tp-wn">
                                   点开 {w.openUV} 人 · 互评 {w.commentUV} 人
                                 </span>
@@ -415,6 +430,30 @@ export function TopicTable({ rows, options, days }: { rows: TopicRow[]; options:
                                       {askDetach ? "确认移出" : "移出本期"}
                                     </button>
                                   )}
+                                  {/* v75 排位放在最后：提到第 1 只改专题页的先后，不动可见性；手排过的可一键取消。
+                                      位置刻意排在「下架 / 移出」之后——处置动作的位置别被新功能挪走 */}
+                                  {off ? null : (
+                                    <button
+                                      type="button"
+                                      className={`db-tp-act db-tp-top ${w.rank === 1 ? "on" : ""}`}
+                                      data-top={w.id}
+                                      disabled={pending || w.rank === 1}
+                                      onClick={() => void rank(w.id, "top")}
+                                    >
+                                      {w.rank === 1 ? "已在第 1" : "提到第 1"}
+                                    </button>
+                                  )}
+                                  {w.rank !== null ? (
+                                    <button
+                                      type="button"
+                                      className="db-tp-act"
+                                      data-unrank={w.id}
+                                      disabled={pending}
+                                      onClick={() => void rank(w.id, "unrank")}
+                                    >
+                                      取消手排
+                                    </button>
+                                  ) : null}
                                 </span>
                               </li>
                             );
