@@ -401,6 +401,26 @@
 
   <!-- ---- 设置页 ---- -->
   <div class="view" id="view-settings">
+    <section class="panel" id="desktopPanel">
+      <div class="panel-head">
+        <div class="panel-head-title">
+          <h2>桌面显示</h2>
+          <button class="help-q" type="button" data-q-for="qDesktopNote" aria-label="桌面显示说明">?</button>
+        </div>
+        <span class="engine-badge" id="desktopBadge">检查中…</span>
+      </div>
+      <span class="q-text" id="qDesktopNote">悬浮窗展示的是首页当前 tab（算力预测 / AI 预测）的最新结果：采集运行时每来一期都会实时刷新；停止采集后保留最后一次结果。悬浮窗在本应用内会自动收起，切出去再出现。为了避免切到别的应用后本应用被系统回收（表现为悬浮窗突然消失、闪退），开启悬浮窗后通知栏会常驻一条最低优先级的「悬浮窗运行中」，它只用来保持进程优先级，不响铃不弹窗，关掉悬浮窗即消失。</span>
+      <div class="setting-row">
+        <div class="setting-label">实时悬浮窗<button class="help-q" type="button" data-q-for="overlayFloatNote" aria-label="实时悬浮窗说明">?</button></div>
+        <div>
+          <span class="q-text" id="overlayFloatNote">开启后切到其他应用或桌面时，悬浮显示当前倾向与概率及前五期命中记录，随采集实时刷新；可拖动，点一下回到本应用。</span>
+          <div class="region-actions">
+            <button class="btn btn-ghost" id="btnFloatOverlay" type="button">开启悬浮窗</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
     <section class="panel">
       <div class="panel-head"><h2>外观主题</h2></div>
       <div class="setting-row theme-setting">
@@ -598,26 +618,6 @@
         <button class="btn btn-ghost" id="btnImportModel" type="button">导入模型包</button>
         <button class="btn btn-ghost" id="btnExportModel" type="button">导出当前模型</button>
         <button class="btn btn-ghost danger" id="btnClearModel" type="button">恢复内置模型</button>
-      </div>
-    </section>
-
-    <section class="panel" id="desktopPanel">
-      <div class="panel-head">
-        <div class="panel-head-title">
-          <h2>桌面显示</h2>
-          <button class="help-q" type="button" data-q-for="qDesktopNote" aria-label="桌面显示说明">?</button>
-        </div>
-        <span class="engine-badge" id="desktopBadge">检查中…</span>
-      </div>
-      <span class="q-text" id="qDesktopNote">悬浮窗展示的是首页当前 tab（算力预测 / AI 预测）的最新结果：采集运行时每来一期都会实时刷新；停止采集后保留最后一次结果。悬浮窗在本应用内会自动收起，切出去再出现。为了避免切到别的应用后本应用被系统回收（表现为悬浮窗突然消失、闪退），开启悬浮窗后通知栏会常驻一条最低优先级的「悬浮窗运行中」，它只用来保持进程优先级，不响铃不弹窗，关掉悬浮窗即消失。</span>
-      <div class="setting-row">
-        <div class="setting-label">实时悬浮窗<button class="help-q" type="button" data-q-for="overlayFloatNote" aria-label="实时悬浮窗说明">?</button></div>
-        <div>
-          <span class="q-text" id="overlayFloatNote">开启后切到其他应用或桌面时，悬浮显示当前倾向与概率及前五期命中记录，随采集实时刷新；可拖动，点一下回到本应用。</span>
-          <div class="region-actions">
-            <button class="btn btn-ghost" id="btnFloatOverlay" type="button">开启悬浮窗</button>
-          </div>
-        </div>
       </div>
     </section>
 

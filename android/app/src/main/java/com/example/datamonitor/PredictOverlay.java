@@ -237,14 +237,14 @@ public final class PredictOverlay {
             lastView.setPadding(0, dp(2), dp(4), 0);
             lastView.setVisibility(View.GONE);
 
-            // 右侧内容列（结构与原 root 内层完全一致：标题行 / 主文字 / 命中记录）
+            // 左侧内容列（结构与原 root 内层完全一致：标题行 / 主文字 / 命中记录）
             LinearLayout col = new LinearLayout(ctx);
             col.setOrientation(LinearLayout.VERTICAL);
             col.addView(head);
             col.addView(mainView);
             col.addView(lastView);
 
-            // 右侧缩小版实时趋势图（横条 16 列）：宽度固定，高度由内容列撑开后对齐（不改变悬浮窗总高度）
+            // 右侧缩小版实时趋势图（16 列 × 6 行）：宽度固定，高度由 6 行网格自身决定
             trendView = new TrendView(ctx);
             final LinearLayout.LayoutParams trlp = new LinearLayout.LayoutParams(dp(160),
                     LinearLayout.LayoutParams.WRAP_CONTENT);
@@ -258,22 +258,9 @@ public final class PredictOverlay {
                     LinearLayout.LayoutParams.WRAP_CONTENT));
             row.addView(trendView, trlp);
             root.addView(row);
-
-            // 内容列布局完成后把趋势图高度对齐到内容列高度：总高度与改造前一致
-            col.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
-                @Override public void onLayoutChange(View v, int l, int t, int r, int b,
-                                                     int ol, int ot, int or, int ob) {
-                    try {
-                        int h = b - t;
-                        if (trendView == null || h <= 0) return;
-                        LinearLayout.LayoutParams lp2 = (LinearLayout.LayoutParams) trendView.getLayoutParams();
-                        if (lp2.height != h) {
-                            lp2.height = h;
-                            trendView.setLayoutParams(lp2);
-                        }
-                    } catch (Throwable ignored) {}
-                }
-            });
+            // 高度说明：趋势图网格固定 16 列 × 6 行，自身高度随宽度定死（约 63dp）。
+            // 行高取「内容列高」与「网格高」的较大值（LinearLayout 默认按子视图最大高度撑开），
+            // 网格在行内垂直居中；因此内容少时高度由 6 行网格决定，内容多时仍以内容列为准。
 
             int type = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
                     ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
@@ -543,14 +530,14 @@ public final class PredictOverlay {
     }
 
     /**
-     * 悬浮窗右侧的「缩小版实时趋势图」（横条 16 列）。
+     * 悬浮窗右侧的「缩小版实时趋势图」（固定 16 列 × 6 行）。
      *
      * 与首页 js/chart.js 同口径、但为小尺寸做了简化：
      *  - "R" 红大 → 红色空心圈；"B" 蓝大 → 蓝色空心圈；
      *  - "6" 终极6 → 红圈中央一个小 6；"T" 和局 → 不占格，在上一期圈上横穿绿线。
      * 视觉：铺满白色半透明小格（空格也画，形成横条网格），结果圈落在格心，最新一期在最右下角。
-     * 尺寸：列数固定 16，行数由内容列高度决定（父容器把它撑成与右侧内容列等高），
-     *       所以不会改变悬浮窗总高度。
+     * 尺寸：固定 16 列 × 6 行（格边长由宽度反推，高度随宽度定死），整体在视图内垂直居中；
+     *       视图高度由父容器撑成与内容列等高，所以不会改变悬浮窗总高度。
      */
     static final class TrendView extends View {
         private static final int RED = 0xFFFF5A5F;
@@ -559,7 +546,9 @@ public final class PredictOverlay {
         /** 白色半透明格子：填充 + 描边 */
         private static final int CELL_FILL = 0x24FFFFFF;
         private static final int CELL_EDGE = 0x40FFFFFF;
+        /** 固定 16 列 × 6 行网格 */
         private static final int MAX_COLS = 16;
+        private static final int MAX_ROWS = 6;
 
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private String seq = "";
@@ -579,8 +568,13 @@ public final class PredictOverlay {
 
         @Override protected void onMeasure(int wSpec, int hSpec) {
             int w = getDefaultSize(getSuggestedMinimumWidth(), wSpec);
-            int h = getDefaultSize(Math.round(dp2(46f)), hSpec);
-            setMeasuredDimension(w, h);
+            float pad = dp2(3f), gap = dp2(1.2f);
+            float cell = (w - pad * 2 - gap * (MAX_COLS - 1)) / MAX_COLS;
+            // 16 列 × 6 行网格自身需要的高度（宽度定死后高度也就定了）
+            int gridH = cell > 0
+                    ? Math.round(pad * 2 + (cell + gap) * MAX_ROWS - gap)
+                    : Math.round(dp2(46f));
+            setMeasuredDimension(w, gridH);
         }
 
         @Override protected void onDraw(Canvas cv) {
@@ -593,11 +587,14 @@ public final class PredictOverlay {
 
             float pad = dp2(3f);
             float gap = dp2(1.2f);
-            // 列数固定 16：格边长由宽度反推；行数由高度决定
+            // 固定 16 列 × 6 行：格边长由宽度反推，行数恒为 6
             float cell = (w - pad * 2 - gap * (MAX_COLS - 1)) / MAX_COLS;
             if (cell <= 0) return;
             float step = cell + gap;
-            int rows = Math.max(1, (int) Math.floor((h - pad * 2 + gap) / step));
+            int rows = MAX_ROWS;
+            // 网格整体在视图内垂直居中：视图高度被父容器撑到与右侧内容列相同时，上下留白均分
+            float gridH = pad * 2 + step * rows - gap;
+            float offY = Math.max(0, (h - gridH) / 2f);
 
             // ① 白色半透明格子底（空格也铺满，形成横条网格）
             paint.setStyle(Paint.Style.FILL);
@@ -607,7 +604,7 @@ public final class PredictOverlay {
             for (int c = 0; c < MAX_COLS; c++) {
                 for (int r = 0; r < rows; r++) {
                     float left = pad + c * step;
-                    float top = pad + r * step;
+                    float top = offY + pad + r * step;
                     float rad = Math.max(1f, cell * 0.22f);
                     paint.setStyle(Paint.Style.FILL);
                     paint.setColor(CELL_FILL);
@@ -668,7 +665,7 @@ public final class PredictOverlay {
                 if (c[0] < showFrom) continue;
                 int cj = c[0] - showFrom;
                 float cx = pad + cj * step + cell / 2f;
-                float cy = pad + c[1] * step + cell / 2f;
+                float cy = offY + pad + c[1] * step + cell / 2f;
                 float r = cell * 0.34f;
 
                 paint.setStyle(Paint.Style.FILL);
