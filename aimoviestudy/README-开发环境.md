@@ -613,6 +613,17 @@ v68 只做了「移出」，移出之后想挂回去、或者发现一条作品�
 - 回归：`check-topic-funnel.mjs` **32/32**、`check-dashboard.mjs` **16/16**，`pnpm -r typecheck` 干净，构建已重建并重启（`/api/health` 200 `db:up`）。
 - 留白：① 只能挂到「还在开」的期，已截止/已下线的期挂不进去（当时是想防误挂，但复盘老片时就卡住了）；② 改挂不改 `published_at`，专题页里这条的位置不会跟着新期走；③ 没有批量勾选改挂，一期十几条要一条条点。
 
+### 三·四十二、已下线的期也能改挂（v70）
+
+v69 的下拉只取 `status='open'` 的期，理由是「防误挂」。但实际用起来第一个撞上的就是复盘：把一条老片挂回两个月前那期，那期早下线了，下拉里根本没有它，只能去改数据库。v70 把候选放开，代价是用「标注」替代「禁止」：
+
+- **候选放开**：`topicOptions` 不再过滤 `status`，改成按 `active_date` 倒序取近 30 期（再多下拉就翻不动了），并把 `status` 一起带出来。
+- **已下线的标出来**：`status !== 'open'` 的候选在文案后加「（已下线）」，选择照样可选 —— 判断权交回人手里，但一眼能看出这不是在开的一期。
+- **接口本来就允许**：`attach` 只校验目标期存在（`/api/admin/topic-work`），从来没按 status 拦过，所以这次不用改服务端，只是把前端卡住的门打开。
+- **验收**：`scripts/check-topic-funnel.mjs` 扩到 **34 项**，多建一条 `status='closed'` 的丙期，新增 ㉝ 丙期出现在改挂候选里且文案带「（已下线）」、㉞ 改挂到丙期成功（`topic_id` 落到丙期，审计 `topic_attach` 记下 `fromTopicId` 是乙期）。
+- 回归：`check-topic-funnel.mjs` **34/34**，`pnpm -r typecheck` 干净，构建已重建并重启（`/api/health` 200 `db:up`）。
+- 留白：① 30 期是写死的上限，期数真的上百后要换成搜索式选择；② 已下线的期挂进去之后，专题页对访客的表现取决于专题页自己的过滤，看板这边不校验；③ 仍然没有批量勾选。
+
 ## 四、验证方式
 
 ```powershell
@@ -626,7 +637,7 @@ pnpm exec node scripts\check-discover.mjs   # 动态流：推荐排序可复算/
 pnpm exec node scripts\check-posts.mjs      # 图文作品：图集 2–12 张按序入库、文字 40–5000 字、越权拦得住；作品页换画法、刷片流与发现流都收得到，桌面与手机两视口（25 项）
 pnpm exec node scripts\check-reports.mjs    # 我的举报：举报能查、重复只记一次、按人隔离；审核下架/判不违规后状态跟着变，桌面与手机两视口（21 项）
 pnpm exec node scripts\check-dashboard.mjs  # 数据看板：DAU 按北京时间切天去重、专题页→点作品→互评 三级人数漏斗可复算，桌面与手机两视口（16 项）
-pnpm exec node scripts\check-topic-funnel.mjs # 单专题转化：每期打开/点开/点开后互评按人去重求交集、未挂专题不丢、按打开人数排、行可展开看每条作品带进几个人、在架作品数、作品名可点去 /watch、就地下架与恢复（含 audit_logs）、下架与移出本期都要两步确认、移出只解绑 topic_id 且作品仍 public、改挂下拉可把作品换到别的期（审计 topic_attach）、手机表格自己横向滚（32 项）
+pnpm exec node scripts\check-topic-funnel.mjs # 单专题转化：每期打开/点开/点开后互评按人去重求交集、未挂专题不丢、按打开人数排、行可展开看每条作品带进几个人、在架作品数、作品名可点去 /watch、就地下架与恢复（含 audit_logs）、下架与移出本期都要两步确认、移出只解绑 topic_id 且作品仍 public、改挂下拉可把作品换到别的期（含已下线的期并标注）、手机表格自己横向滚（34 项）
 .\scripts\e2e-social.ps1       # 双用户互评：得分/水评/重复评/评自己/越权/积分不足/兑换/首页推荐位/删评论回退
 pnpm exec node scripts\check-tos.mjs  # 对象存储直传：签发/上传/入库/302 播放/中转兜底（32 项）
 pnpm exec node scripts\check-upload-direct.mjs  # 创作台真·浏览器直传：塞文件进 input，等 ready，验 302（11 项）

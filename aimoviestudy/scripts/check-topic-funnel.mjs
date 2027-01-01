@@ -1,6 +1,6 @@
 /**
  * 「专题转化按专题拆开」验收（v65）+ 单期下钻（v66）+ 下钻里的处置（v67）+ 两步确认与移出本期（v68）
- * + 改挂到别的期（v69）：
+ * + 改挂到别的期（v69）+ 已下线的期也能改挂（v70）：
  * **看板能回答「哪一期带得动人、是被哪条作品带进来的、这条不行就地下架、挂错了就换一期」。**
  *
  * 断三层：
@@ -13,7 +13,8 @@
  *    v68 再加：下架与移出都要两步（第一下只换文案、库里不动，第二下才生效）、
  *    移出 → topic_id 置空 + 从明细消失 + 在架数减一 + 作品仍 public + audit_logs 记 topic_detach；
  *    v69 再加：attach 能把移出的作品挂回来、明细里的「改挂」下拉可换到另一期（不列自己这期），
- *    换边后甲期在架减一、乙期加一，审计记 topic_attach 且留 fromTopicId。
+ *    换边后甲期在架减一、乙期加一，审计记 topic_attach 且留 fromTopicId；
+ *    v70 再加：候选放开到已下线的期（下拉里标「（已下线）」），改挂老期也能成，复盘不卡。
  *
  * 用法：node scripts\check-topic-funnel.mjs
  * 前置：web 在 3000、PG 已启动。
@@ -64,11 +65,11 @@ async function register(tag, nickname) {
   return { email, cookie: cookieOf(res), userId: sql(`select id from users where email='${email}'`) };
 }
 
-async function makeTopic(admin, title, brief) {
+async function makeTopic(admin, title, brief, status) {
   const res = await fetch(`${BASE}/api/admin/topics`, {
     method: "POST",
     headers: { "content-type": "application/json", cookie: admin.cookie },
-    body: JSON.stringify({ title, brief }),
+    body: JSON.stringify({ title, brief, ...(status ? { status } : {}) }),
   });
   const json = await res.json().catch(() => ({}));
   if (!res.ok || !json.id) throw new Error(`建专题失败 ${res.status} ${JSON.stringify(json)}`);
@@ -203,9 +204,12 @@ try {
   /* ---------- ① 数据 ---------- */
   const titleA = `甲期${tag}`;
   const titleB = `乙期${tag}`;
+  const titleC = `丙期${tag}`;
   const topicA = await makeTopic(admin, titleA, "这一期拿来验单专题转化");
   const topicB = await makeTopic(admin, titleB, "这一期只有人看，没人点开");
-  topicIds = [topicA, topicB];
+  // v70：一条已下线的期，用来验「改挂到老期」还能用，且下拉里要标出来
+  const topicC = await makeTopic(admin, titleC, "已经下线的一期", "closed");
+  topicIds = [topicA, topicB, topicC];
   check("① 后台配了两期专题（甲期 / 乙期）", !!topicA && !!topicB, `${topicA.slice(0, 6)} ${topicB.slice(0, 6)}`);
 
   const postA = await makePost(uA, `甲期作品${tag}`, topicA);
@@ -585,6 +589,43 @@ try {
       JSON.stringify(moved),
     );
 
+    // v70 已下线的期也能改挂：下拉里有它、且标了「（已下线）」
+    const closedOpt = await evalJs(
+      ws,
+      `(() => {
+        const sel = document.querySelector('li[data-work="${postA}"] select.db-tp-move');
+        if (!sel) return null;
+        const o = [...sel.options].find((x) => x.value === "${topicC}");
+        return o ? { value: o.value, text: o.textContent.trim() } : null;
+      })()`,
+    );
+    console.log("[已下线候选]", JSON.stringify(closedOpt));
+    check(
+      "㉝ 已下线的期也出现在改挂候选里，并标注「（已下线）」",
+      closedOpt?.value === topicC && String(closedOpt.text).includes("已下线"),
+      JSON.stringify(closedOpt),
+    );
+
+    await evalJs(
+      ws,
+      `(() => {
+        const sel = document.querySelector('li[data-work="${postA}"] select.db-tp-move');
+        const set = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value").set;
+        set.call(sel, "${topicC}");
+        sel.dispatchEvent(new Event("change", { bubbles: true }));
+        return true;
+      })()`,
+    );
+    await sleep(1400);
+    const closedAttachAudit = sql(
+      `select count(*) from audit_logs where action='topic_attach' and target_id='${postA}' and detail ->> 'topicId' = '${topicC}' and detail ->> 'fromTopicId' = '${topicB}'`,
+    );
+    check(
+      "㉞ 改挂到已下线的期也能成：topic_id 落到丙期、审计记下从乙期来（复盘老片不卡住）",
+      sql(`select coalesce(topic_id,'NULL') from videos where id='${postA}'`) === topicC && Number(closedAttachAudit) >= 1,
+      `topic=${sql(`select coalesce(topic_id,'NULL') from videos where id='${postA}'`).slice(0, 8)} 审计=${closedAttachAudit}`,
+    );
+
     // 首作挂回甲期再截图，免得截图里像「这一期被搬空了」
     sql(`update videos set topic_id='${topicA}' where id='${postA}'`);
     await send(ws, "Page.navigate", { url: `${BASE}/admin` });
@@ -654,7 +695,7 @@ try {
     }
     // 专题是本脚本建的，跟着删（作品已随账号级联删除，这里只剩壳）
     sql(`delete from topics where title like '%${tag}'`);
-    console.log(`\n[清理] 删除 ${n} 个测试账号、两期专题、两期打点与匿名访客打点`);
+    console.log(`\n[清理] 删除 ${n} 个测试账号、${topicIds.length} 期专题、这些期的打点与匿名访客打点`);
   } catch (e) {
     console.log(`\n[清理失败] ${e.message}`);
   }

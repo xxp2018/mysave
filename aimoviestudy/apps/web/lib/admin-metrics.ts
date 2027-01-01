@@ -48,12 +48,14 @@ export interface Dashboard {
   topicOptions: TopicOption[];
 }
 
-/** 「改挂到哪一期」的候选项（v69）。只带 id 和标题，够下拉显示就行 */
+/** 「改挂到哪一期」的候选项（v69 建，v70 放开到所有期并带状态） */
 export interface TopicOption {
   id: string;
   title: string;
   /** YYYY-MM-DD，可空（兜底常驻题没有生效日期） */
   activeDate: string | null;
+  /** open / closed。v70：已下线的期也能选（复盘老片要挂回去），下拉里标出来 */
+  status: string;
 }
 
 /** 单个专题的三级人数（v65）。`id` 为 null 表示这些数据没挂专题（历史或手滑） */
@@ -284,13 +286,13 @@ export async function getDashboard(): Promise<Dashboard> {
         .select({ id: videos.id, title: videos.title, kind: videos.kind, visibility: videos.visibility, topicId: videos.topicId })
         .from(videos)
         .where(eq(videos.status, "published")),
-      // v69 改挂的候选期：只给还在开的近 9 期，越新的越靠前（改挂基本都是「挂错了，换这一期」）
+      // v69 改挂的候选期；v70 放开到包含已下线的期（复盘老片要把作品挂回去），
+      // 状态带出去让下拉给「已下线」加后缀，别让人以为选错了。近 30 期够用，再多下拉就翻不动了
       db
-        .select({ id: topics.id, title: topics.title, activeDate: topics.activeDate })
+        .select({ id: topics.id, title: topics.title, activeDate: topics.activeDate, status: topics.status })
         .from(topics)
-        .where(eq(topics.status, "open"))
         .orderBy(desc(topics.activeDate))
-        .limit(9),
+        .limit(30),
     ]);
 
   const watchOpen = watchOpenRows[0]?.n ?? 0;
@@ -466,6 +468,7 @@ export async function getDashboard(): Promise<Dashboard> {
     id: r.id,
     title: r.title,
     activeDate: r.activeDate,
+    status: r.status,
   }));
 
   return {

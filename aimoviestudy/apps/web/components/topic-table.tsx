@@ -197,6 +197,7 @@ export function TopicTable({ rows, options }: { rows: TopicRow[]; options: Topic
                                       {targets.map((o) => (
                                         <option key={o.id} value={o.id}>
                                           {o.activeDate ? `${o.activeDate.slice(5)} ${o.title}` : o.title}
+                                          {o.status === "open" ? "" : "（已下线）"}
                                         </option>
                                       ))}
                                     </select>
