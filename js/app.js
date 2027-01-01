@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var APP_VERSION = '1.15.19';
+  var APP_VERSION = '1.15.21';
   /* 更新清单（火山引擎 TOS softprogram/mysoft/version.json）：
      {version, versionCode, date, url, notes, force, sha256, integrity:{alg:'RS256',payload,signature}}
      integrity 为发布端对清单正文的 RS256 签名（私钥仅存发布机，不入库不入包）。
@@ -6407,18 +6407,36 @@
     if (b >= 1024 * 1024) return (b / 1024 / 1024).toFixed(1) + ' MB';
     return Math.round((b || 0) / 1024) + ' KB';
   }
-  /* ---------- 数据备份与恢复（v1.15.19） ---------- */
+  /* ---------- 数据备份与恢复（v1.15.19；v1.15.21 存储用量全量明细） ---------- */
+  var STORAGE_KEY_LABELS = {
+    snapshots: '分时行情快照', watch: '自选股列表', alerts: '价格提醒规则',
+    settings: '个人设置', reviews: '每日复盘记录', reports: '历史统计报告',
+    alertLogs: '预警触发日志', signalLogs: '信号触发日志', lastSignals: '上次信号状态',
+    strategyCfg: '策略广场配置', lowZoneCfg: '入场信号参数', pickCfg: '选股筛选参数',
+    signalSubs: '信号订阅设置', newsMarks: '资讯已读与收藏', btSchemes: '量化回测方案',
+    llm_provider: 'AI 服务方选择', llm_cfg: 'AI 自定义配置'
+  };
+  var STORAGE_LIMIT_CHARS = 5242880;
   function openBackupModal() {
     var bd = Store.storageBreakdown();
     var snap = 0;
     bd.items.forEach(function (it) { if (it.key === 'snapshots') snap = it.bytes; });
-    var top = bd.items.slice(0, 4).map(function (it) {
-      return '<div class="hint" style="margin:2px 0">· ' + esc(it.key) + '：' + fmtBytes(it.bytes) + '</div>';
-    }).join('');
+    var usedPct = Math.min(100, Math.round(bd.total / STORAGE_LIMIT_CHARS * 1000) / 10);
+    var rows = bd.items.length ? bd.items.map(function (it) {
+      var pct = bd.total ? Math.round(it.bytes / bd.total * 100) : 0;
+      var w = bd.total ? Math.max(2, Math.round(it.bytes / bd.total * 100)) : 0;
+      var label = STORAGE_KEY_LABELS[it.key] || it.key;
+      return '<div class="store-usage-row" title="' + esc(it.key) + '">' +
+        '<span class="store-usage-name">' + esc(label) + '</span>' +
+        '<span class="store-usage-track"><i style="width:' + w + '%"></i></span>' +
+        '<span class="store-usage-val">' + fmtBytes(it.bytes) + ' · ' + pct + '%</span>' +
+      '</div>';
+    }).join('') : '<div class="store-usage-empty">本机暂无已保存数据</div>';
     openModal(
       '<div class="modal-head"><h3>数据备份与恢复</h3><button class="close-btn" data-action="close-modal">×</button></div>' +
-      '<div class="about-ver">本机已用 ' + fmtBytes(bd.total) + ' / 约 5 MB，其中分时快照 ' + fmtBytes(snap) + '</div>' +
-      top +
+      '<div class="about-ver">本机已用 ' + fmtBytes(bd.total) + ' / 约 5 MB（' + usedPct + '%），其中分时快照 ' + fmtBytes(snap) + '</div>' +
+      '<div class="store-usage"><div class="store-usage-bar"><i style="width:' + usedPct + '%"></i></div>' + rows + '</div>' +
+      '<p class="hint" style="margin:6px 0 0">上方为总占用（WebView 上限 5MB = 524 万 UTF-16 字符），下方逐项占比按本机已用量计算；未列出的键尚无数据。</p>' +
       '<div class="menu-group" style="margin-top:12px">' +
         '<button class="menu-item" data-action="backup-lite"><span class="menu-label">精简备份（推荐）</span><span class="menu-extra">自选 / 预警 / 参数 / 复盘</span><span class="menu-arrow">›</span></button>' +
         '<button class="menu-item" data-action="backup-full"><span class="menu-label">完整备份</span><span class="menu-extra">含分时快照</span><span class="menu-arrow">›</span></button>' +
@@ -6442,7 +6460,7 @@
     a.download = '盯盘学习工具_' + (full ? '完整备份' : '精简备份') + '_' + Store.dateStr() + '.json';
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(function () { URL.revokeObjectURL(url); }, 1500);
-    toast('已导出' + (full ? '完整备份' : '精简备份'), fmtBytes(text.length * 2) + ' · ' + (full ? '含分时快照' : '含全部配置与记录'));
+    toast('已导出' + (full ? '完整备份' : '精简备份'), fmtBytes(blob.size) + ' · ' + (full ? '含分时快照' : '含全部配置与记录'));
   }
   function importBackupFile(file) {
     if (!file) return;

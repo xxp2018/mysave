@@ -2618,3 +2618,15 @@ button:focus-visible, a:focus-visible, [role="button"]:focus-visible {
   16% { transform: translateY(10px) scale(.9) rotate(-7deg); }
   100% { opacity: 0; transform: translateY(-115vh) scale(.9) rotate(9deg); }
 }
+
+/* v1.15.21：数据备份弹窗中的存储用量明细（全部本地键 + 占比条） */
+.store-usage { margin: 10px 0 4px; }
+.store-usage-bar { height: 7px; border-radius: 99px; background: var(--line); overflow: hidden; margin: 7px 0 10px; }
+.store-usage-bar > i { display: block; height: 100%; background: var(--primary); border-radius: 99px; }
+.store-usage-row { display: flex; align-items: center; gap: 8px; padding: 5px 0; font-size: 12px; border-bottom: 1px solid var(--line); }
+.store-usage-row:last-child { border-bottom: 0; }
+.store-usage-name { flex: 0 0 92px; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.store-usage-track { flex: 1; height: 5px; border-radius: 99px; background: var(--line); overflow: hidden; }
+.store-usage-track > i { display: block; height: 100%; background: var(--primary); border-radius: 99px; opacity: .72; }
+.store-usage-val { flex: 0 0 66px; text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
+.store-usage-empty { color: var(--muted); font-size: 12px; padding: 8px 0; }

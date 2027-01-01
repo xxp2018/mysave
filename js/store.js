@@ -4,9 +4,10 @@ window.Store = (function () {
 
   var PREFIX = 'sdtool_';
   var KEEP_DAYS = 90;
-  /* v1.15.19：分时快照按体积裁剪的预算（字符数，约 2.4MB UTF-16）。
-     WebView 的 localStorage 通常按 5MB 计，给自选/预警/复盘/配置留出约 2.6MB 余量，
-     避免快照把配额吃光后所有写入静默失败。 */
+  /* v1.15.19：分时快照按体积裁剪的预算（UTF-16 字符数，约 1.2M / 5.24M 上限）。
+     Android WebView（Chromium）的 localStorage 内核配额常量是 10 MiB，但每个字符按
+     UTF-16 计 2 字节，实际容量为 5,242,880 个字符（业界通称 5MB）。
+     把快照限在 120 万字符，给自选/预警/复盘/配置留出充足余量，避免写满后静默失败。 */
   var SNAP_BUDGET_CHARS = 1200000;
   var _writeErrorHandler = null;
   var _snapCache = null;
@@ -201,7 +202,7 @@ window.Store = (function () {
     var removed = 0, freed = 0;
     Object.keys(all).sort().forEach(function (d) {
       if (d >= cutoff) return;
-      try { freed += JSON.stringify(all[d]).length * 2; } catch (e) {}
+      try { freed += JSON.stringify(all[d]).length; } catch (e) {}
       delete all[d];
       removed++;
     });
@@ -521,7 +522,8 @@ window.Store = (function () {
     }
     return false;
   }
-  /* 本机已用存储（字节，粗估：UTF-16 每字符 2 字节） */
+  /* 本机已用存储：以 UTF-16 字符数为单位（与 Chromium 的 5,242,880 字符上限同口径，
+     显示时 1 MiB = 1,048,576 字符，满额即 5.0 MB）。键名与值都计入。 */
   function storageUsed() { return storageBreakdown().total; }
   function storageBreakdown() {
     var items = [], total = 0;
@@ -529,9 +531,9 @@ window.Store = (function () {
       for (var i = 0; i < localStorage.length; i++) {
         var k = localStorage.key(i);
         if (!k || k.indexOf(PREFIX) !== 0) continue;
-        var bytes = (k.length + (localStorage.getItem(k) || '').length) * 2;
-        items.push({ key: k.slice(PREFIX.length), bytes: bytes });
-        total += bytes;
+        var chars = k.length + (localStorage.getItem(k) || '').length;
+        items.push({ key: k.slice(PREFIX.length), bytes: chars });
+        total += chars;
       }
     } catch (e) {}
     items.sort(function (a, b) { return b.bytes - a.bytes; });
