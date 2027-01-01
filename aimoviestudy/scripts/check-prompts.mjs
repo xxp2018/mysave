@@ -81,6 +81,18 @@ async function detail(id, cookie = null) {
   const res = await fetch(`${BASE}/api/prompts/${id}`, { headers: cookie ? { cookie } : {} });
   return { status: res.status, body: await res.json().catch(() => ({})) };
 }
+const jsonPatch = (url, cookie, body) =>
+  fetch(`${BASE}${url}`, {
+    method: "PATCH",
+    headers: { ...(cookie ? { cookie } : {}), "content-type": "application/json" },
+    body: JSON.stringify(body ?? {}),
+  });
+const jsonDel = (url, cookie) => fetch(`${BASE}${url}`, { method: "DELETE", headers: cookie ? { cookie } : {} });
+async function wall(qs, cookie = null) {
+  const res = await fetch(`${BASE}/api/prompts?${qs}`, { headers: cookie ? { cookie } : {} });
+  return { status: res.status, body: await res.json().catch(() => ({})) };
+}
+const ids = (b) => (b.items ?? []).map((i) => i.id);
 
 /* ---------------- CDP ---------------- */
 let msgId = 0;
@@ -295,6 +307,64 @@ try {
     `作品的 prompt_id 仍是 ${sql(`select coalesce(prompt_id,'') from videos where id='${videoId}'`).slice(0, 8)}`,
   );
 
+  /* ---------- ⑦ v90：作者改套餐 / 撤下（权限与口径） ---------- */
+  const anonPatch = await jsonPatch(`/api/prompts/${promos.a}`, null, { title: "改个名" });
+  const anonDel = await jsonDel(`/api/prompts/${promos.a}`, null);
+  check("v90-1 匿名改/删套餐 401（内容免费，改的是别人的东西）", anonPatch.status === 401 && anonDel.status === 401, `${anonPatch.status}/${anonDel.status}`);
+
+  const foreignPatch = await jsonPatch(`/api/prompts/${promos.foreign}`, author.cookie, { title: "抢别人的套餐改名" });
+  const foreignDel = await jsonDel(`/api/prompts/${promos.foreign}`, author.cookie);
+  check(
+    "v90-2 非作者改/删 404（不告诉对方「存在但你没权限」）",
+    foreignPatch.status === 404 && foreignDel.status === 404,
+    `${foreignPatch.status}/${foreignDel.status}`,
+  );
+  check("v90-3 被拒的越权改名没落库", sql(`select title from prompts where id='${promos.foreign}'`) !== "抢别人的套餐改名");
+
+  const shortPatch = await jsonPatch(`/api/prompts/${promos.a}`, author.cookie, { title: "短" });
+  const okPatch = await jsonPatch(`/api/prompts/${promos.a}`, author.cookie, { title: "四镜讲清一次争吵 · 可灵（已改）" });
+  check(
+    "v90-4 作者改标题：长度校验仍生效（短标题 400）、正常修改落库",
+    shortPatch.status === 400 && okPatch.status === 200 && sql(`select title from prompts where id='${promos.a}'`) === "四镜讲清一次争吵 · 可灵（已改）",
+    `${shortPatch.status}/${okPatch.status}`,
+  );
+
+  const toPriv = await jsonPatch(`/api/prompts/${promos.a}`, author.cookie, { visibility: "private" });
+  const privGone = await detail(promos.a, null);
+  const privOnWall = (await wall("sort=new", null)).body.items.some((i) => i.id === promos.a);
+  const toPub = await jsonPatch(`/api/prompts/${promos.a}`, author.cookie, { visibility: "public" });
+  check(
+    "v90-5 改成私密：旁人 404、墙上消失；改回公开就回来",
+    toPriv.status === 200 && privGone.status === 404 && !privOnWall && toPub.status === 200,
+    `私密后匿名 ${privGone.status} · 墙上 ${privOnWall ? "还在" : "已撤"}`,
+  );
+
+  /* ---------- ⑧ v90：筛选与搜索 ---------- */
+  const byTool = await wall("tool=" + encodeURIComponent("可灵"));
+  const byAspect = await wall("aspect=" + encodeURIComponent("9:16"));
+  const byQ = await wall("q=" + encodeURIComponent("雨夜"));
+  const byBoth = await wall(`tool=${encodeURIComponent("即梦")}&q=${encodeURIComponent("雨夜")}`);
+  const byNothing = await wall("tool=" + encodeURIComponent("不存在的工具"));
+  const wildcard = await wall("q=" + encodeURIComponent("%"));
+  check("v90-6 按写法筛：只回这个工具的套餐", byTool.body.items.length >= 1 && byTool.body.items.every((i) => i.tool === "可灵"), `${byTool.body.items.length} 条`);
+  check(
+    "v90-7 按画幅筛：命中项的画幅都等于筛的值",
+    byAspect.body.items.length >= 1 && byAspect.body.items.every((i) => i.aspect === "9:16"),
+    `${byAspect.body.items.length} 条`,
+  );
+  check(
+    "v90-8 关键词搜：命中标题或正文，定位到那句「雨夜」",
+    ids(byQ.body).includes(promos.b) && ids(byQ.body).includes(promos.foreign) && !ids(byQ.body).includes(promos.a),
+    `命中 ${byQ.body.items.length} 条`,
+  );
+  check("v90-9 写法 + 关键词可叠加（只要即梦那两个字的雨夜套餐）", ids(byBoth.body).length === 1 && ids(byBoth.body)[0] === promos.b, `${byBoth.body.items.length} 条`);
+  check("v90-10 筛不到就真是空数组（不给全量兜底）", Array.isArray(byNothing.body.items) && byNothing.body.items.length === 0);
+  check("v90-11 关键词里的 % 当普通字符用，不作通配符（搜 % 回 0 条）", wildcard.body.items.length === 0, `${wildcard.body.items.length} 条`);
+
+  // 给 A 留一条收藏：下面的「真删」要验收藏行是否一起清掉，别留下点不开的壳
+  await jsonPost(`/api/prompts/${promos.a}/like`, fan.cookie);
+  check("v90-12 A 现在有 1 条收藏（用来验撤下时收藏行一起清）", sql(`select count(*) from prompt_likes where prompt_id='${promos.a}'`) === "1");
+
   /* ---------- ⑥ 页面 ---------- */
   await withPage(null, async (ws) => {
     await send(ws, "Emulation.setDeviceMetricsOverride", { width: 1280, height: 1120, deviceScaleFactor: 1, mobile: false });
@@ -389,7 +459,209 @@ try {
     check("㉕ 手机 390：卡片单列、页面不横溢", mob.scrollW <= mob.innerW + 1 && mob.cols === 1, `${mob.scrollW}/${mob.innerW} · ${mob.cols} 列`);
     const shot3 = await send(ws, "Page.captureScreenshot", { format: "png" });
     fs.writeFileSync(`${DESIGN}\\v89-wall-mobile.png`, Buffer.from(shot3.data, "base64"));
+
+    /* ---------- v90：筛选项与搜索真的能点 ---------- */
+    await send(ws, "Emulation.setDeviceMetricsOverride", { width: 1280, height: 1120, deviceScaleFactor: 1, mobile: false });
+    await goto(ws, `${BASE}/prompts`, 3200);
+    const f0 = await evalJs(
+      ws,
+      `(() => ({
+        hasFilter: !!document.querySelector(".pm-filter"),
+        search: !!document.querySelector(".pm-search input[name=q]"),
+        lab: [...document.querySelectorAll(".pm-chips-lab")].map((x) => x.textContent.trim()),
+        picks: [...document.querySelectorAll(".pm-pick")].map((x) => x.textContent.trim()),
+        mineLink: (document.querySelector(".pm-mine-line a")?.textContent || "").trim(),
+      }))()`,
+    );
+    check("v90-13 墙上有搜索框 + 两行筛选项（写法 / 画幅）", f0.hasFilter && f0.search && f0.lab.includes("写法"), f0.lab.join(","));
+    check(
+      "v90-14 筛选项只列真有内容的（有「全部」+ 至少一个工具，带条数）",
+      f0.picks[0] === "全部" && f0.picks.some((p) => /^\S+\d+$/.test(p.replace(/\s/g, ""))),
+      f0.picks.slice(0, 4).join(" | "),
+    );
+    check("v90-15 匿名不显示「我收藏的套餐」入口（收藏要有身份）", f0.mineLink === "", f0.mineLink || "（无）");
+
+    // 点「可灵」这一片 → URL 带 tool=、列表只剩这一种写法
+    await evalJs(ws, `(() => { const a = [...document.querySelectorAll(".pm-pick")].find((x) => x.textContent.trim().startsWith("可灵")); if (a) a.click(); return 1 })()`);
+    let fTool = { url: "", n: -1, tools: [] };
+    for (let i = 0; i < 20; i++) {
+      await sleep(400);
+      fTool = await evalJs(
+        ws,
+        `(() => ({
+          url: location.pathname + location.search,
+          n: document.querySelectorAll(".pm-card").length,
+          tools: [...document.querySelectorAll(".pm-card .pm-chip")].map((c) => c.textContent.trim()).filter((t) => t.startsWith("写法：")),
+        }))()`,
+      );
+      if (fTool.url.includes("tool=") && fTool.n >= 1) break;
+    }
+    check(
+      "v90-16 点「可灵」筛片：URL 带上 tool=，卡片只剩可灵的",
+      fTool.url.includes("tool=%E5%8F%AF%E7%81%B5") || fTool.url.includes("tool=可灵"),
+      `${fTool.url} · ${fTool.n} 张`,
+    );
+    check("v90-17 筛完的卡片确实都是「写法：可灵」", fTool.n >= 1 && fTool.tools.every((t) => t === "写法：可灵"), fTool.tools.join(" | "));
+
+    // 排序要带着筛选走，不能一点「最新」就把筛选丢了
+    await evalJs(ws, `(() => { const a = [...document.querySelectorAll(".pm-sorts a")].find((x) => x.textContent.trim() === "最新"); if (a) a.click(); return 1 })()`);
+    let fSort = "";
+    for (let i = 0; i < 16; i++) {
+      await sleep(350);
+      fSort = await evalJs(ws, `location.pathname + location.search`);
+      if (fSort.includes("sort=new")) break;
+    }
+    check("v90-18 切排序时保留筛选条件（sort=new 与 tool= 同时存在）", fSort.includes("sort=new") && fSort.includes("tool="), fSort);
+
+    // 搜索：输入关键词提交
+    await goto(ws, `${BASE}/prompts?q=${encodeURIComponent("雨夜")}`, 3000);
+    const fq = await evalJs(ws, `(() => ({ n: document.querySelectorAll(".pm-card").length, result: (document.querySelector(".pm-result")?.textContent || "").trim(), titles: [...document.querySelectorAll(".pm-card h2")].map((h) => h.textContent.trim()) }))()`);
+    check("v90-19 搜「雨夜」：只剩命中的卡片，顶部写明筛出几条", fq.n >= 1 && fq.result.startsWith("筛出"), `${fq.n} 张 · ${fq.result}`);
+    check(
+      "v90-20 搜出来的卡片标题带这个关键词，且没把不相关的（四镜那条）带出来",
+      fq.titles.some((t) => t.includes("雨夜")) && !fq.titles.some((t) => t.includes("四镜")),
+      fq.titles.join(" | "),
+    );
+
+    // 筛空：文案要和「还没人存套餐」区分开
+    await goto(ws, `${BASE}/prompts?tool=${encodeURIComponent("不存在的工具")}`, 2800);
+    const fEmpty = await evalJs(
+      ws,
+      `(() => ({ n: document.querySelectorAll(".pm-card").length, text: (document.querySelector(".card")?.innerText || "").replace(/\\s+/g, " ").trim(), back: !!document.querySelector(".card a.btn") }))()`,
+    );
+    check(
+      "v90-21 筛空时说「这个条件下还没有套餐」并给出清筛选的出口（不是「还没人存」）",
+      fEmpty.n === 0 && fEmpty.text.includes("这个条件下还没有") && !fEmpty.text.includes("还没有人存套餐") && fEmpty.back,
+      fEmpty.text.slice(0, 46),
+    );
+
+    await goto(ws, `${BASE}/prompts?tool=${encodeURIComponent("可灵")}`, 3000);
+    await evalJs(ws, `(() => { const h = document.querySelector("header, .top, .nav"); if (h) h.style.display = "none"; if (document.activeElement) document.activeElement.blur(); window.scrollTo(0,0); return 1 })()`);
+    await sleep(400);
+    const shotF = await send(ws, "Page.captureScreenshot", { format: "png" });
+    fs.writeFileSync(`${DESIGN}\\v90-filter.png`, Buffer.from(shotF.data, "base64"));
   });
+
+  /* ---------- v90：「我收藏的套餐」页 ---------- */
+  await withPage(fan.cookie, async (ws) => {
+    await send(ws, "Emulation.setDeviceMetricsOverride", { width: 1280, height: 1120, deviceScaleFactor: 1, mobile: false });
+    await goto(ws, `${BASE}/me/prompts`, 3600);
+    const m0 = await evalJs(
+      ws,
+      `(() => ({
+        title: (document.querySelector(".pm-title")?.textContent || "").trim(),
+        crumb: (document.querySelector(".crumb")?.innerText || "").replace(/\\s+/g, " ").trim(),
+        n: document.querySelectorAll(".pm-card").length,
+        titles: [...document.querySelectorAll(".pm-card h2")].map((h) => h.textContent.trim()),
+        btns: [...document.querySelectorAll(".pm-card .pm-foot button")].map((b) => b.textContent.trim()),
+        intro: (document.querySelector(".pm-intro")?.textContent || "").replace(/\\s+/g, " ").trim(),
+        scrollW: document.documentElement.scrollWidth,
+        innerW: innerWidth,
+      }))()`,
+    );
+    check(
+      "v90-22 「我收藏的套餐」页：标题、面包屑、说明都在，收藏过的卡片列出来（不横溢）",
+      m0.title === "我收藏的套餐" && m0.crumb.includes("我收藏的") && m0.n >= 2 && m0.scrollW <= m0.innerW + 1,
+      `${m0.n} 张 · ${m0.crumb}`,
+    );
+    check("v90-23 这一页的卡片直接显示「已收藏」，不用再收藏一遍", m0.btns.filter((t) => t === "已收藏").length >= 1, m0.btns.join("/"));
+
+    await evalJs(ws, `(() => { const h = document.querySelector("header, .top, .nav"); if (h) h.style.display = "none"; if (document.activeElement) document.activeElement.blur(); window.scrollTo(0,0); return 1 })()`);
+    await sleep(400);
+    const shotM = await send(ws, "Page.captureScreenshot", { format: "png" });
+    fs.writeFileSync(`${DESIGN}\\v90-mine.png`, Buffer.from(shotM.data, "base64"));
+
+    // 在这一页直接取消收藏 → 刷新后它就不该在这了
+    const clicked = await evalJs(
+      ws,
+      `(() => {
+        const card = [...document.querySelectorAll(".pm-card")].find((c) => c.innerText.includes("${TITLE_B}"));
+        if (!card) return 0;
+        const b = [...card.querySelectorAll("button")].find((x) => x.textContent.trim() === "已收藏");
+        if (!b) return 0;
+        b.click();
+        return 1;
+      })()`,
+    );
+    await sleep(1200);
+    await goto(ws, `${BASE}/me/prompts`, 2800);
+    const m1 = await evalJs(ws, `(() => ({ n: document.querySelectorAll(".pm-card").length, titles: [...document.querySelectorAll(".pm-card h2")].map((h) => h.textContent.trim()) }))()`);
+    check(
+      "v90-24 在收藏页取消收藏后刷新，那条就从列表里消失（剩 1 张）",
+      clicked === 1 && m1.n === 1 && !m1.titles.includes(TITLE_B),
+      `${clicked ? "点到了" : "没找到按钮"} · 剩 ${m1.n} 张`,
+    );
+  });
+
+  /* ---------- v90：作者在详情页能改、能撤（两步确认） ---------- */
+  await withPage(author.cookie, async (ws) => {
+    await send(ws, "Emulation.setDeviceMetricsOverride", { width: 1280, height: 1120, deviceScaleFactor: 1, mobile: false });
+    await goto(ws, `${BASE}/prompts/${promos.b}`, 3400);
+    const o0 = await evalJs(
+      ws,
+      `(() => ({
+        hasOwner: !!document.querySelector(".pm-owner"),
+        btns: [...document.querySelectorAll(".pm-owner-bar button")].map((b) => b.textContent.trim()),
+        editOpen: !!document.querySelector(".pm-edit"),
+      }))()`,
+    );
+    check("v90-25 作者打开自己的套餐：出现「改一下 / 撤下这份套餐」，编辑区默认收起", o0.hasOwner && o0.btns.includes("改一下") && o0.btns.some((b) => b.includes("撤下")) && !o0.editOpen, o0.btns.join("/"));
+
+    await evalJs(ws, `(() => { const b = [...document.querySelectorAll(".pm-owner-bar button")].find((x) => x.textContent.trim() === "改一下"); if (b) b.click(); return 1 })()`);
+    await sleep(400);
+    const o1 = await evalJs(
+      ws,
+      `(() => ({
+        editOpen: !!document.querySelector(".pm-edit"),
+        titleVal: document.querySelector(".pm-edit input")?.value || "",
+        bodyLen: (document.querySelector(".pm-edit textarea")?.value || "").length,
+        opts: [...document.querySelectorAll(".pm-edit select option")].map((o) => o.textContent.trim()),
+      }))()`,
+    );
+    check(
+      "v90-26 展开编辑：标题/正文带出原值，可见性两档（公开 / 私密）说人话",
+      o1.editOpen && o1.titleVal === TITLE_B && o1.bodyLen === BODY_B.length && o1.opts.length === 2,
+      `标题「${o1.titleVal}」· 正文 ${o1.bodyLen} 字`,
+    );
+
+    await evalJs(ws, `(() => { const h = document.querySelector("header, .top, .nav"); if (h) h.style.display = "none"; if (document.activeElement) document.activeElement.blur(); window.scrollTo(0, Math.max(0, document.body.scrollHeight - innerHeight)); return 1 })()`);
+    await sleep(500);
+    const shotO = await send(ws, "Page.captureScreenshot", { format: "png" });
+    fs.writeFileSync(`${DESIGN}\\v90-owner.png`, Buffer.from(shotO.data, "base64"));
+
+    // 撤下要两步：第一次只是变红问一句，不能真删
+    await evalJs(ws, `(() => { const b = [...document.querySelectorAll(".pm-owner-bar button")].find((x) => x.textContent.includes("撤下")); if (b) b.click(); return 1 })()`);
+    await sleep(600);
+    const o2 = await evalJs(ws, `(() => ({ btns: [...document.querySelectorAll(".pm-owner-bar button")].map((b) => b.textContent.trim()), still: true }))()`);
+    const stillThere = sql(`select count(*) from prompts where id='${promos.b}'`);
+    check(
+      "v90-27 「撤下」第一次点只变红问「确定撤下？再点一次」，套餐还在库里",
+      o2.btns.some((b) => b.includes("确定撤下")) && stillThere === "1",
+      `${o2.btns.join("/")} · 库 ${stillThere} 行`,
+    );
+  });
+
+  /* ---------- v90：撤下的两种结果（真删 / 只转私密） ---------- */
+  const delFree = await jsonDel(`/api/prompts/${promos.a}`, author.cookie);
+  const delFreeBody = await delFree.json().catch(() => ({}));
+  const aRows = sql(`select count(*) from prompts where id='${promos.a}'`);
+  const aLikes = sql(`select count(*) from prompt_likes where prompt_id='${promos.a}'`);
+  check(
+    "v90-28 撤下没人用的套餐＝真删，连收藏行一起清（不留点不开的壳）",
+    delFree.status === 200 && delFreeBody.unlisted === false && aRows === "0" && aLikes === "0",
+    `${aRows} 行套餐 / ${aLikes} 条收藏`,
+  );
+
+  const delUsed = await jsonDel(`/api/prompts/${promos.b}`, author.cookie);
+  const delUsedBody = await delUsed.json().catch(() => ({}));
+  const bVis = sql(`select visibility from prompts where id='${promos.b}'`);
+  const bAnon = await detail(promos.b, null);
+  const bOnWall = (await wall("sort=hot", null)).body.items.some((i) => i.id === promos.b);
+  check(
+    "v90-29 撤下有作品挂着的套餐＝只转私密：库里还在、样片记录留着、旁人 404、墙上消失",
+    delUsed.status === 200 && delUsedBody.unlisted === true && Number(delUsedBody.samples) >= 1 && bVis === "private" && bAnon.status === 404 && !bOnWall,
+    `samples=${delUsedBody.samples} / visibility=${bVis} / 匿名 ${bAnon.status}`,
+  );
 } catch (err) {
   console.error("FAILED: " + err.message);
   results.push({ name: "runner", ok: false });

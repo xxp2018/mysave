@@ -897,6 +897,19 @@ v80 把「深度诊断」跑通了，但它只解决「现在这一版该怎么�
 - 踩坑：① 断言「brief 里说能补的」这种跨层数字前面已经踩过，这次同类坑是**详情接口的形状**：`ok()` 把字段铺在顶层，但这里刻意包了一层 `{prompt: {...}}`（与列表的 `{items}` 对齐），验收脚本按 `body.prompt.samples` 取才不会踩空；② 私密套餐的 404 是「不泄露存在性」的硬口径，别改成 403（403 等于告诉对方「这 id 存在」）。
 - 留白：① 「我收藏的套餐」列表页还没做（`fetchMyPromptLikes()` 已就位，暂无入口）；② 套餐不能编辑/删（写错只能重新发一份）；③ 没有按工具/画幅筛与搜索。
 
+### 三·六十二、套餐能改、能撤、能筛：写错了不用重发一份（v90）
+
+- **为什么做**：v89 的套餐墙有三处「只有入口没有出口」—— 写错一个字只能重新发一份（旧的还挂在墙上）、收藏了没法找回来（`fetchMyPromptLikes()` 写好但零调用）、套餐一多就只能靠时间排（找不到「可灵做的、竖屏」那批）。v90 一并补齐，同时定死一条**撤下的口径**（见下）。
+- **服务层** `apps/web/lib/prompts.ts`：`fetchPrompts()` 增加 `filter: {tool, aspect, q}` —— `tool`/`aspect` 精确比对 `params->>'tool'|'aspect'`，`q` 命中标题或正文（`ilike`，**用户输入的 `% _ \` 自己转义**，不让搜索框变成通配符）；新增 `fetchPromptTools()` / `fetchPromptAspects()` —— `distinct + group by` 只列**真有内容**的工具与画幅（点进去不会是一张空墙），并按「套用×2 + 收藏」排常用度；`updatePrompt()` 复用创建时的长度校验（4–60 / 20–6000）与 params 白名单，**归属校验失败一律当不存在**；`retirePrompt()` 的分支见下。
+- **撤下的口径（重要，别改回去）**：先数 `videos.prompt_id` 引用数。**没作品挂着 → 真删**（连 `prompt_likes` 一起清，否则收藏页会留一个点不开的壳）；**有作品挂着 → 只把 `visibility` 改 `private`**（墙上撤下、旁人 404，但「这条片用了哪套写法」的记录留着，不替别人抹掉证据），返回 `{unlisted:true, samples:N}` 由前端照实说。
+- **接口**：`GET /api/prompts` 支持 `?tool=&aspect=&q=`（三个可叠加，`filter` 原样回显便于排查）；`/api/prompts/[id]` 新增 `PATCH`（标题/正文/params/可见性）与 `DELETE`（撤下），**非作者一律 404**。匿名改删 401。
+- **前端**：`/prompts` 顶部加一条筛选带 —— 搜索框（GET form，带 hidden 的 sort/tool/aspect 一起提交）+ 两行 chips（写法 / 画幅，各带条数），排序链接 `wallUrl()` 会把当前筛选带上，**切排序不丢筛选**；筛空时的文案与「还没人存套餐」分开写（前者给「清掉筛选，看全部」）；登录后 hero 下面一行「我收藏的套餐（N）」。
+- **新页 `/me/prompts`（我收藏的套餐）**：按收藏时间倒序、复用同一张 `PromptCard`（`liked` 强制 true，避免「已收藏还能再收藏」的怪状态），空态引导回墙；说明里点明「收藏是留着以后用，不是点赞」。**入口只挂在套餐墙自己身上** —— `/me` 体系正在被另一路改动，没动 `me/page.tsx`。
+- **`components/prompt-owner-actions.tsx`（作者操作台）**：详情页作者身份下多一条「这是你写的 · 改一下 / 撤下这份套餐」。展开是内联编辑（标题 / 正文 / 可见性两档，文案说人话）；**撤下做两步点按**（先变红问「确定撤下？再点一次」，5 秒不点自动收回），**不用 `window.confirm`** —— 手机上 confirm 会被拦掉，弹不出来就等于误删；撤完按服务端返回的 `unlisted` 分两种说法。
+- **验收**：`scripts/check-prompts.mjs` 从 25 项扩到 **54 项**（约 3 分半）—— 新增 12 项接口层（匿名改删 401、非作者 404 且改名没落库、长度仍卡得住、改私密后旁人 404 与墙上消失再改回、按写法/画幅/关键词筛、写法+关键词叠加、筛空不给全量兜底、`%` 不作通配符）与 17 项页面层（筛选项只列有内容的、点「可灵」URL 带 tool= 且只剩那种写法、切排序保留筛选、搜「雨夜」不带出「四镜」、筛空文案区别于空墙、收藏页标题/面包屑/已收藏态/取消后消失、作者面板默认收起与带出原值、撤下第一次点只变红且库还在、真删清收藏行、有引用只转私密且 `samples>=1`）。截图 `design\v90-filter.png`、`v90-mine.png`、`v90-owner.png`。
+- 踩坑：① `filterWhere()` 里的 `ilike` 必须自己转义，`likePattern()` 一次把 `\ % _` 都包了，否则搜一个 `%` 会返回整面墙；② `fetchPrompt()` 早就 `select` 了 `visibility` 却没收进返回对象，作者面板因此会把「私密」套餐默认显示成「公开」—— 这一版把它挂到 `PromptCard.visibility` 上（可选字段，只有详情带）；③ 页面上「今天/昨天/N 天前」的格式化**不能用 `lib/me-format.ts` 的 `timeLabel`**（那是另一路未跟踪的文件，被引用就会让别人的 clone 构建失败），各自页面里写 5 行本地实现。
+- 留白：① 撤下时不发通知给「收藏过的人」（收藏页里那次消失是静默的，等有量再说）；② 编辑不支持改「实测样片」的绑定（样片是交片时挂上来的，改绑容易造假）；③ 筛选没有分页，`limit` 仍封在 60。
+
 ## 四、验证方式
 
 ```powershell
@@ -926,7 +939,7 @@ pnpm exec node scripts\check-local-prune.mjs  # 本机工作盘回收：三档�
 pnpm exec node scripts\check-missing-resolve.mjs # 缺件清账：可清账/不许清两档判据、--delete 三重复核、被引用的一条不动、桶对象不变、卡片提示（16 项，不需素材，约 1 分钟）
 pnpm exec node scripts\check-missing-push.mjs    # 一键补推：四道闸、点按钮真推、体积与 content-type 校验、幂等、只增不删、补完缺件归 0、按钮消失（16 项，造 2 个小文件，约 1 分钟）
 pnpm exec node scripts\check-heal-missing.mjs    # 在架缺件巡检：两档判据、dry 不动库、--push 救回仍 public、--unpublish 转私密+通知作者+审计、重复跑幂等、消息页渲染成「作品已转为私密」（18 项，造 1 个本地文件 + 1 个彻底丢的，约 2–3 分钟）
-pnpm exec node scripts\check-prompts.mjs        # 提示词套餐：发布/白名单/私密 404、套用计数、收藏 toggle、最有用排序、样片只认已发布公开、匿名可套用、一键套用真带 fromPrompt 进创作台、手机单列（25 项，不造素材，约 2 分钟）
+pnpm exec node scripts\check-prompts.mjs        # 提示词套餐：发布/白名单/私密 404、套用计数、收藏 toggle、最有用排序、样片只认已发布公开、匿名可套用、一键套用真带 fromPrompt 进创作台、作者改/撤（真删 vs 只转私密）、按写法/画幅/关键词筛与搜索、我收藏的套餐页、手机单列（54 项，不造素材，约 3 分半）
 pnpm exec node scripts\check-upload-direct.mjs  # 创作台真·浏览器直传：塞文件进 input，等 ready，验 302（11 项）
 pnpm exec node scripts\check-theme.mjs  # 外观皮肤整站换色 + 会员锁 + 封面版式 8 种 + 手机底部 Tab「我的」+ 创作台草稿 + 一键开拍 + 草稿角标 + 术语浮层（110 项，出 design\v47-*.png … v55-*.png）
 pwsh -File scripts\rebuild.ps1 # 停 web → next build → 重启（构建日志 logs\build.log）

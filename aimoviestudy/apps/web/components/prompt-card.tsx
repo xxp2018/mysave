@@ -22,6 +22,8 @@ export interface PromptView {
   liked: boolean;
   samples: { id: string; title: string; coverAssetId: string | null; authorName: string | null }[];
   createdAt: string;
+  /** 详情页才有：当前是否公开（作者编辑面板据此初始化） */
+  visibility?: "public" | "private";
 }
 
 /** 参数 chips：工具 / 画幅 / 时长 / 镜数，缺的不显示（别给人看「— 秒」） */

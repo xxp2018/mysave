@@ -4,6 +4,7 @@ import { getCurrentUser } from "@/lib/auth";
 import { fetchPrompt } from "@/lib/prompts";
 import { timeLabel } from "@/lib/me-format";
 import { PromptDetailActions, PromptDetailParams } from "@/components/prompt-detail-actions";
+import { PromptOwnerActions } from "@/components/prompt-owner-actions";
 import type { PromptView } from "@/components/prompt-card";
 
 export const dynamic = "force-dynamic";
@@ -37,6 +38,7 @@ export default async function PromptDetailPage({ params }: { params: Promise<{ i
     liked: card.liked,
     samples: card.samples,
     createdAt: timeLabel(card.createdAt),
+    visibility: card.visibility,
   };
 
   const isMine = me?.id === card.authorId;
@@ -89,6 +91,8 @@ export default async function PromptDetailPage({ params }: { params: Promise<{ i
         )}
 
         <PromptDetailActions p={p} />
+
+        {isMine ? <PromptOwnerActions p={p} /> : null}
       </section>
     </>
   );

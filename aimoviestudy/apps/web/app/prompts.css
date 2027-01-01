@@ -265,6 +265,198 @@
   color: inherit;
 }
 
+/* ============ v90：筛选、我收藏的、作者编辑面板 ============ */
+
+.pm-title {
+  margin: 14px 0 6px;
+  font-size: 26px;
+  letter-spacing: -0.4px;
+}
+
+.pm-intro {
+  margin: 0 0 18px;
+  color: var(--ink2);
+  font-size: 13.5px;
+  line-height: 1.85;
+}
+
+.pm-mine-line {
+  margin: 10px 0 0;
+  font-size: 13px;
+  color: var(--ink2);
+}
+
+.pm-mine-line a {
+  color: var(--accent);
+  text-decoration: none;
+  font-weight: 600;
+}
+
+.pm-mine-line span {
+  margin-left: 6px;
+  color: var(--ink3);
+}
+
+.pm-filter {
+  margin: 14px 0 4px;
+  display: grid;
+  gap: 10px;
+}
+
+.pm-search {
+  display: flex;
+  gap: 8px;
+}
+
+.pm-search input {
+  flex: 1;
+  min-width: 0;
+  padding: 9px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--card);
+  color: var(--ink);
+  font-size: 13.5px;
+}
+
+.pm-search input:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.pm-chips-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.pm-chips-lab {
+  font-size: 12px;
+  color: var(--ink3);
+  margin-right: 2px;
+}
+
+.pm-pick {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--card);
+  color: var(--ink2);
+  font-size: 12.5px;
+  text-decoration: none;
+  transition: border-color 0.15s, color 0.15s, background 0.15s;
+}
+
+.pm-pick:hover {
+  border-color: var(--accent);
+  color: var(--ink);
+}
+
+.pm-pick.on {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.pm-pick i {
+  font-style: normal;
+  font-size: 11px;
+  color: var(--ink3);
+}
+
+.pm-pick.on i {
+  color: var(--ink2);
+}
+
+.pm-result {
+  margin: 12px 0 0;
+  font-size: 12.5px;
+  color: var(--ink3);
+}
+
+/* 作者操作台：一条 bar + 展开的编辑区 */
+.pm-owner {
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px dashed var(--line);
+}
+
+.pm-owner-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.pm-owner-lab {
+  font-size: 12.5px;
+  color: var(--ink3);
+  margin-right: 2px;
+}
+
+.pm-owner .btn.is-danger,
+.pm-owner .btn.is-danger:hover {
+  border-color: var(--bad);
+  color: var(--bad);
+}
+
+.pm-edit {
+  margin-top: 12px;
+  display: grid;
+  gap: 12px;
+  padding: 14px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--ink) 4%, transparent);
+}
+
+.pm-edit label {
+  display: grid;
+  gap: 6px;
+}
+
+.pm-edit label > span {
+  font-size: 12.5px;
+  color: var(--ink2);
+}
+
+.pm-edit input,
+.pm-edit textarea,
+.pm-edit select {
+  width: 100%;
+  padding: 9px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--card);
+  color: var(--ink);
+  font-size: 13px;
+  font-family: inherit;
+}
+
+.pm-edit textarea {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  line-height: 1.7;
+  resize: vertical;
+}
+
+.pm-edit input:focus,
+.pm-edit textarea:focus,
+.pm-edit select:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.pm-edit-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
 @media (max-width: 720px) {
   .pm-hero h1 {
     font-size: 24px;
@@ -281,6 +473,12 @@
   /* 手机上正文块别太高，不然一屏全是字，滑不到套用按钮 */
   .pm-body {
     max-height: 46vh;
+    font-size: 12.5px;
+  }
+  .pm-search .btn {
+    flex: 0 0 auto;
+  }
+  .pm-edit textarea {
     font-size: 12.5px;
   }
 }
