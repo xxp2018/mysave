@@ -686,6 +686,58 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--ink);
+  text-decoration: none;
+}
+
+/* v67：作品名可点（新标签看片），下架后标题压暗，读起来就是「这条已经不在了」 */
+.db-tp-wt:hover,
+.db-tp-wt:focus-visible {
+  color: var(--accent, #f60);
+  text-decoration: underline;
+}
+
+.db-tp-off {
+  flex: none;
+  padding: 1px 6px;
+  border: 1px solid rgba(var(--overlay), 0.16);
+  border-radius: 999px;
+  color: var(--ink3);
+  font-size: 10px;
+}
+
+.db-tp-act {
+  flex: none;
+  padding: 2px 9px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: none;
+  color: var(--ink3);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.db-tp-act:hover:not(:disabled) {
+  border-color: var(--accent, #f60);
+  color: var(--accent, #f60);
+}
+
+.db-tp-act.on {
+  border-color: var(--accent, #f60);
+  color: var(--accent, #f60);
+}
+
+.db-tp-act:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.db-tp-err {
+  margin: 0;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--line);
+  color: #ff7a59;
+  font-size: 12px;
 }
 
 .db-tp-wn {
@@ -713,9 +765,21 @@
   .db-tp-title {
     max-width: 9em;
   }
+  /* 明细列在宽表里，若不钉住左边界，作品名后面的两个人数和下架按钮会被表宽推到屏幕外 */
+  .db-tp-detail td {
+    position: sticky;
+    left: 0;
+  }
+  .db-tp-works {
+    width: calc(100vw - 34px);
+  }
   .db-tp-works li {
     flex-wrap: wrap;
     gap: 4px 6px;
+  }
+  .db-tp-kind,
+  .db-tp-off {
+    order: 1;
   }
   .db-tp-wt {
     flex-basis: 100%;
@@ -723,6 +787,11 @@
   }
   .db-tp-wn {
     order: 3;
+  }
+  /* 按钮落到最后一行的右端，别挤在标题前面 */
+  .db-tp-act {
+    order: 4;
+    margin-left: auto;
   }
 }
 

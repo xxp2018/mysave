@@ -72,6 +72,8 @@ export interface TopicWorkRow {
   title: string;
   /** video / gallery / text */
   kind: string;
+  /** v67：public 才是「在架」；unlisted / private 说明被下架或作者收起了 */
+  visibility: string;
   /** 从专题页点开这条作品的人数 */
   openUV: number;
   /** 在这条作品下留过互评的人数 */
@@ -265,10 +267,12 @@ export async function getDashboard(): Promise<Dashboard> {
         .where(and(eq(comments.status, "pass"), gte(comments.createdAt, since)))
         .groupBy(sql`${videos.id}`),
       // v66 在架作品：哪一期手里有几条公开作品 —— 命题冷还是作品少，看这一列
+      // v67 顺手把已下架的也取出来（status 仍是 published，只是 visibility 变了）：
+      // 否则下架一条就从明细里消失，既看不见「刚下的是哪条」，也点不回来恢复
       db
-        .select({ id: videos.id, title: videos.title, kind: videos.kind, topicId: videos.topicId })
+        .select({ id: videos.id, title: videos.title, kind: videos.kind, visibility: videos.visibility, topicId: videos.topicId })
         .from(videos)
-        .where(and(eq(videos.status, "published"), eq(videos.visibility, "public"))),
+        .where(eq(videos.status, "published")),
     ]);
 
   const watchOpen = watchOpenRows[0]?.n ?? 0;
@@ -403,6 +407,7 @@ export async function getDashboard(): Promise<Dashboard> {
       id: w.id,
       title: w.title,
       kind: w.kind,
+      visibility: w.visibility,
       openUV: openOfVideo.get(w.id) ?? 0,
       commentUV: commentOfVideo.get(w.id) ?? 0,
     });
@@ -425,7 +430,7 @@ export async function getDashboard(): Promise<Dashboard> {
         toOpen: pct(openUV, viewUV),
         toComment: pct(commentUV, openUV),
         // 「未挂专题」是一堆散数据的合集，没有「这一期有几条作品」这回事
-        workCount: id ? (worksOfT.get(key) ?? []).length : null,
+        workCount: id ? (worksOfT.get(key) ?? []).filter((w) => w.visibility === "public").length : null,
         // 下钻只列前 6 条：一期真有几十条时，看板要能一眼扫完，不是把作品墙搬过来
         works: (worksOfT.get(key) ?? [])
           .slice()

@@ -575,6 +575,19 @@ v65 的表能告诉你「哪一期带得动人」，但看到「打开→点开 
 - 回归：`check-topic-funnel.mjs` **20/20**、`check-dashboard.mjs` **16/16**，`pnpm -r typecheck` 干净，构建已重建并重启（`/api/health` 200 `db:up`）。
 - 留白：① 明细里点作品名还不能直接跳到该作品页（后台看片要另开 `/v/` 地址）；② 不下钻到「具体是谁」，人只在聚合层；③ 只算近 7 天，没做单期上线首日的对比。
 
+### 三·三十九、下钻里直接处置（v67）
+
+v66 能看到「这条作品带进来 2 个人」，但看完还得去人审队列里翻它才能下架。v67 把看片和处置接到同一行：
+
+- **作品名可点**：明细里的标题是 `/watch/<id>` 的链接，`target=_blank`、`rel=noreferrer`——后台看片在新标签打开，看板不跳走、展开状态也不丢。
+- **就地下架 / 恢复**：每条作品右边一个按钮，走已有的 `POST /api/admin/moderate`（`kind:'video'`，`action:'remove'|'restore'`，admin/moderator 权限、写 `audit_logs`）。成功后 `router.refresh()`，**在架作品数当场减一/加一**，徽标也跟着变，不用刷新页面。
+- **下架的不从列表消失**（关键修正）：v66 的 works 查询只取 `visibility='public'`，一条被下架就从明细里没了——既看不见「刚下的是哪条」，也点不回来恢复。v67 把查询放宽到 `status='published'` 全取、`visibility` 单独带出来：「在架作品」列仍只数 `public`，明细里 `private/unlisted` 的挂「已下架」徽标、按钮变「恢复」。
+- **失败可见**：接口报错在表格上方出一条红字（`处置失败：…`），按钮在请求期间显示 `…` 并禁用，避免连点两次下架。
+- **样式**：`.db-tp-wt`（链接 hover 变橙）、`.db-tp-off`（已下架徽标）、`.db-tp-act`（胶囊按钮，`on` 态是恢复）、`.db-tp-err`；≤719px 时明细列 `position: sticky; left: 0` + 列表宽 `calc(100vw - 34px)`——不这么做，作品名后面的两个人数和按钮会被 984px 的表宽推到屏幕外（手机截图里一度只看见标题）。
+- **验收**：`scripts/check-topic-funnel.mjs` 扩到 **24 项**，新增 ㉑ 链接指向 `/watch/<id>` 且新标签、㉒ 下架后库里 `private` + 徽标 + 在架数 2→1 + 按钮变「恢复」、㉓ 下架写进 `audit_logs`、㉔ 恢复回 `public` 且在架数回 2。
+- 回归：`check-topic-funnel.mjs` **24/24**，`pnpm -r typecheck` 干净，构建已重建并重启（`/api/health` 200 `db:up`）。
+- 留白：① 动作只有下架 / 恢复，没有「移出这一期」（改 `videos.topic_id`）与「置顶展示」；② 没有二次确认弹窗，靠动作本身可逆（恢复）+ 审计兜；③ 不显示作者与举报数，判断「该不该下」还得点进作品页。
+
 ## 四、验证方式
 
 ```powershell
@@ -588,7 +601,7 @@ pnpm exec node scripts\check-discover.mjs   # 动态流：推荐排序可复算/
 pnpm exec node scripts\check-posts.mjs      # 图文作品：图集 2–12 张按序入库、文字 40–5000 字、越权拦得住；作品页换画法、刷片流与发现流都收得到，桌面与手机两视口（25 项）
 pnpm exec node scripts\check-reports.mjs    # 我的举报：举报能查、重复只记一次、按人隔离；审核下架/判不违规后状态跟着变，桌面与手机两视口（21 项）
 pnpm exec node scripts\check-dashboard.mjs  # 数据看板：DAU 按北京时间切天去重、专题页→点作品→互评 三级人数漏斗可复算，桌面与手机两视口（16 项）
-pnpm exec node scripts\check-topic-funnel.mjs # 单专题转化：每期打开/点开/点开后互评按人去重求交集、未挂专题不丢、按打开人数排、行可展开看每条作品带进几个人、在架作品数、手机表格自己横向滚（20 项）
+pnpm exec node scripts\check-topic-funnel.mjs # 单专题转化：每期打开/点开/点开后互评按人去重求交集、未挂专题不丢、按打开人数排、行可展开看每条作品带进几个人、在架作品数、作品名可点去 /watch、就地下架与恢复（含 audit_logs）、手机表格自己横向滚（24 项）
 .\scripts\e2e-social.ps1       # 双用户互评：得分/水评/重复评/评自己/越权/积分不足/兑换/首页推荐位/删评论回退
 pnpm exec node scripts\check-tos.mjs  # 对象存储直传：签发/上传/入库/302 播放/中转兜底（32 项）
 pnpm exec node scripts\check-upload-direct.mjs  # 创作台真·浏览器直传：塞文件进 input，等 ready，验 302（11 项）

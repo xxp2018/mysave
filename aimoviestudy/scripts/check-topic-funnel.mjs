@@ -1,11 +1,14 @@
 /**
- * 「专题转化按专题拆开」验收（v65）+ 单期下钻（v66）：**看板能回答「哪一期最能带人进作品、是被哪条作品带进来的」**。
+ * 「专题转化按专题拆开」验收（v65）+ 单期下钻（v66）+ 下钻里的处置（v67）：
+ * **看板能回答「哪一期带得动人、是被哪条作品带进来的、这条不行就地下架」。**
  *
  * 断三层：
  * ① 建数据 —— 后台配两期专题、甲期挂两条作品（一条被 2 人点开、一条被 1 人点开）；
  * ② 口径 —— 每期的打开 / 点开 / 互评都按人数去重，比例可复算（不是事件条数）；
  * ③ 呈现 —— 表格按期并排、按打开人数排序、未挂专题的数据不丢、桌面与手机都不溢出；
- *    v66 再加：在架作品数、点行展开这一期的作品贡献、再点收起、「未挂专题」不给展开。
+ *    v66 再加：在架作品数、点行展开这一期的作品贡献、再点收起、「未挂专题」不给展开；
+ *    v67 再加：作品名指向 /watch/<id>（新标签）、下架 → 库里 private + 明细挂「已下架」+ 在架数减一、
+ *    下架进 audit_logs、点「恢复」回到 public。
  *
  * 用法：node scripts\check-topic-funnel.mjs
  * 前置：web 在 3000、PG 已启动。
@@ -343,8 +346,88 @@ try {
     const collapsed = await evalJs(ws, `document.querySelectorAll(".db-tp tbody tr.db-tp-detail").length`);
     check("⑲ 再点一次收起，明细行消失（aria-expanded 回到 false）", collapsed === 0, `明细行=${collapsed}`);
 
-    // 截图要对着表格：它在看板下方，先滚进来再拍，否则截到的是上面几组卡
+    /* ---------- ⑤ v67 处置：作品名可点去看片，旁边能下架 / 恢复 ---------- */
     await evalJs(ws, `document.querySelector('.db-tp tbody tr[data-topic="${topicA}"] .db-tp-tog').click(); true`);
+    await sleep(400);
+    const link = await evalJs(
+      ws,
+      `(() => {
+        const a = document.querySelector('li[data-work="${postA}"] .db-tp-wt');
+        if (!a) return null;
+        return { href: a.getAttribute("href"), target: a.getAttribute("target"), rel: a.getAttribute("rel") };
+      })()`,
+    );
+    check(
+      "㉑ 作品名是去作品页的链接，新标签打开（后台不跳走）",
+      link?.href === `/watch/${postA}` && link?.target === "_blank",
+      JSON.stringify(link),
+    );
+
+    // 下架：写库 + 审计 + 页面当场刷新（在架作品数掉一个、明细挂「已下架」）
+    await evalJs(ws, `document.querySelector('li[data-work="${postA}"] .db-tp-act').click(); true`);
+    await sleep(1400);
+    const afterRemove = await evalJs(
+      ws,
+      `(() => {
+        const li = document.querySelector('li[data-work="${postA}"]');
+        const row = document.querySelector('.db-tp tbody tr[data-topic="${topicA}"]');
+        return {
+          off: !!li?.querySelector(".db-tp-off"),
+          act: li?.querySelector(".db-tp-act")?.textContent.trim(),
+          works: row?.getAttribute("data-works"),
+          vis: li?.getAttribute("data-visibility"),
+        };
+      })()`,
+    );
+    console.log("[下架后]", JSON.stringify(afterRemove));
+    check(
+      "㉒ 下架这条作品：库里转 private、明细挂「已下架」、在架作品数 2 → 1、按钮变「恢复」",
+      sql(`select visibility from videos where id='${postA}'`) === "private" &&
+        afterRemove.off === true &&
+        afterRemove.act === "恢复" &&
+        afterRemove.works === "1",
+      `vis=${sql(`select visibility from videos where id='${postA}'`)} 在架=${afterRemove.works} 按钮=${afterRemove.act}`,
+    );
+    check(
+      "㉓ 下架动作进了审计日志（谁在什么时候下架了哪条）",
+      Number(sql(`select count(*) from audit_logs where action='video_remove' and target_id='${postA}'`)) >= 1,
+      `审计条数=${sql(`select count(*) from audit_logs where action='video_remove' and target_id='${postA}'`)}`,
+    );
+
+    // 恢复：同一行按钮点回去，别让测试数据留在「已下架」挡着后面截图
+    await evalJs(ws, `document.querySelector('li[data-work="${postA}"] .db-tp-act').click(); true`);
+    await sleep(1400);
+    const afterRestore = await evalJs(
+      ws,
+      `(() => {
+        const li = document.querySelector('li[data-work="${postA}"]');
+        const row = document.querySelector('.db-tp tbody tr[data-topic="${topicA}"]');
+        return {
+          off: !!li?.querySelector(".db-tp-off"),
+          act: li?.querySelector(".db-tp-act")?.textContent.trim(),
+          works: row?.getAttribute("data-works"),
+        };
+      })()`,
+    );
+    console.log("[恢复后]", JSON.stringify(afterRestore));
+    check(
+      "㉔ 点「恢复」回到 public：徽标消失、在架作品数回 2",
+      sql(`select visibility from videos where id='${postA}'`) === "public" &&
+        afterRestore.off === false &&
+        afterRestore.works === "2",
+      `vis=${sql(`select visibility from videos where id='${postA}'`)} 在架=${afterRestore.works}`,
+    );
+
+    // 截图要对着表格：它在看板下方，先滚进来再拍，否则截到的是上面几组卡
+    // 明细在上面已经展开着，这里只补一次「没展开就点开」，别把已展开的又点收起来
+    await evalJs(
+      ws,
+      `(() => {
+        const tog = document.querySelector('.db-tp tbody tr[data-topic="${topicA}"] .db-tp-tog');
+        if (tog && tog.getAttribute("aria-expanded") !== "true") tog.click();
+        return true;
+      })()`,
+    );
     await sleep(400);
     await evalJs(ws, `document.querySelector(".db-tp-wrap").scrollIntoView({ block: "center" }); true`);
     await sleep(500);
