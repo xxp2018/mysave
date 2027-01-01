@@ -867,6 +867,66 @@
     });
   }
 
+  /** 命中记录（prediction/aiPrediction.history 条目）是否属于某条历史记录：
+   *  期号数字相同即视为同一期；两边都没期号时退回红蓝数字比对。 */
+  function hitEntryMatchesRecord(entry, rec) {
+    if (!entry || !rec) return false;
+    var rm = String(rec.issue == null ? '' : rec.issue).match(/\d+/);
+    var em = String(entry.issue == null ? '' : entry.issue).match(/\d+/);
+    if (rm && em) return parseInt(rm[0], 10) === parseInt(em[0], 10);
+    if (!rm && !em) return entry.red === rec.red && entry.blue === rec.blue;
+    return false;
+  }
+
+  /**
+   * 删除历史记录时，同步删除两套预测（算力 / AI）里对应的命中记录。
+   * 非和局条目同时回退 accuracy 的 total/correct；返回被删条目与计数备份，供「撤销」原样恢复。
+   */
+  function removeHitRecordsForRecord(rec) {
+    var removed = [];
+    ['prediction', 'aiPrediction'].forEach(function (k) {
+      var box = Store.state[k];
+      if (!box || !Array.isArray(box.history) || !box.history.length) return;
+      var recHasIssue = String(rec.issue == null ? '' : rec.issue).match(/\d+/);
+      for (var i = box.history.length - 1; i >= 0; i--) {
+        var h = box.history[i];
+        if (!hitEntryMatchesRecord(h, rec)) continue;
+        box.history.splice(i, 1);
+        var isTie = h.isTie === true || h.actual === 'tie' || h.actualLabel === 'tie';
+        var item = { key: k, idx: i, entry: h, total: 0, correct: 0 };
+        if (!isTie) {
+          item.total = 1;
+          item.correct = h.hit ? 1 : 0;
+          box.total = Math.max(0, (box.total || 0) - 1);
+          if (h.hit) box.correct = Math.max(0, (box.correct || 0) - 1);
+        }
+        removed.push(item);
+        // 无期号记录只能按红蓝匹配，最多删一条（最新那条），避免误删别的同期无号条目
+        if (!recHasIssue) break;
+      }
+    });
+    return removed;
+  }
+
+  /** 撤销删除：把 removeHitRecordsForRecord 备份的命中记录与 accuracy 计数原样放回 */
+  function restoreHitRecords(removed) {
+    if (!removed || !removed.length) return;
+    removed.slice().sort(function (a, b) { return a.idx - b.idx || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0); }).forEach(function (d) {
+      var box = Store.state[d.key];
+      if (!box) box = Store.state[d.key] = { correct: 0, total: 0, history: [], pending: null };
+      if (!Array.isArray(box.history)) box.history = [];
+      var exists = box.history.indexOf(d.entry) >= 0;
+      if (!exists) {
+        var at = Math.min(d.idx, box.history.length);
+        box.history.splice(at, 0, d.entry);
+      }
+      if (d.total) {
+        box.total = (box.total || 0) + d.total;
+        if (d.correct) box.correct = (box.correct || 0) + d.correct;
+      }
+    });
+  }
+
   function refreshRulesIfActive() {
     var rv = $('view-rules');
     if (rv && rv.classList.contains('active')) {
@@ -988,16 +1048,20 @@
     if (idx < 0) { toast('记录不存在'); return; }
     var removed = recs.splice(idx, 1)[0];
     adjustPendingForDelete(idx);
+    // 对应命中记录（算力/AI 两套）一并删除，准确率计数同步回退
+    var removedHits = removeHitRecordsForRecord(removed);
     Store.save();
-    Store.log('删除记录：' + (removed.issue || '无期号') + ' 红' + removed.red + '·蓝' + removed.blue);
+    Store.log('删除记录：' + (removed.issue || '无期号') + ' 红' + removed.red + '·蓝' + removed.blue
+      + (removedHits.length ? '（同步删除命中记录 ' + removedHits.length + ' 条）' : ''));
     renderAll(); renderHistory(); syncDesktopForecast(); refreshRulesIfActive();
-    showUndo('已删除 1 条记录', function () {
+    showUndo('已删除 1 条记录' + (removedHits.length ? '（含命中记录）' : ''), function () {
       var cur = Store.state.records;
       var at = Math.min(idx, cur.length);
       cur.splice(at, 0, removed);
       adjustPendingForInsert(at);
+      restoreHitRecords(removedHits);
       Store.save();
-      Store.log('撤销删除：' + (removed.issue || '无期号'));
+      Store.log('撤销删除：' + (removed.issue || '无期号') + (removedHits.length ? '（含命中记录 ' + removedHits.length + ' 条）' : ''));
       renderAll(); renderHistory(); syncDesktopForecast(); refreshRulesIfActive();
       toast('已恢复该记录');
     });
@@ -3468,10 +3532,11 @@
   }
 
   /* ---------------- 关于预测系统 ---------------- */
-  var APP_VERSION = '2.00';
+  var APP_VERSION = '2.01';
   /** 版本更新记录（最新的在最前）。date 用于展示，desc 为该版改动摘要。 */
   var CHANGELOG = [
-    { ver: '2.00', date: '2027-01-01', tag: '当前版本', desc: '抓帧识别保存前按期号去重：同一期号已存在就不再新增记录（同一期连续多帧只保留第一条，日志只记一次，抓帧期号格显示「已存在」）；数字 9 偶发识别成 6 再加固：6/9 字形裁决加入模板相似度证据（权重 2），环位/笔画量打平时以模板兜底，单项几何证据出错不再把真 9 判成 6。' },
+    { ver: '2.01', date: '2027-01-01', tag: '当前版本', desc: '删除历史记录时同步删除对应的命中记录：算力预测与 AI 预测两套命中记录（首页命中记录列表、悬浮窗前五期、复盘卡片与周报回放）按期号一并移除，准确率计数同步回退（和局条目只移除展示、不扣计数）；无期号记录按红蓝数字匹配对应条目；撤销删除时记录、命中记录与计数原样恢复，操作日志注明同步删除 / 恢复的条数。' },
+    { ver: '2.00', date: '2027-01-01', desc: '抓帧识别保存前按期号去重：同一期号已存在就不再新增记录（同一期连续多帧只保留第一条，日志只记一次，抓帧期号格显示「已存在」）；数字 9 偶发识别成 6 再加固：6/9 字形裁决加入模板相似度证据（权重 2），环位/笔画量打平时以模板兜底，单项几何证据出错不再把真 9 判成 6。' },
     { ver: '1.99', date: '2026-12-31', desc: '历史记录可编辑 / 删除 / 补录（删除后 6 秒内可撤销，补录按时间插入并自动校正待校验期号）；首页新增「复盘卡片」按钮，把当前期比分、四项概率、下一期推测与最近 10 期命中回放导出为 PNG；检查到新版本后「关于预测系统」与「检查更新」显示红点，新增「仅 Wi-Fi 下载更新」开关（默认开启），更新包支持断点续传并校验 SHA-256。' },
     { ver: '1.98', date: '2026-12-30', desc: '历史页底部「清空全部历史」改名为「清空数据」，并挪到上方按钮栏「导入数据」后面；底部危险区整块移除，页面更紧凑。' },
     { ver: '1.97', date: '2026-12-30', desc: '小火箭尾焰换成「星尘银河」风格：金粉星屑从喷口散开后减速上浮，约三分之一是旋转闪烁的十字星芒，带残影拖尾与喷口柔光；深色皮肤发光叠加，浅色皮肤自动改用饱和色实绘，两种底色都清晰可见。' },
