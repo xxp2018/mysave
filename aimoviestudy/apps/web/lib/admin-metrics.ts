@@ -80,6 +80,8 @@ export interface TopicRow {
   firstDay: { viewUV: number; openUV: number; commentUV: number } | null;
   /** v72：首日之后（仍在窗口内）的三级人数，与首日按人去重不重复计 */
   later: { viewUV: number; openUV: number; commentUV: number };
+  /** v73：窗口内每一天打开这一期的人数（7 个桶，没有数据的那天记 0），看首日之后怎么衰减 */
+  daily: DauPoint[];
 }
 
 /** 单条作品的贡献（v66 下钻）。人都是去重人数，不是次数 */
@@ -186,6 +188,7 @@ export async function getDashboard(): Promise<Dashboard> {
     commentByVideo,
     topicWorkRows,
     topicOptionRows,
+    topicDayRows,
     firstViewRows,
     firstOpenRows,
     firstCommentRows,
@@ -301,6 +304,19 @@ export async function getDashboard(): Promise<Dashboard> {
         .from(topics)
         .orderBy(desc(topics.activeDate))
         .limit(30),
+      // v73 按天走势：哪一期在哪一天被多少人打开（人按天去重，同一天开两次算 1 个）
+      db
+        .select({
+          t: sql<string>`coalesce(${events.meta} ->> 'topic', '')`,
+          d: sql<string>`(${events.createdAt} at time zone 'Asia/Shanghai')::date::text`,
+          n: sql<number>`count(distinct ${personExpr()})::int`,
+        })
+        .from(events)
+        .where(and(eq(events.name, "topic_view"), gte(events.createdAt, since)))
+        .groupBy(
+          sql`coalesce(${events.meta} ->> 'topic', '')`,
+          sql`(${events.createdAt} at time zone 'Asia/Shanghai')::date`,
+        ),
       // v72 首日对比：只取「事件发生当天正好是这一期生效日」的人。
       // 三张表口径与上面一致（专题页打开 / 从专题页点开作品 / 作品下互评），差别只在多一个日期条件
       db
@@ -482,6 +498,14 @@ export async function getDashboard(): Promise<Dashboard> {
   const firstCommentOfT = setFromRows(firstCommentRows);
   /** 窗口内还有没有覆盖这一期的生效日：覆盖不到就让「首日」显示 —，别把 0 读成没人来 */
   const dayInWindow = (day: string | null): boolean => !!day && day >= windowStartDay && day <= todayDay;
+  // v73 按天走势：按 series 的 7 个桶补零，哪天没人来就是 0（图上看得出断档，不留假高点）
+  const dayNVOfT = new Map<string, Map<string, number>>();
+  for (const r of topicDayRows) {
+    if (!dayNVOfT.has(r.t)) dayNVOfT.set(r.t, new Map());
+    dayNVOfT.get(r.t)!.set(r.d, r.n);
+  }
+  const dailyOfT = (key: string): DauPoint[] =>
+    series.map((p) => ({ date: p.date, label: p.label, n: dayNVOfT.get(key)?.get(p.date) ?? 0 }));
   // 点开与互评都按「人」存一份，第三步必须求交集——直接拿评论人数当分子会算出 700%
   const openSetOfT = new Map<string, Set<string>>();
   for (const r of topicOpenByT) {
@@ -549,6 +573,7 @@ export async function getDashboard(): Promise<Dashboard> {
           openUV: laterOpeners.length,
           commentUV: laterCommenters.length,
         },
+        daily: dailyOfT(key),
         // 「未挂专题」是一堆散数据的合集，没有「这一期有几条作品」这回事
         workCount: id ? (worksOfT.get(key) ?? []).filter((w) => w.visibility === "public").length : null,
         // 下钻只列前 6 条：一期真有几十条时，看板要能一眼扫完，不是把作品墙搬过来

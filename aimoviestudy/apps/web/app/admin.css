@@ -679,6 +679,75 @@
   color: var(--line);
 }
 
+/* v73：7 天一天一根柱子，读「首日之后是衰减还是回流」 */
+.db-tp-spark {
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+  /* 别让它跟着表格宽度摊开：7 根柱子挤在左边一小片，眼睛才扫得动 */
+  width: min(100%, 330px);
+  margin: 0 0 10px;
+  padding: 2px 0 0;
+}
+
+.db-tp-bar.zero b {
+  opacity: 0.4;
+}
+
+.db-tp-bar {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  min-width: 0;
+  justify-content: flex-end;
+}
+
+.db-tp-track {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  width: 100%;
+  height: 26px;
+}
+
+.db-tp-bar b {
+  color: var(--ink3);
+  font-family: var(--mono, ui-monospace, monospace);
+  font-variant-numeric: tabular-nums;
+  font-size: 10px;
+  font-weight: 500;
+}
+
+.db-tp-bar i {
+  width: 100%;
+  max-width: 26px;
+  border-radius: 3px 3px 0 0;
+  background: rgba(var(--overlay), 0.28);
+}
+
+.db-tp-bar.peak i {
+  background: rgba(255, 148, 82, 0.55);
+}
+
+.db-tp-bar.zero i {
+  background: rgba(var(--overlay), 0.08);
+}
+
+.db-tp-bar small {
+  color: var(--ink3);
+  font-size: 9px;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.db-tp-spark-none {
+  margin: 0 0 10px;
+  color: var(--ink3);
+  font-size: 11px;
+}
+
 .db-tp-works {
   margin: 0;
   padding: 0;

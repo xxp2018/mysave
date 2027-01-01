@@ -1,6 +1,6 @@
 /**
  * 「专题转化按专题拆开」验收（v65）+ 单期下钻（v66）+ 下钻里的处置（v67）+ 两步确认与移出本期（v68）
- * + 改挂到别的期（v69）+ 已下线的期也能改挂（v70）+ 一期里一次收拾几条（v71）+ 上线首日单独看（v72）：
+ * + 改挂到别的期（v69）+ 已下线的期也能改挂（v70）+ 一期里一次收拾几条（v71）+ 上线首日单独看（v72）+ 首日之后按天摊开（v73）：
  * **看板能回答「哪一期带得动人、是被哪条作品带进来的、这条不行就地下架、挂错了就换一期」。**
  *
  * 断三层：
@@ -17,7 +17,9 @@
  *    v70 再加：候选放开到已下线的期（下拉里标「（已下线）」），改挂老期也能成，复盘不卡；
  *    v71 再加：明细上方的批量条能全选这一期的每条，一次改挂（一条请求、逐条审计）、
  *    一次移出（照样两步确认，三条一起解绑、作品仍 public），批量下架走串行 moderate；
- *    v72 再加：首日（生效日当天）与「首日之后」按人分开算，窗口盖不到首日时显示 —。
+ *    v72 再加：首日（生效日当天）与「首日之后」按人分开算，窗口盖不到首日时显示 —；
+ *
+ *    v73 再加：近 7 天一天一根柱子（补零、峰值上色），柱高按当天人数成比例。
  *
  * 用法：node scripts\check-topic-funnel.mjs
  * 前置：web 在 3000、PG 已启动。
@@ -833,6 +835,37 @@ try {
         /上线首日 打开 3 人 · 点开 2 人 · 互评 1 人/.test(dayA.text) &&
         /首日之后 打开 1 人/.test(dayA.text),
       JSON.stringify(dayA),
+    );
+
+    // v73：首日之后是一个总数，看不出是「首日爆完就凉」还是「持续有人回流」——明细里要按天排开
+    const spark = await evalJs(
+      ws,
+      `(() => {
+        const bars = [...document.querySelectorAll(".db-tp-spark .db-tp-bar")].map((b) => ({
+          date: b.getAttribute("data-date"),
+          n: Number(b.getAttribute("data-n")),
+          h: Math.round(b.querySelector("i").getBoundingClientRect().height),
+          peak: b.classList.contains("peak"),
+          label: b.querySelector("small").textContent.trim(),
+        }));
+        return { bars, peakBars: bars.filter((b) => b.peak).length };
+      })()`,
+    );
+    console.log("[按天]", JSON.stringify(spark));
+    check(
+      "㊸ 明细里有近 7 天每天一根柱子：7 天补零、今天 3 人最高、昨天 1 人，柱高按人数成比例",
+      spark.bars.length === 7 &&
+        spark.bars[6].n === 3 &&
+        spark.bars[5].n === 1 &&
+        spark.bars.slice(0, 5).every((b) => b.n === 0) &&
+        spark.bars[6].h > spark.bars[5].h &&
+        spark.bars[5].h > spark.bars[0].h,
+      JSON.stringify(spark.bars.map((b) => `${b.label}:${b.n}/${b.h}`)),
+    );
+    check(
+      "㊹ 最高的那天单独立出来（peak 只一根），每根底下都标着日期",
+      spark.peakBars === 1 && spark.bars.every((b) => /^\d\d-\d\d$/.test(b.label)),
+      `peak=${spark.peakBars} 标签=${spark.bars.map((b) => b.label).join(",")}`,
     );
     await evalJs(ws, `document.querySelector(".db-tp-wrap").scrollIntoView({ block: "center" }); true`);
     await sleep(500);

@@ -237,6 +237,29 @@ export function TopicTable({ rows, options, days }: { rows: TopicRow[]; options:
                       <b>首日之后</b> 打开 {r.later.viewUV} 人 · 点开 {r.later.openUV} 人 · 互评{" "}
                       {r.later.commentUV} 人
                     </p>
+                    {/* v73 按天走势：首日之后是一个总数，看不出是「首日爆完就凉」还是「持续有人回流」 */}
+                    {(() => {
+                      const peak = r.daily.reduce((a, d) => Math.max(a, d.n), 0);
+                      if (!peak) return <p className="db-tp-spark-none">近 {days} 天没有打开记录</p>;
+                      return (
+                        <div className="db-tp-spark" title={`近 ${days} 天每天打开这一期的人数`}>
+                          {r.daily.map((d) => (
+                            <span
+                              key={d.date}
+                              className={`db-tp-bar ${d.n === peak ? "peak" : ""} ${d.n === 0 ? "zero" : ""}`}
+                              data-date={d.date}
+                              data-n={d.n}
+                            >
+                              <b>{d.n}</b>
+                              <span className="db-tp-track">
+                                <i style={{ height: `${Math.max(3, Math.round((d.n / peak) * 100))}%` }} />
+                              </span>
+                              <small>{d.label}</small>
+                            </span>
+                          ))}
+                        </div>
+                      );
+                    })()}
                     {r.works.length ? (
                       <>
                         {/* v71 批量条：勾了才亮，没勾就只提示「先勾」 */}
