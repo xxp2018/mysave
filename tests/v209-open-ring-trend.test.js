@@ -188,8 +188,10 @@ check('RingDetector 的兜底策略：只认 ≥10% 的大孔，最多膨胀到 
   assert.ok(/if \(use\.holes > 0\) return use;/.test(detector), '常规两级有环时不得进入深层膨胀');
 });
 
-check('悬浮窗趋势图放大：宽度 200dp（原 160dp），仍固定 16 列 × 6 行', () => {
-  assert.ok(/private static final int TREND_W_DP = 200;/.test(overlay), '趋势图宽度常量不是 200dp');
+check('悬浮窗趋势图放大：宽度由 160dp 提到 200dp 起（v2.10 已再放大到 240dp），仍固定 16 列 × 6 行', () => {
+  const m = overlay.match(/private static final int TREND_W_DP = (\d+);/);
+  assert.ok(m, '缺 TREND_W_DP 常量');
+  assert.ok(Number(m[1]) >= 200, '趋势图宽度不该小于 200dp（v2.09 基线），当前 ' + m[1]);
   assert.ok(/new LinearLayout\.LayoutParams\(dp\(TREND_W_DP\),/.test(overlay), '趋势图未用 TREND_W_DP 定宽');
   assert.ok(/MAX_COLS = 16;/.test(overlay) && /MAX_ROWS = 6;/.test(overlay), '网格规格被改动');
 });
@@ -207,7 +209,8 @@ check('关闭叉贴悬浮窗右上角（RelativeLayout ALIGN_PARENT_RIGHT + TOP�
 
 check('内容列只放主文字 + 命中记录，趋势图仍与内容列横排', () => {
   assert.ok(/col\.addView\(mainView\);/.test(overlay) && /col\.addView\(lastView\);/.test(overlay), '内容列结构异常');
-  assert.ok(/row\.addView\(col,/.test(overlay) && /row\.addView\(trendView, trlp\);/.test(overlay), '横排行结构异常');
+  // v2.10 起横排行改名为 contentRow（便于按命中记录行数切换底部对齐），结构不变
+  assert.ok(/contentRow\.addView\(col,/.test(overlay) && /contentRow\.addView\(trendView, trlp\);/.test(overlay), '横排行结构异常');
   assert.ok(/root\.addView\(row, rlp\);/.test(overlay), '内容行未加入根容器');
 });
 
