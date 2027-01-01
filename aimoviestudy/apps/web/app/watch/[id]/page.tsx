@@ -17,6 +17,7 @@ import { ReportButton } from "@/components/report-button";
 import { ReactionBar } from "@/components/reaction-bar";
 import { PageViewTrack } from "@/components/page-view-track";
 import { WatchMeter } from "@/components/watch-meter";
+import { WatchTrack } from "@/components/watch-track";
 import { HlsPlayer } from "@/components/hls-player";
 import { getCurrentUser } from "@/lib/auth";
 import { resolveCoverLayout } from "@/lib/cover-layouts";
@@ -170,6 +171,8 @@ export default async function WatchPage({ params }: { params: Promise<{ id: stri
     <>
       <PageViewTrack name="watch_open" targetId={video.id} />
       {playable ? <WatchMeter videoId={video.id} /> : null}
+      {/* v78 观看历史：只在能看的作品页记一次，刷片流里滑过不算 */}
+      {video.status === "published" ? <WatchTrack videoId={video.id} /> : null}
       <div className="crumb">
         <Link href="/">首页</Link>
         <span>/</span>

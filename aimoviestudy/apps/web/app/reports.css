@@ -230,3 +230,100 @@ a.rptitle:hover {
     -webkit-box-orient: vertical;
   }
 }
+
+/* 观看历史（/me/watches）—— v78
+   复用 .rplist / .rprow / .rpthumb / .rpmain / .rpmeta 这套版式，只在行底加一排动作：
+   「再看一遍」和「移出」。移出走两步（先变文案再确认），手滑点一下不会真删。 */
+
+.wl-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+
+.wl-head-sub {
+  font-size: 11.5px;
+  color: var(--ink3);
+}
+
+.wl-row {
+  margin-top: 8px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.wl-act {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.wl-btn {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(var(--overlay), 0.16);
+  background: transparent;
+  color: var(--ink3);
+  font-size: 11.5px;
+  font-family: inherit;
+  line-height: 1.7;
+  text-decoration: none;
+  cursor: pointer;
+  transition:
+    color 0.15s,
+    border-color 0.15s,
+    background 0.15s;
+}
+
+.wl-btn:hover {
+  color: var(--ink);
+  border-color: rgba(var(--overlay), 0.32);
+}
+
+.wl-btn.arm {
+  color: #f87171;
+  border-color: rgba(248, 113, 113, 0.5);
+  background: rgba(248, 113, 113, 0.1);
+}
+
+.wl-btn.off {
+  cursor: default;
+  opacity: 0.5;
+}
+
+.wl-msg {
+  font-size: 11px;
+  color: #f87171;
+}
+
+.wl-count {
+  flex: 0 0 auto;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  color: var(--accent);
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+
+.wl-gone {
+  color: #f87171;
+}
+
+.rptitle.dim {
+  color: var(--ink3);
+}
+
+@media (max-width: 640px) {
+  .wl-head {
+    align-items: center;
+  }
+}
+

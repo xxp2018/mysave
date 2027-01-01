@@ -341,6 +341,13 @@ export default async function MePage() {
         </Link>
       </p>
 
+      <p className="me-hint">
+        看过什么也能翻回去，找不到了就移出去：
+        <Link href="/me/watches" className="me-hint-link">
+          我看过的片 ↗
+        </Link>
+      </p>
+
       <section className="me-sec">
         <div className="sec-head">
           <h2 className="sec-title">拆镜 → 交片 → 回填</h2>

@@ -31,12 +31,21 @@ export class Forbidden extends Error {
   }
 }
 
-/** 统一兜底：把 Unauthorized / BadRequest / Forbidden 翻译成 401 / 400 / 403，其余 500 */
+/** 找不到对象：404，和 400/403 分开，前端能说「这条没了」而不是「你填错了」 */
+export class NotFound extends Error {
+  constructor(message = "对象不存在") {
+    super(message);
+    this.name = "NotFound";
+  }
+}
+
+/** 统一兜底：把 Unauthorized / BadRequest / Forbidden / NotFound 翻译成 401 / 400 / 403 / 404，其余 500 */
 export function toErrorResponse(err: unknown): Response {
   if (err instanceof Error) {
     if (err.name === "Unauthorized") return fail("请先登录", 401);
     if (err.name === "BadRequest") return fail(err.message, 400);
     if (err.name === "Forbidden") return fail(err.message, 403, (err as Forbidden).extra);
+    if (err.name === "NotFound") return fail(err.message, 404);
   }
   console.error("[api]", err);
   return fail("服务器内部错误", 500);

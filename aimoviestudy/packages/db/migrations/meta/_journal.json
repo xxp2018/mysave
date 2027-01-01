@@ -169,6 +169,13 @@
       "when": 1798770778303,
       "tag": "0023_loose_wolfsbane",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1798774969391,
+      "tag": "0024_watch_history",
+      "breakpoints": true
     }
   ]
 }

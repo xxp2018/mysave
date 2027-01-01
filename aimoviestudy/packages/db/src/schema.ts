@@ -13,7 +13,7 @@ import {
   primaryKey,
   date,
 } from "drizzle-orm/pg-core";
-import { sql } from "drizzle-orm";
+import { desc, sql } from "drizzle-orm";
 
 /* ---------------------------------------------------------------------------
  * 枚举（与需求文档 8.1 对齐）
@@ -567,6 +567,34 @@ export const shotExports = pgTable(
     createdAt: createdAt(),
   },
   (t) => [index("shot_exports_user_idx").on(t.userId, t.createdAt)],
+);
+
+/* ---------------------------------------------------------------------------
+ * 观看历史（v78）
+ *
+ * 「看过哪条片」不是埋点，是用户自己的东西：他能翻回去、能删掉。
+ * 一个人一条片只留一行（双列主键），再看一次只把 watch_count +1、watched_at 顶到最新，
+ * 所以历史列表按 watched_at 倒序就是「最近看过的顺序」，不会因为反复点开同一条而刷屏。
+ * 与 events 的分工：events 记漏斗（匿名也记、保留原始动作），这张表记个人清单（只记登录用户）。
+ * ------------------------------------------------------------------------- */
+
+export const videoWatches = pgTable(
+  "video_watches",
+  {
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    videoId: text("video_id")
+      .notNull()
+      .references(() => videos.id, { onDelete: "cascade" }),
+    watchCount: integer("watch_count").default(1).notNull(),
+    watchedAt: timestamp("watched_at", { withTimezone: true }).defaultNow().notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.userId, t.videoId] }),
+    index("video_watches_user_time_idx").on(t.userId, desc(t.watchedAt)),
+  ],
 );
 
 /* ---------------------------------------------------------------------------
