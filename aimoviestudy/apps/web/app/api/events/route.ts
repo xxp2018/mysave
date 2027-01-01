@@ -31,6 +31,7 @@ const NAMES = [
   "feed_like",
   "feed_comment",
   "feed_share",
+  "feed_mute",
 ] as const;
 const MAX_BATCH = 20;
 

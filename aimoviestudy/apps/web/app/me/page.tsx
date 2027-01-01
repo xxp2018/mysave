@@ -346,6 +346,9 @@ export default async function MePage() {
         <Link href="/me/watches" className="me-hint-link">
           我看过的片 ↗
         </Link>
+        <Link href="/me/mutes" className="me-hint-link">
+          我划过不感兴趣的 ↗
+        </Link>
       </p>
 
       <section className="me-sec">

@@ -36,7 +36,9 @@ export type TrackName =
   | "feed_swipe"
   | "feed_like"
   | "feed_comment"
-  | "feed_share";
+  | "feed_share"
+  // v79 不感兴趣
+  | "feed_mute";
 
 interface TrackOpts {
   targetType?: string;

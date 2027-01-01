@@ -257,6 +257,42 @@ export function SwipeFeed({
     }
   }
 
+  /**
+   * 「不感兴趣」（v79）：把这条划掉并当场从流里抽走。
+   *
+   * 不动计数、不写后台 —— 只是「别再给我看这条」。抽走后同一屏会顺次补上后面那条，
+   * 不用重新拉整页；确实想反悔的，去「我的 → 不感兴趣的」恢复。
+   */
+  const mute = useCallback(
+    async (idx: number) => {
+      const item = items[idx];
+      if (!item) return;
+      if (!currentUserId) {
+        say("登录后才能标「不感兴趣」");
+        return;
+      }
+      setItems((prev) => prev.filter((p) => p.id !== item.id));
+      try {
+        const res = await fetch("/api/mutes", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ videoId: item.id }),
+        });
+        const data = await res.json();
+        if (!res.ok || !data?.ok) {
+          // 失败就放不回去（位置已经变了），只能明说一句，别假装成功
+          say(data?.error ?? "没记下来，稍后再试");
+          return;
+        }
+        say("已减少这条 · 我的 → 不感兴趣的 里可恢复");
+        track("feed_mute", { targetType: "video", targetId: item.id });
+      } catch {
+        say("网络异常，请重试");
+      }
+    },
+    [currentUserId, items, say],
+  );
+
   async function share(idx: number) {
     const item = items[idx];
     if (!item) return;
@@ -395,6 +431,10 @@ export function SwipeFeed({
                 <span className="feedbtn-ico">◎</span>
                 <small>详情</small>
               </Link>
+              <button type="button" className="feedbtn feedbtn-mute" onClick={() => void mute(idx)}>
+                <span className="feedbtn-ico">✕</span>
+                <small>不感兴趣</small>
+              </button>
             </div>
           </section>
         ))}

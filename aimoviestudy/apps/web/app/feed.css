@@ -268,6 +268,21 @@
   color: rgba(244, 242, 238, 0.72);
 }
 
+/* 「不感兴趣」（v79）：排在最后一个，比别的按钮淡一档 —— 它是个「让它走开」的动作，
+   不该和点赞抢视觉；点下去这条当场从流里抽走。 */
+.feedbtn-mute {
+  opacity: 0.72;
+}
+
+.feedbtn-mute .feedbtn-ico {
+  font-size: 15px;
+}
+
+.feedbtn-mute:hover {
+  opacity: 1;
+}
+
+
 /* 进度：放顶部右侧的角标，别飘在画面中间抢戏 */
 .feedprogress {
   position: absolute;
@@ -500,6 +515,15 @@
 
 .curated-feed:hover {
   background: rgba(var(--accent-rgb, 255, 106, 61), 0.12);
+}
+
+/* ---------- 手机：右侧按钮列抬高一点 ----------
+   加了第 5 枚「不感兴趣」之后，按钮列顶到了底部 Tab 条上 —— 56px 高的条会把
+   最下面那枚盖住一半（实测标签压在「首页 / 专题 / …」那排上）。抬 44px 就够。 */
+@media (max-width: 899px) {
+  .feedrail {
+    bottom: calc(72px + env(safe-area-inset-bottom, 0px));
+  }
 }
 
 /* ---------- 桌面：视频居中，信息列跟视频同宽 ---------- */

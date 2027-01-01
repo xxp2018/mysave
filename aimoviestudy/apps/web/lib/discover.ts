@@ -42,6 +42,8 @@ export async function fetchRecommendFeed(viewerId: string | null, limit = RECOMM
     filters.push(ne(videos.authorId, viewerId));
     // 已关注的人留给「关注」tab，这里不重复推
     filters.push(sql`not exists (select 1 from follows f where f.follower_id = ${viewerId} and f.followee_id = ${videos.authorId})`);
+    // v79：自己划过「不感兴趣」的那几条也别再来
+    filters.push(sql`not exists (select 1 from video_mutes m where m.user_id = ${viewerId} and m.video_id = ${videos.id})`);
   }
 
   const rows = await db
@@ -96,6 +98,8 @@ export async function fetchRecommendAuthors(viewerId: string | null, limit = 8):
   if (viewerId) {
     filters.push(ne(videos.authorId, viewerId));
     filters.push(sql`not exists (select 1 from follows f where f.follower_id = ${viewerId} and f.followee_id = ${videos.authorId})`);
+    // v79：划过的那几条不计入「值得认识的作者」的分子（不然划掉了还在这儿占位）
+    filters.push(sql`not exists (select 1 from video_mutes m where m.user_id = ${viewerId} and m.video_id = ${videos.id})`);
   }
 
   const rows = await db

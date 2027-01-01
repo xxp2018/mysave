@@ -50,6 +50,14 @@ export async function fetchFeedPage(
   const safeOffset = Number.isFinite(offset) && offset > 0 ? Math.floor(offset) : 0;
   const safeLimit = Math.min(Math.max(Math.floor(limit) || FEED_PAGE_SIZE, 1), 30);
 
+  const filters = [eq(videos.status, "published"), eq(videos.visibility, "public")];
+  // v79：自己划掉的那些别再出现。用 not exists 而不是拉 id 列表，屏蔽多了也不会把 SQL 撑成几百个参数。
+  if (viewerId) {
+    filters.push(
+      sql`not exists (select 1 from video_mutes m where m.user_id = ${viewerId} and m.video_id = ${videos.id})`,
+    );
+  }
+
   const rows = await db
     .select({
       id: videos.id,
@@ -74,7 +82,7 @@ export async function fetchFeedPage(
     .from(videos)
     .innerJoin(users, eq(users.id, videos.authorId))
     .leftJoin(topics, eq(topics.id, videos.topicId))
-    .where(and(eq(videos.status, "published"), eq(videos.visibility, "public")))
+    .where(and(...filters))
     .orderBy(desc(sql`coalesce(${videos.publishedAt}, ${videos.createdAt})`), desc(videos.id))
     .limit(safeLimit + 1)
     .offset(safeOffset);

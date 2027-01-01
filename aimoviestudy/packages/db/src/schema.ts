@@ -598,6 +598,27 @@ export const videoWatches = pgTable(
 );
 
 /* ---------------------------------------------------------------------------
+ * 「不感兴趣」（v79）
+ *
+ * 刷片流里划掉的那条，别再推到这个人面前 —— 只对他自己生效，不改任何计数，
+ * 也不进后台统计：这是观感，不是处罚。恢复就是把这一行删掉。
+ * ------------------------------------------------------------------------- */
+
+export const videoMutes = pgTable(
+  "video_mutes",
+  {
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    videoId: text("video_id")
+      .notNull()
+      .references(() => videos.id, { onDelete: "cascade" }),
+    createdAt: createdAt(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.videoId] }), index("video_mutes_user_time_idx").on(t.userId, desc(t.createdAt))],
+);
+
+/* ---------------------------------------------------------------------------
  * 前端埋点（第 13 章漏斗的最小落点）
  *
  * 只记四类动作：精选曝光、精选点击、关注页打开、播放页打开。

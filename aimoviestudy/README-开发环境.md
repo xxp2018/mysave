@@ -740,6 +740,22 @@ v77 之后回头补了一个「用户自己的东西」：**看过什么能翻�
 - 回归：`check-watches.mjs` **21/21**，`pnpm --filter @repo/web exec tsc --noEmit` 干净，构建已重建并重启（`/api/health` 200 `db:up`）。
 - 留白：① 不做「清空单条之外的按时间批量删」（如「删掉 30 天前的」）；② 历史不分页，只看最近 60 条；③ 刷片流里划过仍不记（保留当前口径），也没做「不感兴趣」的负反馈（`video_watches` 建好之后这条路才铺平，下一步可做）；④ 没有「从历史里推算我喜欢什么」的推荐回流。
 
+### 三·五十一、「不感兴趣」（v79）
+
+v78 建好了「看过什么」，反过来还缺一个「再也不想看到什么」。刷片流原来只有点赞 / 评论 / 分享 / 详情，遇到不想看的只能滑走 —— 滑走什么都不改变，下一批还是它。
+
+- **记什么**：新表 `video_mutes`（`user_id` + `video_id` 双列主键，两个 cascade 外键，索引 `(user_id, created_at desc)`）。划掉一条落一行，**幂等**：重复点仍回 `ok`，但带 `already:true`，库里还是一条 —— 用户点第二次只想确认「它真的不会再来了」。
+- **不改作品、不写审计**：划掉只是「不推给我」，作品仍是 `published/public`，别人照常刷得到；这是观感，不是处罚，所以不进 `audit_logs`，也不动任何计数。想屏蔽一个人是另一件事（v58 的拉黑），两者别混。
+- **生效范围**：`lib/feed.ts`（刷片流）与 `lib/discover.ts`（推荐流的作品 + 「值得认识的作者」分子）都用 `not exists (select 1 from video_mutes m where m.user_id = … and m.video_id = videos.id)` 剔掉。用 `not exists` 而不是拉一列 id 进来 `not in (…)`，屏蔽上百条也不会把 SQL 撑成几百个参数。「关注」tab 不受影响 —— 那是你自己选的作者。
+- **当场抽走**：`components/swipe-feed.tsx` 的 `mute()` 先 `setItems(filter)` 把这一条从流里摘掉（进度条分母立刻少一，不重拉整页），再发 `POST /api/mutes`；失败就明说一句「没记下来」，不放回原位 —— 假装成功比说清楚更糟。按钮排在右侧按钮列最后一个（点赞 / 评论 / 分享 / 详情 / 不感兴趣），并比别的按钮淡一档：它是个「让它走开」的动作，不该跟点赞抢视觉。
+- **`/me/mutes`**：`划于 X 前`、带「恢复」，顶上「全部恢复」，都走两步（第一次只把文案改成「再点一次恢复」，4 秒复原）。列表末尾写明「划掉的片子仍在它自己的详情页能打开」——避免被理解成「删了」。
+- **入口**：`/me` 的 `me-hint` 段落里与「我看过的片」并列加「我划过不感兴趣的 ↗」。
+- **埋点**：新增 `feed_mute`（`lib/track.ts` 的 `TrackName` + `apps/web/app/api/events/route.ts` 的 `NAMES` 白名单两处都要加，否则前端打点会被 400 丢掉）。
+- **验收**：新增 `scripts/check-mutes.mjs`（**23 项**），断言：① 迁移已落；②③ 匿名 POST/GET 401；④⑤ 落一行 + 重复点幂等；⑥ 划不存在的作品 404 且不写脏行；⑦ 作品本身不动；⑧ 刷片流剔这一条、同作者另外两条还在；⑨ 别人不受影响；⑩ 推荐流也不出现；⑪ GET 只列自己的；⑫ 恢复一条立刻回流；⑬ 全部恢复；⑭⑮ 刷片流第 1 屏有「不感兴趣」且整枚在屏内；⑯⑰ 点下去当场抽走（DOM 里没了、进度分母少一）并落库；⑱⑲⑳ `/me/mutes` 两步恢复 + 空态；㉑ `/me` 有入口；㉒㉓ 桌面 1280 / 手机 390 都不横向溢出。截图 `design\v79-mute-feed-mobile.png`、`design\v79-mutes-desk.png` / `-mobile.png`。
+- 踩坑：加了第 5 枚按钮后，右侧按钮列被底部 Tab 条盖住半截（390×900 实测标签压在「首页 / 专题 / …」那排上），给 `@media (max-width: 899px)` 单独把 `.feedrail` 的 `bottom` 从 28px 抬到 72px；验收里加了一条「整枚按钮在屏内」的断言，光看截图容易漏掉这种「能点但被盖住」的问题。
+- 回归：`check-mutes.mjs` **23/23**，`pnpm --filter @repo/web exec tsc --noEmit` 干净，构建已重建并重启（`/api/health` 200 `db:up`）。
+- 留白：① 只按「条」划，不做「整个作者不感兴趣」（那归拉黑）；② 没做「划多了自动降低同类题材」的画像回流 —— 用户明确说过不要那一套；③ 划掉的记录不分页，只看最近 100 条；④ 恢复不改埋点，`feed_mute` 与「恢复」不成对，暂时算不出「划掉后又后悔」的比例。
+
 ## 四、验证方式
 
 ```powershell
@@ -757,6 +773,7 @@ pnpm exec node scripts\check-topic-funnel.mjs # 单专题转化：每期打开/�
 pnpm exec node scripts\check-topic-filter.mjs # 专题页同题墙筛选：最新/最多互评/推荐位/只看三镜以内是真链接与真排序，两维可叠加，手排位压过筛选，桌面与手机两视口（10 项）
 pnpm exec node scripts\check-topic-page.mjs   # 专题页同题墙翻页 + 记住排序：一页 24 条不再截断、第 2 页拿到第 25–30 条、翻页与筛选叠加、页码越界给人话、URL 没写 sort 时沿用上次选的（11 项，会现造 30 条作品）
 pnpm exec node scripts\check-watches.mjs      # 观看历史：只在作品页记（匿名不记、私密不记）、同一条只留一行并累加次数、列表倒序 + 打不开的标出来、移出与清空都两步、桌面与手机两视口（21 项）
+pnpm exec node scripts\check-mutes.mjs        # 不感兴趣：划掉的在刷片流与推荐里都不再出现、作品本身不动、恢复立刻回流、两步恢复、刷片流按钮在屏内，桌面与手机两视口（23 项）
 .\scripts\e2e-social.ps1       # 双用户互评：得分/水评/重复评/评自己/越权/积分不足/兑换/首页推荐位/删评论回退
 pnpm exec node scripts\check-tos.mjs  # 对象存储直传：签发/上传/入库/302 播放/中转兜底（32 项）
 pnpm exec node scripts\check-upload-direct.mjs  # 创作台真·浏览器直传：塞文件进 input，等 ready，验 302（11 项）
