@@ -201,16 +201,16 @@ check('关闭叉贴悬浮窗右上角（RelativeLayout ALIGN_PARENT_RIGHT + TOP�
   assert.ok(/clp\.addRule\(RelativeLayout\.ALIGN_PARENT_TOP\);/.test(overlay)
     && /clp\.addRule\(RelativeLayout\.ALIGN_PARENT_RIGHT\);/.test(overlay), '叉未贴父容器右上角');
   assert.ok(/close\.setId\(ID_CLOSE\);/.test(overlay) && /root\.addView\(close, clp\);/.test(overlay), '叉未加入根容器');
-  assert.ok(/tlp\.addRule\(RelativeLayout\.LEFT_OF, ID_CLOSE\);/.test(overlay), '标题未锚定到叉的左侧');
+  assert.ok(!/tlp\.addRule\(RelativeLayout\.LEFT_OF, ID_MAIN\);/.test(overlay), '标题不应依赖概率左缘（v2.17 动态边距会把标题挤成 0 宽）');
   assert.ok(/rlp\.addRule\(RelativeLayout\.BELOW, ID_TITLE\);/.test(overlay), '内容行未排在顶行之下');
   assert.ok(!/col\.addView\(head\)/.test(overlay) && !/head\.addView\(close\)/.test(overlay),
     '叉不应再夹在左侧文字列里（那会在窗口中部）');
 });
 
-check('内容列只放主文字 + 命中记录，趋势图仍与内容列横排', () => {
-  assert.ok(/col\.addView\(mainView\);/.test(overlay) && /col\.addView\(lastView\);/.test(overlay), '内容列结构异常');
-  // v2.10 起横排行改名为 contentRow（便于按命中记录行数切换底部对齐），结构不变
-  assert.ok(/contentRow\.addView\(col,/.test(overlay) && /contentRow\.addView\(trendView, trlp\);/.test(overlay), '横排行结构异常');
+check('内容列与趋势图横排（v2.17 概率在顶行动态居中，内容行 = 记录列 + 趋势图）', () => {
+  assert.ok(/col\.addView\(lastView\);/.test(overlay) && /contentRow\.addView\(col,/.test(overlay)
+    && /contentRow\.addView\(trendView, trlp\);/.test(overlay), '内容列结构异常');
+  assert.ok(!/rightCol\.addView/.test(overlay), 'v2.17 不应再保留右列容器');
   assert.ok(/root\.addView\(row, rlp\);/.test(overlay), '内容行未加入根容器');
 });
 

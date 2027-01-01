@@ -7,6 +7,75 @@
 
 ---
 
+## v2.18（2027-01-01）
+
+- **修复拖动悬浮窗松手时抖动**：根因是 `ACTION_UP` 以 `allowExpand=true` 放宽趋势图（按屏宽预算），但系统把窗口钳在 960px，自检立即又收窄——松手瞬间这一轮「放宽→收窄」肉眼可见。现在拖动结束（`ACTION_UP` / `ACTION_CANCEL`）与首次定位统一走封顶模式 `allowExpand=false`，不再放宽，宽度恒定。
+- **测试**：新增 `tests/v218-drag-no-jitter.test.js`（4/4）；v212/v213/v217 断言同步；套件范围内全绿。
+- **真机验证**：adb `input swipe` 模拟拖动后 logcat 显示全程 `curW=595 newW=595 rootW=960 over=0`，窗口 frame 宽 960、高 367 恒定无跳变。
+
+---
+
+## v2.17（2027-01-01）
+
+- **只改概率居中，高度与记录排布不变**：沿用 v2.15 的紧凑顶行（「AI预测 · 期号」| 概率 | ×）与内容行（6 条命中记录 + 16×6 趋势图，满 6 行底部对齐，记录下方无空白），窗口高度仍 367px。
+- **动态居中算法**：新增 `centerProbOverTrend(View col)`，按「趋势图中轴 − 概率宽/2 − 根左内边距」计算顶行概率的 `leftMargin`，在 `fitTrendWidth` 自检收敛后调用；趋势图宽度变化时概率自动跟随居中。
+- **标题防挤压**：顶行标题不再用 `LEFT_OF ID_MAIN`（概率左边距动态变化会把标题宽度算成 0 导致标题消失），改为 `ALIGN_PARENT_LEFT` 直接左对齐；概率用动态 `leftMargin` 定位到趋势图中轴上方。
+- **测试**：`tests/v215-prob-in-title-row.test.js` 重写为 v2.17 回归（4/4），v209/v210/v213/v214 断言同步；套件范围内全绿。
+- **真机验证**：Release adb 直装 RMX3820，窗口 frame 高 367px（与 v2.15 一致），截屏确认标题、概率居中、6 条记录贴底无空白、16 列完整。
+
+---
+
+## v2.16（2027-01-01）
+
+- **概率回到趋势图正上方并水平居中（用户最终确认）**：顶行恢复「AI预测 · 期号」+ 右上角 ×；右列 `rightCol` 为「概率（19sp）+ 16×6 趋势图」，水平居中对齐趋势图中轴。关键修复：概率视图 `mainView` 默认 LayoutParams 为 `MATCH_PARENT`（与趋势图等宽），因此给文本自身设 `Gravity.CENTER_HORIZONTAL` 才能真正居中（仅设 `rightCol.setGravity` 无效，v2.13/v2.14 实际是左对齐）。
+- **始终顶部对齐**：取消满 6 行切 `Gravity.BOTTOM` 的分支，左侧第一条记录与右侧概率顶部齐平，消除左右错落与上下空白；保留 6 条命中记录、16×6 网格与宽度稳定器。
+- **测试**：`tests/v215-prob-in-title-row.test.js` 重写为 v2.16 终版回归（5/5），v209/v210/v213/v214 断言同步更新，套件范围内全绿。
+- **真机验证**：Release adb 直装 RMX3820，截屏确认概率居中于趋势图上方、6 条记录齐平、16 列完整。
+
+---
+
+## v2.15（2027-01-01）
+
+- **悬浮窗顶部空白优化（用户选定方案 A）**：概率并入顶行——顶行变为「AI预测 · 期号 | 概率 | ×」三元素同一行（标题 `LEFT_OF ID_MAIN`、概率 `LEFT_OF ID_CLOSE`、关闭叉贴右上角，三者与叉垂直对齐），删除原先概率独占的行与 `rightCol` 容器；下方直接是 6 条命中记录 + 16×6 趋势图。
+- **高度实测**：窗口 frame 高度由 v2.14 的 434px 降至 367px（省 67px），顶部不再留白；标题与概率均 17/10sp 单行 + 省略号截断，窄窗口不挤爆。
+- **测试**：新增 `tests/v215-prob-in-title-row.test.js`（5/5）；v209/v210/v213/v214 断言随顶行结构更新；套件范围内全绿。
+- **真机验证**：Release adb 直装 RMX3820，窗口 frame `[75,368][1035,735]`，截屏确认顶行三元素、6 条记录、16 列完整无空白。
+
+---
+
+## v2.14（2027-01-01）
+
+- **命中记录 5 → 6 条**：悬浮窗命中记录取前 6 期（`applyRecentHits` 循环、`lastView.maxLines`、满行底部对齐阈值同步改为 6；JS 端 `recentHits.length < 5` 同步改为 6），与趋势图 6 行网格行数一致，满 6 行时底部对齐。
+- **窗口高度自适应**：内容行由垂直居中改为顶部对齐（默认分支、空记录、异常分支、初始创建全部改 `Gravity.TOP`），消除上下的空白，窗口高度紧贴内容。
+- **概率左对齐趋势图**：右列 `rightCol` 由 `CENTER_HORIZONTAL` 改为 `START`，概率左缘与趋势图左缘对齐。
+- **测试**：新增 `tests/v214-six-records-fit.test.js`（5/5）；v209/v210/v212/v213 断言随改动更新；v212/v213 的版本号断言改为只校验各自 CHANGELOG 条目（当前版本校验归 version-consistency）。套件范围内全绿。
+- **构建系统修复**：一次中断的 `npx cap sync` 删除了 `android/capacitor-cordova-android-plugins/` 下的 `build.gradle` 与 `cordova.variables.gradle`（未被 git 跟踪），已从 `@capacitor/cli/assets/capacitor-cordova-android-plugins.tar.gz` 模板恢复，并在 build.gradle 顶部补 `apply from: "cordova.variables.gradle"`。同时明确资源同步链路：`build-sync.js` 只更新 `www/`，android assets 需 `cp -r www/* android/app/src/main/assets/public/`（本环境 `npx cap sync` 因网络受限不可用）。
+- **真机验证**：Release adb 直装 RMX3820，窗口 frame `[0,569][960,1003]`（高 434px 紧贴内容），截屏确认 6 条记录完整、无空白、概率左对齐。
+
+---
+
+## v2.13（2027-01-01）
+
+- **概率移到趋势图上方居中**：预测概率（如「红大 78.5%」）从左侧文字列移到趋势图正上方（右列竖排、水平居中对齐趋势图中轴），左侧列只保留五期命中记录。
+- **修复趋势图每秒闪动（闪现画面）**：真机 logcat 实锤——悬浮窗窗口被系统钳制上限 960px（与位置无关），旧逻辑每秒定时刷新按屏宽预算把趋势图放宽（810→706px）、自检兜底又按窗口实际宽度收窄（→595px），宽度每秒来回跳就是「闪现」。现在空闲刷新以窗口当前实际宽度封顶（`fitTrendWidth(allowExpand=false)`），不再放宽；只有拖动结束（UP/CANCEL）与首次定位以 `allowExpand=true` 放宽，宽度恒定不再抖。
+- **新增诊断日志**：`PredictOverlay` TAG 下输出 pos/fit/check 三类日志（窗口位置、可用宽度、封顶结果、自检差值），便于后续真机排查。
+- **测试**：新增 `tests/v213-prob-above-trend.test.js`（5/5）；`tests/v210-trend-align.test.js` 7/7、`tests/v212-overlay-window-fit.test.js` 6/6、`tests/v209-open-ring-trend.test.js` 5/5 断言随布局调整更新；套件范围内 17 个文件全绿。
+- **真机验证**：Release adb 直装 RMX3820，logcat 显示封顶后每秒 `newW=595` 恒定不再抖动；截屏确认概率居中在趋势图上方、16 列完整。
+
+---
+
+## v2.12（2027-01-01）
+
+- **修复悬浮窗趋势图右侧列被裁**：真机（RMX3820，1080px/480dpi）dumpsys 诊断确认根因——悬浮窗是可拖动的 WRAP_CONTENT 窗口，WindowManager 只允许窗口从 `lp.x` 延伸到屏幕右缘（如 x=120 时窗口被钳到 960px），而 `fitTrendWidth()` 按整条屏宽（1080px）计算可用宽度，内容超宽部分被窗口边界直接裁掉，趋势图最右 1~2 列不可见。
+- **可用宽度按窗口实际位置计算**：`fitTrendWidth()` 改为「屏宽 − max(0, lp.x) − 内边距 − 文字列宽 − 间距」，窗口拖到偏右时自动收窄趋势图（保底 140dp）。
+- **定位顺序修正**：首次显示先落定记忆坐标再拟合宽度，避免用旧 x 坐标算错宽度。
+- **拖动后重新拟合**：ACTION_UP / ACTION_CANCEL 且移动过则重跑 `fitTrendWidth()`——拖回左侧可自动恢复 270dp 完整宽度。
+- **布局自检兜底**：布局完成后比较「内容需要宽度」与「窗口实际宽度」，超宽时按差值收窄趋势图并循环复查（WRAP_CONTENT 窗口可能被系统钳制，需多轮收敛），随后夹紧窗口 x 回屏内；保证 16 列在任何窗口位置都完整可见。
+- **测试**：新增 `tests/v212-overlay-window-fit.test.js`（6/6）；`tests/v210-trend-align.test.js` 断言更新后 7/7；全量套件 16/48（范围内全绿）、version-consistency 5/5。
+- **真机验证**：Release APK adb 直装 RMX3820，悬浮窗窗口 frame `[0,240][960,648]`（宽 960px < 屏宽 1080px），截屏确认 16 列完整、最右列与窗口边缘留白正常。
+
+---
+
 ## v2.11（2027-01-01）
 
 - **趋势图紧贴命中记录**：与左侧文字列的水平间距 4dp → 1dp（趋势图 leftMargin、主文字/记录右侧留白同步收窄），根容器左右内边距 12/8 → 10/6，趋势图视觉上直接贴住记录列。

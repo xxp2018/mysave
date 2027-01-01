@@ -11,7 +11,9 @@ import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
+import android.text.TextUtils;
 import android.util.DisplayMetrics;
+import android.util.Log;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.MotionEvent;
@@ -45,6 +47,7 @@ import java.util.Locale;
  */
 public final class PredictOverlay {
 
+    private static final String TAG = "PredictOverlay";
     private static final int COLOR_BG = 0xF2161A22;
     private static final int COLOR_RED = 0xFFFF5A5F;
     private static final int COLOR_BLUE = 0xFF4F8CFF;
@@ -67,11 +70,12 @@ public final class PredictOverlay {
     private TrendView trendView;
     /** 趋势图宽度（dp）：v2.09 160→200，v2.10 200→240，v2.11 240→270（窗口加长一格；窄屏由 fitTrendWidth 收窄保证 16 列完整） */
     private static final int TREND_W_DP = 270;
-    /** 下方内容行（左侧文字列 + 右侧趋势图）：命中记录满 5 行时底部对齐，趋势图最后一行贴住最后一条记录 */
+    /** 下方内容行（左侧记录列 + 右侧趋势图）：满 6 行底部对齐，高度自适应内容（v2.17 保持 v2.15 高度） */
     private LinearLayout contentRow;
     /** 悬浮窗内部视图 id（RelativeLayout 规则需要锚点） */
     private static final int ID_TITLE = 0x7f0d0001;
     private static final int ID_CLOSE = 0x7f0d0002;
+    private static final int ID_MAIN = 0x7f0d0003;
     private TextView titleView;
     private TextView mainView;
     private TextView lastView;
@@ -225,44 +229,55 @@ public final class PredictOverlay {
             clp.addRule(RelativeLayout.ALIGN_PARENT_RIGHT);
             root.addView(close, clp);
 
-            // 顶行：标题（左上，占满到关闭叉左侧）
+            // 顶行：左侧标题、右侧概率（水平居中对齐趋势图中轴）、最右关闭叉
+            // v2.17：保留 v2.15 的紧凑高度与内容行结构，仅按趋势图位置动态居中概率
             titleView = new TextView(ctx);
             titleView.setId(ID_TITLE);
             titleView.setTextColor(0xB3FFFFFF);
             titleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
             titleView.setText("算力预测");
             titleView.setSingleLine(true);
+            titleView.setEllipsize(TextUtils.TruncateAt.END);
             titleView.setGravity(Gravity.CENTER_VERTICAL);
             RelativeLayout.LayoutParams tlp = new RelativeLayout.LayoutParams(
                     RelativeLayout.LayoutParams.WRAP_CONTENT,
                     RelativeLayout.LayoutParams.WRAP_CONTENT);
             tlp.addRule(RelativeLayout.ALIGN_PARENT_LEFT);
-            tlp.addRule(RelativeLayout.LEFT_OF, ID_CLOSE);
+            // v2.17：不设 LEFT_OF ID_MAIN——概率左边距是动态计算的，相对规则会把标题宽度算成 0
             tlp.addRule(RelativeLayout.ALIGN_TOP, ID_CLOSE);
             tlp.addRule(RelativeLayout.ALIGN_BOTTOM, ID_CLOSE);
             root.addView(titleView, tlp);
 
             mainView = new TextView(ctx);
+            mainView.setId(ID_MAIN);
             mainView.setTextColor(0xFFFFFFFF);
-            mainView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 19);
+            mainView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
             mainView.setTypeface(Typeface.DEFAULT_BOLD);
             mainView.setSingleLine(true);
-            mainView.setPadding(0, dp(1), dp(1), 0);
+            mainView.setEllipsize(TextUtils.TruncateAt.END);
+            mainView.setGravity(Gravity.CENTER_HORIZONTAL);
+            mainView.setPadding(0, dp(1), dp(2), 0);
+            RelativeLayout.LayoutParams mlp = new RelativeLayout.LayoutParams(
+                    RelativeLayout.LayoutParams.WRAP_CONTENT,
+                    RelativeLayout.LayoutParams.WRAP_CONTENT);
+            mlp.addRule(RelativeLayout.ALIGN_PARENT_LEFT);
+            mlp.addRule(RelativeLayout.ALIGN_TOP, ID_CLOSE);
+            mlp.addRule(RelativeLayout.ALIGN_BOTTOM, ID_CLOSE);
+            root.addView(mainView, mlp);
 
-            // 前五期命中记录：每行「期号 · 比分 · 是否命中」，命中红色 / 未中绿色；无记录时隐藏
+            // 前六期命中记录：每行「期号 · 比分 · 是否命中」，命中红色 / 未中绿色；无记录时隐藏
             lastView = new TextView(ctx);
             lastView.setTextColor(0xCCFFFFFF);
             lastView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
             lastView.setTypeface(Typeface.DEFAULT_BOLD);
             lastView.setSingleLine(false);
-            lastView.setMaxLines(5);
+            lastView.setMaxLines(6);
             lastView.setPadding(0, dp(2), dp(1), 0);
             lastView.setVisibility(View.GONE);
 
-            // 左侧内容列：主文字 + 前五期命中记录（标题行已上移到窗口顶行）
+            // 左侧内容列：前六期命中记录
             LinearLayout col = new LinearLayout(ctx);
             col.setOrientation(LinearLayout.VERTICAL);
-            col.addView(mainView);
             col.addView(lastView);
 
             // 右侧缩小版实时趋势图（16 列 × 6 行）：默认宽 270dp，高度由 6 行网格自身决定；
@@ -274,13 +289,14 @@ public final class PredictOverlay {
 
             contentRow = new LinearLayout(ctx);
             contentRow.setOrientation(LinearLayout.HORIZONTAL);
-            contentRow.setGravity(Gravity.CENTER_VERTICAL);
+            // v2.14 起顶部对齐 + 窗口高度自适应内容，不再垂直居中（消除上下空白）
+            contentRow.setGravity(Gravity.TOP);
             contentRow.addView(col, new LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.WRAP_CONTENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT));
             contentRow.addView(trendView, trlp);
             LinearLayout row = contentRow;
-            // 顶行（标题 + 叉）在上，下面一行才是「文字列 + 趋势图」
+            // 顶行（标题 + 概率 + 叉）在上，下面一行才是「命中记录 + 趋势图」
             RelativeLayout.LayoutParams rlp = new RelativeLayout.LayoutParams(
                     RelativeLayout.LayoutParams.WRAP_CONTENT,
                     RelativeLayout.LayoutParams.WRAP_CONTENT);
@@ -288,8 +304,9 @@ public final class PredictOverlay {
             rlp.addRule(RelativeLayout.BELOW, ID_TITLE);
             root.addView(row, rlp);
             // 高度说明：趋势图网格固定 16 列 × 6 行，自身高度随宽度定死（270dp 宽约 106dp）；
-            // 命中记录满 5 行时内容列高与网格高基本一致，此时行改成底部对齐（见 applyRecentHits），
-            // 趋势图最后一行就与命中记录最后一条对齐；记录不足 5 行时维持垂直居中。
+            // 高度说明：趋势图网格固定 16 列 × 6 行，自身高度随宽度定死（270dp 宽约 106dp）；
+            // 命中记录满 6 行时内容列高与网格高基本一致，此时行改成底部对齐（见 applyRecentHits），
+            // 趋势图最后一行与命中记录最后一条对齐；记录不足 6 行时维持顶部对齐。
 
             int type = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
                     ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
@@ -340,12 +357,18 @@ public final class PredictOverlay {
                             case MotionEvent.ACTION_UP:
                                 if (moved) {
                                     DesktopState.savePos(ctx, lp.x, lp.y);
+                                    // v2.18：拖动结束走封顶模式（allowExpand=false），不再按屏宽预算放宽
+                                    // 再被自检收窄——那一轮「放宽→收窄」就是松手时肉眼看到的抖动。
+                                    scheduleFitTrendWidth();
                                 } else {
                                     openApp();
                                 }
                                 return true;
                             case MotionEvent.ACTION_CANCEL:
-                                if (moved) DesktopState.savePos(ctx, lp.x, lp.y);
+                                if (moved) {
+                                    DesktopState.savePos(ctx, lp.x, lp.y);
+                                    scheduleFitTrendWidth();
+                                }
                                 return true;
                         }
                     } catch (Throwable ignored) {}
@@ -382,7 +405,6 @@ public final class PredictOverlay {
                     try {
                         if (!attached || root == null || positioned) return;
                         positioned = true;
-                        fitTrendWidth();
                         DisplayMetrics dm = ctx.getResources().getDisplayMetrics();
                         int minY = statusBarHeight(ctx);
                         int maxX = Math.max(0, dm.widthPixels - root.getWidth());
@@ -397,6 +419,11 @@ public final class PredictOverlay {
                             lp.y = Math.max(minY, Math.min(maxY, sy));
                         }
                         wm.updateViewLayout(root, lp);
+                        // v2.18：位置落定后按封顶模式拟合（allowExpand=false），
+                        // 避免启动时也「放宽→收窄」闪一下；拖动结束时同样不再放宽
+                        Log.d(TAG, "pos: sx=" + sx + " sy=" + sy + " maxX=" + maxX
+                                + " -> x=" + lp.x + " y=" + lp.y + " rootW=" + root.getWidth());
+                        fitTrendWidth(false);
                     } catch (Throwable ignored) {}
                 }
             });
@@ -433,7 +460,7 @@ public final class PredictOverlay {
             mainView.setText("尚未预测");
             mainView.setTextColor(0xFFFFFFFF);
             if (lastView != null) lastView.setVisibility(View.GONE);
-            if (contentRow != null) contentRow.setGravity(Gravity.CENTER_VERTICAL);
+            if (contentRow != null) contentRow.setGravity(Gravity.TOP);
             if (trendView != null) trendView.setSeq(DesktopState.getTrend(ctx));
             if (bg != null) bg.setStroke(Math.max(1, dp(1)), COLOR_GOLD);
             scheduleFitTrendWidth();
@@ -455,55 +482,119 @@ public final class PredictOverlay {
         scheduleFitTrendWidth();
     }
 
-    /** 下一帧布局完成后按实际文字列宽校正趋势图宽度（窄屏自动收窄，避免最后一列被裁） */
-    private void scheduleFitTrendWidth() {
+    /**
+     * 下一帧布局完成后按实际文字列宽校正趋势图宽度。
+     * allowExpand=false 用于每秒定时刷新：不允许把趋势图放宽到超过窗口当前实际宽度，
+     * 避免「按屏宽预算放宽 → 系统钳制窗口 → 自检收窄」每秒循环造成趋势图闪动（v2.13）。
+     */
+    private void scheduleFitTrendWidth() { scheduleFitTrendWidth(false); }
+
+    private void scheduleFitTrendWidth(final boolean allowExpand) {
         if (contentRow == null) return;
         contentRow.post(new Runnable() {
-            @Override public void run() { fitTrendWidth(); }
+            @Override public void run() { fitTrendWidth(allowExpand); }
         });
     }
 
     /**
-     * 趋势图宽度自适应：默认 TREND_W_DP（270dp，窗口加长），若「屏宽 - 根内边距 - 文字列宽 - 间距」
-     * 放不下，就收窄到可用宽度（保底 140dp），保证右侧 16 列始终完整可见、窗口不出屏。
+     * 趋势图宽度自适应：默认 TREND_W_DP（270dp，窗口加长），若放不下就收窄（保底 140dp），
+     * 保证右侧 16 列始终完整可见、窗口不出屏。
+     * v2.12 关键修复：悬浮窗是可拖动的 WRAP_CONTENT 窗口，WindowManager 只允许窗口
+     * 从 lp.x 延伸到屏幕右缘，实际可用宽度是「屏宽 - lp.x」而不是整条屏宽。
+     * v2.13 稳定器：空闲刷新（allowExpand=false）时额外用「窗口当前实际宽度」封顶——
+     * 窗口宽度是系统钳制后的真实上限，越过它放宽只会被裁/被自检收回去，形成抖动。
+     * 拖动结束（allowExpand=true）才允许重新尝试放宽（拖回左侧恢复 270dp）。
      */
-    private void fitTrendWidth() {
-        if (root == null || trendView == null || contentRow == null) return;
+    private void fitTrendWidth(boolean allowExpand) {
+        if (root == null || trendView == null || contentRow == null || lp == null) return;
         View col = contentRow.getChildAt(0);
         if (col == null || col.getWidth() <= 0) return;
         DisplayMetrics dm = ctx.getResources().getDisplayMetrics();
-        int avail = dm.widthPixels - root.getPaddingLeft() - root.getPaddingRight()
+        int avail = dm.widthPixels - Math.max(0, lp.x)
+                - root.getPaddingLeft() - root.getPaddingRight()
                 - col.getWidth() - dp(1);
+        int windowAvail = -1;
+        if (!allowExpand && root.getWidth() > 0) {
+            windowAvail = root.getWidth() - root.getPaddingLeft() - root.getPaddingRight()
+                    - col.getWidth() - dp(1);
+            avail = Math.min(avail, windowAvail);
+        }
         int w = Math.min(dp(TREND_W_DP), Math.max(dp(140), avail));
         ViewGroup.LayoutParams tlp = trendView.getLayoutParams();
-        if (tlp == null || Math.abs(tlp.width - w) <= 1) return;
-        tlp.width = w;
-        trendView.setLayoutParams(tlp);
+        Log.d(TAG, "fit: expand=" + allowExpand + " x=" + lp.x + " colW=" + col.getWidth()
+                + " screenAvail=" + (dm.widthPixels - Math.max(0, lp.x)
+                        - root.getPaddingLeft() - root.getPaddingRight() - col.getWidth() - dp(1))
+                + " windowAvail=" + windowAvail + " curW=" + (tlp != null ? tlp.width : -1)
+                + " newW=" + w + " rootW=" + root.getWidth());
+        if (tlp != null && Math.abs(tlp.width - w) > 1) {
+            tlp.width = w;
+            trendView.setLayoutParams(tlp);
+        }
+        // 自检兜底：布局完成后若「内容需要宽度 > 窗口实际宽度」（任何原因导致的超宽），
+        // 按差值收窄趋势图，再夹紧窗口 x，确保 16 列永远完整。
         final View r = root;
+        final View colF = col;
         r.post(new Runnable() {
             @Override public void run() {
                 try {
-                    if (!attached || root != r || lp == null) return;
+                    if (!attached || root != r || lp == null || trendView == null) return;
+                    ViewGroup.LayoutParams tlp2 = trendView.getLayoutParams();
+                    int want = r.getPaddingLeft() + r.getPaddingRight()
+                            + colF.getWidth() + dp(1)
+                            + (tlp2 != null ? tlp2.width : 0);
+                    int over = want - r.getWidth();
+                    Log.d(TAG, "check: want=" + want + " rootW=" + r.getWidth()
+                            + " over=" + over + " trendW=" + (tlp2 != null ? tlp2.width : -1));
+                    if (over > 0 && tlp2 != null && tlp2.width > dp(140)) {
+                        tlp2.width = Math.max(dp(140), tlp2.width - over);
+                        trendView.setLayoutParams(tlp2);
+                        r.post(this); // 收窄后重查一轮，直到放下或到保底宽度
+                        return;
+                    }
                     DisplayMetrics dm2 = ctx.getResources().getDisplayMetrics();
                     int maxX = Math.max(0, dm2.widthPixels - r.getWidth());
                     if (lp.x > maxX) {
                         lp.x = maxX;
                         wm.updateViewLayout(r, lp);
                     }
+                    // v2.17：宽度稳定后把顶行概率水平居中到趋势图中轴上方（不改变窗口高度）
+                    centerProbOverTrend(colF);
                 } catch (Throwable ignored) {}
             }
         });
     }
 
     /**
-     * 底部前五期命中记录：每行「期号 · 比分(蓝:红) · 命中/未中/和」；无记录时隐藏。
-     * 满 5 行时把内容行改为底部对齐，让右侧趋势图的最后一行与最后一条命中记录齐平（v2.10）。
+     * v2.17：把顶行概率水平居中到趋势图中轴上方，只调整概率的左边距，
+     * 不新增视图行、不改变窗口高度或命中记录排布。
+     */
+    private void centerProbOverTrend(View col) {
+        if (mainView == null || trendView == null || root == null || col == null) return;
+        if (trendView.getWidth() <= 0 || mainView.getWidth() <= 0) return;
+        int trendLeft = root.getPaddingLeft() + col.getWidth() + dp(1);
+        int trendCenter = trendLeft + trendView.getWidth() / 2;
+        int mainLeft = trendCenter - mainView.getWidth() / 2;
+        int margin = Math.max(0, mainLeft - root.getPaddingLeft());
+        ViewGroup.LayoutParams p = mainView.getLayoutParams();
+        if (p instanceof RelativeLayout.LayoutParams) {
+            RelativeLayout.LayoutParams mp = (RelativeLayout.LayoutParams) p;
+            if (Math.abs(mp.leftMargin - margin) > 1) {
+                mp.leftMargin = margin;
+                mainView.setLayoutParams(mp);
+            }
+        }
+    }
+
+    /**
+     * 底部前六期命中记录：每行「期号 · 比分(蓝:红) · 命中/未中/和」；无记录时隐藏。
+     * 对齐策略（v2.17，沿用 v2.15）：顶部对齐（窗口高度自适应内容，不留垂直居中的空白）；
+     * 满 6 行时底部对齐，让趋势图最后一行与最后一条命中记录齐平，记录下方不留空白。
      */
     private void applyRecentHits(String raw) {
         if (lastView == null) return;
         if (raw == null || raw.isEmpty()) {
             lastView.setVisibility(View.GONE);
-            if (contentRow != null) contentRow.setGravity(Gravity.CENTER_VERTICAL);
+            if (contentRow != null) contentRow.setGravity(Gravity.TOP);
             return;
         }
         try {
@@ -511,7 +602,7 @@ public final class PredictOverlay {
             StringBuilder sb = new StringBuilder();
             java.util.List<int[]> colorRanges = new java.util.ArrayList<>();
             int lines = 0;
-            for (int i = 0; i < arr.length() && i < 5; i++) {
+            for (int i = 0; i < arr.length() && i < 6; i++) {
                 org.json.JSONObject o = arr.optJSONObject(i);
                 if (o == null) continue;
                 String issue = o.optString("issue", "");
@@ -529,7 +620,7 @@ public final class PredictOverlay {
             }
             if (sb.length() == 0) {
                 lastView.setVisibility(View.GONE);
-                if (contentRow != null) contentRow.setGravity(Gravity.CENTER_VERTICAL);
+                if (contentRow != null) contentRow.setGravity(Gravity.TOP);
                 return;
             }
             android.text.SpannableString ss = new android.text.SpannableString(sb.toString());
@@ -541,11 +632,11 @@ public final class PredictOverlay {
             lastView.setText(ss);
             lastView.setVisibility(View.VISIBLE);
             if (contentRow != null) {
-                contentRow.setGravity(lines >= 5 ? Gravity.BOTTOM : Gravity.CENTER_VERTICAL);
+                contentRow.setGravity(lines >= 6 ? Gravity.BOTTOM : Gravity.TOP);
             }
         } catch (Throwable t) {
             lastView.setVisibility(View.GONE);
-            if (contentRow != null) contentRow.setGravity(Gravity.CENTER_VERTICAL);
+            if (contentRow != null) contentRow.setGravity(Gravity.TOP);
         }
     }
 
