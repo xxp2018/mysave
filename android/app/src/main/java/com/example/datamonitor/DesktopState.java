@@ -31,8 +31,11 @@ final class DesktopState {
     static final String K_LAST_BLUE = "last_blue";
     static final String K_LAST_RED = "last_red";
     static final String K_LAST_ISSUE = "last_issue";
-    /** 前五期命中记录（JSON 数组：[{issue,blue,red,hit}]，悬浮窗底部展示） */
+    /** 前六期命中记录（JSON 数组：[{issue,blue,red,hit}]，悬浮窗底部展示；v2.20 起与 JS/悬浮窗统一为 6 条） */
     static final String K_RECENT = "recent_hits";
+    /** 命中记录保留条数：必须与 JS 侧 recentHits.length < 6、PredictOverlay 的 6 行展示一致，
+     *  否则原生命中兜底先写 5 条会让悬浮窗高度先变矮再被 JS 的 6 条顶回（v2.20 修复） */
+    static final int RECENT_MAX = 6;
     /** 最近若干期结果序列（JSON 字符串数组，元素："R" 红大 / "B" 蓝大 / "6" 终极6 / "T" 和局），
      *  供悬浮窗左侧的缩小版实时趋势图使用；最多 TREND_MAX 条，最新的在末尾。 */
     static final String K_TREND = "trend_seq";
@@ -190,7 +193,7 @@ final class DesktopState {
      * 原生兜底：Activity 在后台被系统回收后 WebView 已销毁，JS 不再推数据。
      * 这里用采集线程直接给到的期号 / 红蓝把悬浮窗续上：
      *  - 标题里的「最新一期期号」、最新比分跟着走；
-     *  - 底部前五期命中记录按「最后一次预测的倾向」判定命中（与 JS 结算口径一致）；
+     *  - 底部前六期命中记录按「最后一次预测的倾向」判定命中（与 JS 结算口径一致）；
      *  - 预测倾向/概率保留最后一次推下来的值（原生算不了六算法，回 App 后立刻刷新）。
      * 返回 true 表示写入成功。
      */
@@ -219,7 +222,7 @@ final class DesktopState {
                     o.put("red", red);
                     o.put("hit", hit);
                     next.put(o);
-                    for (int i = 0; i < arr.length() && next.length() < 5; i++) {
+                    for (int i = 0; i < arr.length() && next.length() < RECENT_MAX; i++) {
                         org.json.JSONObject old = arr.optJSONObject(i);
                         if (old == null) continue;
                         // 同期号不重复（JS 掉线前可能已写过这一期）

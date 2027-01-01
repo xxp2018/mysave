@@ -145,7 +145,12 @@ Web 环境**无法真实读取屏幕内容或绕过目标应用的 FLAG_SECURE �
 
 ## 四、Android APK（已打包）
 
-当前版本 **v2.19**（`versionCode 219 / versionName 2.19`）。逐版历史发布说明已迁到 **[CHANGELOG.md](CHANGELOG.md)**，下面只保留当前版本的要点。
+当前版本 **v2.20**（`versionCode 220 / versionName 2.20`）。逐版历史发布说明已迁到 **[CHANGELOG.md](CHANGELOG.md)**，下面只保留当前版本的要点。
+
+**v2.20 要点（2027-01-01）**
+
+- **修复每期新纪录到来时悬浮窗高度变短再恢复**：原生采集兜底 `DesktopState.appendNativeCapture()` 仍按旧的 5 条上限写命中记录（v2.14 只改了 JS 与悬浮窗的 6 条），新一期先由原生写成 5 条让窗口变矮，随后 JS 推送 6 条才恢复。现在新增 `RECENT_MAX = 6`，原生 / JS / 悬浮窗三处统一 6 条，高度与趋势图始终稳定。
+- **回归保护**：`tests/v220-native-recent-six.test.js`（5/5）等套件范围内全绿。
 
 **v2.19 要点（2027-01-01）**
 

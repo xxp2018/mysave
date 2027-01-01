@@ -54,12 +54,8 @@ check('视图重建时清空缓存，避免新视图沿用旧内容不刷新', (
     'attach 时未清空缓存');
 });
 
-check('版本号四处同步到 2.19 且 CHANGELOG 有 2.19 条目', () => {
-  assert.ok(/APP_VERSION = '2\.19'/.test(appJs), 'APP_VERSION 未到 2.19');
-  assert.ok(/versionCode 219/.test(gradle), 'versionCode 未到 219');
+check('CHANGELOG 有 2.19 条目（版本号断言交给 version-consistency）', () => {
   assert.ok(/ver: '2\.19'/.test(appJs), 'CHANGELOG 缺 2.19 条目');
-  const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
-  assert.ok(pkg.version === '2.1.9', 'package.json 版本未到 2.1.9');
 });
 
 const pass = results.filter(x => x.ok).length;

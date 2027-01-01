@@ -553,7 +553,7 @@ public class ScreenCapturePlugin extends Plugin {
      * 更新桌面显示内容（实时悬浮窗）：
      * { pick:'red'|'blue', pickLabel:'红大', pickProb:0-100, otherLabel:'蓝大', otherProb:0-100,
      *   sourceLabel, time, lastResult:'hit'|'miss'|'tie'|'', lastActual:'红大'|'蓝大',
-     *   lastBlue, lastRed（最新一期比分，左蓝右红）, lastIssue, recentHits（前五期命中记录 JSON 串） }
+     *   lastBlue, lastRed（最新一期比分，左蓝右红）, lastIssue, recentHits（前六期命中记录 JSON 串） }
      */
     @PluginMethod
     public void updateDesktopForecast(PluginCall call) {

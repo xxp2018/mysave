@@ -69,9 +69,9 @@ check('appendNativeCapture 只更新期号/比分/命中，不碰 pick 与概率
   const body = m[0];
   assert.ok(/putString\(K_LAST_ISSUE, issue\)/.test(body), '未更新期号');
   assert.ok(/putInt\(K_LAST_BLUE, blue\)\.putInt\(K_LAST_RED, red\)/.test(body), '未更新比分');
-  assert.ok(/putString\(K_RECENT, next\.toString\(\)\)/.test(body), '未更新前五期命中记录');
+  assert.ok(/putString\(K_RECENT, next\.toString\(\)\)/.test(body), '未更新前六期命中记录');
   assert.ok(!/K_PICK_PROB/.test(body) && !/K_PICK,/.test(body), '不应改动预测倾向/概率');
-  assert.ok(/next\.length\(\) < 5/.test(body), '命中记录未限制 5 条');
+  assert.ok(/next\.length\(\) < RECENT_MAX/.test(body), '命中记录未按 RECENT_MAX 限制条数（v2.20：与 JS/悬浮窗统一 6 条）');
   assert.ok(/issue\.equals\(old\.optString\("issue", ""\)\)/.test(body), '同期号未去重');
 });
 
