@@ -14,6 +14,8 @@ import type { TopicOption, TopicRow } from "@/lib/admin-metrics";
  * v68 补两件：下架与移出要先点一次「确认」（前台可见性变了不能一按就炸），
  * 以及「移出这一期」——只解绑 topic_id，作品仍然公开可见；
  * v69 再补「改挂」：移出之后还能挂回某一期，挂错期也能直接换过去（还是不动可见性）。
+ * v71 加批量条：勾几条，一次改挂 / 移出 / 下架。
+ * v72 加首日对比：上线当天带进来的人，与之后慢慢攒的人分开算。
  */
 
 const pctText = (v: number | null) => (v === null ? "--" : `${v}%`);
@@ -23,7 +25,7 @@ const kindLabel = (kind: string) => (kind === "gallery" ? "图集" : kind === "t
 /** 需要确认的动作，4 秒没再点就复原，免得「确认」按钮一直挂着被误点 */
 const CONFIRM_MS = 4000;
 
-export function TopicTable({ rows, options }: { rows: TopicRow[]; options: TopicOption[] }) {
+export function TopicTable({ rows, options, days }: { rows: TopicRow[]; options: TopicOption[]; days: number }) {
   const router = useRouter();
   const [open, setOpen] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -169,6 +171,9 @@ export function TopicTable({ rows, options }: { rows: TopicRow[]; options: Topic
         <thead>
           <tr>
             <th>专题</th>
+            <th className="num" title="这一期生效当天打开专题页的人数；— 表示上线日不在看板窗口内">
+              首日
+            </th>
             <th className="num">在架作品</th>
             <th className="num">打开</th>
             <th className="num">点开作品</th>
@@ -202,6 +207,9 @@ export function TopicTable({ rows, options }: { rows: TopicRow[]; options: Topic
                     <span className="db-tp-plain">{r.title}</span>
                   )}
                 </td>
+                <td className="num db-tp-first" title={r.firstDay ? `上线当天打开 ${r.firstDay.viewUV} 人` : "上线日不在看板窗口内"}>
+                  {r.firstDay ? r.firstDay.viewUV : "—"}
+                </td>
                 <td className="num">{r.workCount === null ? "--" : r.workCount}</td>
                 <td className="num">{r.viewUV}</td>
                 <td className="num">{r.openUV}</td>
@@ -211,7 +219,24 @@ export function TopicTable({ rows, options }: { rows: TopicRow[]; options: Topic
               </tr>,
               on ? (
                 <tr key={`${key}-detail`} className="db-tp-detail">
-                  <td colSpan={7}>
+                  <td colSpan={8}>
+                    {/* v72 首日 vs 之后：新一期上线当天到底带进来几个人，和之后慢慢攒的分开看 */}
+                    <p className="db-tp-day" data-first={r.firstDay ? r.firstDay.viewUV : "__na"}>
+                      {r.firstDay ? (
+                        <>
+                          <b>上线首日</b> 打开 {r.firstDay.viewUV} 人 · 点开 {r.firstDay.openUV} 人 · 互评{" "}
+                          {r.firstDay.commentUV} 人
+                        </>
+                      ) : (
+                        <>
+                          <b>上线首日</b>
+                          <span className="db-tp-day-na">不在看板窗口内（近 {days} 天），只算首日之后</span>
+                        </>
+                      )}
+                      <span className="db-tp-day-sep">｜</span>
+                      <b>首日之后</b> 打开 {r.later.viewUV} 人 · 点开 {r.later.openUV} 人 · 互评{" "}
+                      {r.later.commentUV} 人
+                    </p>
                     {r.works.length ? (
                       <>
                         {/* v71 批量条：勾了才亮，没勾就只提示「先勾」 */}

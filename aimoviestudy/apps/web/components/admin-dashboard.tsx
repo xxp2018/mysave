@@ -111,7 +111,7 @@ export function AdminDashboard({ data }: { data: Dashboard }) {
             <MetricCard key={m.key} m={m} />
           ))}
         </div>
-        <TopicTable rows={data.topicRows} options={data.topicOptions} />
+        <TopicTable rows={data.topicRows} options={data.topicOptions} days={data.days} />
       </div>
       <Group title="成长漏斗" note="需求 13 章" items={data.funnel} />
       <Group title="产品健康度" note="需求 13 章" items={data.product} />

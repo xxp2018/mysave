@@ -1,6 +1,6 @@
 /**
  * 「专题转化按专题拆开」验收（v65）+ 单期下钻（v66）+ 下钻里的处置（v67）+ 两步确认与移出本期（v68）
- * + 改挂到别的期（v69）+ 已下线的期也能改挂（v70）+ 一期里一次收拾几条（v71）：
+ * + 改挂到别的期（v69）+ 已下线的期也能改挂（v70）+ 一期里一次收拾几条（v71）+ 上线首日单独看（v72）：
  * **看板能回答「哪一期带得动人、是被哪条作品带进来的、这条不行就地下架、挂错了就换一期」。**
  *
  * 断三层：
@@ -16,7 +16,8 @@
  *    换边后甲期在架减一、乙期加一，审计记 topic_attach 且留 fromTopicId；
  *    v70 再加：候选放开到已下线的期（下拉里标「（已下线）」），改挂老期也能成，复盘不卡；
  *    v71 再加：明细上方的批量条能全选这一期的每条，一次改挂（一条请求、逐条审计）、
- *    一次移出（照样两步确认，三条一起解绑、作品仍 public），批量下架走串行 moderate。
+ *    一次移出（照样两步确认，三条一起解绑、作品仍 public），批量下架走串行 moderate；
+ *    v72 再加：首日（生效日当天）与「首日之后」按人分开算，窗口盖不到首日时显示 —。
  *
  * 用法：node scripts\check-topic-funnel.mjs
  * 前置：web 在 3000、PG 已启动。
@@ -67,11 +68,13 @@ async function register(tag, nickname) {
   return { email, cookie: cookieOf(res), userId: sql(`select id from users where email='${email}'`) };
 }
 
-async function makeTopic(admin, title, brief, status) {
+async function makeTopic(admin, title, brief, status, activeDate) {
   const res = await fetch(`${BASE}/api/admin/topics`, {
     method: "POST",
     headers: { "content-type": "application/json", cookie: admin.cookie },
-    body: JSON.stringify({ title, brief, ...(status ? { status } : {}) }),
+    // v72：不传 activeDate 就是「常驻命题」（active_date 为空），那样没有「上线首日」可言，
+    // 要验首日必须给一个生效日
+    body: JSON.stringify({ title, brief, ...(status ? { status } : {}), ...(activeDate ? { activeDate } : {}) }),
   });
   const json = await res.json().catch(() => ({}));
   if (!res.ok || !json.id) throw new Error(`建专题失败 ${res.status} ${JSON.stringify(json)}`);
@@ -207,10 +210,12 @@ try {
   const titleA = `甲期${tag}`;
   const titleB = `乙期${tag}`;
   const titleC = `丙期${tag}`;
-  const topicA = await makeTopic(admin, titleA, "这一期拿来验单专题转化");
+  // v72：甲期给一个真实生效日（今天），才有「上线首日」可与「首日之后」分开算
+  const today = sql("select current_date");
+  const topicA = await makeTopic(admin, titleA, "这一期拿来验单专题转化", null, today);
   const topicB = await makeTopic(admin, titleB, "这一期只有人看，没人点开");
   // v70：一条已下线的期，用来验「改挂到老期」还能用，且下拉里要标出来
-  const topicC = await makeTopic(admin, titleC, "已经下线的一期", "closed");
+  const topicC = await makeTopic(admin, titleC, "已经下线的一期", "closed", sql("select current_date - 10"));
   topicIds = [topicA, topicB, topicC];
   check("① 后台配了两期专题（甲期 / 乙期）", !!topicA && !!topicB, `${topicA.slice(0, 6)} ${topicB.slice(0, 6)}`);
 
@@ -250,10 +255,12 @@ try {
     "",
   );
   // 行上多了 class / data-works（v66），属性顺序会变，所以不能只认 <tr data-topic="…">
-  const rows = [...html.matchAll(/<tr[^>]*?\sdata-topic="([^"]*)"[^>]*>([\s\S]*?)<\/tr>/g)].map((m) => ({
-    topic: m[1],
-    cells: [...m[2].matchAll(/<td[^>]*>([\s\S]*?)<\/td>/g)].map((c) => c[1].replace(/<[^>]*>/g, "").trim()),
-  }));
+  const rows = [...html.matchAll(/<tr[^>]*?\sdata-topic="([^"]*)"[^>]*>([\s\S]*?)<\/tr>/g)].map((m) => {
+    const all = [...m[2].matchAll(/<td[^>]*>([\s\S]*?)<\/td>/g)].map((c) => c[1].replace(/<[^>]*>/g, "").trim());
+    // v72：表头在「专题」后面插了一列「首日」。为了下面几十条老断言不用整体挪位，
+    // 这里把它单独摘成 first，cells 仍按 v71 的 7 列口径排
+    return { topic: m[1], first: all[1] ?? "", cells: [all[0], ...all.slice(2)] };
+  });
   // v66 专题名前面多了个展开箭头「▸」，比较标题时要先剥掉
   for (const r of rows) if (r.cells[0]) r.cells[0] = r.cells[0].replace(/^▸\s*/, "");
   const rowA = rows.find((r) => r.topic === topicA);
@@ -282,8 +289,8 @@ try {
     m[1].replace(/<[^>]*>/g, "").trim(),
   );
   check(
-    "⑪ 表头 7 列：专题 / 在架作品 / 打开 / 点开作品 / 点开后互评 / 打开→点开 / 点开→互评",
-    head.join("|") === "专题|在架作品|打开|点开作品|点开后互评|打开 → 点开|点开 → 互评",
+    "⑪ 表头 8 列：专题 / 首日 / 在架作品 / 打开 / 点开作品 / 点开后互评 / 打开 → 点开 / 点开 → 互评",
+    head.join("|") === "专题|首日|在架作品|打开|点开作品|点开后互评|打开 → 点开|点开 → 互评",
     head.join("|"),
   );
   check(
@@ -743,6 +750,65 @@ try {
     // 三条各回本位再截图，免得截图里像「这一期被搬空了」
     sql(`update videos set topic_id='${topicA}' where id in ('${postA}','${postA2}')`);
     sql(`update videos set topic_id='${topicB}' where id='${postB}'`);
+
+    /* ---------- v72 首日 vs 之后 ---------- */
+    // 甲期上线日就是今天，刚才那三条打开都发生在今天 → 都算首日。
+    // 再补一条「昨天」的打开（直接插事件，接口只写 now()）：它属于「首日之后」，不该被算进首日
+    const anonZ = randomUUID();
+    sql(
+      `insert into events (name, target_type, target_id, meta, created_at) values ('topic_view','topic','${topicA}', '{"vid":"${anonZ}","topic":"${topicA}"}'::jsonb, now() - interval '1 day')`,
+    );
+    // 丙期的上线日是 10 天前（见建期处）：看板窗口只有 7 天，盖不到它的首日，
+    // 首日那格必须显示 —，不能显示 0
+    await fire(uC, "topic_view", { topic: topicC });
+
+    const html2 = (await (await fetch(`${BASE}/admin`, { headers: { cookie: admin.cookie } })).text()).replace(
+      /<!--.*?-->/g,
+      "",
+    );
+    const rows2 = [...html2.matchAll(/<tr[^>]*?\sdata-topic="([^"]*)"[^>]*>([\s\S]*?)<\/tr>/g)].map((m) => {
+      const all = [...m[2].matchAll(/<td[^>]*>([\s\S]*?)<\/td>/g)].map((c) => c[1].replace(/<[^>]*>/g, "").trim());
+      return { topic: m[1], first: all[1] ?? "", cells: [all[0], ...all.slice(2)] };
+    });
+    const rA2 = rows2.find((r) => r.topic === topicA);
+    const rC2 = rows2.find((r) => r.topic === topicC);
+    console.log("[首日]", JSON.stringify(rows2.map((r) => ({ t: r.cells[0], first: r.first, open: r.cells[1] }))));
+    check(
+      "㊴ 首日单独数：甲期首日 3 人（今天打开的），昨天的打开算「之后」（打开合计 4）",
+      rA2?.first === "3" && rA2?.cells[2] === "4",
+      `首日=${rA2?.first} 打开=${rA2?.cells[2]}`,
+    );
+    check(
+      "㊵ 上线日不在看板窗口内的期，首日显示 — 而不是 0（丙期上线日挪到 20 天前，打开仍算「之后」）",
+      rC2?.first === "—" && rC2?.cells[2] === "1",
+      `首日=${rC2?.first} 打开=${rC2?.cells[2]}`,
+    );
+
+    // 丙期明细里写清「首日不在窗口」，别让人以为这一期上线首日一个人都没来
+    await send(ws, "Page.navigate", { url: `${BASE}/admin` });
+    await sleep(2600);
+    await evalJs(
+      ws,
+      `(() => {
+        const tog = document.querySelector('.db-tp tbody tr[data-topic="${topicC}"] .db-tp-tog');
+        if (tog && tog.getAttribute("aria-expanded") !== "true") tog.click();
+        return true;
+      })()`,
+    );
+    await sleep(450);
+    const dayC = await evalJs(
+      ws,
+      `(() => {
+        const p = document.querySelector(".db-tp-day");
+        return { text: p ? p.textContent.replace(/\\s+/g, " ").trim() : "", first: p ? p.getAttribute("data-first") : "" };
+      })()`,
+    );
+    check(
+      "㊶ 丙期明细写明「上线首日不在看板窗口内」，只报首日之后的三个数",
+      dayC.first === "__na" && dayC.text.includes("不在看板窗口内") && dayC.text.includes("首日之后"),
+      JSON.stringify(dayC),
+    );
+
     await send(ws, "Page.navigate", { url: `${BASE}/admin` });
     await sleep(2600);
     await evalJs(
@@ -754,6 +820,20 @@ try {
       })()`,
     );
     await sleep(400);
+    const dayA = await evalJs(
+      ws,
+      `(() => {
+        const p = document.querySelector(".db-tp-day");
+        return { text: p ? p.textContent.replace(/\\s+/g, " ").trim() : "", first: p ? p.getAttribute("data-first") : "" };
+      })()`,
+    );
+    check(
+      "㊷ 甲期明细把「上线首日」与「首日之后」分开报：首日 打开 3 人，之后 打开 1 人",
+      dayA.first === "3" &&
+        /上线首日 打开 3 人 · 点开 2 人 · 互评 1 人/.test(dayA.text) &&
+        /首日之后 打开 1 人/.test(dayA.text),
+      JSON.stringify(dayA),
+    );
     await evalJs(ws, `document.querySelector(".db-tp-wrap").scrollIntoView({ block: "center" }); true`);
     await sleep(500);
     const shotD = await send(ws, "Page.captureScreenshot", { format: "png" });

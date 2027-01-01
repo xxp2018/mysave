@@ -650,6 +650,35 @@
   white-space: normal;
 }
 
+/* v72：首日这一列只给个数，明细里才展开「首日 / 之后」两条 */
+.db-tp-first {
+  color: var(--ink);
+}
+
+.db-tp-day {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+  margin: 2px 0 8px;
+  color: var(--ink3);
+  font-size: 11px;
+  line-height: 1.7;
+}
+
+.db-tp-day b {
+  color: var(--ink2, var(--ink));
+  font-weight: 600;
+}
+
+.db-tp-day-na {
+  color: var(--ink3);
+}
+
+.db-tp-day-sep {
+  color: var(--line);
+}
+
 .db-tp-works {
   margin: 0;
   padding: 0;

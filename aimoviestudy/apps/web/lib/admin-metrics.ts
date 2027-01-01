@@ -76,6 +76,10 @@ export interface TopicRow {
   workCount: number | null;
   /** v66：这一期的作品按「带进来的人」排序，点行展开看是哪条在起作用 */
   works: TopicWorkRow[];
+  /** v72：上线首日（active_date 当天，北京时间）的三级人数；期上线早于看板窗口 / 无生效日期时为 null */
+  firstDay: { viewUV: number; openUV: number; commentUV: number } | null;
+  /** v72：首日之后（仍在窗口内）的三级人数，与首日按人去重不重复计 */
+  later: { viewUV: number; openUV: number; commentUV: number };
 }
 
 /** 单条作品的贡献（v66 下钻）。人都是去重人数，不是次数 */
@@ -182,6 +186,9 @@ export async function getDashboard(): Promise<Dashboard> {
     commentByVideo,
     topicWorkRows,
     topicOptionRows,
+    firstViewRows,
+    firstOpenRows,
+    firstCommentRows,
   ] =
     await Promise.all([
       peopleOf("home_view", since),
@@ -230,15 +237,16 @@ export async function getDashboard(): Promise<Dashboard> {
         .innerJoin(videos, eq(videos.id, comments.videoId))
         .where(and(eq(comments.status, "pass"), sql`${videos.topicId} is not null`, gte(comments.createdAt, since)))
         .groupBy(comments.userId),
-      // v65 按专题分组的前两步：同一个 meta.topic 下有多少人（空串 = 没挂专题）
+      // v65 按专题分组的前两步：同一个 meta.topic 下有哪些人（空串 = 没挂专题）
+      // v72 改成留「是谁」而不是只数人头：首日 / 之后的拆分要按人做差集，不能拿两个计数相减
       db
         .select({
           t: sql<string>`coalesce(${events.meta} ->> 'topic', '')`,
-          n: sql<number>`count(distinct ${personExpr()})::int`,
+          p: personExpr(),
         })
         .from(events)
         .where(and(eq(events.name, "topic_view"), gte(events.createdAt, since)))
-        .groupBy(sql`coalesce(${events.meta} ->> 'topic', '')`),
+        .groupBy(sql`coalesce(${events.meta} ->> 'topic', '')`, personExpr()),
       // 点开这一步要留下「是谁」：第三步得跟它对上人，不然比例会冒出 700%
       db
         .select({
@@ -258,8 +266,8 @@ export async function getDashboard(): Promise<Dashboard> {
         .innerJoin(videos, eq(videos.id, comments.videoId))
         .where(and(eq(comments.status, "pass"), gte(comments.createdAt, since)))
         .groupBy(sql`coalesce(${videos.topicId}, '')`, comments.userId),
-      // 专题标题（含已下线/已截止的，数据留存期还要看得懂是哪一期）
-      db.select({ id: topics.id, title: topics.title }).from(topics),
+      // 专题标题（含已下线/已截止的，数据留存期还要看得懂是哪一期）；v72 顺带取生效日期
+      db.select({ id: topics.id, title: topics.title, activeDate: topics.activeDate }).from(topics),
       // v66 下钻：按「哪条作品」数点开人数 —— 只看人数，同一人开几次算 1
       db
         .select({
@@ -293,6 +301,54 @@ export async function getDashboard(): Promise<Dashboard> {
         .from(topics)
         .orderBy(desc(topics.activeDate))
         .limit(30),
+      // v72 首日对比：只取「事件发生当天正好是这一期生效日」的人。
+      // 三张表口径与上面一致（专题页打开 / 从专题页点开作品 / 作品下互评），差别只在多一个日期条件
+      db
+        .select({
+          t: sql<string>`${topics.id}::text`,
+          p: personExpr(),
+        })
+        .from(events)
+        .innerJoin(topics, eq(sql`${topics.id}::text`, sql`${events.meta} ->> 'topic'`))
+        .where(
+          and(
+            eq(events.name, "topic_view"),
+            gte(events.createdAt, since),
+            sql`(${events.createdAt} at time zone 'Asia/Shanghai')::date = ${topics.activeDate}`,
+          ),
+        )
+        .groupBy(sql`${topics.id}::text`, personExpr()),
+      db
+        .select({
+          t: sql<string>`${topics.id}::text`,
+          p: personExpr(),
+        })
+        .from(events)
+        .innerJoin(topics, eq(sql`${topics.id}::text`, sql`${events.meta} ->> 'topic'`))
+        .where(
+          and(
+            eq(events.name, "topic_open_video"),
+            gte(events.createdAt, since),
+            sql`(${events.createdAt} at time zone 'Asia/Shanghai')::date = ${topics.activeDate}`,
+          ),
+        )
+        .groupBy(sql`${topics.id}::text`, personExpr()),
+      db
+        .select({
+          t: sql<string>`coalesce(${videos.topicId}, '')`,
+          p: sql<string | null>`${comments.userId}`,
+        })
+        .from(comments)
+        .innerJoin(videos, eq(videos.id, comments.videoId))
+        .innerJoin(topics, eq(topics.id, videos.topicId))
+        .where(
+          and(
+            eq(comments.status, "pass"),
+            gte(comments.createdAt, since),
+            sql`(${comments.createdAt} at time zone 'Asia/Shanghai')::date = ${topics.activeDate}`,
+          ),
+        )
+        .groupBy(sql`coalesce(${videos.topicId}, '')`, comments.userId),
     ]);
 
   const watchOpen = watchOpenRows[0]?.n ?? 0;
@@ -395,9 +451,37 @@ export async function getDashboard(): Promise<Dashboard> {
   const topicToOpen = pct(topicOpenHit, topicUV);
   const topicToComment = pct(topicCommentHit, topicOpenUV);
 
-  // ---- v65 拆到单个专题：三期并排看，才知道哪期命题真的带得动人
+    // v72 首日对比：先算出窗口的起止天（按北京时间），用来判断某一期的上线日还在不在窗口里
+    const today0 = new Date();
+    const windowStartDay = shDayKey(new Date(today0.getTime() - (DAYS - 1) * DAY_MS));
+    const todayDay = shDayKey(today0);
+
+    // ---- v65 拆到单个专题：三期并排看，才知道哪期命题真的带得动人
   const titleOf = new Map(topicTitleRows.map((r) => [r.id, r.title]));
-  const viewOfT = new Map(topicViewByT.map((r) => [r.t, r.n]));
+  const activeOfT = new Map(topicTitleRows.map((r) => [r.id, r.activeDate]));
+  const viewOfT = new Map<string, number>();
+  const viewerOfT = new Map<string, Set<string>>();
+  for (const r of topicViewByT) {
+    if (typeof r.p !== "string" || !r.p) continue;
+    if (!viewerOfT.has(r.t)) viewerOfT.set(r.t, new Set());
+    viewerOfT.get(r.t)!.add(r.p);
+  }
+  for (const [k, s] of viewerOfT) viewOfT.set(k, s.size);
+  // v72 首日的三份人：用来跟窗口内的全量做差集
+  const setFromRows = (rows: { t: string; p: string | null }[]): Map<string, Set<string>> => {
+    const m = new Map<string, Set<string>>();
+    for (const r of rows) {
+      if (typeof r.p !== "string" || !r.p) continue;
+      if (!m.has(r.t)) m.set(r.t, new Set());
+      m.get(r.t)!.add(r.p);
+    }
+    return m;
+  };
+  const firstViewOfT = setFromRows(firstViewRows);
+  const firstOpenOfT = setFromRows(firstOpenRows);
+  const firstCommentOfT = setFromRows(firstCommentRows);
+  /** 窗口内还有没有覆盖这一期的生效日：覆盖不到就让「首日」显示 —，别把 0 读成没人来 */
+  const dayInWindow = (day: string | null): boolean => !!day && day >= windowStartDay && day <= todayDay;
   // 点开与互评都按「人」存一份，第三步必须求交集——直接拿评论人数当分子会算出 700%
   const openSetOfT = new Map<string, Set<string>>();
   for (const r of topicOpenByT) {
@@ -440,6 +524,14 @@ export async function getDashboard(): Promise<Dashboard> {
       const commenters = commenterOfT.get(key) ?? new Set<string>();
       const openUV = openers.size;
       const commentUV = [...openers].filter((p) => commenters.has(p)).length;
+      // v72 首日 vs 之后：首日按生效日切，之后 = 窗口内全量减掉首日那批人（同一人两天都来只算一次）
+      const viewers = viewerOfT.get(key) ?? new Set<string>();
+      const fv = firstViewOfT.get(key) ?? new Set<string>();
+      const fo = firstOpenOfT.get(key) ?? new Set<string>();
+      const fc = firstCommentOfT.get(key) ?? new Set<string>();
+      const firstInWin = id ? dayInWindow(activeOfT.get(id) ?? null) : false;
+      const laterOpeners = [...openers].filter((p) => !fo.has(p));
+      const laterCommenters = [...laterOpeners].filter((p) => commenters.has(p) && !fc.has(p));
       return {
         id,
         // 专题被删了、或数据没挂专题：也要给个能读懂的名字，别让表格里出现空主键
@@ -449,6 +541,14 @@ export async function getDashboard(): Promise<Dashboard> {
         commentUV,
         toOpen: pct(openUV, viewUV),
         toComment: pct(commentUV, openUV),
+        firstDay: firstInWin
+          ? { viewUV: fv.size, openUV: fo.size, commentUV: [...fo].filter((p) => fc.has(p)).length }
+          : null,
+        later: {
+          viewUV: [...viewers].filter((p) => !fv.has(p)).length,
+          openUV: laterOpeners.length,
+          commentUV: laterCommenters.length,
+        },
         // 「未挂专题」是一堆散数据的合集，没有「这一期有几条作品」这回事
         workCount: id ? (worksOfT.get(key) ?? []).filter((w) => w.visibility === "public").length : null,
         // 下钻只列前 6 条：一期真有几十条时，看板要能一眼扫完，不是把作品墙搬过来
