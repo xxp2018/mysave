@@ -292,6 +292,46 @@ textarea.input {
   scroll-margin-top: 24px;
 }
 
+/* v91：词典卡改成「左示意图 + 右文字」；手机竖排，图限宽不占满屏 */
+.gcard-top {
+  display: flex;
+  gap: 16px;
+  align-items: flex-start;
+}
+
+.gcard-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.term-fig {
+  flex: 0 0 168px;
+  width: 168px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--s2);
+  overflow: hidden;
+  line-height: 0;
+}
+
+.term-fig .term-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+@media (max-width: 720px) {
+  .gcard-top {
+    flex-direction: column;
+    gap: 10px;
+  }
+  .term-fig {
+    flex: none;
+    width: 100%;
+    max-width: 240px;
+  }
+}
+
 .gcard h3 {
   display: flex;
   align-items: baseline;
@@ -472,6 +512,23 @@ a.node:hover .node-name {
   font-size: 13px;
   line-height: 1.7;
   color: var(--ink2);
+}
+
+/* v91：浮层里的示意图（168×96 等比缩到卡宽） */
+.tt-fig {
+  display: block;
+  margin-top: 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--s2);
+  overflow: hidden;
+  line-height: 0;
+}
+
+.tt-fig .term-svg {
+  display: block;
+  width: 100%;
+  height: auto;
 }
 
 .tt-watch {

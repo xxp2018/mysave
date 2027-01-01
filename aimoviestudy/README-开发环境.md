@@ -910,6 +910,17 @@ v80 把「深度诊断」跑通了，但它只解决「现在这一版该怎么�
 - 踩坑：① `filterWhere()` 里的 `ilike` 必须自己转义，`likePattern()` 一次把 `\ % _` 都包了，否则搜一个 `%` 会返回整面墙；② `fetchPrompt()` 早就 `select` 了 `visibility` 却没收进返回对象，作者面板因此会把「私密」套餐默认显示成「公开」—— 这一版把它挂到 `PromptCard.visibility` 上（可选字段，只有详情带）；③ 页面上「今天/昨天/N 天前」的格式化**不能用 `lib/me-format.ts` 的 `timeLabel`**（那是另一路未跟踪的文件，被引用就会让别人的 clone 构建失败），各自页面里写 5 行本地实现。
 - 留白：① 撤下时不发通知给「收藏过的人」（收藏页里那次消失是静默的，等有量再说）；② 编辑不支持改「实测样片」的绑定（样片是交片时挂上来的，改绑容易造假）；③ 筛选没有分页，`limit` 仍封在 60。
 
+### 三·六十三、20 个行话，每个配一张示意图（v91）
+
+- **为什么做**：需求 F-9.1 从第一版就写着「浮层给 3 行内解释 **+ 1 张示意图**」，但一直靠「文本 + 指回知识卡」顶替，需求文档里两处都标着「**还欠**：浮层里的示意图」。v91 把它补齐：**20 个术语一个不缺，各一张图。**
+- **为什么是画出来的矢量图，不是 20 张位图**（这个选择别改回去）：① 20 张 PNG 会把首屏拖垮、还得做懒加载与占位；② 这些词讲的都是**位置关系**（景别是框套框、轴线是两个人的连线、三分法是四条线），矢量的线条比生成图更准，也不会画错手指；③ 六套皮肤换色时图要跟着换，`fill/stroke` 全走 `var(--accent)/var(--line2)/var(--ink2)/var(--bad)`，换皮肤不用重画。全部内联在 HTML 里，**页面零位图请求**。
+- **`apps/web/content/term-diagrams.tsx`**：五个小工具（`Svg` 画布 / `Frame` 取景框 / `Stick` 火柴人 / `Arr` 带箭头的线 / `Defs` 箭头 marker）+ 20 个绘制函数 + `DRAW` 表 + `export const DIAGRAM_IDS`（给验收核对用）+ `TermDiagram({ id })`。统一 `viewBox="0 0 168 96"`，每个 `role="img"` 配一句说人话的 `aria-label`（读屏念得懂，不是复读术语名）。
+- **接进哪里**：① 词典页每张卡改成**左图右文**（`.gcard-top`：图 168 宽固定，不随卡宽撑满；720 以下竖排成图上字下，图限宽 240）；② 正文浮层里术语标题下面多一块 `.tt-fig`（跟着卡宽缩放到 268×153，卡整体仍被夹在视口内）。
+- **顺手修掉一个真 bug（v55 就埋着的）**：术语 `<button>` 常常嵌在「整卡都是链接」的知识卡里（`<a class="lcard">` 包着正文）。原来 `onClick` 只做 `setOpen`，没拦默认行为 —— 浏览器会顺手把外层链接激活，**点术语直接跳进课程页，浮层根本没机会展开**。v91 在 `onClick` 里补 `preventDefault + stopPropagation` 之后才真正能点开。这个 bug 靠肉眼很难发现（跳过去看着「像正常行为」），是验收脚本把「点了没浮层、但页面 URL 变了」摊开才揪出来的。
+- **验收**：`scripts/check-term-diagrams.mjs`（**26 项**，约 1 分半，纯读页面，不碰数据库、不造数据）—— 静态层：20 张图一个不落、20 条唯一 aria-label、viewBox 全一致、HTML 里没有 `<img>`、图上 0 处 `#hex`；桌面层：图真渲染出 168×97、卡片里不撑满、1280 不横溢、`stroke` 被解析成实色、切 `paper` 后线条 `rgb(255,90,44)→rgb(37,99,235)` 撤掉又复原、术语等水合完再点、点开浮层、浮层里有图（268×153）、浮层不越界、图也带 aria-label、Esc 收得起、截图时卡还在；手机层（390）：图限宽 ≤240、卡片竖排不横溢、浮层带图仍落在屏内且不把页面顶宽。截图 `design\v91-glossary.png`、`v91-term-tip.png`、`v91-glossary-mobile.png`。
+- 踩坑：① `element.click()` 在 headless Chrome 里**不进 React 的事件系统**（`.term` 毫无反应，但 `__reactProps.onClick` 明明在），要 `dispatchEvent(new MouseEvent("click", {bubbles:true, cancelable:true}))` 才走委托；② `/learn` 首屏配图多，水合比词典页慢，没接管完就点只会被当成一次空点击 —— 验收里先轮询 `__reactProps.onClick` 再点；③ 浮层是 `position:fixed`，整页截图（`captureBeyondViewport`）会把卡片画到错的位置，而且截图前顺手 `scrollTo(0,0)` 会触发「一滚就收」把卡自己收掉 —— 浮层截图改成只截首屏、不动任何布局；④ JSX 文本里写 `\uXXXX` 不会转义，会原样输出；⑤ `noUncheckedIndexedAccess` 下 `[[84,84],[140,46]].map(([x,y])=>)` 报 possibly undefined，坐标数组要显式标 `as [number, number][]`。
+- 留白：① 20 张图是**手写的坐标**，不随术语文案变（改词义要先看图对不对得上）；② 图里没有文字标注（只有图形 + `aria-label`），手机上看小图靠标题理解；③ 浮层里图与「看的时候」两行的排布在 320 宽以下会偏挤。
+
 ## 四、验证方式
 
 ```powershell
@@ -940,6 +951,7 @@ pnpm exec node scripts\check-missing-resolve.mjs # 缺件清账：可清账/不�
 pnpm exec node scripts\check-missing-push.mjs    # 一键补推：四道闸、点按钮真推、体积与 content-type 校验、幂等、只增不删、补完缺件归 0、按钮消失（16 项，造 2 个小文件，约 1 分钟）
 pnpm exec node scripts\check-heal-missing.mjs    # 在架缺件巡检：两档判据、dry 不动库、--push 救回仍 public、--unpublish 转私密+通知作者+审计、重复跑幂等、消息页渲染成「作品已转为私密」（18 项，造 1 个本地文件 + 1 个彻底丢的，约 2–3 分钟）
 pnpm exec node scripts\check-prompts.mjs        # 提示词套餐：发布/白名单/私密 404、套用计数、收藏 toggle、最有用排序、样片只认已发布公开、匿名可套用、一键套用真带 fromPrompt 进创作台、作者改/撤（真删 vs 只转私密）、按写法/画幅/关键词筛与搜索、我收藏的套餐页、手机单列（54 项，不造素材，约 3 分半）
+pnpm exec node scripts\check-term-diagrams.mjs  # 术语示意图：20 个词各一张内联 SVG、零位图请求、无硬编码色值（换皮肤跟着变）、词典卡左图右文（手机竖排）、正文浮层点得开且带图不出屏、Esc 收得起（26 项，不碰数据库、不造素材，约 1 分半）
 pnpm exec node scripts\check-upload-direct.mjs  # 创作台真·浏览器直传：塞文件进 input，等 ready，验 302（11 项）
 pnpm exec node scripts\check-theme.mjs  # 外观皮肤整站换色 + 会员锁 + 封面版式 8 种 + 手机底部 Tab「我的」+ 创作台草稿 + 一键开拍 + 草稿角标 + 术语浮层（110 项，出 design\v47-*.png … v55-*.png）
 pwsh -File scripts\rebuild.ps1 # 停 web → next build → 重启（构建日志 logs\build.log）

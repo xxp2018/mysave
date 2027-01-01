@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { TermDiagram } from "@/content/term-diagrams";
 
 /**
  * 术语浮层（需求 F-9.1）：正文里的行话不用跳走就能看懂。
@@ -19,11 +20,14 @@ export function TermTip({
   short,
   watch,
   group,
+  termId,
 }: {
   label: string;
   short: string;
   watch?: string;
   group?: string;
+  /** 术语 id：有它才画得出示意图（v91）；缺了就当没图，不占位 */
+  termId?: string;
 }) {
   const [open, setOpen] = useState(false);
   const wrapRef = useRef<HTMLSpanElement | null>(null);
@@ -76,7 +80,14 @@ export function TermTip({
         className={`term${open ? " on" : ""}`}
         aria-expanded={open}
         aria-describedby={open ? tipId : undefined}
-        onClick={() => setOpen((v) => !v)}
+        onClick={(e) => {
+          // 术语常嵌在「整卡是链接」的知识卡里（<a class="lcard"> 包着正文）：
+          // 不拦住默认行为的话，点术语会连带把外层链接激活、直接跳进课程页，
+          // 浮层根本没机会展开（v91 验收第一次暴露的就是这个）。
+          e.preventDefault();
+          e.stopPropagation();
+          setOpen((v) => !v);
+        }}
         onPointerEnter={(e) => {
           if (e.pointerType === "mouse") setOpen(true);
         }}
@@ -100,6 +111,11 @@ export function TermTip({
             {label}
             {group ? <i className="tt-group">{group}</i> : null}
           </b>
+          {termId ? (
+            <span className="tt-fig">
+              <TermDiagram id={termId} />
+            </span>
+          ) : null}
           <span className="tt-body">{short}</span>
           {watch ? <span className="tt-watch">看的时候：{watch}</span> : null}
           <span className="tt-foot">

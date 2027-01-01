@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import Link from "next/link";
+import { TermDiagram } from "@/content/term-diagrams";
 
 export interface GlossaryEntry {
   id: string;
@@ -68,12 +69,19 @@ export function GlossaryList({ entries, groups }: { entries: GlossaryEntry[]; gr
             <div className="stack">
               {items.map((e) => (
                 <article key={e.id} id={e.id} className="gcard">
-                  <h3>
-                    {e.term}
-                    <em>{e.en}</em>
-                  </h3>
-                  <p>{e.short}</p>
-                  <div className="watch">看片时看哪里：{e.watch}</div>
+                  <div className="gcard-top">
+                    <div className="term-fig" data-term-id={e.id}>
+                      <TermDiagram id={e.id} />
+                    </div>
+                    <div className="gcard-main">
+                      <h3>
+                        {e.term}
+                        <em>{e.en}</em>
+                      </h3>
+                      <p>{e.short}</p>
+                      <div className="watch">看片时看哪里：{e.watch}</div>
+                    </div>
+                  </div>
                   <div className="chiprow" style={{ gap: 6 }}>
                     {e.cards.map((c) => (
                       <Link key={c.slug} href={`/learn/${c.slug}`} className="termchip">

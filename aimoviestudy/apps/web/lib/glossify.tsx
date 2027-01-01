@@ -12,7 +12,7 @@ import { TermTip } from "@/components/term-tip";
 const TIPS = new Map(
   [...TERMS]
     .sort((a, b) => b.term.length - a.term.length)
-    .map((t) => [t.term, { term: t.term, short: t.short, watch: t.watch, group: t.group }]),
+    .map((t) => [t.term, { id: t.id, term: t.term, short: t.short, watch: t.watch, group: t.group }]),
 );
 
 const PATTERN = new RegExp(
@@ -35,7 +35,7 @@ export function glossify(text: string, opts?: { max?: number }): ReactNode {
     const tip = TIPS.get(part);
     if (!tip || used >= max) return part;
     used += 1;
-    return <TermTip key={`${part}-${i}`} label={tip.term} short={tip.short} watch={tip.watch} group={tip.group} />;
+    return <TermTip key={`${part}-${i}`} label={tip.term} short={tip.short} watch={tip.watch} group={tip.group} termId={tip.id} />;
   });
 }
 
