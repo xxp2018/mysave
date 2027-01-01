@@ -73,11 +73,12 @@
    v127（v1.15.19）：分时快照按体积裁剪与写入失败提示；「我的」新增数据备份与恢复（精简/完整两档 + 导入合并去重）。
    v128（v1.15.20）：存储用量统一按 UTF-16 字符口径（WebView 5MB 上限），导出文件大小按实际字节显示。
    v129（v1.15.21）：存储用量面板扩展为全部本地键明细与占比条。
-   v130（v1.16.0）：预警条件扩展（均线金叉死叉 / 高点回撤 / 规则有效期）；板块订阅；分组重命名排序与批量管理；收盘一句播报。 */
-var CACHE = 'sdtool-shell-v130';
+   v130（v1.16.0）：预警条件扩展（均线金叉死叉 / 高点回撤 / 规则有效期）；板块订阅；分组重命名排序与批量管理；收盘一句播报。
+   v131（v1.16.1）：首页自选搜索支持拼音首字母（如 gzmt 搜贵州茅台），新增 js/pinyin.js 预缓存。 */
+var CACHE = 'sdtool-shell-v131';
 var SHELL = [
   './', './index.html', './css/style.css', './ai/industry_map.json',
-  './js/chart.umd.min.js', './js/api.js', './js/trade-cal.js', './js/store.js', './js/stats.js',
+  './js/chart.umd.min.js', './js/api.js', './js/trade-cal.js', './js/store.js', './js/pinyin.js', './js/stats.js',
   './js/infer.js', './js/features.js', './js/ai-engine.js', './js/low-zone.js', './js/stockpick.js', './js/review.js', './js/llm-judge.js', './js/update-trust.js', './js/quant.js', './js/quant2.js', './js/app.js',
   './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png'
 ];

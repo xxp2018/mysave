@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var APP_VERSION = '1.16.0';
+  var APP_VERSION = '1.16.1';
   /* 更新清单（火山引擎 TOS softprogram/mysoft/version.json）：
      {version, versionCode, date, url, notes, force, sha256, integrity:{alg:'RS256',payload,signature}}
      integrity 为发布端对清单正文的 RS256 签名（私钥仅存发布机，不入库不入包）。
@@ -1321,6 +1321,18 @@
       b.textContent = x.label + (active && x.key !== 'default' ? (curDesc ? ' ↓' : ' ↑') : '');
     });
   }
+  /* v1.16.1：自选搜索匹配（名称 / 代码 / secid / 拼音首字母），首页列表与批量全选共用 */
+  function watchMatchQuery(s, kw) {
+    kw = String(kw || '').trim().toLowerCase();
+    if (!kw) return true;
+    var hay = String(s.name || '').toLowerCase() + ' ' + String(s.code || '') + ' ' + String(s.secid || '');
+    if (hay.indexOf(kw) >= 0) return true;
+    if (/[a-z]/.test(kw) && window.Pinyin) {
+      var py = window.Pinyin.initials(s.name || '');
+      if (py.indexOf(kw) >= 0) return true;
+    }
+    return false;
+  }
   /* v1.12.40 自选分组：从自选列表里取出去重后的分组名（未分组不计入）
      v1.16.0：按 groupCfg.order 排序，让「管理分组」里调整的顺序在分组栏生效 */
   function watchGroupNames(list) {
@@ -1409,11 +1421,7 @@
     var kw = String(S.watchQuery || '').trim().toLowerCase();
     var watch = allWatch.filter(function (s) {
       if (S.watchGroup && String(s.group || '') !== S.watchGroup) return false;
-      if (kw) {
-        var hay = String(s.name || '').toLowerCase() + ' ' + String(s.code || '') + ' ' + String(s.secid || '');
-        if (hay.indexOf(kw) < 0) return false;
-      }
-      return true;
+      return watchMatchQuery(s, kw);
     });
     if (wc) wc.textContent = watch.length === allWatch.length
       ? '共 ' + allWatch.length + ' 只'
@@ -1436,7 +1444,7 @@
       }
     }
     if (!watch.length) {
-      box.innerHTML = '<div class="empty">没有匹配的自选股。<br>换个关键词，或切回「全部」分组试试。</div>';
+      box.innerHTML = '<div class="empty">没有匹配的自选股。<br>支持名称、代码或拼音首字母（如 gzmt），也可切回「全部」分组试试。</div>';
       return;
     }
     /* v1.16.0 批量管理：勾选后批量改分组 / 批量移出自选 */
@@ -7219,11 +7227,7 @@
         var kwAll = String(S.watchQuery || '').trim().toLowerCase();
         var visibleAll = Store.getWatch().filter(function (s) {
           if (S.watchGroup && String(s.group || '') !== S.watchGroup) return false;
-          if (kwAll) {
-            var hayAll = String(s.name || '').toLowerCase() + ' ' + String(s.code || '') + ' ' + String(s.secid || '');
-            if (hayAll.indexOf(kwAll) < 0) return false;
-          }
-          return true;
+          return watchMatchQuery(s, kwAll);
         }).slice(0, Math.max(S.watchLimit, WATCH_PAGE_SIZE));
         var allChecked = visibleAll.length > 0 && visibleAll.every(function (s) { return !!S.batchSel[s.secid]; });
         visibleAll.forEach(function (s) { if (allChecked) delete S.batchSel[s.secid]; else S.batchSel[s.secid] = true; });

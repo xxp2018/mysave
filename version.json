@@ -1,20 +1,19 @@
 {
-  "version": "1.16.0",
-  "versionCode": 119,
+  "version": "1.16.1",
+  "versionCode": 120,
   "date": "2027-01-01",
   "url": "https://softprogram.tos-cn-beijing.volces.com/mysoft/stockpan-update.bin",
   "notes": [
-    "预警新增均线金叉死叉、距 N 日高点回撤与规则有效期（到期自动暂停）",
-    "板块热度新增订阅星标、我的订阅板块涨跌条与收盘汇总提醒",
-    "自选分组支持重命名、排序与批量改分组、批量移出",
-    "新增收盘一句播报（大盘状态、自选涨跌统计、预测命中率），设置页可开关",
+    "首页自选搜索支持拼音首字母（如 gzmt 搜贵州茅台、cqyh 搜重庆银行）",
+    "覆盖 3755 个常用汉字与股票名称常见二级字、多音字按语境修正",
+    "批量管理全选沿用同一搜索口径",
     "以上为历史统计与行情信息展示，不构成投资建议"
   ],
   "force": false,
-  "sha256": "9ab307ec7d78c37beb262699cb8ed0a932ad73e6a0f672e4aff1ac089d728452",
+  "sha256": "23a3b7cbb2c0583efbea5362572f2843666d0790dabe60e4ecefb50c0bf6dad1",
   "integrity": {
     "alg": "RS256",
-    "payload": "eyJkYXRlIjoiMjAyNy0wMS0wMSIsImZvcmNlIjpmYWxzZSwibm90ZXMiOlsi6aKE6K2m5paw5aKe5Z2H57q/6YeR5Y+J5q275Y+J44CB6LedIE4g5pel6auY54K55Zue5pKk5LiO6KeE5YiZ5pyJ5pWI5pyf77yI5Yiw5pyf6Ieq5Yqo5pqC5YGc77yJIiwi5p2/5Z2X54Ot5bqm5paw5aKe6K6i6ZiF5pif5qCH44CB5oiR55qE6K6i6ZiF5p2/5Z2X5rao6LeM5p2h5LiO5pS255uY5rGH5oC75o+Q6YaSIiwi6Ieq6YCJ5YiG57uE5pSv5oyB6YeN5ZG95ZCN44CB5o6S5bqP5LiO5om56YeP5pS55YiG57uE44CB5om56YeP56e75Ye6Iiwi5paw5aKe5pS255uY5LiA5Y+l5pKt5oql77yI5aSn55uY54q25oCB44CB6Ieq6YCJ5rao6LeM57uf6K6h44CB6aKE5rWL5ZG95Lit546H77yJ77yM6K6+572u6aG15Y+v5byA5YWzIiwi5Lul5LiK5Li65Y6G5Y+y57uf6K6h5LiO6KGM5oOF5L+h5oGv5bGV56S677yM5LiN5p6E5oiQ5oqV6LWE5bu66K6uIl0sInNoYTI1NiI6IjlhYjMwN2VjN2Q3OGMzN2JlYjI2MjY5OWNiOGVkMGE5MzJhZDczZTZhMGY2NzJlNGFmZjFhYzA4OWQ3Mjg0NTIiLCJ1cmwiOiJodHRwczovL3NvZnRwcm9ncmFtLnRvcy1jbi1iZWlqaW5nLnZvbGNlcy5jb20vbXlzb2Z0L3N0b2NrcGFuLXVwZGF0ZS5iaW4iLCJ2ZXJzaW9uIjoiMS4xNi4wIiwidmVyc2lvbkNvZGUiOjExOX0=",
-    "signature": "k9dwwlZS/BbKzVOyHuT7sCBoyHmG5vVI/REts7NQZfMi1fv0dXxZed6tL/yGmJIaAlZwRn7b7cg33eaWQbL3GGoLr5VS1CVVI7mmNa4hCJVmAAHcSju8SQhJ3x4LcHZOC1gDdO776X04Uqo6z9OXb9wDAYoVBxXSY8WYYxeK7/LzL9NxwzhoCq0pB9mNgDIRH5wOU9BNhyKAny6PKkovKrmiJ4OT9Zc525Pp+ckTErDBPSMGRG8bobFfveibUReGaFDvRo+a5nWx84rghFLxjg/XvJhubyxBJ+o2T72yCz23F+ljeY/GztkBOoAuhysgdfIgRiuFJnWOYAL9skE6NxH78K3U1fYbsUyS39q5/sGUyyJTd7LRLqgi6musnog10aIAkNCZPqR3URKn+qat9ucUTUWQfpNTjAHF7KDiqN3MiyGSJ2JNYaInXk9NxyPVjkFUaSfBnIAYY2q7Ub/SY/JjeykV8Gf7w/eRC2larYr0Th1X0fTdjy2UXt7r36V7"
+    "payload": "eyJkYXRlIjoiMjAyNy0wMS0wMSIsImZvcmNlIjpmYWxzZSwibm90ZXMiOlsi6aaW6aG16Ieq6YCJ5pCc57Si5pSv5oyB5ou86Z+z6aaW5a2X5q+N77yI5aaCIGd6bXQg5pCc6LS15bee6IyF5Y+w44CBY3F5aCDmkJzph43luobpk7booYzvvIkiLCLopobnm5YgMzc1NSDkuKrluLjnlKjmsYnlrZfkuI7ogqHnpajlkI3np7DluLjop4HkuoznuqflrZfjgIHlpJrpn7PlrZfmjInor63looPkv67mraMiLCLmibnph4/nrqHnkIblhajpgInmsr/nlKjlkIzkuIDmkJzntKLlj6PlvoQiLCLku6XkuIrkuLrljoblj7Lnu5/orqHkuI7ooYzmg4Xkv6Hmga/lsZXnpLrvvIzkuI3mnoTmiJDmipXotYTlu7rorq4iXSwic2hhMjU2IjoiMjNhM2I3Y2JiMmMwNTgzZWZiZWE1MzYyNTcyZjI4NDM2NjZkMDc5MGRhYmU2MGU0ZWNlZmI1MGMwYmY2ZGFkMSIsInVybCI6Imh0dHBzOi8vc29mdHByb2dyYW0udG9zLWNuLWJlaWppbmcudm9sY2VzLmNvbS9teXNvZnQvc3RvY2twYW4tdXBkYXRlLmJpbiIsInZlcnNpb24iOiIxLjE2LjEiLCJ2ZXJzaW9uQ29kZSI6MTIwfQ==",
+    "signature": "RguHnFZYOPF3TbnzhWon+oMrRDEQIOjt6Y+KthBY7kF5Y3avzDna73+uMEa860j5cspnM0hsF3OaAE1mEMw6ZlASiuPnqDJolYLglNjohpiJeVHjXS1TWSogN3i2Z0QD3ua3NcFdZb+T313W7Wl8vKZ5NapKqdMk9bnfg+WCeo1lXuGf3VOvgPANJHNH5nTDG9c1MQYzErGMj4Xb80LORhf7n7NFpXHVnyuZWJe/es9C7ISg1gMpx+Gz+oTnrFfUat3HshV6rWexkG1QH2D+pGHHujr35wabzf1C59TGma5eoRmbu2zCCD03qIhAGP04RTsDDbfx5IB2n7TeKGfv38sV+N2oZ7Ya9P53CNvyXRQvYy8FQkYLYMTZz8GsKe/aVqSCs6lRKyKye2EbJOYoqsNI1FcM3qcS4d03YGdGxz1pJH6vGMJ9J0HZ+4SUhFPoQjGlsoF2LK7T7jkIrGaWceWY/hX6kybvlJXwNUQFc+DUut4Ig4miSMeu87jDXWFs"
   }
 }
