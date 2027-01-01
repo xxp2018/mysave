@@ -1,5 +1,6 @@
-import type { Dashboard, DauTrend, Metric, TopicRow } from "@/lib/admin-metrics";
+import type { Dashboard, DauTrend, Metric } from "@/lib/admin-metrics";
 import { VERDICT_LABEL } from "@/lib/admin-metrics";
+import { TopicTable } from "@/components/topic-table";
 
 /**
  * /admin 的数据看板。
@@ -61,46 +62,6 @@ function Group({ title, note, items }: { title: string; note: string; items: Met
           <MetricCard key={m.key} m={m} />
         ))}
       </div>
-    </div>
-  );
-}
-
-const pctText = (v: number | null) => (v === null ? "--" : `${v}%`);
-
-/**
- * v65：把专题转化拆到每一期。
- * 一张小表就够——比四张卡能对比：哪期打开的人多、哪期点开得多、哪期评得多。
- */
-function TopicTable({ rows }: { rows: TopicRow[] }) {
-  if (!rows.length) {
-    return <p className="db-tp-empty">这 7 天还没有专题页的访问数据。等有人从首页点进专题，这里会按「哪一期」排出来。</p>;
-  }
-  return (
-    <div className="db-tp-wrap">
-      <table className="db-tp">
-        <thead>
-          <tr>
-            <th>专题</th>
-            <th className="num">打开</th>
-            <th className="num">点开作品</th>
-            <th className="num">点开后互评</th>
-            <th className="num">打开 → 点开</th>
-            <th className="num">点开 → 互评</th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((r) => (
-            <tr key={r.id ?? "__untagged"} data-topic={r.id ?? ""}>
-              <td className="db-tp-title">{r.title}</td>
-              <td className="num">{r.viewUV}</td>
-              <td className="num">{r.openUV}</td>
-              <td className="num">{r.commentUV}</td>
-              <td className="num">{pctText(r.toOpen)}</td>
-              <td className="num">{pctText(r.toComment)}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
     </div>
   );
 }

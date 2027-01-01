@@ -1,10 +1,11 @@
 /**
- * 「专题转化按专题拆开」验收（v65）：**看板能回答「哪一期最能带人进作品」**。
+ * 「专题转化按专题拆开」验收（v65）+ 单期下钻（v66）：**看板能回答「哪一期最能带人进作品、是被哪条作品带进来的」**。
  *
  * 断三层：
- * ① 建数据 —— 后台配两期专题、各挂一条作品；
+ * ① 建数据 —— 后台配两期专题、甲期挂两条作品（一条被 2 人点开、一条被 1 人点开）；
  * ② 口径 —— 每期的打开 / 点开 / 互评都按人数去重，比例可复算（不是事件条数）；
- * ③ 呈现 —— 表格按期并排、按打开人数排序、未挂专题的数据不丢、桌面与手机都不溢出。
+ * ③ 呈现 —— 表格按期并排、按打开人数排序、未挂专题的数据不丢、桌面与手机都不溢出；
+ *    v66 再加：在架作品数、点行展开这一期的作品贡献、再点收起、「未挂专题」不给展开。
  *
  * 用法：node scripts\check-topic-funnel.mjs
  * 前置：web 在 3000、PG 已启动。
@@ -200,10 +201,13 @@ try {
   check("① 后台配了两期专题（甲期 / 乙期）", !!topicA && !!topicB, `${topicA.slice(0, 6)} ${topicB.slice(0, 6)}`);
 
   const postA = await makePost(uA, `甲期作品${tag}`, topicA);
+  const postA2 = await makePost(uB, `甲期次作${tag}`, topicA);
   const postB = await makePost(uC, `乙期作品${tag}`, topicB);
   check(
-    "② 两期各挂一条作品（videos.topic_id 对得上）",
-    sql(`select topic_id from videos where id='${postA}'`) === topicA && sql(`select topic_id from videos where id='${postB}'`) === topicB,
+    "② 两期各挂作品（甲期两条、乙期一条，videos.topic_id 都对得上）",
+    sql(`select topic_id from videos where id in ('${postA}','${postA2}') and topic_id='${topicA}' group by topic_id`) === topicA &&
+      sql(`select count(*) from videos where id in ('${postA}','${postA2}')`) === "2" &&
+      sql(`select topic_id from videos where id='${postB}'`) === topicB,
     "",
   );
 
@@ -216,6 +220,8 @@ try {
   await fire(null, "topic_view", { vid: anonX, topic: topicA });
   await fire(uA, "topic_open_video", { topic: topicA, videoId: postA });
   await fire(uB, "topic_open_video", { topic: topicA, videoId: postA });
+  // v66 下钻要有可比的第二条：甲期次作只有 1 个人点开，排序时该排在后面
+  await fire(uA, "topic_open_video", { topic: topicA, videoId: postA2 });
   // 乙期：1 个人打开，没人点开
   await fire(uC, "topic_view", { topic: topicB });
   // 未挂专题的打开：表格不能把这些数据吞掉
@@ -229,35 +235,47 @@ try {
     /<!--.*?-->/g,
     "",
   );
-  const rows = [...html.matchAll(/<tr data-topic="([^"]*)">([\s\S]*?)<\/tr>/g)].map((m) => ({
+  // 行上多了 class / data-works（v66），属性顺序会变，所以不能只认 <tr data-topic="…">
+  const rows = [...html.matchAll(/<tr[^>]*?\sdata-topic="([^"]*)"[^>]*>([\s\S]*?)<\/tr>/g)].map((m) => ({
     topic: m[1],
     cells: [...m[2].matchAll(/<td[^>]*>([\s\S]*?)<\/td>/g)].map((c) => c[1].replace(/<[^>]*>/g, "").trim()),
   }));
+  // v66 专题名前面多了个展开箭头「▸」，比较标题时要先剥掉
+  for (const r of rows) if (r.cells[0]) r.cells[0] = r.cells[0].replace(/^▸\s*/, "");
   const rowA = rows.find((r) => r.topic === topicA);
   const rowB = rows.find((r) => r.topic === topicB);
   const rowUntagged = rows.find((r) => r.topic === "");
   console.log("[表格]", JSON.stringify(rows));
 
   check("③ 甲期行出现且标题对得上", !!rowA && rowA.cells[0] === titleA, rowA?.cells[0] ?? "缺失");
-  check("④ 甲期：打开 3 人 / 点开 2 人 / 互评 1 人", rowA?.cells[1] === "3" && rowA?.cells[2] === "2" && rowA?.cells[3] === "1", JSON.stringify(rowA?.cells));
-  check("⑤ 甲期：打开→点开 66.7%、点开→互评 50%（人数相除）", rowA?.cells[4] === "66.7%" && rowA?.cells[5] === "50%", `${rowA?.cells[4]} / ${rowA?.cells[5]}`);
-  check("⑥ 乙期：打开 1 人、没人点开，比例是 0% 而不是空", rowB?.cells[1] === "1" && rowB?.cells[2] === "0" && rowB?.cells[4] === "0%", JSON.stringify(rowB?.cells));
-  check("⑦ 乙期没有点开的人，「点开→互评」显示 --（无分母）", rowB?.cells[5] === "--", rowB?.cells[5] ?? "缺失");
+  check(
+    "④ 甲期：打开 3 人 / 点开 2 人 / 互评 1 人",
+    rowA?.cells[2] === "3" && rowA?.cells[3] === "2" && rowA?.cells[4] === "1",
+    JSON.stringify(rowA?.cells),
+  );
+  check("⑤ 甲期：打开→点开 66.7%、点开→互评 50%（人数相除）", rowA?.cells[5] === "66.7%" && rowA?.cells[6] === "50%", `${rowA?.cells[5]} / ${rowA?.cells[6]}`);
+  check("⑥ 乙期：打开 1 人、没人点开，比例是 0% 而不是空", rowB?.cells[2] === "1" && rowB?.cells[3] === "0" && rowB?.cells[5] === "0%", JSON.stringify(rowB?.cells));
+  check("⑦ 乙期没有点开的人，「点开→互评」显示 --（无分母）", rowB?.cells[6] === "--", rowB?.cells[6] ?? "缺失");
   check(
     "⑧ 同一个人评两条也只算 1 个人（互评按人去重，不是条数）",
-    sql(`select count(*) from comments where video_id='${postA}' and status='pass'`) === "2" && rowA?.cells[3] === "1",
+    sql(`select count(*) from comments where video_id='${postA}' and status='pass'`) === "2" && rowA?.cells[4] === "1",
     `评论条数=${sql(`select count(*) from comments where video_id='${postA}'`)}`,
   );
-  check("⑨ 没挂专题的打开数据落在「未挂专题」行，没被吞掉", !!rowUntagged && rowUntagged.cells[0] === "未挂专题" && rowUntagged.cells[1] === "1", rowUntagged?.cells[0] ?? "缺失");
-  check("⑩ 按打开人数排序：甲期（3 人）排第一", rows[0]?.topic === topicA, rows.map((r) => `${r.cells[0]}:${r.cells[1]}`).join(" / "));
+  check("⑨ 没挂专题的打开数据落在「未挂专题」行，没被吞掉", !!rowUntagged && rowUntagged.cells[0] === "未挂专题" && rowUntagged.cells[2] === "1", rowUntagged?.cells[0] ?? "缺失");
+  check("⑩ 按打开人数排序：甲期（3 人）排第一", rows[0]?.topic === topicA, rows.map((r) => `${r.cells[0]}:${r.cells[2]}`).join(" / "));
 
   const head = [...(html.match(/<thead>[\s\S]*?<\/thead>/) ?? [""])[0].matchAll(/<th[^>]*>([\s\S]*?)<\/th>/g)].map((m) =>
     m[1].replace(/<[^>]*>/g, "").trim(),
   );
   check(
-    "⑪ 表头 6 列：专题 / 打开 / 点开作品 / 点开后互评 / 打开→点开 / 点开→互评",
-    head.join("|") === "专题|打开|点开作品|点开后互评|打开 → 点开|点开 → 互评",
+    "⑪ 表头 7 列：专题 / 在架作品 / 打开 / 点开作品 / 点开后互评 / 打开→点开 / 点开→互评",
+    head.join("|") === "专题|在架作品|打开|点开作品|点开后互评|打开 → 点开|点开 → 互评",
     head.join("|"),
+  );
+  check(
+    "⑭ 在架作品数：甲期 2 条、乙期 1 条、「未挂专题」不适用（--）",
+    rowA?.cells[1] === "2" && rowB?.cells[1] === "1" && rowUntagged?.cells[1] === "--",
+    `甲=${rowA?.cells[1]} 乙=${rowB?.cells[1]} 未挂=${rowUntagged?.cells[1]}`,
   );
 
   /* ---------- ③ 呈现 ---------- */
@@ -276,11 +294,62 @@ try {
     })()`);
     console.log("[桌面 · /admin]", JSON.stringify(d));
     check("⑫ 桌面表格画出来了（≥2 行）且不横向溢出", d.rows >= 2 && d.scrollW <= d.innerW + 1, `rows=${d.rows} scrollW=${d.scrollW}`);
+
+    /* ---------- ④ v66 下钻：点行展开这一期的作品 ---------- */
+    const untaggedHasTog = await evalJs(
+      ws,
+      `!!document.querySelector('.db-tp tbody tr[data-topic=""] .db-tp-tog')`,
+    );
+    check("⑮「未挂专题」行不给展开箭头（没有专题页，展开无意义）", untaggedHasTog === false, `存在箭头=${untaggedHasTog}`);
+
+    const clicked = await evalJs(
+      ws,
+      `(() => {
+        const row = document.querySelector('.db-tp tbody tr[data-topic="${topicA}"]');
+        const tog = row && row.querySelector('.db-tp-tog');
+        if (!tog) return false;
+        tog.click();
+        return true;
+      })()`,
+    );
+    await sleep(400);
+    const detail = await evalJs(
+      ws,
+      `(() => {
+        const rows = [...document.querySelectorAll(".db-tp tbody tr.db-tp-detail")];
+        const items = [...document.querySelectorAll(".db-tp-works li")].map((li) => ({
+          work: li.getAttribute("data-work") || "",
+          text: li.textContent.trim(),
+        }));
+        return {
+          rows: rows.length,
+          items,
+          expanded: document.querySelector('.db-tp tbody tr[data-topic="${topicA}"] .db-tp-tog')?.getAttribute("aria-expanded"),
+        };
+      })()`,
+    );
+    console.log("[下钻]", JSON.stringify(detail));
+    check("⑯ 点甲期行展开出一条作品明细（只在那一行下面出，不重复）", clicked === true && detail.rows === 1, `rows=${detail.rows} aria=${detail.expanded}`);
+    check("⑰ 明细列这期两条作品，点开人多的排前面", detail.items.length === 2 && detail.items[0].work === postA, detail.items.map((i) => i.text).join(" | "));
+    check(
+      "⑱ 每条作品都按人去重报「点开 N 人 · 互评 M 人」",
+      detail.items[0]?.text.includes("点开 2 人 · 互评 1 人") && detail.items[1]?.text.includes("点开 1 人 · 互评 0 人"),
+      detail.items.map((i) => i.text.split(" ").slice(-5).join(" ")).join(" | "),
+    );
+
+    // 再点一次要收起来：展开是临时视图，不该在页面上留一堆明细
+    await evalJs(ws, `document.querySelector('.db-tp tbody tr[data-topic="${topicA}"] .db-tp-tog').click(); true`);
+    await sleep(300);
+    const collapsed = await evalJs(ws, `document.querySelectorAll(".db-tp tbody tr.db-tp-detail").length`);
+    check("⑲ 再点一次收起，明细行消失（aria-expanded 回到 false）", collapsed === 0, `明细行=${collapsed}`);
+
     // 截图要对着表格：它在看板下方，先滚进来再拍，否则截到的是上面几组卡
+    await evalJs(ws, `document.querySelector('.db-tp tbody tr[data-topic="${topicA}"] .db-tp-tog').click(); true`);
+    await sleep(400);
     await evalJs(ws, `document.querySelector(".db-tp-wrap").scrollIntoView({ block: "center" }); true`);
     await sleep(500);
     const shotD = await send(ws, "Page.captureScreenshot", { format: "png" });
-    writeFileSync(`${DESIGN}\\v65-topic-funnel-desk.png`, Buffer.from(shotD.data, "base64"));
+    writeFileSync(`${DESIGN}\\v66-topic-drill-desk.png`, Buffer.from(shotD.data, "base64"));
 
     await send(ws, "Emulation.setDeviceMetricsOverride", { width: 390, height: 900, deviceScaleFactor: 1, mobile: true });
     await send(ws, "Page.navigate", { url: `${BASE}/admin` });
@@ -301,10 +370,23 @@ try {
       m.rows >= 2 && m.overflowX === "auto" && m.scrollW <= m.innerW + 1,
       `overflowX=${m.overflowX} scrollW=${m.scrollW}`,
     );
+    // 手机上也把明细展开着拍：390 宽才是「作品名 + 两个人数」最容易挤坏的地方
+    await evalJs(ws, `document.querySelector('.db-tp tbody tr[data-topic="${topicA}"] .db-tp-tog').click(); true`);
+    await sleep(400);
+    const mMobile = await evalJs(ws, `(() => {
+      const items = document.querySelectorAll(".db-tp-works li").length;
+      const w = document.querySelector(".db-tp-wrap");
+      return { items, scrollW: document.documentElement.scrollWidth, innerW: innerWidth, wrapScrollW: w ? w.scrollWidth : 0 };
+    })()`);
+    check(
+      "⑳ 手机展开明细后页面仍不被撑破（明细在表格里滚，不顶出去）",
+      mMobile.items === 2 && mMobile.scrollW <= mMobile.innerW + 1,
+      `items=${mMobile.items} scrollW=${mMobile.scrollW}`,
+    );
     await evalJs(ws, `document.querySelector(".db-tp-wrap").scrollIntoView({ block: "center" }); true`);
     await sleep(500);
     const shotM = await send(ws, "Page.captureScreenshot", { format: "png" });
-    writeFileSync(`${DESIGN}\\v65-topic-funnel-mobile.png`, Buffer.from(shotM.data, "base64"));
+    writeFileSync(`${DESIGN}\\v66-topic-drill-mobile.png`, Buffer.from(shotM.data, "base64"));
   });
 } catch (err) {
   console.error("FAILED: " + err.message);

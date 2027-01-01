@@ -60,6 +60,22 @@ export interface TopicRow {
   toOpen: number | null;
   /** 点开 → 互评，% */
   toComment: number | null;
+  /** v66：这一期手里有几条公开在架作品；null = 没挂专题那一行，不适用 */
+  workCount: number | null;
+  /** v66：这一期的作品按「带进来的人」排序，点行展开看是哪条在起作用 */
+  works: TopicWorkRow[];
+}
+
+/** 单条作品的贡献（v66 下钻）。人都是去重人数，不是次数 */
+export interface TopicWorkRow {
+  id: string;
+  title: string;
+  /** video / gallery / text */
+  kind: string;
+  /** 从专题页点开这条作品的人数 */
+  openUV: number;
+  /** 在这条作品下留过互评的人数 */
+  commentUV: number;
 }
 
 export interface DauPoint {
@@ -148,6 +164,9 @@ export async function getDashboard(): Promise<Dashboard> {
     topicOpenByT,
     topicCommentByT,
     topicTitleRows,
+    topicOpenByVideo,
+    commentByVideo,
+    topicWorkRows,
   ] =
     await Promise.all([
       peopleOf("home_view", since),
@@ -226,6 +245,30 @@ export async function getDashboard(): Promise<Dashboard> {
         .groupBy(sql`coalesce(${videos.topicId}, '')`, comments.userId),
       // 专题标题（含已下线/已截止的，数据留存期还要看得懂是哪一期）
       db.select({ id: topics.id, title: topics.title }).from(topics),
+      // v66 下钻：按「哪条作品」数点开人数 —— 只看人数，同一人开几次算 1
+      db
+        .select({
+          v: sql<string | null>`${events.targetId}`,
+          n: sql<number>`count(distinct ${personExpr()})::int`,
+        })
+        .from(events)
+        .where(and(eq(events.name, "topic_open_video"), gte(events.createdAt, since)))
+        .groupBy(sql`${events.targetId}`),
+      // v66 下钻：每条作品下留过互评的人数（pass）
+      db
+        .select({
+          v: sql<string>`${videos.id}`,
+          n: sql<number>`count(distinct ${comments.userId})::int`,
+        })
+        .from(comments)
+        .innerJoin(videos, eq(videos.id, comments.videoId))
+        .where(and(eq(comments.status, "pass"), gte(comments.createdAt, since)))
+        .groupBy(sql`${videos.id}`),
+      // v66 在架作品：哪一期手里有几条公开作品 —— 命题冷还是作品少，看这一列
+      db
+        .select({ id: videos.id, title: videos.title, kind: videos.kind, topicId: videos.topicId })
+        .from(videos)
+        .where(and(eq(videos.status, "published"), eq(videos.visibility, "public"))),
     ]);
 
   const watchOpen = watchOpenRows[0]?.n ?? 0;
@@ -345,6 +388,25 @@ export async function getDashboard(): Promise<Dashboard> {
     commenterOfT.get(r.t)!.add(r.p);
   }
   const topicKeys = new Set([...viewOfT.keys(), ...openSetOfT.keys(), ...commenterOfT.keys()]);
+  // v66 下钻：每条作品的点开人数 / 互评人数，以及各期手里有哪些在架作品
+  const openOfVideo = new Map<string, number>();
+  for (const r of topicOpenByVideo) {
+    if (typeof r.v !== "string" || !r.v) continue;
+    openOfVideo.set(r.v, (openOfVideo.get(r.v) ?? 0) + r.n);
+  }
+  const commentOfVideo = new Map(commentByVideo.map((r) => [r.v, r.n]));
+  const worksOfT = new Map<string, TopicWorkRow[]>();
+  for (const w of topicWorkRows) {
+    if (!w.topicId) continue;
+    if (!worksOfT.has(w.topicId)) worksOfT.set(w.topicId, []);
+    worksOfT.get(w.topicId)!.push({
+      id: w.id,
+      title: w.title,
+      kind: w.kind,
+      openUV: openOfVideo.get(w.id) ?? 0,
+      commentUV: commentOfVideo.get(w.id) ?? 0,
+    });
+  }
   const topicRows: TopicRow[] = [...topicKeys]
     .map((key) => {
       const id = key || null;
@@ -362,6 +424,13 @@ export async function getDashboard(): Promise<Dashboard> {
         commentUV,
         toOpen: pct(openUV, viewUV),
         toComment: pct(commentUV, openUV),
+        // 「未挂专题」是一堆散数据的合集，没有「这一期有几条作品」这回事
+        workCount: id ? (worksOfT.get(key) ?? []).length : null,
+        // 下钻只列前 6 条：一期真有几十条时，看板要能一眼扫完，不是把作品墙搬过来
+        works: (worksOfT.get(key) ?? [])
+          .slice()
+          .sort((a, b) => b.openUV - a.openUV || b.commentUV - a.commentUV)
+          .slice(0, 6),
       };
     })
     // 三级都是 0 的行没信息量（多半是删号后 user_id 变 null 的历史打点），别放进表格占位

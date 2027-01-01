@@ -592,6 +592,116 @@
   line-height: 1.7;
 }
 
+/* v66 下钻：专题名是可点的，点开就在下一行展开这一期的作品贡献 */
+.db-tp-tog,
+.db-tp-plain {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+}
+
+.db-tp-tog {
+  cursor: pointer;
+}
+
+.db-tp-tog:hover {
+  color: var(--accent, #f60);
+}
+
+.db-tp-tog:focus-visible {
+  outline: 2px solid var(--accent, #f60);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+.db-tp-arrow {
+  flex: none;
+  color: var(--ink3);
+  font-size: 10px;
+  transition: transform 0.15s ease;
+}
+
+.db-tp-row.on .db-tp-arrow {
+  transform: rotate(90deg);
+  color: var(--accent, #f60);
+}
+
+.db-tp-row.on td {
+  border-bottom-color: transparent;
+  background: rgba(var(--overlay), 0.04);
+}
+
+/* 展开行本身不参与 hover：它跟上面那行是一件东西 */
+.db-tp-detail:hover td,
+.db-tp-detail td:hover {
+  background: rgba(var(--overlay), 0.04);
+}
+
+.db-tp-detail td {
+  padding: 0 12px 12px;
+  border-bottom: 1px solid var(--line);
+  white-space: normal;
+}
+
+.db-tp-works {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.db-tp-works li {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  padding: 7px 10px;
+  border-radius: 8px;
+  background: rgba(var(--overlay), 0.03);
+  font-size: 12px;
+}
+
+.db-tp-kind {
+  flex: none;
+  padding: 1px 6px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--ink3);
+  font-size: 10px;
+}
+
+.db-tp-wt {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ink);
+}
+
+.db-tp-wn {
+  flex: none;
+  color: var(--ink3);
+  font-family: var(--mono, ui-monospace, monospace);
+  font-variant-numeric: tabular-nums;
+  font-size: 11px;
+}
+
+.db-tp-none {
+  margin: 0;
+  color: var(--ink3);
+  font-size: 12px;
+}
+
 @media (max-width: 719px) {
   .db-tp {
     font-size: 11.5px;
@@ -602,6 +712,17 @@
   }
   .db-tp-title {
     max-width: 9em;
+  }
+  .db-tp-works li {
+    flex-wrap: wrap;
+    gap: 4px 6px;
+  }
+  .db-tp-wt {
+    flex-basis: 100%;
+    order: 2;
+  }
+  .db-tp-wn {
+    order: 3;
   }
 }
 

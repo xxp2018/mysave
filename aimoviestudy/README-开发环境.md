@@ -561,6 +561,20 @@ v64 那条漏斗是「所有专题合计」，答不了运营真正要问的问�
 - 回归：`check-topic-funnel.mjs` **13/13**、`check-dashboard.mjs` **16/16**，`pnpm -r typecheck` 干净，生产构建已重建，web 已重启（`/api/health` 200 `db:up`）。
 - 留白：① 只统计 7 天，没做「这一期上线首日 vs 次日」的对比；② 表格不显示每期的投稿数（在架作品数），要看内容密度仍得回到「产品健康度」那张卡；③ 没有「期 ↔ 作品」的下钻页，点行不能跳。
 
+### 三·三十八、单期下钻与在架作品数（v66）
+
+v65 的表能告诉你「哪一期带得动人」，但看到「打开→点开 100%」还是不知道**是被哪条作品打动的**；v66 补两件事：行可展开、多加一列「在架作品」。
+
+- **在架作品**（`TopicRow.workCount`）：这一期手里有几条 `status=published and visibility=public` 的作品。有了它才能分清「命题冷」和「作品少」——打开 9 人、点开 1 人、在架 9 条，那是命题不抓人；在架 1 条，那只是没东西可点。「未挂专题」那行没有「一期」的概念，显示 `--`。
+- **下钻**（`TopicRow.works`）：点专题名展开，列出这期的作品，每条报「点开 N 人 · 互评 M 人」。人数都是去重（`count(distinct 人)`），点开取 `events.name='topic_open_video'` 的 `target_id`，互评取该作品下 `status='pass'` 的评论人数，窗口同样是近 7 天。
+- **排序与截断**：作品按「点开人数 → 互评人数」降序，最多 6 条——一期真有几十条时，看板要能一眼扫完；完整作品墙在 `/topic`，不是把墙搬进后台。
+- **交互**（`components/topic-table.tsx`，唯一的客户端组件）：专题名是个 `<button aria-expanded>`，箭头 `▸ / ▾` 跟着转；点第二次收起。同时只展开一期，不叠一堆明细。「未挂专题」行不给箭头——它没有专题页，展开没意义。
+- **样式**（`app/admin.css`）：`.db-tp-tog / .db-tp-arrow / .db-tp-row.on / .db-tp-detail / .db-tp-works`；展开行跟上面那行共用一块底色，读起来是一件东西；≤719px 时作品行改成两行排（徽标 + 标题一行，两个人数一行），不挤在 358px 里。
+- **验收**：`scripts/check-topic-funnel.mjs` 扩到 **20 项**，新增 ⑭ 在架作品数（甲 2 / 乙 1 / 未挂 `--`）、⑮「未挂专题」没箭头、⑯ 点开只出一行明细、⑰ 明细按点开人数排、⑱ 人数去重口径、⑲ 再点收起、⑳ 手机展开后页面不被撑破。截图 `design\v66-topic-drill-desk.png`、`design\v66-topic-drill-mobile.png`。
+- 踩坑：① 表格改成客户端组件后，`<tr>` 上多了 `class` / `data-works`，验收原来用 `<tr data-topic="…">` 死匹配会一行都读不到（打印出 `[表格] []`）——正则改成 `<tr[^>]*?\sdata-topic="…">`；② 专题名前面有 ▸，`textContent` 会把箭头带进标题，比较前得剥掉；③ 展开明细也是 `<tr>`，但它没有 `data-topic`，按属性取行才不会把它当数据行。
+- 回归：`check-topic-funnel.mjs` **20/20**、`check-dashboard.mjs` **16/16**，`pnpm -r typecheck` 干净，构建已重建并重启（`/api/health` 200 `db:up`）。
+- 留白：① 明细里点作品名还不能直接跳到该作品页（后台看片要另开 `/v/` 地址）；② 不下钻到「具体是谁」，人只在聚合层；③ 只算近 7 天，没做单期上线首日的对比。
+
 ## 四、验证方式
 
 ```powershell
@@ -574,7 +588,7 @@ pnpm exec node scripts\check-discover.mjs   # 动态流：推荐排序可复算/
 pnpm exec node scripts\check-posts.mjs      # 图文作品：图集 2–12 张按序入库、文字 40–5000 字、越权拦得住；作品页换画法、刷片流与发现流都收得到，桌面与手机两视口（25 项）
 pnpm exec node scripts\check-reports.mjs    # 我的举报：举报能查、重复只记一次、按人隔离；审核下架/判不违规后状态跟着变，桌面与手机两视口（21 项）
 pnpm exec node scripts\check-dashboard.mjs  # 数据看板：DAU 按北京时间切天去重、专题页→点作品→互评 三级人数漏斗可复算，桌面与手机两视口（16 项）
-pnpm exec node scripts\check-topic-funnel.mjs # 单专题转化：每期打开/点开/点开后互评按人去重求交集、未挂专题不丢、按打开人数排、手机表格自己横向滚（13 项）
+pnpm exec node scripts\check-topic-funnel.mjs # 单专题转化：每期打开/点开/点开后互评按人去重求交集、未挂专题不丢、按打开人数排、行可展开看每条作品带进几个人、在架作品数、手机表格自己横向滚（20 项）
 .\scripts\e2e-social.ps1       # 双用户互评：得分/水评/重复评/评自己/越权/积分不足/兑换/首页推荐位/删评论回退
 pnpm exec node scripts\check-tos.mjs  # 对象存储直传：签发/上传/入库/302 播放/中转兜底（32 项）
 pnpm exec node scripts\check-upload-direct.mjs  # 创作台真·浏览器直传：塞文件进 input，等 ready，验 302（11 项）
