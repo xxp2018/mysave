@@ -856,6 +856,26 @@
   </div>
 </div>
 
+<!-- ============ 复盘卡片预览（生成后可转发 / 下载） ============ -->
+<div class="select-overlay card-preview-overlay" id="cardPreviewOverlay" role="dialog" aria-modal="true" aria-labelledby="cardPreviewTitle" hidden>
+  <div class="select-sheet card-preview-sheet">
+    <div class="select-sheet-head">
+      <div>
+        <div class="select-sheet-title" id="cardPreviewTitle">复盘卡片预览</div>
+        <div class="select-sheet-sub" id="cardPreviewSub">可长按图片保存，或点下方按钮转发 / 下载</div>
+      </div>
+      <button class="select-close" id="btnCardPreviewClose" type="button" aria-label="关闭">&times;</button>
+    </div>
+    <div class="card-preview-stage">
+      <img id="cardPreviewImg" alt="复盘卡片预览">
+    </div>
+    <div class="select-sheet-actions card-preview-actions">
+      <button class="btn btn-ghost" id="btnCardDownload" type="button">下载</button>
+      <button class="btn btn-primary" id="btnCardShare" type="button">转发</button>
+    </div>
+  </div>
+</div>
+
 <!-- ============ 发现新版本弹窗（每日首次打开自动检查） ============ -->
 <div class="select-overlay update-overlay" id="updateOverlay" role="dialog" aria-modal="true" aria-labelledby="updateTitle" hidden>
   <div class="select-sheet update-sheet">

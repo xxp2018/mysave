@@ -158,6 +158,39 @@ function seedState() {
     assert.ok(!s.undoHidden && s.undoText.indexOf('含命中记录') >= 0, '撤销条应提示含命中记录');
   });
 
+  // 撤销条提示文字在窄屏也不折行、不被挤下去（v2.01 补充修复）
+  {
+    await page.setViewportSize({ width: 320, height: 844 });
+    await page.waitForTimeout(150);
+    const layout = await page.evaluate(() => {
+      const bar = document.getElementById('undoBar');
+      const txt = document.getElementById('undoText');
+      const btn = document.getElementById('undoBtn');
+      const rb = bar.getBoundingClientRect(), rt = txt.getBoundingClientRect(), rbtn = btn.getBoundingClientRect();
+      return {
+        barLeft: rb.left, barRight: rb.right, vw: window.innerWidth,
+        txtH: rt.height, barH: rb.height, btnH: rbtn.height,
+        btnWhiteSpace: getComputedStyle(btn).whiteSpace,
+        txtWhiteSpace: getComputedStyle(txt).whiteSpace
+      };
+    });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.waitForTimeout(150);
+    try {
+      assert.strictEqual(layout.txtWhiteSpace, 'nowrap');
+      assert.strictEqual(layout.btnWhiteSpace, 'nowrap');
+      assert.ok(layout.txtH < 22, '撤销文字应为单行（实测高度 ' + layout.txtH + '）');
+      assert.ok(layout.btnH < 42, '撤销按钮文字不应折成两行（实测高度 ' + layout.btnH + '）');
+      assert.ok(Math.abs((layout.barLeft + layout.barRight) / 2 - layout.vw / 2) < 2, '撤销条应水平居中');
+      assert.ok(layout.barLeft >= 0 && layout.barRight <= layout.vw, '撤销条不应超出屏幕');
+      results.push({ name: '撤销条单行布局', ok: true });
+      console.log('  PASS  撤销条提示文字单行、按钮不折行、水平居中不超出屏幕（320px）');
+    } catch (e) {
+      results.push({ name: '撤销条单行布局', ok: false });
+      console.log('  FAIL  撤销条单行布局 — ' + e.message);
+    }
+  }
+
   // 2) 撤销：记录、两套命中记录原位置与计数全部恢复
   await undo();
   s = await snap();

@@ -1,6 +1,7 @@
 package com.example.datamonitor;
 
 import android.app.Activity;
+import android.content.ClipData;
 import android.content.ContentResolver;
 import android.content.Context;
 import android.content.Intent;
@@ -21,6 +22,8 @@ import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
+
+import androidx.core.content.FileProvider;
 
 import java.io.BufferedReader;
 import java.io.File;
@@ -53,6 +56,7 @@ import java.util.UUID;
  *
  * JS 接口：
  *   exportFile({content, fileName, mimeType}) -> {ok, name}
+ *   shareFile({content(base64), fileName, mimeType, title, text}) -> {ok, name}（系统分享面板转发）
  *   importFile({})                            -> {token, name, size}（随后 readChunk 拉取）
  *   hasAllFilesAccess()                       -> {granted}
  *   requestAllFilesAccess()                   -> 打开系统「所有文件访问」设置页
@@ -134,6 +138,53 @@ public class DataFilePlugin extends Plugin {
         } catch (Throwable t) {
             pendingExport = null;
             call.reject("无法打开保存界面：" + t.getMessage());
+        }
+    }
+
+    /**
+     * 转发：把 base64 内容写入应用缓存目录，经 FileProvider 生成临时 URI 后调起系统分享面板（ACTION_SEND）。
+     * 适合复盘卡片这类图片：可直接发到微信 / QQ / 邮件等，目标 App 自动获得临时读权限。
+     */
+    @PluginMethod
+    public void shareFile(PluginCall call) {
+        String content = call.getString("content");
+        if (content == null || content.isEmpty()) { call.reject("缺少分享内容"); return; }
+        String fileName = call.getString("fileName", "share.png");
+        String mime = call.getString("mimeType", "image/png");
+        String title = call.getString("title", "分享");
+        String text = call.getString("text", null);
+        try {
+            File dir = new File(getContext().getCacheDir(), "share");
+            if (!dir.exists() && !dir.mkdirs()) { call.reject("无法创建分享缓存目录"); return; }
+            String safe = fileName.replaceAll("[\\\\/:*?\"<>|]", "_");
+            if (safe.isEmpty()) safe = "share.bin";
+            File out = new File(dir, safe);
+            byte[] bytes = Base64.decode(content, Base64.DEFAULT);
+            FileOutputStream fos = new FileOutputStream(out);
+            try {
+                fos.write(bytes);
+            } finally {
+                fos.close();
+            }
+            Uri uri = FileProvider.getUriForFile(getContext(),
+                    getContext().getPackageName() + ".fileprovider", out);
+            Intent send = new Intent(Intent.ACTION_SEND);
+            send.setType(mime);
+            send.putExtra(Intent.EXTRA_STREAM, uri);
+            if (text != null && !text.isEmpty()) send.putExtra(Intent.EXTRA_TEXT, text);
+            send.setClipData(ClipData.newRawUri(safe, uri));
+            send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            Intent chooser = Intent.createChooser(send, title);
+            chooser.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            Activity act = getActivity();
+            if (act != null) act.startActivity(chooser);
+            else getContext().startActivity(chooser);
+            JSObject ret = new JSObject();
+            ret.put("ok", true);
+            ret.put("name", safe);
+            call.resolve(ret);
+        } catch (Throwable t) {
+            call.reject("打开系统分享失败：" + t.getMessage());
         }
     }
 

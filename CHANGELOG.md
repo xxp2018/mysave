@@ -7,6 +7,16 @@
 
 ---
 
+## v2.02（2027-01-01）
+
+- **复盘卡片重做（准确率主视觉）**：并排两块引擎面板，明确标注「算力预测」「AI 预测」；每块含超大发光百分数（渐变 + 辉光，自动适配 100.0% 等 5 字符宽度）、环形进度弧、跑赢基线标签与最近 10 期命中 / 未命中 / 和局方块；命中率更高的一侧标金色「领先」；下一期推测标注「算力预测」；卡片尺寸 720×1440。
+- **命中率口径**：算力优先取首页同口径样本外回放（`Lanes.compute`，分片异步时等回调、5 秒兜底），AI 取 `AIPredict.walkforward`，样本不足均回退本机累计校验（`prediction` / `aiPrediction`）；面板底部注明「本机校验 / 样本外回放」。
+- **撤销提示条**：删除记录后的撤销条提示文字与按钮不再折行（窄屏单行居中）。
+- **预览 / 转发 / 下载**：点击「复盘卡片」先生成预览弹层（720×1440 预览、长按可保存、关闭按钮 / 遮罩 / 返回键关闭）；「下载」复用 `exportFile` 保存 PNG；「转发」原生新增 `DataFilePlugin.shareFile`（base64 写缓存 → FileProvider URI → `ACTION_SEND` 分享面板），`NativeCapture.shareFile` 在浏览器降级为 Web Share API（`navigator.share` 文件分享），不支持时提示先下载。
+- **测试**：新增 `tests/v202-share-card-accuracy.test.js`（8/8）、`tests/v203-card-preview-share.test.js`（9/9：预览弹层、转发参数 PNG base64、下载文件名一致、320/390 视口不溢出、无分享能力提示、0 报错）；`tests/v201-delete-hit-records.test.js`（9/9）；`compileDebugJavaWithJavac` 通过；版本号 2.02（versionCode 202）。
+
+---
+
 ## v2.01（2027-01-01）
 
 - **删除记录同步删除命中记录**：历史明细删除一条记录时，按期号同步移除算力预测（`prediction.history`）与 AI 预测（`aiPrediction.history`）中的对应条目；非和局条目同时回退 `total / correct`，和局条目仅移除展示；无期号记录按红蓝数字匹配无期号条目（仅最新一条）。

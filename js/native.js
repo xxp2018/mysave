@@ -308,6 +308,52 @@
     return dataCall('exportFile', payload);
   }
 
+  /** 转发文件：原生把 base64 写缓存并调起系统分享面板；浏览器用 Web Share API（不支持时 reject 提示改用下载） */
+  function shareFile(content, fileName, mimeType, opts) {
+    var isB64 = !!(opts && opts.base64);
+    if (isNative) {
+      var payload = {
+        content: content,
+        fileName: fileName || 'share.png',
+        mimeType: mimeType || 'image/png',
+        title: (opts && opts.title) || '分享'
+      };
+      if (opts && opts.text) payload.text = opts.text;
+      return dataCall('shareFile', payload);
+    }
+    return new Promise(function (resolve, reject) {
+      try {
+        if (!navigator.share) {
+          reject(new Error('当前浏览器不支持直接转发，请先下载图片'));
+          return;
+        }
+        var file = null;
+        if (isB64 && typeof File === 'function') {
+          var bin = atob(content);
+          var arr = new Uint8Array(bin.length);
+          for (var i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+          file = new File([arr], fileName || 'share.png', { type: mimeType || 'image/png' });
+        }
+        var data = { title: (opts && opts.title) || fileName || '分享', text: (opts && opts.text) || '' };
+        if (file) {
+          if (navigator.canShare && !navigator.canShare({ files: [file] })) {
+            reject(new Error('当前浏览器不支持分享文件，请先下载图片'));
+            return;
+          }
+          data.files = [file];
+        }
+        navigator.share(data).then(function () {
+          resolve({ ok: true, name: fileName });
+        }).catch(function (e) {
+          if (e && e.name === 'AbortError') reject(new Error('已取消分享'));
+          else reject(new Error((e && e.message) || '分享失败'));
+        });
+      } catch (e) {
+        reject(e);
+      }
+    });
+  }
+
   /** 导入：打开系统文件选择器，读取选中文件文本；返回 {content, name} */
   function importFile() {
     if (!isNative) {
@@ -614,6 +660,7 @@
     updateDesktopForecast: updateDesktopForecast,
     setUiBackground: setUiBackground,
     exportFile: exportFile,
+    shareFile: shareFile,
     importFile: importFile,
     hasAllFilesAccess: hasAllFilesAccess,
     requestAllFilesAccess: requestAllFilesAccess,
