@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import type { TopicOption, TopicRow } from "@/lib/admin-metrics";
+import type { TopicDay, TopicOption, TopicRow } from "@/lib/admin-metrics";
 
 /**
  * v65 的单专题转化表 + v66 的下钻 + v67 的处置 + v68 的「移出这一期」与两步确认 + v69 的「改挂」。
@@ -237,22 +237,39 @@ export function TopicTable({ rows, options, days }: { rows: TopicRow[]; options:
                       <b>首日之后</b> 打开 {r.later.viewUV} 人 · 点开 {r.later.openUV} 人 · 互评{" "}
                       {r.later.commentUV} 人
                     </p>
-                    {/* v73 按天走势：首日之后是一个总数，看不出是「首日爆完就凉」还是「持续有人回流」 */}
+                    {/* v73 按天走势：首日之后是一个总数，看不出是「首日爆完就凉」还是「持续有人回流」
+                        v74 起三条一起画：光有「打开」看不出人来了有没有点开、有没有留话 */}
                     {(() => {
-                      const peak = r.daily.reduce((a, d) => Math.max(a, d.n), 0);
+                      const peak = r.daily.reduce((a, d) => Math.max(a, d.view, d.open, d.comment), 0);
                       if (!peak) return <p className="db-tp-spark-none">近 {days} 天没有打开记录</p>;
+                      const bars = [
+                        { k: "view", cls: "v", n: (d: TopicDay) => d.view },
+                        { k: "open", cls: "o", n: (d: TopicDay) => d.open },
+                        { k: "comment", cls: "c", n: (d: TopicDay) => d.comment },
+                      ] as const;
                       return (
-                        <div className="db-tp-spark" title={`近 ${days} 天每天打开这一期的人数`}>
+                        <div className="db-tp-spark" data-peak={peak} title={`近 ${days} 天每天打开 / 点开 / 互评的人数`}>
+                          <span className="db-tp-legend" aria-hidden="true">
+                            {bars.map((b) => (
+                              <em key={b.k} className={`db-tp-dot ${b.cls}`}>
+                                {b.k === "view" ? "打开" : b.k === "open" ? "点开" : "互评"}
+                              </em>
+                            ))}
+                          </span>
                           {r.daily.map((d) => (
-                            <span
-                              key={d.date}
-                              className={`db-tp-bar ${d.n === peak ? "peak" : ""} ${d.n === 0 ? "zero" : ""}`}
-                              data-date={d.date}
-                              data-n={d.n}
-                            >
-                              <b>{d.n}</b>
+                            <span key={d.date} className="db-tp-bar" data-date={d.date} data-view={d.view} data-open={d.open} data-comment={d.comment}>
+                              <b>{d.view}</b>
                               <span className="db-tp-track">
-                                <i style={{ height: `${Math.max(3, Math.round((d.n / peak) * 100))}%` }} />
+                                {bars.map((b) => {
+                                  const n = b.n(d);
+                                  return (
+                                    <i
+                                      key={b.k}
+                                      className={`db-tp-col ${b.cls} ${n === peak ? "peak" : ""} ${n === 0 ? "zero" : ""}`}
+                                      style={{ height: `${Math.max(3, Math.round((n / peak) * 100))}%` }}
+                                    />
+                                  );
+                                })}
                               </span>
                               <small>{d.label}</small>
                             </span>

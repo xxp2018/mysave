@@ -20,6 +20,7 @@
  *    v72 再加：首日（生效日当天）与「首日之后」按人分开算，窗口盖不到首日时显示 —；
  *
  *    v73 再加：近 7 天一天一根柱子（补零、峰值上色），柱高按当天人数成比例。
+ *    v74 再加：一天三根（打开 / 点开作品 / 互评），看人进来有没有往下走；手机上图例与柱子不撑破明细。
  *
  * 用法：node scripts\check-topic-funnel.mjs
  * 前置：web 在 3000、PG 已启动。
@@ -838,34 +839,59 @@ try {
     );
 
     // v73：首日之后是一个总数，看不出是「首日爆完就凉」还是「持续有人回流」——明细里要按天排开
+    // v74：一天画三根（打开 / 点开作品 / 互评），人来了有没有往下走一眼可见
     const spark = await evalJs(
       ws,
       `(() => {
-        const bars = [...document.querySelectorAll(".db-tp-spark .db-tp-bar")].map((b) => ({
-          date: b.getAttribute("data-date"),
-          n: Number(b.getAttribute("data-n")),
-          h: Math.round(b.querySelector("i").getBoundingClientRect().height),
-          peak: b.classList.contains("peak"),
-          label: b.querySelector("small").textContent.trim(),
-        }));
-        return { bars, peakBars: bars.filter((b) => b.peak).length };
+        const bars = [...document.querySelectorAll(".db-tp-spark .db-tp-bar")].map((b) => {
+          const cols = [...b.querySelectorAll(".db-tp-track i")];
+          const h = (c) => Math.round(c.getBoundingClientRect().height);
+          return {
+            date: b.getAttribute("data-date"),
+            view: Number(b.getAttribute("data-view")),
+            open: Number(b.getAttribute("data-open")),
+            comment: Number(b.getAttribute("data-comment")),
+            hv: h(cols[0]), ho: h(cols[1]), hc: h(cols[2]),
+            cols: cols.length,
+            peak: cols.filter((c) => c.classList.contains("peak")).length,
+            label: b.querySelector("small").textContent.trim(),
+          };
+        });
+        const legend = [...document.querySelectorAll(".db-tp-spark .db-tp-legend em")].map((e) =>
+          e.textContent.trim(),
+        );
+        return {
+          bars,
+          legend,
+          peakCols: bars.reduce((a, b) => a + b.peak, 0),
+          peakBars: bars.filter((b) => b.hv + b.ho + b.hc > 12).length,
+        };
       })()`,
     );
     console.log("[按天]", JSON.stringify(spark));
     check(
-      "㊸ 明细里有近 7 天每天一根柱子：7 天补零、今天 3 人最高、昨天 1 人，柱高按人数成比例",
+      "㊸ 明细里按天画三条：7 天补零，今天 打开 3 / 点开 2 / 互评 1，昨天只有 打开 1，柱高按人数成比例",
       spark.bars.length === 7 &&
-        spark.bars[6].n === 3 &&
-        spark.bars[5].n === 1 &&
-        spark.bars.slice(0, 5).every((b) => b.n === 0) &&
-        spark.bars[6].h > spark.bars[5].h &&
-        spark.bars[5].h > spark.bars[0].h,
-      JSON.stringify(spark.bars.map((b) => `${b.label}:${b.n}/${b.h}`)),
+        spark.bars.every((b) => b.cols === 3) &&
+        spark.bars[6].view === 3 &&
+        spark.bars[6].open === 2 &&
+        spark.bars[6].comment === 1 &&
+        spark.bars[5].view === 1 &&
+        spark.bars[5].open === 0 &&
+        spark.bars[5].comment === 0 &&
+        spark.bars.slice(0, 5).every((b) => b.view === 0 && b.open === 0 && b.comment === 0) &&
+        spark.bars[6].hv > spark.bars[5].hv &&
+        spark.bars[6].hv > spark.bars[6].ho &&
+        spark.bars[6].ho > spark.bars[5].ho,
+      JSON.stringify(spark.bars.map((b) => `${b.label}:${b.view}/${b.open}/${b.comment}=${b.hv}/${b.ho}/${b.hc}`)),
     );
     check(
-      "㊹ 最高的那天单独立出来（peak 只一根），每根底下都标着日期",
-      spark.peakBars === 1 && spark.bars.every((b) => /^\d\d-\d\d$/.test(b.label)),
-      `peak=${spark.peakBars} 标签=${spark.bars.map((b) => b.label).join(",")}`,
+      "㊹ 最高那根单独高亮（peak 只有今天打开这一根），图例写明三条各是什么，每根底下都标着日期",
+      spark.peakCols === 1 &&
+        spark.bars[6].peak === 1 &&
+        spark.legend.join("/") === "打开/点开/互评" &&
+        spark.bars.every((b) => /^\d\d-\d\d$/.test(b.label)),
+      `peakCols=${spark.peakCols} 图例=${spark.legend.join("/")}`,
     );
     await evalJs(ws, `document.querySelector(".db-tp-wrap").scrollIntoView({ block: "center" }); true`);
     await sleep(500);
@@ -903,6 +929,31 @@ try {
       "⑳ 手机展开明细后页面仍不被撑破（明细在表格里滚，不顶出去）",
       mMobile.items === 2 && mMobile.scrollW <= mMobile.innerW + 1,
       `items=${mMobile.items} scrollW=${mMobile.scrollW}`,
+    );
+    // v74：手机上三条柱子 + 图例要收在 390 里，别把明细撑横
+    const mSpark = await evalJs(ws, `(() => {
+      const s = document.querySelector(".db-tp-spark");
+      const lg = s ? s.querySelector(".db-tp-legend") : null;
+      const bars = s ? [...s.querySelectorAll(".db-tp-bar")] : [];
+      const sb = s ? s.getBoundingClientRect() : { width: 0, left: 0 };
+      const lb = lg ? lg.getBoundingClientRect() : { width: 0 };
+      return {
+        w: Math.round(sb.width),
+        left: Math.round(sb.left),
+        legendW: Math.round(lb.width),
+        groups: bars.length,
+        cols: bars[0] ? bars[0].querySelectorAll(".db-tp-track i").length : 0,
+        innerW: innerWidth,
+      };
+    })()`);
+    check(
+      "㊺ 手机 390 宽：三条柱子和图例都收在屏内（不顶破明细、不把表格再撑宽）",
+      mSpark.groups === 7 &&
+        mSpark.cols === 3 &&
+        mSpark.w > 0 &&
+        mSpark.left + mSpark.w <= mSpark.innerW - 16 &&
+        mSpark.legendW <= mSpark.w,
+      JSON.stringify(mSpark),
     );
     await evalJs(ws, `document.querySelector(".db-tp-wrap").scrollIntoView({ block: "center" }); true`);
     await sleep(500);

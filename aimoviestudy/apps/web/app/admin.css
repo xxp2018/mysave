@@ -679,15 +679,51 @@
   color: var(--line);
 }
 
-/* v73：7 天一天一根柱子，读「首日之后是衰减还是回流」 */
+/* v73：7 天一天一根柱子，读「首日之后是衰减还是回流」
+   v74：一天三根（打开 / 点开作品 / 互评），看人来了有没有往下走 */
 .db-tp-spark {
+  position: relative;
   display: flex;
   align-items: flex-end;
   gap: 6px;
-  /* 别让它跟着表格宽度摊开：7 根柱子挤在左边一小片，眼睛才扫得动 */
-  width: min(100%, 330px);
+  /* 别让它跟着表格宽度摊开：7 组柱子挤在左边一小片，眼睛才扫得动 */
+  width: min(100%, 300px);
   margin: 0 0 10px;
-  padding: 2px 0 0;
+  padding: 14px 0 0;
+}
+
+.db-tp-legend {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: flex;
+  gap: 8px;
+}
+
+.db-tp-dot {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  color: var(--ink3);
+  font-size: 9px;
+  font-style: normal;
+  line-height: 1;
+}
+
+.db-tp-dot::before {
+  content: "";
+  width: 5px;
+  height: 5px;
+  border-radius: 1px;
+  background: rgba(var(--overlay), 0.35);
+}
+
+.db-tp-dot.o::before {
+  background: rgba(96, 178, 255, 0.75);
+}
+
+.db-tp-dot.c::before {
+  background: rgba(102, 204, 150, 0.8);
 }
 
 .db-tp-bar.zero b {
@@ -708,6 +744,7 @@
   display: flex;
   align-items: flex-end;
   justify-content: center;
+  gap: 2px;
   width: 100%;
   height: 26px;
 }
@@ -720,18 +757,33 @@
   font-weight: 500;
 }
 
-.db-tp-bar i {
-  width: 100%;
-  max-width: 26px;
-  border-radius: 3px 3px 0 0;
-  background: rgba(var(--overlay), 0.28);
+.db-tp-col {
+  width: 5px;
+  border-radius: 2px 2px 0 0;
+  background: rgba(var(--overlay), 0.35);
 }
 
-.db-tp-bar.peak i {
-  background: rgba(255, 148, 82, 0.55);
+.db-tp-col.o {
+  background: rgba(96, 178, 255, 0.55);
 }
 
-.db-tp-bar.zero i {
+.db-tp-col.c {
+  background: rgba(102, 204, 150, 0.6);
+}
+
+.db-tp-col.peak.v {
+  background: rgba(255, 148, 82, 0.72);
+}
+
+.db-tp-col.peak.o {
+  background: rgba(96, 178, 255, 0.95);
+}
+
+.db-tp-col.peak.c {
+  background: rgba(102, 204, 150, 0.95);
+}
+
+.db-tp-col.zero {
   background: rgba(var(--overlay), 0.08);
 }
 

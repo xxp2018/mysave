@@ -81,7 +81,21 @@ export interface TopicRow {
   /** v72：首日之后（仍在窗口内）的三级人数，与首日按人去重不重复计 */
   later: { viewUV: number; openUV: number; commentUV: number };
   /** v73：窗口内每一天打开这一期的人数（7 个桶，没有数据的那天记 0），看首日之后怎么衰减 */
-  daily: DauPoint[];
+  daily: TopicDay[];
+}
+
+/** 单期某一天的三级人数（v73 建，v74 补上点开与互评两条） */
+export interface TopicDay {
+  /** YYYY-MM-DD（Asia/Shanghai） */
+  date: string;
+  /** MM-DD，横轴用 */
+  label: string;
+  /** 当天打开专题页的人数 */
+  view: number;
+  /** 当天从专题页点开作品的人数 */
+  open: number;
+  /** 当天在这一期作品下留过互评的人数 */
+  comment: number;
 }
 
 /** 单条作品的贡献（v66 下钻）。人都是去重人数，不是次数 */
@@ -189,6 +203,8 @@ export async function getDashboard(): Promise<Dashboard> {
     topicWorkRows,
     topicOptionRows,
     topicDayRows,
+    topicOpenDayRows,
+    topicCommentDayRows,
     firstViewRows,
     firstOpenRows,
     firstCommentRows,
@@ -316,6 +332,32 @@ export async function getDashboard(): Promise<Dashboard> {
         .groupBy(
           sql`coalesce(${events.meta} ->> 'topic', '')`,
           sql`(${events.createdAt} at time zone 'Asia/Shanghai')::date`,
+        ),
+      // v74 按天走势的第二、三条：点开作品与互评也按天摊开，才看得出「人来了但没点开」
+      db
+        .select({
+          t: sql<string>`coalesce(${events.meta} ->> 'topic', '')`,
+          d: sql<string>`(${events.createdAt} at time zone 'Asia/Shanghai')::date::text`,
+          n: sql<number>`count(distinct ${personExpr()})::int`,
+        })
+        .from(events)
+        .where(and(eq(events.name, "topic_open_video"), gte(events.createdAt, since)))
+        .groupBy(
+          sql`coalesce(${events.meta} ->> 'topic', '')`,
+          sql`(${events.createdAt} at time zone 'Asia/Shanghai')::date`,
+        ),
+      db
+        .select({
+          t: sql<string>`coalesce(${videos.topicId}, '')`,
+          d: sql<string>`(${comments.createdAt} at time zone 'Asia/Shanghai')::date::text`,
+          n: sql<number>`count(distinct ${comments.userId})::int`,
+        })
+        .from(comments)
+        .innerJoin(videos, eq(videos.id, comments.videoId))
+        .where(and(eq(comments.status, "pass"), gte(comments.createdAt, since)))
+        .groupBy(
+          sql`coalesce(${videos.topicId}, '')`,
+          sql`(${comments.createdAt} at time zone 'Asia/Shanghai')::date`,
         ),
       // v72 首日对比：只取「事件发生当天正好是这一期生效日」的人。
       // 三张表口径与上面一致（专题页打开 / 从专题页点开作品 / 作品下互评），差别只在多一个日期条件
@@ -499,13 +541,25 @@ export async function getDashboard(): Promise<Dashboard> {
   /** 窗口内还有没有覆盖这一期的生效日：覆盖不到就让「首日」显示 —，别把 0 读成没人来 */
   const dayInWindow = (day: string | null): boolean => !!day && day >= windowStartDay && day <= todayDay;
   // v73 按天走势：按 series 的 7 个桶补零，哪天没人来就是 0（图上看得出断档，不留假高点）
-  const dayNVOfT = new Map<string, Map<string, number>>();
-  for (const r of topicDayRows) {
-    if (!dayNVOfT.has(r.t)) dayNVOfT.set(r.t, new Map());
-    dayNVOfT.get(r.t)!.set(r.d, r.n);
-  }
-  const dailyOfT = (key: string): DauPoint[] =>
-    series.map((p) => ({ date: p.date, label: p.label, n: dayNVOfT.get(key)?.get(p.date) ?? 0 }));
+  const dayIndex = (rows: { t: string; d: string; n: number }[]): Map<string, Map<string, number>> => {
+    const m = new Map<string, Map<string, number>>();
+    for (const r of rows) {
+      if (!m.has(r.t)) m.set(r.t, new Map());
+      m.get(r.t)!.set(r.d, r.n);
+    }
+    return m;
+  };
+  const dayViewOfT = dayIndex(topicDayRows);
+  const dayOpenOfT = dayIndex(topicOpenDayRows);
+  const dayCommentOfT = dayIndex(topicCommentDayRows);
+  const dailyOfT = (key: string): TopicDay[] =>
+    series.map((p) => ({
+      date: p.date,
+      label: p.label,
+      view: dayViewOfT.get(key)?.get(p.date) ?? 0,
+      open: dayOpenOfT.get(key)?.get(p.date) ?? 0,
+      comment: dayCommentOfT.get(key)?.get(p.date) ?? 0,
+    }));
   // 点开与互评都按「人」存一份，第三步必须求交集——直接拿评论人数当分子会算出 700%
   const openSetOfT = new Map<string, Set<string>>();
   for (const r of topicOpenByT) {
