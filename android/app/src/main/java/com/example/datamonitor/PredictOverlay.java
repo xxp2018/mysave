@@ -65,8 +65,8 @@ public final class PredictOverlay {
     private ViewGroup root;
     /** 右侧缩小版实时趋势图（16 列 × 6 行，宽度固定见 TREND_W_DP） */
     private TrendView trendView;
-    /** 趋势图宽度（dp）：v2.09 160→200，v2.10 200→240（格子更大、圈更清楚，并与命中记录整块等高） */
-    private static final int TREND_W_DP = 240;
+    /** 趋势图宽度（dp）：v2.09 160→200，v2.10 200→240，v2.11 240→270（窗口加长一格；窄屏由 fitTrendWidth 收窄保证 16 列完整） */
+    private static final int TREND_W_DP = 270;
     /** 下方内容行（左侧文字列 + 右侧趋势图）：命中记录满 5 行时底部对齐，趋势图最后一行贴住最后一条记录 */
     private LinearLayout contentRow;
     /** 悬浮窗内部视图 id（RelativeLayout 规则需要锚点） */
@@ -196,7 +196,7 @@ public final class PredictOverlay {
             bg.setCornerRadius(d * 16f);
             bg.setStroke(Math.max(1, Math.round(d)), COLOR_GOLD);
             root.setBackground(bg);
-            root.setPadding(dp(12), dp(6), dp(8), dp(8));
+            root.setPadding(dp(10), dp(6), dp(6), dp(8));
             root.setElevation(d * 6f);
 
             // 关闭叉：贴窗口最右上角
@@ -247,7 +247,7 @@ public final class PredictOverlay {
             mainView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 19);
             mainView.setTypeface(Typeface.DEFAULT_BOLD);
             mainView.setSingleLine(true);
-            mainView.setPadding(0, dp(1), dp(4), 0);
+            mainView.setPadding(0, dp(1), dp(1), 0);
 
             // 前五期命中记录：每行「期号 · 比分 · 是否命中」，命中红色 / 未中绿色；无记录时隐藏
             lastView = new TextView(ctx);
@@ -256,7 +256,7 @@ public final class PredictOverlay {
             lastView.setTypeface(Typeface.DEFAULT_BOLD);
             lastView.setSingleLine(false);
             lastView.setMaxLines(5);
-            lastView.setPadding(0, dp(2), dp(4), 0);
+            lastView.setPadding(0, dp(2), dp(1), 0);
             lastView.setVisibility(View.GONE);
 
             // 左侧内容列：主文字 + 前五期命中记录（标题行已上移到窗口顶行）
@@ -265,11 +265,12 @@ public final class PredictOverlay {
             col.addView(mainView);
             col.addView(lastView);
 
-            // 右侧缩小版实时趋势图（16 列 × 6 行）：宽度固定 240dp，高度由 6 行网格自身决定
+            // 右侧缩小版实时趋势图（16 列 × 6 行）：默认宽 270dp，高度由 6 行网格自身决定；
+            // 与左侧命中记录之间的水平间距收紧到 1dp，视觉上紧贴记录列
             trendView = new TrendView(ctx);
             final LinearLayout.LayoutParams trlp = new LinearLayout.LayoutParams(dp(TREND_W_DP),
                     LinearLayout.LayoutParams.WRAP_CONTENT);
-            trlp.leftMargin = dp(4);
+            trlp.leftMargin = dp(1);
 
             contentRow = new LinearLayout(ctx);
             contentRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -286,7 +287,7 @@ public final class PredictOverlay {
             rlp.addRule(RelativeLayout.ALIGN_PARENT_LEFT);
             rlp.addRule(RelativeLayout.BELOW, ID_TITLE);
             root.addView(row, rlp);
-            // 高度说明：趋势图网格固定 16 列 × 6 行，自身高度随宽度定死（240dp 宽约 93dp）；
+            // 高度说明：趋势图网格固定 16 列 × 6 行，自身高度随宽度定死（270dp 宽约 106dp）；
             // 命中记录满 5 行时内容列高与网格高基本一致，此时行改成底部对齐（见 applyRecentHits），
             // 趋势图最后一行就与命中记录最后一条对齐；记录不足 5 行时维持垂直居中。
 
@@ -463,8 +464,8 @@ public final class PredictOverlay {
     }
 
     /**
-     * 趋势图宽度自适应：默认 TREND_W_DP（240dp），若「屏宽 - 根内边距 - 文字列宽 - 间距」不够，
-     * 就收窄到可用宽度（保底 120dp），保证右侧最后一列不被屏幕裁掉。
+     * 趋势图宽度自适应：默认 TREND_W_DP（270dp，窗口加长），若「屏宽 - 根内边距 - 文字列宽 - 间距」
+     * 放不下，就收窄到可用宽度（保底 140dp），保证右侧 16 列始终完整可见、窗口不出屏。
      */
     private void fitTrendWidth() {
         if (root == null || trendView == null || contentRow == null) return;
@@ -472,8 +473,8 @@ public final class PredictOverlay {
         if (col == null || col.getWidth() <= 0) return;
         DisplayMetrics dm = ctx.getResources().getDisplayMetrics();
         int avail = dm.widthPixels - root.getPaddingLeft() - root.getPaddingRight()
-                - col.getWidth() - dp(4);
-        int w = Math.min(dp(TREND_W_DP), Math.max(dp(120), avail));
+                - col.getWidth() - dp(1);
+        int w = Math.min(dp(TREND_W_DP), Math.max(dp(140), avail));
         ViewGroup.LayoutParams tlp = trendView.getLayoutParams();
         if (tlp == null || Math.abs(tlp.width - w) <= 1) return;
         tlp.width = w;
@@ -623,7 +624,7 @@ public final class PredictOverlay {
      *  - "6" 终极6 → 红圈中央一个小 6；"T" 和局 → 不占格，在上一期圈上横穿绿线。
      * 视觉：铺满白色半透明小格（空格也画，形成横条网格），结果圈落在格心，最新一期在最右下角。
      * 尺寸：固定 16 列 × 6 行（格边长由宽度反推，高度随宽度定死），整体在视图内垂直居中；
-     *       宽度由 PredictOverlay.TREND_W_DP 给定（240dp，格边长约 13.5dp），高度约 93dp（与 5 行命中记录等高）。
+     *       宽度由 PredictOverlay.TREND_W_DP 给定（270dp，格边长约 15.4dp），高度约 106dp（与 5 行命中记录等高）。
      */
     static final class TrendView extends View {
         private static final int RED = 0xFFFF5A5F;

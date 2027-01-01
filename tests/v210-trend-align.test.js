@@ -23,10 +23,10 @@ function check(name, fn) {
 
 console.log('\n========== v210-trend-align.test.js ==========');
 
-check('趋势图宽度再放大到 240dp（v2.09 为 200dp），仍 16 列 × 6 行', () => {
+check('趋势图宽度加长到 270dp（v2.10 为 240dp），仍 16 列 × 6 行', () => {
   const m = overlay.match(/private static final int TREND_W_DP = (\d+);/);
   assert.ok(m, '缺 TREND_W_DP 常量');
-  assert.strictEqual(Number(m[1]), 240, '趋势图宽度应为 240dp，当前 ' + m[1]);
+  assert.strictEqual(Number(m[1]), 270, '趋势图宽度应为 270dp，当前 ' + m[1]);
   assert.ok(/new LinearLayout\.LayoutParams\(dp\(TREND_W_DP\),/.test(overlay), '趋势图未用 TREND_W_DP 定宽');
   assert.ok(/MAX_COLS = 16;/.test(overlay) && /MAX_ROWS = 6;/.test(overlay), '网格规格被改动');
 });
@@ -39,7 +39,7 @@ check('内容行抽成 contentRow，左侧文字列与右侧趋势图一起挂�
     'contentRow 未挂载文字列与趋势图');
   assert.ok(/root\.addView\(row, rlp\);/.test(overlay) && /LinearLayout row = contentRow;/.test(overlay),
     'root 挂载的不是 contentRow');
-  assert.ok(/trlp\.leftMargin = dp\(4\);/.test(overlay), '趋势图与文字列间距应为 4dp（放大后收紧给宽度腾空间）');
+  assert.ok(/trlp\.leftMargin = dp\(1\);/.test(overlay), '趋势图应与命中记录紧贴（间距 1dp）');
 });
 
 check('命中记录满 5 行 → 内容行底部对齐（趋势图最后一行贴住最后一条记录）', () => {
@@ -69,11 +69,11 @@ check('attach 失败与 detach 同步置空 contentRow', () => {
   assert.ok(nulls.length >= 3, 'attach 失败清理与 detach 两处都应置空 contentRow，当前 ' + nulls.length + ' 处');
 });
 
-check('窄屏自适应：按屏宽 - 内边距 - 文字列宽 - 间距收窄趋势图（保底 120dp），不裁最后一列', () => {
+check('窄屏自适应：按屏宽 - 内边距 - 文字列宽 - 间距收窄趋势图（保底 140dp），16 列完整可见', () => {
   assert.ok(/private void fitTrendWidth\(\)/.test(overlay), '缺 fitTrendWidth');
-  assert.ok(/dm\.widthPixels - root\.getPaddingLeft\(\) - root\.getPaddingRight\(\)\s*-\s*col\.getWidth\(\) - dp\(4\)/.test(overlay),
+  assert.ok(/dm\.widthPixels - root\.getPaddingLeft\(\) - root\.getPaddingRight\(\)\s*-\s*col\.getWidth\(\) - dp\(1\)/.test(overlay),
     '未按可用宽度计算');
-  assert.ok(/Math\.min\(dp\(TREND_W_DP\), Math\.max\(dp\(120\), avail\)\)/.test(overlay), '收窄公式异常');
+  assert.ok(/Math\.min\(dp\(TREND_W_DP\), Math\.max\(dp\(140\), avail\)\)/.test(overlay), '收窄公式异常');
   assert.ok(/scheduleFitTrendWidth\(\);/.test(overlay), '未在刷新/首帧后触发宽度校正');
 });
 
