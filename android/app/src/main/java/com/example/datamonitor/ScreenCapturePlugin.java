@@ -591,8 +591,12 @@ public class ScreenCapturePlugin extends Plugin {
             if (lastIssue == null) lastIssue = "";
             String recentHits = d.optString("recentHits", "");
             if (recentHits == null) recentHits = "";
+            // 最近结果序列（JS 手里有完整历史，整段覆盖原生兜底序列）
+            String trend = d.optString("trend", "");
+            if (trend == null) trend = "";
             DesktopState.saveForecast(ctx, pick, pickLabel, pickProb, otherLabel, otherProb, source, time,
                     lastResult, lastActual, lastBlue, lastRed, lastIssue, recentHits);
+            if (!trend.isEmpty()) DesktopState.saveTrend(ctx, trend, lastIssue);
             PredictOverlay.refresh(ctx);
         } else {
             r.put("ok", false);

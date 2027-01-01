@@ -1,5 +1,5 @@
 /* v2.02 复盘卡片预览 / 转发 / 下载 回归：
- *  1. 点「复盘卡片」不直接弹保存，先打开预览弹层，图片为 720×1440 PNG，关闭按钮 / 点击遮罩可关闭；
+ *  1. 点「复盘卡片」不直接弹保存，先打开预览弹层，图片为 720×1080 PNG，关闭按钮 / 点击遮罩可关闭；
  *  2. 「转发」调用 NativeCapture.shareFile，带上正确文件名、image/png 与 PNG base64；
  *  3. 「下载」走 NativeCapture.exportFile，触发文件导出 / 浏览器下载；
  *  4. 浏览器不支持分享时给出明确提示（不静默失败）；
@@ -56,7 +56,7 @@ function seedScript(t) {
 
   await new Promise(r => server.listen(0, '127.0.0.1', r));
   const base = 'http://127.0.0.1:' + server.address().port + '/index.html';
-  const browser = await chromium.launch({ headless: true });
+  const browser = await chromium.launch(Object.assign({ headless: true }, fs.existsSync('C:/Program Files/Google/Chrome/Application/chrome.exe') ? { executablePath: 'C:/Program Files/Google/Chrome/Application/chrome.exe' } : {}));
   const errs = [];
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, serviceWorkers: 'block', acceptDownloads: true });
   const page = await ctx.newPage();
@@ -113,10 +113,10 @@ function seedScript(t) {
     assert.ok(preview.open, '预览弹层未打开');
     assert.ok(/^data:image\/png;base64,/.test(preview.srcHead), '预览图不是 PNG：' + preview.srcHead);
     assert.strictEqual(preview.nw, 720, '预览宽不是 720');
-    assert.strictEqual(preview.nh, 1440, '预览高不是 1440');
+    assert.strictEqual(preview.nh, 1080, '预览高不是 1080');
     assert.strictEqual(preview.dlText, '下载');
     assert.strictEqual(preview.shText, '转发');
-    assert.ok(preview.sub.indexOf('720×1440') >= 0, '副标题缺少尺寸说明');
+    assert.ok(preview.sub.indexOf('720×1080') >= 0, '副标题缺少尺寸说明');
   });
   check('390px 视口内预览图与两个按钮完整可见', () => {
     assert.ok(preview.img.w > 180, '预览图过小：' + preview.img.w);

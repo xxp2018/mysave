@@ -50,12 +50,20 @@
     return m ? parseInt(m[0], 10) : 0;
   }
 
-  /** 同一期号是否已存在：从最新一条往前找，期号数字相同即视为同一期 */
-  function findExistingByIssue(issueNo) {
+  /** 期号去重范围：只比最近 2 条已保存记录，且同号记录时间差在 5 分钟窗口内。
+   *  既能拦住同一期连续多帧 / 短时滞后帧，又不会把「期号回绕」或导入的历史旧期号误判成重复。 */
+  var DEDUPE_RECENT = 2;
+  var DEDUPE_WINDOW_MS = 5 * 60 * 1000;
+
+  /** 在最近 DEDUPE_RECENT 条记录里找同号且时间相近的记录；找不到返回 null */
+  function findRecentByIssue(issueNo, time) {
     var recs = (Store.state && Store.state.records) || [];
-    for (var i = recs.length - 1; i >= 0; i--) {
+    var start = Math.max(0, recs.length - DEDUPE_RECENT);
+    for (var i = recs.length - 1; i >= start; i--) {
       var r = recs[i];
-      if (r && issueNoOf(r.issue) === issueNo) return r;
+      if (!r || issueNoOf(r.issue) !== issueNo) continue;
+      var rt = Number(r.time);
+      if (!isFinite(rt) || rt <= 0 || Math.abs(time - rt) <= DEDUPE_WINDOW_MS) return r;
     }
     return null;
   }
@@ -63,7 +71,7 @@
   var lastDupIssue = 0;
 
   /** 录入一期数据（统一入口）。
-   *  保存前先按期号去重：同一个期号已存在则不再新增记录，返回 null。
+   *  保存前先按期号去重：只与最近 2 期（同一轮次）比对，且同号时间差在 5 分钟内才判重复，返回 null。
    *  （抓帧识别每帧都会回传，期号没变时同一期会被反复识别，这里只留第一条。）
    *  只对调用方带的期号生效；自动生成的「期 N」由 nextIssueNo 递增，天然唯一。 */
   function pushRecord(payload) {
@@ -73,12 +81,13 @@
     var result = abnormal ? 'tie' : Stats.judge(red, blue);
     // 先让 nextIssueNo() 内部同步到已有记录的最大期号，再用其返回值，避免期号与记录脱钩
     var issue = payload.issue || ('期 ' + Store.nextIssueNo());
+    var t = payload.time || now();
 
     var issueNo = issueNoOf(payload.issue);
-    if (issueNo > 0 && findExistingByIssue(issueNo)) {
+    if (issueNo > 0 && findRecentByIssue(issueNo, t)) {
       if (lastDupIssue !== issueNo) {
         lastDupIssue = issueNo;
-        emitLog('期号 ' + issueNo + ' 已存在，跳过重复保存（不新增记录）');
+        emitLog('期号 ' + issueNo + ' 已存在（最近 2 期 · 5 分钟内），跳过重复保存（不新增记录）');
       }
       return null;
     }
@@ -87,7 +96,7 @@
     var rec = {
       id: 'r' + now() + Math.random().toString(36).slice(2, 6),
       issue: issue,
-      time: payload.time || now(),
+      time: t,
       red: red,
       blue: blue,
       result: result,
@@ -186,6 +195,7 @@
     start: start,
     stop: stop,
     pushRecord: pushRecord,
+    dedupeConfig: { recent: DEDUPE_RECENT, windowMs: DEDUPE_WINDOW_MS },
     isRunning: function () { return running; },
     setupAutoRefresh: setupAutoRefresh,
     fmtTime: fmtTime,

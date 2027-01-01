@@ -33,6 +33,12 @@ final class DesktopState {
     static final String K_LAST_ISSUE = "last_issue";
     /** 前五期命中记录（JSON 数组：[{issue,blue,red,hit}]，悬浮窗底部展示） */
     static final String K_RECENT = "recent_hits";
+    /** 最近若干期结果序列（JSON 字符串数组，元素："R" 红大 / "B" 蓝大 / "6" 终极6 / "T" 和局），
+     *  供悬浮窗左侧的缩小版实时趋势图使用；最多 TREND_MAX 条，最新的在末尾。 */
+    static final String K_TREND = "trend_seq";
+    /** 趋势序列最后一条对应的期号（原生侧追加时用于去重，避免同一期重复塞进序列） */
+    static final String K_TREND_ISSUE = "trend_issue";
+    static final int TREND_MAX = 60;
     /** 原生采集侧最后一次更新期号/比分的时间（防止迟到的 JS 推送把新一期顶回去） */
     static final String K_ISSUE_AT = "issue_at";
 
@@ -89,6 +95,52 @@ final class DesktopState {
                     .putInt(K_LAST_RED, lastRed)
                     .putString(K_LAST_ISSUE, lastIssue == null ? "" : lastIssue)
                     .putString(K_RECENT, recentHits == null ? "" : recentHits)
+                    .apply();
+        } catch (Throwable ignored) {}
+    }
+
+    /** 保存 JS 侧推来的「最近结果序列」（整段覆盖：JS 手里有完整历史，比原生追加更准） */
+    static void saveTrend(Context c, String trendJson, String lastIssue) {
+        try {
+            if (trendJson == null || trendJson.isEmpty()) return;
+            prefs(c).edit()
+                    .putString(K_TREND, trendJson)
+                    .putString(K_TREND_ISSUE, lastIssue == null ? "" : lastIssue)
+                    .apply();
+        } catch (Throwable ignored) {}
+    }
+
+    /** 取最近结果序列（JSON 字符串数组），无数据返回空串 */
+    static String getTrend(Context c) {
+        try { return prefs(c).getString(K_TREND, ""); } catch (Throwable t) { return ""; }
+    }
+
+    /**
+     * 原生采集侧追加一期结果（JS 掉线时兜底）：按期号去重，超出 TREND_MAX 从头裁掉。
+     * code: "R" 红大 / "B" 蓝大 / "6" 终极6 / "T" 和局
+     */
+    static void appendTrend(Context c, String issue, String code) {
+        try {
+            if (code == null || code.isEmpty()) return;
+            SharedPreferences sp = prefs(c);
+            String lastIssue = sp.getString(K_TREND_ISSUE, "");
+            if (issue != null && !issue.isEmpty() && issue.equals(lastIssue)) return; // 同一期不重复追加
+            String raw = sp.getString(K_TREND, "");
+            org.json.JSONArray arr;
+            try {
+                arr = (raw == null || raw.isEmpty()) ? new org.json.JSONArray() : new org.json.JSONArray(raw);
+            } catch (Throwable t) {
+                arr = new org.json.JSONArray();
+            }
+            org.json.JSONArray next = new org.json.JSONArray();
+            int start = Math.max(0, arr.length() - (TREND_MAX - 1));
+            for (int i = start; i < arr.length(); i++) {
+                try { next.put(arr.getString(i)); } catch (Throwable ignored) {}
+            }
+            next.put(code);
+            sp.edit()
+                    .putString(K_TREND, next.toString())
+                    .putString(K_TREND_ISSUE, issue == null ? "" : issue)
                     .apply();
         } catch (Throwable ignored) {}
     }
@@ -178,6 +230,11 @@ final class DesktopState {
                 ed.putString(K_RECENT, next.toString());
             }
             ed.apply();
+            // 趋势序列兜底：原生已经拿到这一期的红蓝，同步记一笔（JS 推送会更正为完整序列）
+            try {
+                String code = (blue == red) ? "T" : ((red == 6 && red > blue) ? "6" : (red > blue ? "R" : "B"));
+                appendTrend(c, issue, code);
+            } catch (Throwable ignored) {}
             return true;
         } catch (Throwable ignored) { return false; }
     }

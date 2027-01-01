@@ -248,6 +248,7 @@
       <div class="frame-live" id="frameLive">
         <div class="frame-live-head">
           <span class="frame-live-title">抓帧实拍 · 期号 / 蓝 / 红（每期更新）</span>
+          <button class="frame-correct-btn" id="btnCorrectFrame" type="button" disabled>本期不准？一键纠正</button>
         </div>
         <div class="frame-pair">
           <div class="frame-cell" id="frameIssueCell" hidden>
@@ -568,6 +569,21 @@
       <div class="backup-file-list" id="backupFileList"></div>
     </section>
 
+    <!-- 识别纠错证据：留存原图与识别依据，可导出发给开发者定位识别 bug -->
+    <section class="panel" id="evidencePanel">
+      <div class="panel-head">
+        <div class="panel-head-title">
+          <h2>识别纠错证据</h2>
+          <button class="help-q" type="button" data-q-for="qEvidenceNote" aria-label="识别纠错证据说明">?</button>
+        </div>
+        <span class="engine-badge" id="evidenceBadge">0 条</span>
+      </div>
+      <span class="q-text" id="qEvidenceNote">发现抓帧识别错误时，在首页「抓帧实拍」旁点「本期不准？一键纠正」：除了把本期数字改对，还会把三格原始实拍、识别依据、识别结果与纠正结果留存在本机。导出证据包（JSON 含原图）或证据拼图发给开发者，即可还原现场定位修复识别 bug。</span>
+      <div class="region-actions" style="margin-top:10px">
+        <button class="btn btn-ghost" id="btnEvidenceList" type="button">查看 / 导出证据</button>
+      </div>
+    </section>
+
     <section class="panel" id="aiModelPanel">
       <div class="panel-head">
         <div class="panel-head-title">
@@ -876,6 +892,70 @@
   </div>
 </div>
 
+<!-- ============ 抓帧识别一键纠正 + 证据留存 ============ -->
+<div class="select-overlay correct-overlay" id="correctOverlay" role="dialog" aria-modal="true" aria-labelledby="correctTitle" hidden>
+  <div class="select-sheet correct-sheet">
+    <div class="select-sheet-head">
+      <div>
+        <div class="select-sheet-title" id="correctTitle">识别纠错 · 留存证据</div>
+        <div class="select-sheet-sub" id="correctSub">改对本期数字，并保存三格原图与识别依据，可导出发给开发者定位识别 bug</div>
+      </div>
+      <button class="select-close" id="btnCorrectClose" type="button" aria-label="关闭">&times;</button>
+    </div>
+    <div class="correct-body">
+      <div class="correct-evidence-grid" id="correctEvidenceGrid"></div>
+      <div class="correct-captions" id="correctCaptions"></div>
+      <div class="correct-recognized" id="correctRecognized"></div>
+      <div class="correct-form">
+        <div class="correct-field"><label for="correctIssue">期号</label><input id="correctIssue" type="text" inputmode="numeric" maxlength="12"></div>
+        <div class="correct-field"><label>蓝（正确数字）</label><div class="digit-picker" id="correctBluePick"></div></div>
+        <div class="correct-field"><label>红（正确数字）</label><div class="digit-picker" id="correctRedPick"></div></div>
+        <div class="correct-field"><label for="correctNote">补充说明（可选）</label><input id="correctNote" type="text" maxlength="120" placeholder="例如：9 被识别成 6"></div>
+      </div>
+      <div class="select-sheet-actions">
+        <button class="btn btn-ghost" id="btnCorrectCancel" type="button">取消</button>
+        <button class="btn btn-primary" id="btnCorrectSave" type="button">保存纠正并留存证据</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ============ 纠错证据列表 ============ -->
+<div class="select-overlay evidence-overlay" id="evidenceOverlay" role="dialog" aria-modal="true" aria-labelledby="evidenceTitle" hidden>
+  <div class="select-sheet evidence-sheet">
+    <div class="select-sheet-head">
+      <div>
+        <div class="select-sheet-title" id="evidenceTitle">识别纠错证据</div>
+        <div class="select-sheet-sub" id="evidenceSub">点任意一条查看原图、识别依据并导出证据包</div>
+      </div>
+      <button class="select-close" id="btnEvidenceClose" type="button" aria-label="关闭">&times;</button>
+    </div>
+    <div class="evidence-list" id="evidenceList"></div>
+    <div class="select-sheet-actions">
+      <button class="btn btn-ghost" id="btnEvidenceDone" type="button">关闭</button>
+    </div>
+  </div>
+</div>
+
+<!-- ============ 单条证据详情与导出 ============ -->
+<div class="select-overlay evidence-overlay" id="evidenceDetailOverlay" role="dialog" aria-modal="true" aria-labelledby="evidenceDetailTitle" hidden>
+  <div class="select-sheet evidence-detail-sheet">
+    <div class="select-sheet-head">
+      <div>
+        <div class="select-sheet-title" id="evidenceDetailTitle">证据详情</div>
+        <div class="select-sheet-sub" id="evidenceDetailSub">JSON 含三格原图与识别依据，直接发给开发者即可还原现场</div>
+      </div>
+      <button class="select-close" id="btnEvidenceDetailClose" type="button" aria-label="关闭">&times;</button>
+    </div>
+    <div class="evidence-detail-body" id="evidenceDetailBody"></div>
+    <div class="select-sheet-actions evidence-detail-actions">
+      <button class="btn btn-ghost" id="btnEvidenceImg" type="button">导出证据图</button>
+      <button class="btn btn-ghost" id="btnEvidenceDownload" type="button">下载证据包</button>
+      <button class="btn btn-primary" id="btnEvidenceShare" type="button">转发证据包</button>
+    </div>
+  </div>
+</div>
+
 <!-- ============ 发现新版本弹窗（每日首次打开自动检查） ============ -->
 <div class="select-overlay update-overlay" id="updateOverlay" role="dialog" aria-modal="true" aria-labelledby="updateTitle" hidden>
   <div class="select-sheet update-sheet">
@@ -925,6 +1005,7 @@
 <script src="js/engine.js"></script>
 <script src="js/xgb.js"></script>
 <script src="js/ai-predict.js"></script>
+<script src="js/correction.js"></script>
 <script src="js/app.js"></script>
 </body>
 </html>

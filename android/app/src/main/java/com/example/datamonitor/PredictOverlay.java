@@ -3,6 +3,8 @@ package com.example.datamonitor;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.graphics.Canvas;
+import android.graphics.Paint;
 import android.graphics.PixelFormat;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
@@ -59,6 +61,8 @@ public final class PredictOverlay {
 
     private WindowManager wm;
     private LinearLayout root;
+    /** 左侧缩小版实时趋势图（高度跟随右侧内容列 → 悬浮窗总高度不变） */
+    private TrendView trendView;
     private TextView titleView;
     private TextView mainView;
     private TextView lastView;
@@ -215,7 +219,6 @@ public final class PredictOverlay {
                 }
             });
             head.addView(close);
-            root.addView(head);
 
             mainView = new TextView(ctx);
             mainView.setTextColor(0xFFFFFFFF);
@@ -223,7 +226,6 @@ public final class PredictOverlay {
             mainView.setTypeface(Typeface.DEFAULT_BOLD);
             mainView.setSingleLine(true);
             mainView.setPadding(0, dp(1), dp(4), 0);
-            root.addView(mainView);
 
             // 前五期命中记录：每行「期号 · 比分 · 是否命中」，命中红色 / 未中绿色；无记录时隐藏
             lastView = new TextView(ctx);
@@ -234,7 +236,44 @@ public final class PredictOverlay {
             lastView.setMaxLines(5);
             lastView.setPadding(0, dp(2), dp(4), 0);
             lastView.setVisibility(View.GONE);
-            root.addView(lastView);
+
+            // 右侧内容列（结构与原 root 内层完全一致：标题行 / 主文字 / 命中记录）
+            LinearLayout col = new LinearLayout(ctx);
+            col.setOrientation(LinearLayout.VERTICAL);
+            col.addView(head);
+            col.addView(mainView);
+            col.addView(lastView);
+
+            // 右侧缩小版实时趋势图（横条 16 列）：宽度固定，高度由内容列撑开后对齐（不改变悬浮窗总高度）
+            trendView = new TrendView(ctx);
+            final LinearLayout.LayoutParams trlp = new LinearLayout.LayoutParams(dp(160),
+                    LinearLayout.LayoutParams.WRAP_CONTENT);
+            trlp.leftMargin = dp(6);
+
+            LinearLayout row = new LinearLayout(ctx);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.addView(col, new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT));
+            row.addView(trendView, trlp);
+            root.addView(row);
+
+            // 内容列布局完成后把趋势图高度对齐到内容列高度：总高度与改造前一致
+            col.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
+                @Override public void onLayoutChange(View v, int l, int t, int r, int b,
+                                                     int ol, int ot, int or, int ob) {
+                    try {
+                        int h = b - t;
+                        if (trendView == null || h <= 0) return;
+                        LinearLayout.LayoutParams lp2 = (LinearLayout.LayoutParams) trendView.getLayoutParams();
+                        if (lp2.height != h) {
+                            lp2.height = h;
+                            trendView.setLayoutParams(lp2);
+                        }
+                    } catch (Throwable ignored) {}
+                }
+            });
 
             int type = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
                     ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
@@ -307,6 +346,7 @@ public final class PredictOverlay {
                 // 否则下一次 refresh 还会拿这半个 root 去 addView，直接崩掉应用。
                 attached = false;
                 root = null;
+                trendView = null;
                 titleView = null;
                 mainView = null;
                 lastView = null;
@@ -375,6 +415,7 @@ public final class PredictOverlay {
             mainView.setText("尚未预测");
             mainView.setTextColor(0xFFFFFFFF);
             if (lastView != null) lastView.setVisibility(View.GONE);
+            if (trendView != null) trendView.setSeq(DesktopState.getTrend(ctx));
             if (bg != null) bg.setStroke(Math.max(1, dp(1)), COLOR_GOLD);
             return;
         }
@@ -389,6 +430,7 @@ public final class PredictOverlay {
         mainView.setText(pickLabel + " " + pct(pickProb));
         mainView.setTextColor(color);
         applyRecentHits(sp.getString(DesktopState.K_RECENT, ""));
+        if (trendView != null) trendView.setSeq(DesktopState.getTrend(ctx));
         if (bg != null) bg.setStroke(Math.max(1, dp(1)), color);
     }
 
@@ -441,6 +483,7 @@ public final class PredictOverlay {
         if (!attached || root == null || wm == null) {
             attached = false;
             root = null;
+            trendView = null;
             titleView = null;
             mainView = null;
             lastView = null;
@@ -454,6 +497,7 @@ public final class PredictOverlay {
             try { wm.removeView(root); } catch (Throwable ignored2) {}
         }
         root = null;
+        trendView = null;
         titleView = null;
         mainView = null;
         lastView = null;
@@ -496,5 +540,173 @@ public final class PredictOverlay {
             if (id > 0) return c.getResources().getDimensionPixelSize(id);
         } catch (Throwable ignored) {}
         return Math.round(24 * c.getResources().getDisplayMetrics().density);
+    }
+
+    /**
+     * 悬浮窗右侧的「缩小版实时趋势图」（横条 16 列）。
+     *
+     * 与首页 js/chart.js 同口径、但为小尺寸做了简化：
+     *  - "R" 红大 → 红色空心圈；"B" 蓝大 → 蓝色空心圈；
+     *  - "6" 终极6 → 红圈中央一个小 6；"T" 和局 → 不占格，在上一期圈上横穿绿线。
+     * 视觉：铺满白色半透明小格（空格也画，形成横条网格），结果圈落在格心，最新一期在最右下角。
+     * 尺寸：列数固定 16，行数由内容列高度决定（父容器把它撑成与右侧内容列等高），
+     *       所以不会改变悬浮窗总高度。
+     */
+    static final class TrendView extends View {
+        private static final int RED = 0xFFFF5A5F;
+        private static final int BLUE = 0xFF4F8CFF;
+        private static final int GREEN = 0xFF2EE66B;
+        /** 白色半透明格子：填充 + 描边 */
+        private static final int CELL_FILL = 0x24FFFFFF;
+        private static final int CELL_EDGE = 0x40FFFFFF;
+        private static final int MAX_COLS = 16;
+
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private String seq = "";
+
+        TrendView(Context c) {
+            super(c);
+            setWillNotDraw(false);
+        }
+
+        /** 传入 JSON 字符串数组（元素 "R"/"B"/"6"/"T"），内容变化才重绘 */
+        void setSeq(String json) {
+            String n = json == null ? "" : json;
+            if (n.equals(seq)) return;
+            seq = n;
+            invalidate();
+        }
+
+        @Override protected void onMeasure(int wSpec, int hSpec) {
+            int w = getDefaultSize(getSuggestedMinimumWidth(), wSpec);
+            int h = getDefaultSize(Math.round(dp2(46f)), hSpec);
+            setMeasuredDimension(w, h);
+        }
+
+        @Override protected void onDraw(Canvas cv) {
+            try { drawSeq(cv); } catch (Throwable ignored) {}
+        }
+
+        private void drawSeq(Canvas cv) {
+            final int w = getWidth(), h = getHeight();
+            if (w <= 0 || h <= 0) return;
+
+            float pad = dp2(3f);
+            float gap = dp2(1.2f);
+            // 列数固定 16：格边长由宽度反推；行数由高度决定
+            float cell = (w - pad * 2 - gap * (MAX_COLS - 1)) / MAX_COLS;
+            if (cell <= 0) return;
+            float step = cell + gap;
+            int rows = Math.max(1, (int) Math.floor((h - pad * 2 + gap) / step));
+
+            // ① 白色半透明格子底（空格也铺满，形成横条网格）
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(CELL_FILL);
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(Math.max(1f, dp2(0.6f)));
+            for (int c = 0; c < MAX_COLS; c++) {
+                for (int r = 0; r < rows; r++) {
+                    float left = pad + c * step;
+                    float top = pad + r * step;
+                    float rad = Math.max(1f, cell * 0.22f);
+                    paint.setStyle(Paint.Style.FILL);
+                    paint.setColor(CELL_FILL);
+                    cv.drawRoundRect(left, top, left + cell, top + cell, rad, rad, paint);
+                    paint.setStyle(Paint.Style.STROKE);
+                    paint.setColor(CELL_EDGE);
+                    cv.drawRoundRect(left, top, left + cell, top + cell, rad, rad, paint);
+                }
+            }
+
+            // ② 解析结果序列
+            java.util.List<String> codes = new java.util.ArrayList<>();
+            if (seq != null && !seq.isEmpty()) {
+                try {
+                    org.json.JSONArray arr = new org.json.JSONArray(seq);
+                    for (int i = 0; i < arr.length(); i++) {
+                        String cs = arr.optString(i, "");
+                        if ("R".equals(cs) || "B".equals(cs) || "6".equals(cs) || "T".equals(cs)) codes.add(cs);
+                    }
+                } catch (Throwable ignored) {}
+            }
+            if (codes.isEmpty()) return;
+
+            // ③ 排布：与首页 chart.js 一样，同类向下叠、满行后横移，换色从「上一段起始列+1」的顶部重新开始
+            java.util.List<int[]> cells = new java.util.ArrayList<>(); // {col,row,color,ties,isUlt}
+            java.util.Map<String, Boolean> taken = new java.util.HashMap<>();
+            int col = 0, row = 0, runStart = 0;
+            String lastKind = null;
+            boolean started = false;
+            for (int i = 0; i < codes.size(); i++) {
+                String sc = codes.get(i);
+                if ("T".equals(sc)) { // 和局：叠在最近一个圈上，不占格
+                    if (!cells.isEmpty()) cells.get(cells.size() - 1)[3]++;
+                    continue;
+                }
+                String kind = "B".equals(sc) ? "B" : "R";
+                if (!started) { started = true; }
+                else if (kind.equals(lastKind)) {
+                    if (row < rows - 1) { row++; while (taken.containsKey(col + "," + row)) col++; }
+                    else { col++; while (taken.containsKey(col + "," + row)) col++; }
+                } else {
+                    col = runStart + 1; row = 0;
+                    while (taken.containsKey(col + "," + row)) col++;
+                    runStart = col;
+                }
+                taken.put(col + "," + row, Boolean.TRUE);
+                cells.add(new int[]{col, row, "B".equals(kind) ? BLUE : RED, 0, "6".equals(sc) ? 1 : 0});
+                lastKind = kind;
+            }
+            if (cells.isEmpty()) return;
+
+            int maxCol = 0;
+            for (int i = 0; i < cells.size(); i++) maxCol = Math.max(maxCol, cells.get(i)[0]);
+            int showFrom = Math.max(0, maxCol + 1 - MAX_COLS); // 只画最近 16 列
+
+            for (int i = 0; i < cells.size(); i++) {
+                int[] c = cells.get(i);
+                if (c[0] < showFrom) continue;
+                int cj = c[0] - showFrom;
+                float cx = pad + cj * step + cell / 2f;
+                float cy = pad + c[1] * step + cell / 2f;
+                float r = cell * 0.34f;
+
+                paint.setStyle(Paint.Style.FILL);
+                paint.setColor(c[2] == BLUE ? 0x2A4F8CFF : 0x38FF5A5F);
+                cv.drawCircle(cx, cy, r, paint);
+                paint.setStyle(Paint.Style.STROKE);
+                paint.setColor(c[2]);
+                paint.setStrokeWidth(Math.max(1f, cell * 0.11f));
+                cv.drawCircle(cx, cy, r, paint);
+
+                int ties = c[3];
+                if (ties > 0) {
+                    paint.setStyle(Paint.Style.STROKE);
+                    paint.setColor(GREEN);
+                    paint.setStrokeCap(Paint.Cap.ROUND);
+                    float span = r * 1.5f;
+                    float tstep = ties > 1 ? Math.min(r * 0.6f, span / (ties - 1)) : 0;
+                    paint.setStrokeWidth(ties == 1 ? Math.max(1f, cell * 0.10f)
+                            : Math.min(r * 0.34f, Math.max(1.5f, tstep * 0.6f)));
+                    for (int t = 0; t < ties; t++) {
+                        float dy = (t - (ties - 1) / 2f) * tstep;
+                        cv.drawLine(cx - r * 1.05f, cy + dy, cx + r * 1.05f, cy + dy, paint);
+                    }
+                }
+                if (c[4] == 1) {
+                    paint.setStyle(Paint.Style.FILL);
+                    paint.setColor(c[2]);
+                    paint.setTypeface(Typeface.DEFAULT_BOLD);
+                    paint.setTextAlign(Paint.Align.CENTER);
+                    paint.setTextSize(Math.max(4f, cell * 0.62f));
+                    Paint.FontMetrics fm = paint.getFontMetrics();
+                    cv.drawText("6", cx, cy - (fm.ascent + fm.descent) / 2f, paint);
+                }
+            }
+        }
+
+        private float dp2(float v) {
+            return v * getResources().getDisplayMetrics().density;
+        }
     }
 }

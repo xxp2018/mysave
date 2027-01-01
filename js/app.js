@@ -1067,7 +1067,10 @@
     });
   }
 
-  /* ---------------- 复盘分享卡片（canvas → PNG） ---------------- */
+  /* ---------------- 复盘分享卡片（v2.04：金银满堂白底皮肤，canvas → PNG） ----------------
+   * 白底 + 金币 / 金元宝铺底；双引擎准确率主视觉（算力金色 / AI 银色）。
+   * 已去掉「实时比分（期号 / 蓝红 / 结果）」与「下一期统计推测」，只保留复盘数据。
+   */
   function _cardRR(ctx, x, y, w, h, r) {
     var rr = Math.min(r, w / 2, h / 2);
     ctx.beginPath();
@@ -1087,24 +1090,228 @@
     ctx.fillText(text, x, y);
   }
 
-  function _cardPill(ctx, cx, cy, text, font, padX, h, c1, c2, color, shadow) {
-    ctx.font = font;
-    var tw = ctx.measureText(text).width;
-    var w = tw + padX * 2, x = cx - w / 2, y = cy - h / 2;
-    var g = ctx.createLinearGradient(x, y, x + w, y + h);
-    g.addColorStop(0, c1); g.addColorStop(1, c2);
+  function _cardLin(ctx, x1, y1, x2, y2, stops) {
+    var g = ctx.createLinearGradient(x1, y1, x2, y2);
+    stops.forEach(function (s) { g.addColorStop(s[0], s[1]); });
+    return g;
+  }
+
+  /** 金币（方孔圆钱） */
+  function _cardGoldCoin(ctx, cx, cy, r, rot, alpha) {
     ctx.save();
-    if (shadow) { ctx.shadowColor = shadow; ctx.shadowBlur = 14; }
-    _cardRR(ctx, x, y, w, h, h / 2); ctx.fillStyle = g; ctx.fill();
+    ctx.translate(cx, cy); ctx.rotate(rot || 0); ctx.globalAlpha = alpha == null ? 1 : alpha;
+    ctx.save();
+    ctx.shadowColor = 'rgba(120,80,10,.35)'; ctx.shadowBlur = r * 0.28; ctx.shadowOffsetY = r * 0.1;
+    ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2);
+    ctx.fillStyle = _cardLin(ctx, -r, -r, r, r, [[0, '#fff4c2'], [.35, '#ffd75e'], [.7, '#e9a91b'], [1, '#b97a0a']]);
+    ctx.fill();
     ctx.restore();
-    ctx.fillStyle = color; ctx.font = font; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.fillText(text, cx, cy + 1);
+    ctx.beginPath(); ctx.arc(0, 0, r - 1, 0, Math.PI * 2);
+    ctx.strokeStyle = '#a86c08'; ctx.lineWidth = Math.max(2, r * 0.07); ctx.stroke();
+    ctx.beginPath(); ctx.arc(0, 0, r * 0.78, 0, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(255,250,220,.7)'; ctx.lineWidth = Math.max(1.5, r * 0.055); ctx.stroke();
+    ctx.beginPath(); ctx.arc(0, 0, r * 0.7, 0, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(150,95,8,.35)'; ctx.lineWidth = Math.max(1, r * 0.035); ctx.stroke();
+    var s = r * 0.3;
+    _cardRR(ctx, -s, -s, s * 2, s * 2, r * 0.09);
+    ctx.fillStyle = '#8a5a06'; ctx.fill();
+    _cardRR(ctx, -s, -s, s * 2, s * 2, r * 0.09);
+    ctx.strokeStyle = 'rgba(255,240,190,.6)'; ctx.lineWidth = Math.max(1.2, r * 0.045); ctx.stroke();
+    ctx.beginPath(); ctx.arc(0, 0, r * 0.86, Math.PI * 1.08, Math.PI * 1.46);
+    ctx.strokeStyle = 'rgba(255,255,255,.7)'; ctx.lineWidth = Math.max(1.6, r * 0.07); ctx.lineCap = 'round'; ctx.stroke();
+    ctx.restore();
+  }
+
+  /** 元宝（按参考图重制）：宽扁大碗 + 两端外翻厚圆唇 + 巨大馒头鼓包 + 碗口暗影 + 缎面高光
+   *  silver=true → 银元宝（冷白金属），否则金元宝；签名与旧版一致，调用点无需改。 */
+  function _cardIngot(ctx, cx, cy, w, rot, alpha, silver) {
+    var PAL = silver ? {
+      body: [[0, '#ffffff'], [.22, '#f7fbff'], [.52, '#dbe5f0'], [.80, '#b3c1d2'], [1, '#8a99ab']],
+      dome: [[0, '#ffffff'], [.30, '#f8fbff'], [.62, '#d5e0ec'], [.88, '#aebdce'], [1, '#8d9cad']],
+      line: '#71808f', rim: '#ffffff',
+      mouth: 'rgba(48,62,82,.50)', dark: 'rgba(62,78,100,.26)',
+      shadow: 'rgba(60,74,94,.26)', base: 'rgba(80,96,118,.5)',
+      spec: 'rgba(255,255,255,.98)', warm: 'rgba(226,238,252,.72)'
+    } : {
+      body: [[0, '#fffbe0'], [.20, '#ffe98f'], [.48, '#f7c93f'], [.76, '#e2a017'], [1, '#a86b06']],
+      dome: [[0, '#fffdf0'], [.26, '#fff0a8'], [.58, '#f8cd4d'], [.85, '#e0a015'], [1, '#a86b06']],
+      line: '#96600a', rim: '#fffbe6',
+      mouth: 'rgba(120,74,4,.58)', dark: 'rgba(150,92,6,.30)',
+      shadow: 'rgba(140,90,10,.30)', base: 'rgba(140,90,10,.44)',
+      spec: 'rgba(255,255,255,.98)', warm: 'rgba(255,238,158,.80)'
+    };
+    ctx.save();
+    ctx.translate(cx, cy); ctx.rotate(rot || 0); ctx.globalAlpha = alpha == null ? 1 : alpha;
+    var hw = w / 2, h = w * 0.60;
+
+    // ── 地面柔影
+    ctx.save();
+    ctx.globalAlpha = (alpha == null ? 1 : alpha) * 0.18;
+    ctx.beginPath();
+    ctx.ellipse(0, h * 0.46, hw * 0.90, hw * 0.10, 0, 0, Math.PI * 2);
+    ctx.fillStyle = PAL.base; ctx.fill();
+    ctx.restore();
+
+    // ── 碗体轮廓（外轮廓；上沿为开口，被鼓包与唇尖覆盖）
+    function bowl() {
+      ctx.beginPath();
+      ctx.moveTo(-hw * 0.90, -h * 0.34);
+      // 左唇：外翻厚圆唇（先向外探出，再圆滑收回）
+      ctx.bezierCurveTo(-hw * 1.03, -h * 0.42, -hw * 1.05, -h * 0.14, -hw * 0.97, -h * 0.08);
+      // 左外墙下探
+      ctx.bezierCurveTo(-hw * 0.93, h * 0.16, -hw * 0.78, h * 0.36, -hw * 0.50, h * 0.44);
+      // 圆底
+      ctx.bezierCurveTo(-hw * 0.18, h * 0.51, hw * 0.18, h * 0.51, hw * 0.50, h * 0.44);
+      // 右外墙
+      ctx.bezierCurveTo(hw * 0.78, h * 0.36, hw * 0.93, h * 0.16, hw * 0.97, -h * 0.08);
+      // 右唇
+      ctx.bezierCurveTo(hw * 1.05, -h * 0.14, hw * 1.03, -h * 0.42, hw * 0.90, -h * 0.34);
+      // 内沿回落至中央（开口内缘）
+      ctx.bezierCurveTo(hw * 0.78, -h * 0.16, hw * 0.52, -h * 0.06, hw * 0.20, -h * 0.03);
+      ctx.lineTo(-hw * 0.20, -h * 0.03);
+      ctx.bezierCurveTo(-hw * 0.52, -h * 0.06, -hw * 0.78, -h * 0.16, -hw * 0.90, -h * 0.34);
+      ctx.closePath();
+    }
+
+    // ── ① 碗体主形
+    ctx.save();
+    ctx.shadowColor = PAL.shadow; ctx.shadowBlur = w * 0.10; ctx.shadowOffsetY = w * 0.05;
+    bowl();
+    ctx.fillStyle = _cardLin(ctx, 0, -h * 0.46, 0, h * 0.50, PAL.body);
+    ctx.fill();
+    ctx.restore();
+    ctx.strokeStyle = PAL.line; ctx.lineWidth = Math.max(1.8, w * 0.022);
+    ctx.lineJoin = 'round'; ctx.stroke();
+
+    // ── ② 碗口内暗影（鼓包两侧的深色内壁）
+    ctx.save();
+    bowl(); ctx.clip();
+    var mg = ctx.createRadialGradient(0, h * 0.10, hw * 0.10, 0, h * 0.10, hw * 0.78);
+    mg.addColorStop(0, PAL.mouth);
+    mg.addColorStop(.55, PAL.dark);
+    mg.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.beginPath();
+    ctx.ellipse(0, h * 0.02, hw * 0.86, h * 0.26, 0, 0, Math.PI * 2);
+    ctx.fillStyle = mg; ctx.fill();
+    // 碗底反光带
+    ctx.beginPath();
+    ctx.moveTo(-hw * 0.40, h * 0.40);
+    ctx.quadraticCurveTo(0, h * 0.47, hw * 0.40, h * 0.40);
+    ctx.strokeStyle = PAL.warm; ctx.lineWidth = Math.max(1.4, w * 0.018);
+    ctx.lineCap = 'round'; ctx.stroke();
+    ctx.restore();
+
+    // ── ③ 上沿棱线（开口边缘细亮线，贴着鼓包两侧）
+    [-1, 1].forEach(function (m) {
+      ctx.beginPath();
+      ctx.moveTo(m * hw * 0.88, -h * 0.33);
+      ctx.bezierCurveTo(m * hw * 0.74, -h * 0.15, m * hw * 0.50, -h * 0.05, m * hw * 0.22, -h * 0.02);
+      ctx.strokeStyle = PAL.rim; ctx.globalAlpha = (alpha == null ? 1 : alpha) * 0.78;
+      ctx.lineWidth = Math.max(1.6, w * 0.018); ctx.lineCap = 'round'; ctx.stroke();
+      ctx.globalAlpha = (alpha == null ? 1 : alpha);
+    });
+
+    // ── ④ 中央馒头鼓包（宽而高，压在开口上）
+    var dR = hw * 0.52, dRy = h * 0.40;
+    ctx.beginPath();
+    ctx.ellipse(0, h * 0.05, dR, dRy, 0, Math.PI, Math.PI * 2);
+    ctx.bezierCurveTo(dR * 0.98, h * 0.16, dR * 0.62, h * 0.21, 0, h * 0.21);
+    ctx.bezierCurveTo(-dR * 0.62, h * 0.21, -dR * 0.98, h * 0.16, -dR, h * 0.05);
+    ctx.closePath();
+    ctx.save();
+    ctx.shadowColor = PAL.shadow; ctx.shadowBlur = w * 0.06; ctx.shadowOffsetY = w * 0.03;
+    var dg = ctx.createRadialGradient(-dR * 0.30, h * 0.05 - dRy * 0.62, 2, -dR * 0.30, h * 0.05 - dRy * 0.62, dR * 1.30);
+    PAL.dome.forEach(function (c) { dg.addColorStop(c[0], c[1]); });
+    ctx.fillStyle = dg; ctx.fill();
+    ctx.restore();
+    ctx.strokeStyle = PAL.line; ctx.lineWidth = Math.max(1.4, w * 0.018); ctx.lineJoin = 'round'; ctx.stroke();
+
+    // 鼓包右侧暗面（体积感）
+    ctx.save();
+    ctx.beginPath();
+    ctx.ellipse(0, h * 0.05, dR, dRy, 0, Math.PI, Math.PI * 2);
+    ctx.bezierCurveTo(dR * 0.98, h * 0.16, dR * 0.62, h * 0.21, 0, h * 0.21);
+    ctx.bezierCurveTo(-dR * 0.62, h * 0.21, -dR * 0.98, h * 0.16, -dR, h * 0.05);
+    ctx.closePath(); ctx.clip();
+    var sg = ctx.createLinearGradient(-dR * 0.2, -dRy * 0.6, dR * 1.05, dRy * 0.4);
+    sg.addColorStop(0, 'rgba(0,0,0,0)');
+    sg.addColorStop(.62, 'rgba(0,0,0,0)');
+    sg.addColorStop(1, PAL.dark);
+    ctx.fillStyle = sg;
+    ctx.fillRect(-dR, -dRy, dR * 2, dRy * 2);
+    ctx.restore();
+
+    // ── ⑤ 缎面高光：左上弧形亮带（参考图最标志性的一道）
+    ctx.save();
+    ctx.beginPath();
+    ctx.ellipse(0, h * 0.05, dR, dRy, 0, Math.PI, Math.PI * 2);
+    ctx.closePath(); ctx.clip();
+    ctx.beginPath();
+    ctx.moveTo(-dR * 0.66, dRy * 0.02);
+    ctx.bezierCurveTo(-dR * 0.52, -dRy * 0.96, dR * 0.16, -dRy * 1.02, dR * 0.34, -dRy * 0.52);
+    ctx.strokeStyle = PAL.spec;
+    ctx.globalAlpha = (alpha == null ? 1 : alpha) * 0.86;
+    ctx.lineWidth = Math.max(2.2, w * 0.038); ctx.lineCap = 'round'; ctx.stroke();
+    // 次级细高光
+    ctx.beginPath();
+    ctx.moveTo(-dR * 0.46, -dRy * 0.10);
+    ctx.bezierCurveTo(-dR * 0.34, -dRy * 0.72, dR * 0.04, -dRy * 0.80, dR * 0.20, -dRy * 0.56);
+    ctx.strokeStyle = PAL.warm;
+    ctx.globalAlpha = (alpha == null ? 1 : alpha) * 0.55;
+    ctx.lineWidth = Math.max(1.4, w * 0.018); ctx.stroke();
+    ctx.restore();
+    ctx.globalAlpha = (alpha == null ? 1 : alpha);
+
+    // ── ⑥ 两端唇尖高光（厚唇受光面）
+    [-1, 1].forEach(function (m) {
+      ctx.beginPath();
+      ctx.moveTo(m * hw * 0.86, -h * 0.30);
+      ctx.quadraticCurveTo(m * hw * 0.99, -h * 0.34, m * hw * 0.96, -h * 0.13);
+      ctx.strokeStyle = PAL.spec;
+      ctx.globalAlpha = (alpha == null ? 1 : alpha) * 0.72;
+      ctx.lineWidth = Math.max(1.8, w * 0.022); ctx.lineCap = 'round'; ctx.stroke();
+      ctx.globalAlpha = (alpha == null ? 1 : alpha);
+      // 唇根暗部
+      ctx.beginPath();
+      ctx.moveTo(m * hw * 0.78, -h * 0.10);
+      ctx.quadraticCurveTo(m * hw * 0.90, h * 0.02, m * hw * 0.84, h * 0.16);
+      ctx.strokeStyle = PAL.dark; ctx.lineWidth = Math.max(1.2, w * 0.014);
+      ctx.stroke();
+    });
+
+    ctx.restore();
+  }
+
+  /** 金元宝（兼容旧调用名） */
+  function _cardGoldIngot(ctx, cx, cy, w, rot, alpha) {
+    _cardIngot(ctx, cx, cy, w, rot, alpha, false);
+  }
+
+  /** 银元宝（同造型，银白金属） */
+  function _cardSilverIngot(ctx, cx, cy, w, rot, alpha) {
+    _cardIngot(ctx, cx, cy, w, rot, alpha, true);
+  }
+
+  /** 白底卡片：金 / 银渐变描边 + 柔和暖阴影（silver=true 走银灰描边） */
+  function _cardWhitePanel(ctx, x, y, w, h, r, silver) {
+    var edge = silver
+      ? _cardLin(ctx, x, y, x + w, y + h, [[0, '#f1f5f9'], [.45, '#94a3b8'], [1, '#e2e8f0']])
+      : _cardLin(ctx, x, y, x + w, y + h, [[0, '#f3d27a'], [.45, '#d99a0b'], [1, '#f7e3a8']]);
+    ctx.save();
+    ctx.shadowColor = silver ? 'rgba(71,85,105,.18)' : 'rgba(180,120,20,.20)';
+    ctx.shadowBlur = 22; ctx.shadowOffsetY = 8;
+    _cardRR(ctx, x, y, w, h, r);
+    ctx.fillStyle = silver ? 'rgba(251,252,255,.94)' : 'rgba(255,253,246,.95)';
+    ctx.fill();
+    ctx.restore();
+    _cardRR(ctx, x, y, w, h, r);
+    ctx.strokeStyle = edge; ctx.lineWidth = 2.5; ctx.stroke();
   }
 
   /**
-   * 预测引擎准确率主面板（复盘卡片核心视觉）：
-   * 环形进度 + 超大百分数（渐变 + 辉光）+ 跑赢基线标签 + 最近 10 期命中方块。
-   * o: { name, sub, rgb, accent, accent2, g1, rate, hit, n, mode, hist, lead }
+   * 预测引擎准确率主面板（金银版）：
+   * 环形进度 + 超大百分数（渐变）+ 跑赢基线标签 + 最近 10 期命中方块。
+   * o: { name, sub, accent, accent2, g1, numFrom, numTo, rgb, rate, hit, n, mode, hist, lead, silver }
    */
   function _cardEnginePanel(ctx, px, py, w, h, o) {
     var NUMF = '"DIN Alternate", "Arial Black", "Microsoft YaHei", sans-serif';
@@ -1114,57 +1321,42 @@
     var has = o.n > 0;
     var rate = has ? Math.max(0, Math.min(1, o.rate)) : 0;
 
-    // 卡片底：外发光 + 深色渐变 + 引擎色染色
-    ctx.save();
-    ctx.shadowColor = accent; ctx.shadowBlur = 30;
-    _cardRR(ctx, px, py, w, h, 26);
-    ctx.fillStyle = '#0c1528'; ctx.fill();
-    ctx.restore();
-    ctx.save();
-    _cardRR(ctx, px, py, w, h, 26); ctx.clip();
-    var g = ctx.createLinearGradient(px, py, px, py + h);
-    g.addColorStop(0, 'rgba(' + rgb + ',.24)');
-    g.addColorStop(0.42, 'rgba(' + rgb + ',.06)');
-    g.addColorStop(1, 'rgba(9,16,32,.94)');
-    ctx.fillStyle = g; ctx.fillRect(px, py, w, h);
-    ctx.restore();
-    ctx.save();
-    _cardRR(ctx, px, py, w, h, 26);
-    ctx.strokeStyle = 'rgba(' + rgb + ',.55)'; ctx.lineWidth = 2; ctx.stroke();
+    _cardWhitePanel(ctx, px, py, w, h, 26, !!o.silver);
+    // 面板内淡纹水印：统一金元宝（皮肤里不再出现银锭 / 银币）
+    ctx.save(); _cardRR(ctx, px, py, w, h, 26); ctx.clip();
+    _cardGoldIngot(ctx, px + w - 46, py + h - 42, 106, 0.12, .11);
     ctx.restore();
 
-    // 顶部引擎名标签（算力预测 / AI 预测）
+    // 顶部引擎名标签
     ctx.font = '800 20px ' + YAHEI;
     var nameW = ctx.measureText(o.name).width;
-    var pillW = nameW + 32, pillH = 36;
+    var pillW = nameW + 34, pillH = 36;
     var pillX = px + 18, pillY = py + 18;
-    var pg = ctx.createLinearGradient(pillX, pillY, pillX + pillW, pillY + pillH);
-    pg.addColorStop(0, accent); pg.addColorStop(1, accent2);
     ctx.save();
-    ctx.shadowColor = accent; ctx.shadowBlur = 14;
+    ctx.shadowColor = 'rgba(' + rgb + ',.45)'; ctx.shadowBlur = 12; ctx.shadowOffsetY = 2;
     _cardRR(ctx, pillX, pillY, pillW, pillH, 18);
-    ctx.fillStyle = pg; ctx.fill();
+    ctx.fillStyle = _cardLin(ctx, pillX, pillY, pillX + pillW, pillY + pillH, [[0, accent], [1, accent2]]);
+    ctx.fill();
     ctx.restore();
-    ctx.fillStyle = '#08111f'; ctx.font = '800 20px ' + YAHEI;
+    ctx.fillStyle = '#ffffff'; ctx.font = '800 20px ' + YAHEI;
     ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
-    ctx.fillText(o.name, pillX + 16, pillY + pillH / 2 + 1);
-    ctx.font = '600 14px ' + YAHEI; ctx.fillStyle = 'rgba(255,255,255,.46)';
+    ctx.fillText(o.name, pillX + 17, pillY + pillH / 2 + 1);
+    ctx.font = '600 14px ' + YAHEI; ctx.fillStyle = '#a1885a';
     ctx.textAlign = 'right'; ctx.textBaseline = 'alphabetic';
     ctx.fillText(o.sub, px + w - 18, py + 42);
 
     if (o.lead) {
       var rt = '领先', rfs = 15;
       ctx.font = '800 ' + rfs + 'px ' + YAHEI;
-      var rw = ctx.measureText(rt).width + 26;
+      var rw = ctx.measureText(rt).width + 28;
       var rx = cx - rw / 2, ry = py - 14, rh = 28;
       ctx.save();
-      ctx.shadowColor = 'rgba(255,207,77,.9)'; ctx.shadowBlur = 18;
+      ctx.shadowColor = 'rgba(245,158,11,.6)'; ctx.shadowBlur = 16;
       _cardRR(ctx, rx, ry, rw, rh, 14);
-      var rgd = ctx.createLinearGradient(rx, ry, rx + rw, ry + rh);
-      rgd.addColorStop(0, '#fff0b0'); rgd.addColorStop(1, '#ffb42e');
-      ctx.fillStyle = rgd; ctx.fill();
+      ctx.fillStyle = _cardLin(ctx, rx, ry, rx + rw, ry + rh, [[0, '#fde68a'], [.5, '#fbbf24'], [1, '#f59e0b']]);
+      ctx.fill();
       ctx.restore();
-      ctx.fillStyle = '#231703'; ctx.font = '800 ' + rfs + 'px ' + YAHEI;
+      ctx.fillStyle = '#422006'; ctx.font = '800 ' + rfs + 'px ' + YAHEI;
       ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
       ctx.fillText(rt, cx, ry + rh / 2 + 1);
     }
@@ -1173,8 +1365,8 @@
     var ringR = 100, ringLW = 14;
     var cy = py + 208;
     var rg = ctx.createRadialGradient(cx, cy, 8, cx, cy, 150);
-    rg.addColorStop(0, 'rgba(' + rgb + ',.36)');
-    rg.addColorStop(0.55, 'rgba(' + rgb + ',.12)');
+    rg.addColorStop(0, 'rgba(' + rgb + ',.22)');
+    rg.addColorStop(.55, 'rgba(' + rgb + ',.08)');
     rg.addColorStop(1, 'rgba(' + rgb + ',0)');
     ctx.fillStyle = rg;
     ctx.beginPath(); ctx.arc(cx, cy, 150, 0, Math.PI * 2); ctx.fill();
@@ -1187,7 +1379,7 @@
       ctx.beginPath();
       ctx.moveTo(cx + Math.cos(ang) * r1, cy + Math.sin(ang) * r1);
       ctx.lineTo(cx + Math.cos(ang) * r2, cy + Math.sin(ang) * r2);
-      ctx.strokeStyle = 'rgba(' + rgb + ',' + (major ? '0.52' : '0.22') + ')';
+      ctx.strokeStyle = 'rgba(' + rgb + ',' + (major ? '0.50' : '0.22') + ')';
       ctx.lineWidth = major ? 2.4 : 1.6;
       ctx.lineCap = 'round';
       ctx.stroke();
@@ -1195,21 +1387,20 @@
 
     // 轨道
     ctx.beginPath(); ctx.arc(cx, cy, ringR, 0, Math.PI * 2);
-    ctx.strokeStyle = 'rgba(255,255,255,.09)'; ctx.lineWidth = ringLW; ctx.stroke();
+    ctx.strokeStyle = 'rgba(15,23,42,.08)'; ctx.lineWidth = ringLW; ctx.stroke();
 
-    // 进度弧（发光渐变）
+    // 进度弧
     if (has && rate > 0) {
       var endAng = -Math.PI / 2 + Math.PI * 2 * rate;
-      var ag = ctx.createLinearGradient(cx - ringR, cy - ringR, cx + ringR, cy + ringR);
-      ag.addColorStop(0, o.g1); ag.addColorStop(0.5, accent); ag.addColorStop(1, accent2);
+      var ag = _cardLin(ctx, cx - ringR, cy - ringR, cx + ringR, cy + ringR, [[0, o.g1], [.5, accent], [1, accent2]]);
       ctx.save();
-      ctx.shadowColor = accent; ctx.shadowBlur = 24;
+      ctx.shadowColor = 'rgba(' + rgb + ',.55)'; ctx.shadowBlur = 18;
       ctx.beginPath(); ctx.arc(cx, cy, ringR, -Math.PI / 2, endAng);
       ctx.strokeStyle = ag; ctx.lineWidth = ringLW; ctx.lineCap = 'round';
       ctx.stroke();
       ctx.restore();
       ctx.save();
-      ctx.globalAlpha = 0.45;
+      ctx.globalAlpha = .45;
       ctx.beginPath(); ctx.arc(cx, cy, ringR, -Math.PI / 2, endAng);
       ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 2.5; ctx.lineCap = 'round';
       ctx.stroke();
@@ -1235,23 +1426,20 @@
       ctx.font = pFont; var pw2 = ctx.measureText('%').width;
       var totalW = nw2 + 2 + pw2;
       var sx = cx - totalW / 2;
-      var ng = ctx.createLinearGradient(0, cy - fs * 0.55, 0, cy + fs * 0.45);
-      ng.addColorStop(0, '#ffffff');
-      ng.addColorStop(0.52, o.g1);
-      ng.addColorStop(1, accent);
+      var ng = _cardLin(ctx, 0, cy - fs * 0.55, 0, cy + fs * 0.45, [[0, o.numFrom], [.55, accent], [1, accent2]]);
       ctx.save();
       ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
-      ctx.shadowColor = accent; ctx.shadowBlur = 30;
+      ctx.shadowColor = 'rgba(' + rgb + ',.38)'; ctx.shadowBlur = 16;
       ctx.font = nFont; ctx.fillStyle = ng;
       ctx.fillText(txt, sx, cy + 2);
-      ctx.font = pFont; ctx.fillStyle = o.g1;
+      ctx.font = pFont; ctx.fillStyle = accent2;
       ctx.fillText('%', sx + nw2 + 2, cy + fs * 0.16);
       ctx.restore();
     } else {
       ctx.save();
       ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
       ctx.font = '900 78px ' + NUMF;
-      ctx.fillStyle = 'rgba(255,255,255,.22)';
+      ctx.fillStyle = 'rgba(43,28,6,.28)';
       ctx.fillText('—', cx, cy + 2);
       ctx.restore();
     }
@@ -1265,25 +1453,25 @@
     var bh = 34, bx = cx - bw / 2, by = py + 343;
     var good = has && diff >= 0;
     ctx.save();
-    if (good) { ctx.shadowColor = 'rgba(' + rgb + ',.9)'; ctx.shadowBlur = 18; }
-    _cardRR(ctx, bx, by, bw, bh, 17);
     if (good) {
-      var bgd = ctx.createLinearGradient(bx, by, bx + bw, by + bh);
-      bgd.addColorStop(0, o.g1); bgd.addColorStop(0.55, accent); bgd.addColorStop(1, accent2);
-      ctx.fillStyle = bgd;
+      ctx.shadowColor = 'rgba(' + rgb + ',.45)'; ctx.shadowBlur = 12;
+      _cardRR(ctx, bx, by, bw, bh, 17);
+      ctx.fillStyle = _cardLin(ctx, bx, by, bx + bw, by + bh, [[0, o.g1], [.55, accent], [1, accent2]]);
+      ctx.fill();
     } else {
-      ctx.fillStyle = 'rgba(255,255,255,.10)';
+      _cardRR(ctx, bx, by, bw, bh, 17);
+      ctx.fillStyle = 'rgba(15,23,42,.06)';
+      ctx.fill();
     }
-    ctx.fill();
     ctx.restore();
-    ctx.fillStyle = good ? '#0b1220' : 'rgba(255,255,255,.62)';
+    ctx.fillStyle = good ? (o.silver ? '#ffffff' : '#3b2603') : '#6b4a12';
     ctx.font = '800 18px ' + YAHEI; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.fillText(badgeTxt, cx, by + bh / 2 + 1);
 
     // 命中期数
     var countTxt = has ? ('命中 ' + o.hit + ' / ' + o.n + ' 期 · ' + o.mode) : '尚无命中记录';
     _cardText(ctx, countTxt, cx, py + 406, '700 18px ' + YAHEI,
-      has ? 'rgba(255,255,255,.86)' : 'rgba(255,255,255,.45)', 'center');
+      has ? '#2b1c06' : '#a1885a', 'center');
 
     // 最近 10 期命中方块
     var tsz = 22, tgap = 5, tAll = 10 * tsz + 9 * tgap;
@@ -1293,111 +1481,161 @@
       var tx = tx0 + i * (tsz + tgap);
       if (hh) {
         var isTie = hh.isTie === true || hh.actual === 'tie' || hh.actualLabel === 'tie' || hh.hit === null;
-        var col = isTie ? '#5c6880' : (hh.hit ? '#ff4d55' : '#2f9e6b');
-        ctx.save();
-        if (!isTie && hh.hit) { ctx.shadowColor = 'rgba(255,77,85,.85)'; ctx.shadowBlur = 10; }
+        var col = isTie ? '#94a3b8' : (hh.hit ? '#ef4444' : '#16a34a');
         _cardRR(ctx, tx, ty, tsz, tsz, 6);
         ctx.fillStyle = col; ctx.fill();
-        ctx.restore();
         ctx.fillStyle = '#ffffff'; ctx.font = '700 13px ' + YAHEI;
         ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
         ctx.fillText(isTie ? '和' : (hh.hit ? '中' : '错'), tx + tsz / 2, ty + tsz / 2 + 1);
       } else {
         _cardRR(ctx, tx, ty, tsz, tsz, 6);
-        ctx.fillStyle = 'rgba(255,255,255,.07)'; ctx.fill();
+        ctx.fillStyle = 'rgba(15,23,42,.07)'; ctx.fill();
       }
     }
 
     // 图例
-    var items = [['#ff4d55', '命中'], ['#2f9e6b', '未命中'], ['#5c6880', '和局']];
+    var items = [['#ef4444', '命中'], ['#16a34a', '未命中'], ['#94a3b8', '和局']];
     var lfs = 13, lsw = 11, lgap = 14;
-    ctx.font = '500 ' + lfs + 'px ' + YAHEI;
+    ctx.font = '600 ' + lfs + 'px ' + YAHEI;
     var lws = items.map(function (it) { return lsw + 5 + ctx.measureText(it[1]).width; });
     var ltotal = lws[0] + lws[1] + lws[2] + lgap * 2;
     var lx = cx - ltotal / 2, ly = py + 466;
     for (var li = 0; li < items.length; li++) {
       _cardRR(ctx, lx, ly, lsw, lsw, 3);
       ctx.fillStyle = items[li][0]; ctx.fill();
-      ctx.fillStyle = 'rgba(255,255,255,.52)'; ctx.font = '500 ' + lfs + 'px ' + YAHEI;
+      ctx.fillStyle = '#6b4a12'; ctx.font = '600 ' + lfs + 'px ' + YAHEI;
       ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
       ctx.fillText(items[li][1], lx + lsw + 5, ly + lsw / 2 + 1);
       lx += lws[li] + lgap;
     }
   }
 
+  /** 皮肤「金币元宝」：方孔钱暗纹铺底（极淡，只做肌理不抢字） */
+  function _cardCoinWatermark(ctx, W, H) {
+    ctx.save();
+    ctx.globalAlpha = 0.055;
+    ctx.translate(W / 2, H / 2); ctx.rotate(-Math.PI / 12);
+    ctx.strokeStyle = '#b8860b'; ctx.lineWidth = 2;
+    var step = 96;
+    for (var gy = -H; gy <= H; gy += step) {
+      for (var gx = -W; gx <= W; gx += step) {
+        var off = (Math.round(gy / step) % 2) ? step / 2 : 0;
+        ctx.beginPath();
+        ctx.arc(gx + off, gy, 18, 0, Math.PI * 2); ctx.stroke();
+        var s = 7;
+        ctx.beginPath(); ctx.rect(gx + off - s / 2, gy - s / 2, s, s); ctx.stroke();
+      }
+    }
+    ctx.restore();
+  }
+
+  /** 皮肤「金币元宝」：外框金线 + 四角元宝（卡片的收边，像一张礼券） */
+  function _cardFrame(ctx, W, H) {
+    // 双线描边
+    ctx.save();
+    _cardRR(ctx, 14, 14, W - 28, H - 28, 26);
+    ctx.strokeStyle = _cardLin(ctx, 0, 0, W, H, [[0, '#f0cf7a'], [.3, '#d99a0b'], [.62, '#f7e3a8'], [1, '#b8860b']]);
+    ctx.lineWidth = 3.5; ctx.stroke();
+    _cardRR(ctx, 22, 22, W - 44, H - 44, 20);
+    ctx.strokeStyle = 'rgba(184,134,11,.28)'; ctx.lineWidth = 1.2; ctx.stroke();
+    ctx.restore();
+
+    // 四角元宝（斜放，压在框线上）
+    _cardGoldIngot(ctx, 30, 30, 68, -0.42, .95);
+    _cardGoldIngot(ctx, W - 30, 30, 68, 0.42, .95);
+    _cardGoldIngot(ctx, 30, H - 30, 68, 0.42, .95);
+    _cardGoldIngot(ctx, W - 30, H - 30, 68, -0.42, .95);
+  }
+
+  /** 皮肤「金币元宝」：底部金币元宝齿边（一排压箱底的小金） */
+  function _cardCoinFrieze(ctx, W, H) {
+    var y = H - 52;
+    [[86, 26, -0.2], [172, 21, 0.3], [258, 24, -0.34], [344, 20, 0.16],
+     [430, 25, -0.26], [516, 21, 0.34], [602, 26, -0.18]].forEach(function (c) {
+      _cardGoldCoin(ctx, c[0], y, c[1], c[2], .9);
+    });
+    _cardGoldIngot(ctx, 215, y + 4, 62, 0.22, .9);
+    _cardGoldIngot(ctx, 388, y + 4, 58, -0.26, .9);
+    _cardGoldIngot(ctx, 562, y + 4, 62, 0.18, .9);
+  }
+
   function buildShareCardCanvas(laneData) {
     var state = Store.state;
     var recs = state.records || [];
     if (!recs.length) return null;
-    var rec = recs[recs.length - 1];
     var st = Stats.computeStats(recs);
-    var f = null;
-    try { f = (global.Predict && Predict.currentForecast) ? Predict.currentForecast(state) : null; } catch (e) {}
-
-    var W = 720, H = 1440;
+    var W = 720, H = 1080;
     var cv = document.createElement('canvas');
     cv.width = W; cv.height = H;
     var ctx = cv.getContext('2d');
     var YAHEI = '"Microsoft YaHei", "PingFang SC", sans-serif';
     var NUMF = '"DIN Alternate", "Arial Black", "Microsoft YaHei", sans-serif';
 
-    // 背景：深蓝渐变 + 引擎色光晕
-    var bg = ctx.createLinearGradient(0, 0, 0, H);
-    bg.addColorStop(0, '#0f1830');
-    bg.addColorStop(0.5, '#0a1225');
-    bg.addColorStop(1, '#060a15');
-    ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
-    var glow = ctx.createRadialGradient(W * 0.9, 40, 0, W * 0.9, 40, 420);
-    glow.addColorStop(0, 'rgba(255,150,60,.26)');
-    glow.addColorStop(1, 'rgba(255,150,60,0)');
-    ctx.fillStyle = glow; ctx.fillRect(0, 0, W, 500);
-    var glow2 = ctx.createRadialGradient(30, 280, 0, 30, 280, 380);
-    glow2.addColorStop(0, 'rgba(47,126,247,.26)');
-    glow2.addColorStop(1, 'rgba(47,126,247,0)');
-    ctx.fillStyle = glow2; ctx.fillRect(0, 0, 520, 660);
-    var glow3 = ctx.createRadialGradient(W * 0.5, 700, 0, W * 0.5, 700, 430);
-    glow3.addColorStop(0, 'rgba(120,90,255,.16)');
-    glow3.addColorStop(1, 'rgba(120,90,255,0)');
-    ctx.fillStyle = glow3; ctx.fillRect(0, 340, W, 700);
-
-    // 顶部品牌行
-    _cardText(ctx, '预测系统', 44, 68, '800 30px ' + YAHEI, '#ffffff');
-    _cardText(ctx, '复盘卡片', 168, 68, '500 22px ' + YAHEI, 'rgba(255,255,255,.55)');
-    var d = new Date(rec.time || Date.now());
-    _cardText(ctx, d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()) + ' ' + pad2(d.getHours()) + ':' + pad2(d.getMinutes()),
-      W - 44, 68, '500 19px ' + YAHEI, 'rgba(255,255,255,.55)', 'right');
-
-    // 主卡：期号 + 蓝红 + 结果
-    _cardRR(ctx, 40, 94, W - 80, 264, 28);
-    ctx.fillStyle = 'rgba(255,255,255,.06)'; ctx.fill();
-    ctx.strokeStyle = 'rgba(255,255,255,.1)'; ctx.lineWidth = 2; ctx.stroke();
-
-    _cardText(ctx, rec.issue ? ('第 ' + rec.issue + ' 期') : '最新一期', 76, 148, '600 26px ' + YAHEI, 'rgba(255,255,255,.72)');
-    var resColor = rec.abnormal ? '#8b95a7' : (rec.result === 'tie' ? '#39d98a' : (rec.result === 'blueBig' ? '#5b9bff' : '#ff5b61'));
-    var resTxt = rec.abnormal ? '异常' : Stats.RESULT[rec.result].label;
-    ctx.font = '700 24px ' + YAHEI;
-    var rw = ctx.measureText(resTxt).width + 44;
-    _cardRR(ctx, W - 76 - rw, 116, rw, 46, 23);
-    ctx.fillStyle = resColor; ctx.fill();
-    _cardText(ctx, resTxt, W - 76 - rw / 2, 147, '700 24px ' + YAHEI, '#0b1220', 'center');
-
-    _cardText(ctx, '蓝', 120, 198, '600 24px ' + YAHEI, '#7fb0ff', 'center');
-    _cardText(ctx, '红', W - 120, 198, '600 24px ' + YAHEI, '#ff8f93', 'center');
-    _cardText(ctx, String(rec.blue), 120, 306, '800 100px ' + NUMF, '#4f8dfb', 'center');
-    _cardText(ctx, String(rec.red), W - 120, 306, '800 100px ' + NUMF, '#ff5b61', 'center');
-    _cardText(ctx, 'VS', W / 2, 252, '800 30px Arial, sans-serif', 'rgba(255,255,255,.35)', 'center');
-    _cardText(ctx, '蓝方 ' + rec.blue + '  ·  红方 ' + rec.red, W / 2, 334, '500 20px ' + YAHEI, 'rgba(255,255,255,.45)', 'center');
-
-    // ===== 实测命中率（核心视觉）：算力预测 / AI 预测 双引擎对照 =====
+    // ===== 背景：暖白宣纸底 + 金色光晕 =====
+    ctx.fillStyle = _cardLin(ctx, 0, 0, 0, H, [[0, '#fffdf4'], [.42, '#fffaf0'], [.74, '#fff6e2'], [1, '#ffefd2']]);
+    ctx.fillRect(0, 0, W, H);
+    [[360, -30, 560, '255,196,84', .28], [30, 520, 420, '246,206,110', .18], [700, 700, 430, '255,206,110', .22], [360, 1160, 440, '246,206,110', .26]].forEach(function (b) {
+      var rg = ctx.createRadialGradient(b[0], b[1], 0, b[0], b[1], b[2]);
+      rg.addColorStop(0, 'rgba(' + b[3] + ',' + b[4] + ')');
+      rg.addColorStop(1, 'rgba(' + b[3] + ',0)');
+      ctx.fillStyle = rg; ctx.fillRect(b[0] - b[2], b[1] - b[2], b[2] * 2, b[2] * 2);
+    });
+    // 斜向光带（缎面质感）
     ctx.save();
-    ctx.shadowColor = 'rgba(255,196,84,.6)'; ctx.shadowBlur = 14;
-    _cardRR(ctx, 40, 383, 6, 30, 3);
-    ctx.fillStyle = '#ffc454'; ctx.fill();
+    ctx.translate(W / 2, H / 2); ctx.rotate(-Math.PI / 7);
+    [[-500, 44, '255,255,255', .52], [-250, 26, '255,230,150', .26], [120, 70, '255,255,255', .34], [360, 24, '255,214,120', .26]].forEach(function (s) {
+      ctx.fillStyle = 'rgba(' + s[2] + ',' + s[3] + ')';
+      ctx.fillRect(-1400, s[0], 2800, s[1]);
+    });
     ctx.restore();
-    _cardText(ctx, '实测命中率', 58, 408, '800 32px ' + YAHEI, '#ffffff');
-    _cardText(ctx, '对比随机基线 50%', W - 40, 406, '500 17px ' + YAHEI, 'rgba(255,255,255,.48)', 'right');
+    // 方孔钱暗纹（肌理层，压在手绘底之上、面板之下）
+    _cardCoinWatermark(ctx, W, H);
 
-    // 算力预测：优先用样本外回放（与首页「实测命中率」同口径），没有则回退本机累计校验
+    // ===== 背景：金币 + 金元宝（避开面板区，只在页眉与底部成堆） =====
+    // 页眉右侧一小簇
+    _cardGoldIngot(ctx, 470, 32, 70, 0.10, .95);
+    _cardGoldCoin(ctx, 556, 33, 19, -0.22, .95);
+    _cardGoldCoin(ctx, 604, 26, 13, 0.30, .9);
+    _cardGoldCoin(ctx, 396, 26, 12, 0.18, .9);
+    // 面板与统计条之间的窄缝
+    _cardGoldCoin(ctx, 700, 670, 15, -0.3, .85);
+    _cardGoldCoin(ctx, 22, 670, 13, 0.25, .85);
+    // 底部成堆（金色散落，营造「满堂」）
+    _cardGoldIngot(ctx, 96, 986, 128, 0.04, .95);
+    _cardGoldIngot(ctx, 236, 1002, 96, -0.10, .92);
+    _cardGoldCoin(ctx, 340, 992, 34, -0.20, .95);
+    _cardGoldIngot(ctx, 470, 1000, 104, 0.08, .93);
+    _cardGoldCoin(ctx, 574, 986, 28, 0.26, .92);
+    _cardGoldIngot(ctx, 650, 1000, 88, -0.14, .92);
+    _cardGoldCoin(ctx, 42, 1004, 24, 0.18, .9);
+    _cardGoldCoin(ctx, 178, 1030, 18, -0.28, .85);
+    _cardGoldCoin(ctx, 402, 1030, 16, 0.34, .85);
+    _cardGoldCoin(ctx, 540, 1026, 14, -0.2, .82);
+    [[300, 964, 9], [448, 966, 8], [636, 964, 8], [130, 1042, 7], [612, 1042, 7]].forEach(function (d) {
+      _cardGoldCoin(ctx, d[0], d[1], d[2], .4, .8);
+    });
+
+    // ===== 顶部品牌行 =====
+    ctx.save();
+    ctx.font = '900 30px ' + YAHEI;
+    ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+    ctx.fillStyle = _cardLin(ctx, 52, 44, 232, 78, [[0, '#b8860b'], [.5, '#f59e0b'], [1, '#a16207']]);
+    ctx.shadowColor = 'rgba(184,134,11,.35)'; ctx.shadowBlur = 10; ctx.shadowOffsetY = 2;
+    ctx.fillText('预测系统', 52, 72);
+    ctx.restore();
+    _cardText(ctx, '复盘卡片', 190, 72, '600 21px ' + YAHEI, '#8a6a2a');
+    var now = new Date();
+    _cardText(ctx, now.getFullYear() + '-' + pad2(now.getMonth() + 1) + '-' + pad2(now.getDate()) + ' ' + pad2(now.getHours()) + ':' + pad2(now.getMinutes()),
+      W - 52, 72, '600 19px ' + YAHEI, '#a1885a', 'right');
+
+    // ===== 实测命中率标题 =====
+    _cardRR(ctx, 46, 108, 6, 30, 3);
+    ctx.fillStyle = _cardLin(ctx, 0, 108, 0, 138, [[0, '#f3d27a'], [.5, '#d99a0b'], [1, '#b97a0a']]);
+    ctx.fill();
+    _cardText(ctx, '实测命中率', 64, 133, '900 32px ' + YAHEI, '#3b2603');
+    _cardText(ctx, '对比随机基线 50%', W - 46, 131, '600 17px ' + YAHEI, '#a1885a', 'right');
+
+    // ===== 双引擎准确率面板（准确率高的一侧金色，另一侧银色） =====
     var calcLocal = state.prediction || { correct: 0, total: 0 };
     var calcLive = (laneData && laneData.combo && laneData.combo.n > 0) ? laneData.combo : null;
     var calcN, calcHit, calcRate, calcMode;
@@ -1407,7 +1645,6 @@
       calcN = calcLocal.total || 0; calcHit = calcLocal.correct || 0;
       calcRate = calcN ? calcHit / calcN : 0; calcMode = '本机校验';
     }
-    // AI 预测：优先用样本外逐期回放，没有则回退本机累计校验
     var aiLocal = state.aiPrediction || { correct: 0, total: 0 };
     var aiWF = null;
     try {
@@ -1421,62 +1658,67 @@
       aiRate = aiN ? aiHit / aiN : 0; aiMode = '本机校验';
     }
     var lead = (calcN > 0 && aiN > 0 && Math.abs(calcRate - aiRate) > 0.0005);
+    // 准确率高的一侧用金色面板，另一侧用银色；平局 / 无法对比时算力保持金色
+    var calcGold = !lead || calcRate > aiRate;
+    var GOLD_PAL = { accent: '#d99a0b', accent2: '#f97316', g1: '#fde68a', numFrom: '#3b2603', numTo: '#c2740a', rgb: '217,154,11' };
+    var SILVER_PAL = { accent: '#64748b', accent2: '#3b82f6', g1: '#e2e8f0', numFrom: '#1e293b', numTo: '#64748b', rgb: '100,116,139' };
+    var calcPal = calcGold ? GOLD_PAL : SILVER_PAL;
+    var aiPal = calcGold ? SILVER_PAL : GOLD_PAL;
 
-    _cardEnginePanel(ctx, 40, 444, 312, 500, {
-      name: '算力预测', sub: '六算法加权', rgb: '255,176,46',
-      accent: '#ffb42e', accent2: '#ff5f3a', g1: '#ffe9a6',
+    _cardEnginePanel(ctx, 40, 158, 312, 500, {
+      name: '算力预测', sub: '六算法加权',
+      accent: calcPal.accent, accent2: calcPal.accent2, g1: calcPal.g1,
+      numFrom: calcPal.numFrom, numTo: calcPal.numTo, rgb: calcPal.rgb,
       rate: calcRate, hit: calcHit, n: calcN, mode: calcMode,
       hist: (calcLocal && calcLocal.history) || [],
-      lead: lead && calcRate > aiRate
+      lead: lead && calcRate > aiRate, silver: !calcGold
     });
-    _cardEnginePanel(ctx, 368, 444, 312, 500, {
-      name: 'AI 预测', sub: 'XGBoost 模型', rgb: '64,196,255',
-      accent: '#35c2ff', accent2: '#8b6bff', g1: '#a8f4ff',
+    _cardEnginePanel(ctx, 368, 158, 312, 500, {
+      name: 'AI 预测', sub: 'XGBoost 模型',
+      accent: aiPal.accent, accent2: aiPal.accent2, g1: aiPal.g1,
+      numFrom: aiPal.numFrom, numTo: aiPal.numTo, rgb: aiPal.rgb,
       rate: aiRate, hit: aiHit, n: aiN, mode: aiMode,
       hist: (aiLocal && aiLocal.history) || [],
-      lead: lead && aiRate > calcRate
+      lead: lead && aiRate > calcRate, silver: calcGold
     });
 
-    // 统计条：总期数 / 四项概率
-    _cardRR(ctx, 40, 964, W - 80, 150, 24);
-    ctx.fillStyle = 'rgba(255,255,255,.05)'; ctx.fill();
+    // ===== 统计条：全部历史 / 四项概率 =====
+    _cardWhitePanel(ctx, 40, 690, W - 80, 154, 24, false);
+    ctx.save(); _cardRR(ctx, 40, 690, W - 80, 154, 24); ctx.clip();
+    _cardGoldCoin(ctx, 656, 714, 50, 0.2, .07);
+    _cardGoldIngot(ctx, 78, 826, 96, -0.1, .07);
+    ctx.restore();
     var cols = [
-      { label: '全部历史', val: st.total + ' 期', color: '#ffffff' },
-      { label: '红大', val: (st.prob.redBig * 100).toFixed(1) + '%', color: '#ff6b70' },
-      { label: '蓝大', val: (st.prob.blueBig * 100).toFixed(1) + '%', color: '#5b9bff' },
-      { label: '和局', val: (st.prob.tie * 100).toFixed(1) + '%', color: '#39d98a' },
-      { label: '终极6', val: (st.prob.ultimate6 * 100).toFixed(1) + '%', color: '#e8b23a' }
+      { label: '全部历史', val: st.total + ' 期', color: '#2b1c06' },
+      { label: '红大', val: (st.prob.redBig * 100).toFixed(1) + '%', color: '#c21b1b' },
+      { label: '蓝大', val: (st.prob.blueBig * 100).toFixed(1) + '%', color: '#1d4ed8' },
+      { label: '和局', val: (st.prob.tie * 100).toFixed(1) + '%', color: '#047857' },
+      { label: '终极6', val: (st.prob.ultimate6 * 100).toFixed(1) + '%', color: '#b45309' }
     ];
     var colW = (W - 80) / cols.length;
     cols.forEach(function (c, i) {
       var ccx = 40 + colW * i + colW / 2;
-      _cardText(ctx, c.label, ccx, 1016, '500 20px ' + YAHEI, 'rgba(255,255,255,.5)', 'center');
-      _cardText(ctx, c.val, ccx, 1074, '800 32px ' + NUMF, c.color, 'center');
+      _cardText(ctx, c.label, ccx, 744, '600 20px ' + YAHEI, '#a1885a', 'center');
+      _cardText(ctx, c.val, ccx, 806, '900 32px ' + NUMF, c.color, 'center');
     });
 
-    // 下一期推测（标注来源：算力预测）
-    _cardRR(ctx, 40, 1134, W - 80, 190, 24);
-    ctx.fillStyle = 'rgba(255,255,255,.05)'; ctx.fill();
-    _cardText(ctx, '下一期统计推测 · 算力预测', 76, 1182, '600 22px ' + YAHEI, 'rgba(255,255,255,.6)');
-    if (f && f.sideProb) {
-      var pickRed = f.pick === 'red';
-      var pickColor = pickRed ? '#ff5b61' : '#5b9bff';
-      _cardText(ctx, '倾向', 76, 1258, '500 24px ' + YAHEI, 'rgba(255,255,255,.55)');
-      _cardText(ctx, pickRed ? '红方' : '蓝方', 136, 1260, '800 46px ' + YAHEI, pickColor);
-      _cardText(ctx, (f.sideProb[f.pick] * 100).toFixed(1) + '%', 300, 1260, '800 46px ' + NUMF, pickColor);
-      _cardText(ctx, '高频数字 红 ' + f.predRed.digit + ' · 蓝 ' + f.predBlue.digit + '   ·   规律强度 ' + f.strength + '%',
-        76, 1302, '500 19px ' + YAHEI, 'rgba(255,255,255,.5)');
-      _cardText(ctx, '样本 ' + f.samples + ' 期 · 六算法加权', W - 76, 1182, '500 18px ' + YAHEI, 'rgba(255,255,255,.4)', 'right');
-    } else {
-      _cardText(ctx, '样本不足，暂无法给出推测', 76, 1258, '600 28px ' + YAHEI, 'rgba(255,255,255,.65)');
-    }
-
-    // 脚注
+    // ===== 脚注 =====
     _cardText(ctx, '实测命中率 = 命中期数 ÷ 校验期数；仅作统计复盘，不构成任何预测或决策建议。',
-      W / 2, 1372, '500 15px ' + YAHEI, 'rgba(255,255,255,.38)', 'center');
-    var now = new Date();
+      W / 2, 886, '600 15px ' + YAHEI, '#a1885a', 'center');
     _cardText(ctx, '预测系统 v' + APP_VERSION + ' · 生成于 ' + now.getFullYear() + '-' + pad2(now.getMonth() + 1) + '-' + pad2(now.getDate()),
-      W / 2, 1408, '500 17px ' + YAHEI, 'rgba(255,255,255,.28)', 'center');
+      W / 2, 920, '600 17px ' + YAHEI, '#a1885a', 'center');
+
+    // ===== 收边：双线金框 + 四角元宝 =====
+    _cardFrame(ctx, W, H);
+
+    // ===== 细碎金屑（点缀，压在最上层） =====
+    [[214, 96, 5], [586, 104, 4], [128, 676, 4], [640, 676, 5], [360, 862, 4], [286, 946, 4], [452, 946, 3]].forEach(function (p) {
+      ctx.save();
+      ctx.translate(p[0], p[1]); ctx.rotate(Math.PI / 4);
+      ctx.fillStyle = 'rgba(255,196,84,.8)'; ctx.fillRect(-p[2], -p[2], p[2] * 2, p[2] * 2);
+      ctx.restore();
+    });
+
     return cv;
   }
 
@@ -1765,6 +2007,7 @@
     $('hashAlgo').value = s.hashAlgo;
     renderRegionSetting();
     renderLog();
+    updateEvidenceBadge();
   }
 
   /** 设置页「选区记忆」：显示上次坐标，控制重新框选 / 清除 */
@@ -1829,6 +2072,22 @@
         hit: hhTie ? 'tie' : (hh.hit ? 'hit' : 'miss')
       });
     }
+    // 悬浮窗左侧缩小版实时趋势图：最近 60 期结果序列（新→旧，最新在末尾）
+    // 编码与原生 TrendView 对齐：R 红大 / B 蓝大 / 6 终极6 / T 和局
+    var trendSeq = [];
+    (function () {
+      var recs = Store.state.records || [];
+      var from = Math.max(0, recs.length - 60);
+      for (var i = from; i < recs.length; i++) {
+        var r = recs[i];
+        if (!r || r.abnormal) continue;
+        var res = r.result;
+        if (res === 'ultimate6') trendSeq.push('6');
+        else if (res === 'redBig') trendSeq.push('R');
+        else if (res === 'blueBig') trendSeq.push('B');
+        else if (res === 'tie') trendSeq.push('T');
+      }
+    })();
     var payload = {
       pick: pick,
       pickLabel: pick === 'red' ? '红大' : '蓝大',
@@ -1842,11 +2101,13 @@
       lastRed: lastRed,
       lastIssue: latestIssue,
       recentHits: JSON.stringify(recentHits),
+      trend: JSON.stringify(trendSeq),
       time: Date.now()
     };
     // 同内容短时间内不重复跨桥（渲染里推一次、handleNewData 兜底再推一次，只发一次）
     var sig = [payload.pick, payload.pickProb, payload.sourceLabel, payload.lastResult,
-      payload.lastBlue, payload.lastRed, payload.lastIssue, payload.recentHits].join('|');
+      payload.lastBlue, payload.lastRed, payload.lastIssue, payload.recentHits,
+      trendSeq.join('')].join('|');
     if (sig === lastDesktopSig && payload.time - lastDesktopSentAt < 20000 && !forceDesktopPush) return;
     lastDesktopSig = sig;
     lastDesktopSentAt = payload.time;
@@ -2165,6 +2426,8 @@
     // 最近一次识别/写入的蓝、红数字：倒计时读秒阶段抓帧实拍表头直接显示这两个数字，
     // 不再显示「倒计时中」（v1.82）
     lastBlue: null, lastRed: null,
+    // v2.04：最近一帧「识别纠错证据」——原生实拍三图 + 识别依据 + 识别数字/记录 id
+    frameEvidence: null,
     issueSaves: 0, issueReview: 0,
     // 倒计时选区：enabled 表示已框倒计时框，phase 由原生同步（countdown / recognize），
     // countdownSec 为当前读到的秒数，cdRetryStreak 为识别阶段 2 秒重试次数
@@ -2385,8 +2648,28 @@
       }
       noteEl.textContent = noteText;
     }
+    // v2.04：识别帧的三张实拍与识别依据缓存为纠错证据底料；
+    // 倒计时读秒帧不覆盖已识别帧，避免点「一键纠正」拿到的是无数字的倒计时画面。
+    if (!isCountdownCaption(blueCaption) && !isCountdownCaption(redCaption) &&
+        !isCountdownCaption(issueCaption) &&
+        (blueUrl || redUrl || issueUrl || blueCaption || redCaption)) {
+      var fe = nativeDiag.frameEvidence || {};
+      var frameAt = Date.now();
+      // 与上一帧间隔超过 45 秒视为新一轮，避免图片与数字错配
+      if (!fe.frameAt || frameAt - fe.frameAt > 45000) fe = { recognized: null, recordId: '' };
+      fe.images = { issue: issueUrl || '', blue: blueUrl || '', red: redUrl || '' };
+      fe.captions = { issue: issueCaption || '', blue: blueCaption || '', red: redCaption || '' };
+      fe.issueNumber = (typeof issueNumber === 'number' && issueNumber > 0) ? issueNumber : null;
+      fe.savedIssue = (typeof savedIssue === 'number' && savedIssue > 0) ? savedIssue : null;
+      fe.frameAt = frameAt;
+      nativeDiag.frameEvidence = fe;
+    }
+    updateCorrectButton();
     nativeDiag.regionImage = blueUrl || redUrl || null;
     renderCapture(nativeDiag);
+  }
+  function isCountdownCaption(text) {
+    return /倒计时中|等待新一期|未启用/.test(String(text || ''));
   }
   function resetFramePreview() {
     ['frameBlueImg', 'frameRedImg'].forEach(function (id) {
@@ -2405,6 +2688,8 @@
     nativeDiag.recogIssue = null;
     nativeDiag.dupIssue = null;
     nativeDiag.lastBlue = null; nativeDiag.lastRed = null;
+    nativeDiag.frameEvidence = null;
+    updateCorrectButton();
     var numEl = $('frameIssueNum');
     if (numEl) { numEl.textContent = '等待抓帧'; numEl.classList.add('waiting'); }
     var cell = $('frameIssueCell');
@@ -2428,6 +2713,337 @@
     Store.log(t + (detail ? ' · ' + detail : ''));
     renderStatus(); renderCapture(nativeDiag); renderLog();
     toast(t + (detail ? '，' + detail : '，请重新点「开始」授权'), 5200);
+  }
+
+  /* ---------------- v2.04：抓帧一键纠正 + 识别错误证据留存 ----------------
+   * 识别错误时把「三格实拍 + 原生识别依据 + 识别值 vs 正确值 + 版本/时间/时间线」
+   * 打包成自包含证据，用户导出/转发给开发者即可还原现场、修复识别 bug。
+   */
+  var CE = global.CorrectionEvidence;
+  var correctState = { blue: null, red: null, issue: '', evidence: null };
+  var currentEvidence = null;      // 证据详情弹层当前查看的证据
+
+  function currentFrameEvidence() {
+    var fe = nativeDiag.frameEvidence || {};
+    var rec = fe.recognized || null;
+    var issueNum = (rec && rec.issue) || nativeDiag.recogIssue || nativeDiag.savedIssue || '';
+    var blue = (rec && rec.blue !== undefined) ? rec.blue : nativeDiag.lastBlue;
+    var red = (rec && rec.red !== undefined) ? rec.red : nativeDiag.lastRed;
+    blue = (blue === null || blue === undefined || blue === '') ? null : Number(blue);
+    red = (red === null || red === undefined || red === '') ? null : Number(red);
+    return {
+      recognized: { issue: String(issueNum || ''), blue: blue, red: red },
+      images: fe.images || { issue: '', blue: '', red: '' },
+      captions: fe.captions || { issue: '', blue: '', red: '' },
+      recordId: fe.recordId || '',
+      frameTime: fe.frameTime || (fe.frameAt || 0),
+      source: 'screen'
+    };
+  }
+
+  function updateCorrectButton() {
+    var btn = $('btnCorrectFrame');
+    if (!btn) return;
+    var ev = currentFrameEvidence();
+    var has = ev.recognized.blue !== null && ev.recognized.blue !== undefined ||
+      ev.recognized.red !== null && ev.recognized.red !== undefined ||
+      !!(ev.images.blue || ev.images.red || ev.images.issue);
+    btn.disabled = !has;
+  }
+
+  function renderDigitPickers() {
+    ['correctBluePick', 'correctRedPick'].forEach(function (id) {
+      var box = $(id);
+      if (!box) return;
+      var side = id === 'correctBluePick' ? 'blue' : 'red';
+      var html = '';
+      for (var i = 0; i <= 9; i++) {
+        html += '<button type="button" data-side="' + side + '" data-digit="' + i + '"' +
+          (String(correctState[side]) === String(i) ? ' class="active"' : '') + '>' + i + '</button>';
+      }
+      box.innerHTML = html;
+    });
+  }
+
+  function renderEvidenceGrid(images, captions, recognized) {
+    var grid = $('correctEvidenceGrid');
+    if (grid) {
+      var items = [
+        ['issue', '期号实拍', images.issue],
+        ['blue', '蓝区实拍', images.blue],
+        ['red', '红区实拍', images.red]
+      ];
+      grid.innerHTML = items.map(function (it) {
+        return '<div class="correct-ev-grid-item"><span class="lab">' + it[1] + '</span>' +
+          '<div class="pic">' + (it[2]
+            ? '<img src="' + it[2] + '" alt="' + it[1] + '">'
+            : '<span class="none">无实拍图</span>') + '</div></div>';
+      }).join('');
+    }
+    var capBox = $('correctCaptions');
+    if (capBox) {
+      var lines = [
+        ['期号', captions.issue],
+        ['蓝', captions.blue],
+        ['红', captions.red]
+      ].filter(function (x) { return !!x[1]; }).map(function (x) {
+        return '<div class="cap-line"><b>' + x[0] + '依据：</b>' + escapeHtml(x[1]) + '</div>';
+      });
+      capBox.innerHTML = lines.length
+        ? lines.join('')
+        : '<div class="cap-line">本次抓帧未回传识别依据（可在原生实拍三格旁核对）</div>';
+    }
+    var recBox = $('correctRecognized');
+    if (recBox) {
+      recBox.innerHTML = '识别为：<b>期 ' + escapeHtml(recognized.issue || '?') +
+        ' · 蓝 ' + (recognized.blue === null || recognized.blue === undefined ? '?' : recognized.blue) +
+        ' · 红 ' + (recognized.red === null || recognized.red === undefined ? '?' : recognized.red) + '</b>' +
+        '（请选对正确的蓝 / 红数字，期号不对也可直接改）';
+    }
+  }
+
+  function escapeHtml(s) {
+    return String(s == null ? '' : s)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  }
+
+  function closeCorrectDialog() {
+    var ov = $('correctOverlay');
+    if (ov) ov.hidden = true;
+    BackNav.remove('correct');
+  }
+
+  function openCorrectDialog() {
+    var ev = currentFrameEvidence();
+    if (!CE) { toast('纠错证据模块未加载'); return; }
+    var hasAny = ev.recognized.blue !== null || ev.recognized.red !== null ||
+      !!(ev.images.blue || ev.images.red || ev.images.issue);
+    if (!hasAny) { toast('还没有可纠正的抓帧，先开始采集并识别一期'); return; }
+    correctState.evidence = ev;
+    correctState.issue = ev.recognized.issue || '';
+    correctState.blue = ev.recognized.blue === null || ev.recognized.blue === undefined ? 0 : Number(ev.recognized.blue);
+    correctState.red = ev.recognized.red === null || ev.recognized.red === undefined ? 0 : Number(ev.recognized.red);
+    renderEvidenceGrid(ev.images, ev.captions, ev.recognized);
+    renderDigitPickers();
+    if ($('correctIssue')) $('correctIssue').value = correctState.issue;
+    if ($('correctNote')) $('correctNote').value = '';
+    var ov = $('correctOverlay');
+    if (ov) ov.hidden = false;
+    BackNav.push('correct', closeCorrectDialog);
+  }
+
+  /** 找到本帧对应的历史记录：优先本帧入库 id → 最近 2 期同号 → 最新一条 */
+  function findRecordForCorrection(ev) {
+    var recs = Store.state.records || [];
+    if (!recs.length) return null;
+    if (ev.recordId) {
+      for (var i = 0; i < recs.length; i++) if (recs[i] && recs[i].id === ev.recordId) return recs[i];
+    }
+    var issueNo = parseInt(String(ev.recognized.issue || '').replace(/[^\d]/g, ''), 10);
+    if (issueNo > 0) {
+      var start = Math.max(0, recs.length - 2);
+      for (var j = recs.length - 1; j >= start; j--) {
+        if (recs[j] && Store.issueNumber(recs[j].issue) === issueNo) return recs[j];
+      }
+    }
+    return recs[recs.length - 1];
+  }
+
+  function saveCorrection() {
+    if (!correctState.evidence || !CE) return;
+    var issueRaw = ($('correctIssue') && $('correctIssue').value || '').trim();
+    var issueNo = issueRaw ? parseInt(issueRaw.replace(/[^\d]/g, ''), 10) : NaN;
+    var issueText = issueNo > 0 ? ('期 ' + issueNo) : '';
+    var blue = correctState.blue, red = correctState.red;
+    if (!(blue >= 0 && blue <= 9 && red >= 0 && red <= 9)) { toast('请选择正确的蓝 / 红数字（0–9）'); return; }
+    if (issueRaw && !(issueNo > 0)) { toast('期号格式不正确'); return; }
+    var note = ($('correctNote') && $('correctNote').value || '').trim();
+    var evIn = correctState.evidence;
+    var rec = findRecordForCorrection(evIn);
+    var before = rec ? { issue: rec.issue, red: rec.red, blue: rec.blue } : null;
+
+    if (rec) {
+      rec.red = red;
+      rec.blue = blue;
+      rec.result = Stats.judge(red, blue);
+      if (issueText) rec.issue = issueText;
+      Store.syncNextIssue();
+      Store.save();
+    }
+    Store.log('识别纠错：' + (before ? ('期 ' + (before.issue || '?') + ' 蓝' + before.blue + '红' + before.red) : '无对应记录') +
+      ' → ' + (issueText || '期 ?') + ' 蓝' + blue + '红' + red + ' · 已留存原图与识别依据');
+
+    CE.buildEvidence({
+      appVersion: APP_VERSION,
+      recognized: evIn.recognized,
+      corrected: { issue: issueNo > 0 ? issueNo : '', blue: blue, red: red },
+      images: evIn.images,
+      captions: evIn.captions,
+      note: note,
+      recordId: rec ? rec.id : '',
+      frameTime: evIn.frameTime,
+      recordTime: rec ? rec.time : 0,
+      timeline: nativeDiag.timeline,
+      region: nativeDiag.region || '',
+      source: 'screen'
+    }, function (evidence) {
+      var res = CE.addEvidence(evidence);
+      var ovc = $('correctOverlay');
+      if (ovc) ovc.hidden = true;
+      renderAll(); renderHistory(); renderCapture(nativeDiag); updateCorrectButton(); updateEvidenceBadge();
+      if (!res.ok) {
+        // 证据没存下来：留在纠错弹层外单独提示，不进入「已留存」的详情，避免误导
+        BackNav.remove('correct');
+        toast('数字已纠正，但证据保存失败：' + res.error + '（可重试或先导出备份）', 5200);
+        return;
+      }
+      // 先压入详情再摘掉纠错层，避免返回栈瞬间清空触发 history.back() 竞态
+      openEvidenceDetail(evidence.id);
+      BackNav.remove('correct');
+      // 收起提示，避免盖住详情底部的转发 / 下载按钮
+      if ($('toast')) {
+        clearTimeout(toastTimer);
+        $('toast').classList.remove('show');
+      }
+      if (!rec && $('evidenceDetailSub')) {
+        $('evidenceDetailSub').textContent = '本机没有对应记录，仅留存证据；可转发 / 下载证据包发给开发者定位识别 bug';
+      }
+    });
+  }
+
+  function updateEvidenceBadge() {
+    var badge = $('evidenceBadge');
+    if (badge) badge.textContent = (CE ? CE.loadEvidence().length : 0) + ' 条';
+  }
+
+  function closeEvidenceList() {
+    var ov = $('evidenceOverlay');
+    if (ov) ov.hidden = true;
+    BackNav.remove('evidence-list');
+  }
+
+  function openEvidenceList() {
+    if (!CE) return;
+    renderEvidenceList();
+    var ov = $('evidenceOverlay');
+    if (ov) ov.hidden = false;
+    BackNav.push('evidence-list', closeEvidenceList);
+  }
+
+  function renderEvidenceList() {
+    var box = $('evidenceList');
+    if (!box) return;
+    var list = CE.loadEvidence();
+    var sub = $('evidenceSub');
+    if (sub) sub.textContent = list.length
+      ? ('共 ' + list.length + ' 条 · 点任意一条查看原图、识别依据并导出证据包')
+      : '暂无纠错证据。发现识别错误时，在首页「抓帧实拍」旁点「本期不准？一键纠正」';
+    if (!list.length) {
+      box.innerHTML = '<div class="evidence-empty">还没有留存的纠错证据<br>识别错误时点「本期不准？一键纠正」，原图与识别依据会自动保存在这里</div>';
+      return;
+    }
+    box.innerHTML = list.map(function (ev) {
+      var imgs = ['issue', 'blue', 'red'].filter(function (k) { return !!(ev.images && ev.images[k]); }).length;
+      return '<button class="evidence-item" type="button" data-evidence-id="' + escapeHtml(ev.id) + '">' +
+        '<div class="evidence-item-main">' +
+        '<div class="evidence-item-title">期 ' + escapeHtml(ev.corrected && ev.corrected.issue || ev.recognized && ev.recognized.issue || '?') +
+        ' · 蓝 ' + (ev.corrected ? ev.corrected.blue : '?') + ' / 红 ' + (ev.corrected ? ev.corrected.red : '?') + '</div>' +
+        '<div class="evidence-item-diff">' + escapeHtml((ev.diffs || []).join('；') || '无差异') + '</div>' +
+        '<div class="evidence-item-meta">' + escapeHtml(ev.createdText || '') + ' · v' + escapeHtml(ev.appVersion || '?') +
+        ' · ' + imgs + '/3 张原图' + '</div>' +
+        '</div><span class="evidence-item-arrow">›</span></button>';
+    }).join('');
+  }
+
+  function closeEvidenceDetail() {
+    var ov = $('evidenceDetailOverlay');
+    if (ov) ov.hidden = true;
+    BackNav.remove('evidence-detail');
+    currentEvidence = null;
+  }
+
+  function openEvidenceDetail(id) {
+    if (!CE) return;
+    var ev = CE.getEvidence(id);
+    if (!ev) { toast('证据不存在或已删除'); return; }
+    currentEvidence = ev;
+    if ($('evidenceDetailSub')) $('evidenceDetailSub').textContent = 'JSON 含三格原图与识别依据，直接发给开发者即可还原现场';
+    var body = $('evidenceDetailBody');
+    if (body) {
+      var grid = '<div class="correct-evidence-grid">' +
+        [['issue', '期号实拍', ev.images && ev.images.issue],
+         ['blue', '蓝区实拍', ev.images && ev.images.blue],
+         ['red', '红区实拍', ev.images && ev.images.red]].map(function (it) {
+          return '<div class="correct-ev-grid-item"><span class="lab">' + it[1] + '</span>' +
+            '<div class="pic">' + (it[2] ? '<img src="' + it[2] + '" alt="' + it[1] + '">' : '<span class="none">无实拍图</span>') +
+            '</div></div>';
+        }).join('') + '</div>';
+      var caps = ['issue', 'blue', 'red'].filter(function (k) { return ev.captions && ev.captions[k]; }).map(function (k) {
+        return '<div class="cap-line"><b>' + (k === 'issue' ? '期号' : k === 'blue' ? '蓝' : '红') + '依据：</b>' +
+          escapeHtml(ev.captions[k]) + '</div>';
+      }).join('');
+      body.innerHTML = grid +
+        '<div class="correct-captions">' + (caps || '<div class="cap-line">无识别依据文本</div>') + '</div>' +
+        '<div class="evidence-detail-summary">' + escapeHtml(CE.buildEvidenceSummary(ev)) + '</div>' +
+        '<div style="margin-top:8px;text-align:right"><button class="evidence-del-btn" id="btnEvidenceDelete" type="button">删除这条证据</button></div>';
+    }
+    var ov = $('evidenceDetailOverlay');
+    if (ov) ov.hidden = false;
+    BackNav.push('evidence-detail', closeEvidenceDetail);
+  }
+
+  function downloadEvidenceJson() {
+    if (!currentEvidence || !CE) return;
+    var json = CE.buildEvidenceJson(currentEvidence);
+    var name = currentEvidence.fileName || ('识别证据_' + currentEvidence.id + '.json');
+    return Native.exportFile(json, name, 'application/json').then(function () {
+      Store.log('下载识别纠错证据包：' + name);
+      toast('证据包已保存，把该文件发给我即可定位识别 bug', 3200);
+    }).catch(function (e) {
+      toast('保存证据包失败：' + ((e && e.message) || e), 3200);
+    });
+  }
+
+  function shareEvidenceJson() {
+    if (!currentEvidence || !CE) return;
+    var json = CE.buildEvidenceJson(currentEvidence);
+    var name = currentEvidence.fileName || ('识别证据_' + currentEvidence.id + '.json');
+    return Native.shareFile(json, name, 'application/json', {
+      title: '转发识别纠错证据', text: CE.buildEvidenceSummary(currentEvidence)
+    }).then(function () {
+      Store.log('转发识别纠错证据包：' + name);
+    }).catch(function (e) {
+      var msg = (e && e.message) || String(e);
+      if (msg.indexOf('取消') < 0) toast('转发证据包失败：' + msg, 3200);
+    });
+  }
+
+  function downloadEvidenceImage() {
+    if (!currentEvidence || !CE) return;
+    toast('正在生成证据图…', 1400);
+    CE.buildEvidenceImage(currentEvidence, function (dataUrl) {
+      if (!dataUrl) { toast('证据图生成失败，请改用「下载证据包」'); return; }
+      var b64 = dataUrl.slice(dataUrl.indexOf(',') + 1);
+      var name = (currentEvidence.fileName || ('识别证据_' + currentEvidence.id + '.json')).replace(/\.json$/i, '') + '.png';
+      Native.exportFile(b64, name, 'image/png', { base64: true }).then(function () {
+        Store.log('下载识别纠错证据图：' + name);
+        toast('证据图已保存', 2200);
+      }).catch(function (e) {
+        toast('保存证据图失败：' + ((e && e.message) || e), 3200);
+      });
+    });
+  }
+
+  function deleteCurrentEvidence() {
+    if (!currentEvidence || !CE) return;
+    var id = currentEvidence.id;
+    CE.removeEvidence(id);
+    renderEvidenceList(); updateEvidenceBadge();
+    // 先压入列表再摘掉详情，保持返回栈非空（避免 history.back() 退到空白页）
+    openEvidenceList();
+    closeEvidenceDetail();
+    toast('已删除该条证据');
   }
 
   if (Native) {
@@ -2486,6 +3102,18 @@
           source: 'screen',
           note: issueText ? ('系统选区 · 离线识别 · ' + issueText) : '系统选区 · 离线识别（期号未读出）'
         });
+        // v2.04：把本帧识别数字与入库 id 关联到实拍证据，供「一键纠正」改对记录并留证
+        if (nativeDiag.frameEvidence) {
+          var fe = nativeDiag.frameEvidence;
+          fe.recognized = {
+            issue: num !== null ? num : (issueText ? issueText.replace(/[^0-9]/g, '') : ''),
+            blue: bv, red: rv
+          };
+          fe.recordId = (savedRec && savedRec.id) || fe.recordId || '';
+          fe.frameTime = time || Date.now();
+          fe.recordTime = savedRec ? savedRec.time : 0;
+        }
+        updateCorrectButton();
         if (issueText) {
           if (savedRec) {
             if (num !== null) nativeDiag.savedIssue = num;
@@ -2499,7 +3127,7 @@
             // 期号已存在：本帧重复，未新增记录（界面上标出「已存在」而不是「已写入」）
             nativeDiag.dupIssue = num;
             nativePushTimeline('ok', '期号 ' + num + ' 已存在 · 未新增',
-              '与历史记录同一期号，本帧不重复保存（蓝 ' + blue + ' / 红 ' + red + '）');
+              '与最近 2 期同号且 5 分钟内，本帧不重复保存（蓝 ' + blue + ' / 红 ' + red + '）');
             var fn2 = $('frameIssueNote');
             if (fn2 && nativeDiag.recogIssue === num) fn2.textContent = '已存在';
           }
@@ -3255,6 +3883,38 @@
     if ($('btnCardPreviewClose')) $('btnCardPreviewClose').addEventListener('click', closeCardPreview);
     if ($('btnCardDownload')) $('btnCardDownload').addEventListener('click', downloadShareCard);
     if ($('btnCardShare')) $('btnCardShare').addEventListener('click', forwardShareCard);
+    if ($('btnCorrectFrame')) $('btnCorrectFrame').addEventListener('click', openCorrectDialog);
+    if ($('btnCorrectClose')) $('btnCorrectClose').addEventListener('click', closeCorrectDialog);
+    if ($('btnCorrectCancel')) $('btnCorrectCancel').addEventListener('click', closeCorrectDialog);
+    if ($('correctOverlay')) $('correctOverlay').addEventListener('click', function (e) { if (e.target === this) closeCorrectDialog(); });
+    ['correctBluePick', 'correctRedPick'].forEach(function (id) {
+      var box = $(id);
+      if (!box) return;
+      box.addEventListener('click', function (e) {
+        var b = e.target && e.target.closest ? e.target.closest('button[data-digit]') : null;
+        if (!b) return;
+        correctState[b.getAttribute('data-side')] = parseInt(b.getAttribute('data-digit'), 10);
+        renderDigitPickers();
+      });
+    });
+    if ($('btnCorrectSave')) $('btnCorrectSave').addEventListener('click', saveCorrection);
+    if ($('btnEvidenceList')) $('btnEvidenceList').addEventListener('click', openEvidenceList);
+    if ($('btnEvidenceClose')) $('btnEvidenceClose').addEventListener('click', closeEvidenceList);
+    if ($('btnEvidenceDone')) $('btnEvidenceDone').addEventListener('click', closeEvidenceList);
+    if ($('evidenceOverlay')) $('evidenceOverlay').addEventListener('click', function (e) { if (e.target === this) closeEvidenceList(); });
+    if ($('evidenceList')) $('evidenceList').addEventListener('click', function (e) {
+      var b = e.target && e.target.closest ? e.target.closest('[data-evidence-id]') : null;
+      if (b) openEvidenceDetail(b.getAttribute('data-evidence-id'));
+    });
+    if ($('btnEvidenceDetailClose')) $('btnEvidenceDetailClose').addEventListener('click', closeEvidenceDetail);
+    if ($('evidenceDetailOverlay')) $('evidenceDetailOverlay').addEventListener('click', function (e) { if (e.target === this) closeEvidenceDetail(); });
+    if ($('evidenceDetailBody')) $('evidenceDetailBody').addEventListener('click', function (e) {
+      var b = e.target && e.target.closest ? e.target.closest('#btnEvidenceDelete') : null;
+      if (b) deleteCurrentEvidence();
+    });
+    if ($('btnEvidenceDownload')) $('btnEvidenceDownload').addEventListener('click', downloadEvidenceJson);
+    if ($('btnEvidenceShare')) $('btnEvidenceShare').addEventListener('click', shareEvidenceJson);
+    if ($('btnEvidenceImg')) $('btnEvidenceImg').addEventListener('click', downloadEvidenceImage);
     if ($('cardPreviewOverlay')) {
       $('cardPreviewOverlay').addEventListener('click', function (e) {
         if (e.target === $('cardPreviewOverlay')) closeCardPreview();
@@ -3887,10 +4547,14 @@
   }
 
   /* ---------------- 关于预测系统 ---------------- */
-  var APP_VERSION = '2.02';
+  var APP_VERSION = '2.06';
   /** 版本更新记录（最新的在最前）。date 用于展示，desc 为该版改动摘要。 */
   var CHANGELOG = [
-    { ver: '2.02', date: '2027-01-01', tag: '当前版本', desc: '复盘卡片重做准确率主视觉：并排两块发光引擎面板并明确标注「算力预测」「AI 预测」，各自显示超大发光百分数、环形进度弧、跑赢基线标签与最近 10 期命中/未命中/和局方块，命中率更高的一侧标金色「领先」；命中率口径与首页一致（样本外逐期回放优先，样本不足回退本机累计校验），下一期推测标注「算力预测」；卡片尺寸 720×1440。点击「复盘卡片」先生成预览弹层，可直接点「转发」调起系统分享面板发送图片，或点「下载」保存 PNG；浏览器不支持文件分享时给出明确提示。撤销提示条改为单行不折行，窄屏不再被挤成多行。' },
+    { ver: '2.06', date: '2027-01-01', tag: '当前版本', desc: '桌面实时悬浮窗右侧新增缩小版实时趋势图（横条 16 列）：悬浮窗内改为「左文字、右趋势」的横排，总高度不变（趋势图高度由内容列撑开对齐）；趋势图铺满白色半透明小格形成网格（空格同样绘制），结果圈落在格心，口径与首页趋势图一致（红圈=红大、蓝圈=蓝大、红圈中央写 6=终极6、绿色横线=和局且不占格），最新一期在最右下角；结果序列随悬浮窗推送一并传下（最近 60 期），原生采集侧同步兜底追加，JS 掉线也不断更；趋势变化纳入推送去重签名，新一期到达即刷新。' },
+    { ver: '2.05', date: '2027-01-01', desc: '复盘卡片皮肤定为「金币元宝」并重做整卡版式：暖白宣纸底上铺一层极淡方孔钱暗纹做肌理（只作底纹不抢字），页眉右侧、面板下方窄缝与底部三处布置金币与金元宝，底部成堆营造金银满堂；金元宝按实物参考图重画为宽扁大碗 + 两端外翻厚圆唇 + 中央宽馒头鼓包 + 碗口深暗内壁 + 左上缎面弧形高光，并同步提供银白冷色变体（准确率低的一侧改用银色面板即用此造型）；整卡加双线金框收边、四角斜放元宝与细碎金屑点缀，实测命中率标题与页脚说明保留，尺寸仍为 720×1080。' },
+    { ver: '2.04', date: '2027-01-01', desc: '抓帧识别新增「本期不准？一键纠正」人工确认闭环：实拍三格旁一键打开纠错弹层，展示期号/蓝/红原图与原生识别依据，选对正确数字后自动改对本期记录并重算判定结果；同时把三格原图、识别依据、识别值 vs 正确值、版本与时间线打包成自包含纠错证据留存在本机，可在「设置 → 识别纠错证据」查看、转发或下载证据包（JSON 含原图）与证据图（PNG），方便发给开发者定位并修复识别 bug；复盘卡片改为「金银满堂」白底皮肤（白底 + 金币 / 金元宝铺底，元宝重画为经典造型；准确率高的一侧用金色面板、另一侧银色），并去掉实时比分与下一期统计推测，只保留实测命中率与四项概率（720×1080）。' },
+    { ver: '2.03', date: '2027-01-01', desc: '期号去重范围收窄为「最近 2 期 + 5 分钟时间窗口」：只与最近 2 条已保存记录比对，且同号时间差在 5 分钟内才判重复，拦住同一期连续多帧与短时滞后帧；期号回绕、导入的历史旧期号或间隔超 5 分钟的同号不再被误判为重复，可正常新增（不漏采）；时间线与操作日志同步注明去重范围。' },
+    { ver: '2.02', date: '2027-01-01', desc: '复盘卡片重做准确率主视觉：并排两块发光引擎面板并明确标注「算力预测」「AI 预测」，各自显示超大发光百分数、环形进度弧、跑赢基线标签与最近 10 期命中/未命中/和局方块，命中率更高的一侧标金色「领先」；命中率口径与首页一致（样本外逐期回放优先，样本不足回退本机累计校验），下一期推测标注「算力预测」；卡片尺寸 720×1440。点击「复盘卡片」先生成预览弹层，可直接点「转发」调起系统分享面板发送图片，或点「下载」保存 PNG；浏览器不支持文件分享时给出明确提示。撤销提示条改为单行不折行，窄屏不再被挤成多行。' },
     { ver: '2.01', date: '2027-01-01', desc: '删除历史记录时同步删除对应的命中记录：算力预测与 AI 预测两套命中记录（首页命中记录列表、悬浮窗前五期、复盘卡片与周报回放）按期号一并移除，准确率计数同步回退（和局条目只移除展示、不扣计数）；无期号记录按红蓝数字匹配对应条目；撤销删除时记录、命中记录与计数原样恢复，操作日志注明同步删除 / 恢复的条数。' },
     { ver: '2.00', date: '2027-01-01', desc: '抓帧识别保存前按期号去重：同一期号已存在就不再新增记录（同一期连续多帧只保留第一条，日志只记一次，抓帧期号格显示「已存在」）；数字 9 偶发识别成 6 再加固：6/9 字形裁决加入模板相似度证据（权重 2），环位/笔画量打平时以模板兜底，单项几何证据出错不再把真 9 判成 6。' },
     { ver: '1.99', date: '2026-12-31', desc: '历史记录可编辑 / 删除 / 补录（删除后 6 秒内可撤销，补录按时间插入并自动校正待校验期号）；首页新增「复盘卡片」按钮，把当前期比分、四项概率、下一期推测与最近 10 期命中回放导出为 PNG；检查到新版本后「关于预测系统」与「检查更新」显示红点，新增「仅 Wi-Fi 下载更新」开关（默认开启），更新包支持断点续传并校验 SHA-256。' },
@@ -4818,6 +5482,8 @@
     bindEvents();
     bindQTexts();
     initOverlayA11y();
+    updateCorrectButton();
+    updateEvidenceBadge();
     // 首屏只做「看得见 + 点得动」的部分；最重的预测段推到下一帧（见 renderAll 注释）
     renderAll(true);
     renderHistory();
