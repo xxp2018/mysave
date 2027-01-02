@@ -913,8 +913,19 @@ public final class ScreenCaptureManager {
         // 需要至少两份独立几何证据（环心位置 / 环外笔画量 / 顶底横带跨度）一致才动手 ——
         // 旧版只凭质心高度一个阈值就硬翻，环顶被抗锯齿削掉一点就把真 9 翻成 6。
         int ring69 = GlyphShape.ringVerdict69(glyph);
+        GlyphShape.Glyph g69 = glyph;
+        // v2.38 双向加固：亮度通道没给出 6/9 结论时，用最大色道交叉验证。
+        // 黄色/红色数字在深色背景上亮度对比弱，亮度通道可能只剩边框残片，
+        // 彩色通道能独立切出真字形；两通道互相矛盾时 pick69 返回 null，弃权不硬翻。
+        if (ring69 < 0 && (picked == 6 || picked == 9)) {
+            GlyphShape.Glyph alt = GlyphShape.pick69(crop, ex);
+            if (alt != null) {
+                g69 = alt;
+                ring69 = GlyphShape.ringVerdict69(alt);
+            }
+        }
         if (ring69 >= 0 && (picked == 6 || picked == 9) && picked != ring69
-                && GlyphShape.verdictStrength69(glyph, ring69) >= 2) {
+                && GlyphShape.verdictStrength69(g69, ring69) >= 2) {
             how = "字形 6/9 裁决(" + picked + "→" + ring69 + "，环位/笔画/模板一致)";
             picked = ring69;
         }

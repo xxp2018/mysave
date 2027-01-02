@@ -145,7 +145,11 @@ Web 环境**无法真实读取屏幕内容或绕过目标应用的 FLAG_SECURE �
 
 ## 四、Android APK（已打包）
 
-当前版本 **v2.37**（`versionCode 237 / versionName 2.37`）。逐版历史发布说明已迁到 **[CHANGELOG.md](CHANGELOG.md)**，下面只保留当前版本的要点。
+当前版本 **v2.38**（`versionCode 238 / versionName 2.38`）。逐版历史发布说明已迁到 **[CHANGELOG.md](CHANGELOG.md)**，下面只保留当前版本的要点。
+
+**v2.38 要点（2027-01-02）**
+
+- **6/9 双向结构加固**：修黄色 6 被读成 9（证据期 82104 红、82105 蓝）——字形选字优先取高置信数字，避免边框细条挤掉真数字；亮度通道弃权时再用最大色道交叉验证，双向同门槛（`verdictStrength69 ≥ 2`）。回归测试 `tests/v238-six-nine-bidirectional.test.js`（含两张证据图回放 + 翻转真 9 对称验证）。
 
 **v2.37 要点（2027-01-02）**
 

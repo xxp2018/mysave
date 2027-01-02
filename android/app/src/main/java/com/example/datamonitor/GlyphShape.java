@@ -93,6 +93,21 @@ final class GlyphShape {
         int[] sdev = devMap(px, w, h, radius);
         final int k = Math.max(9, Math.min(30, quantileDev(sdev, 0.80)));
 
+        Glyph best = pickChannel(px, w, h);
+        if (best == null) return null;
+
+        // 还原到 wide 坐标系
+        best.box.offset(ex.left, ex.top);
+        return best;
+    }
+
+    /** 在亮度通道的亮/暗极性里挑结构判读最自信的字形 */
+    private static Glyph pickChannel(int[] px, int w, int h) {
+        int minSide = Math.min(w, h);
+        int radius = Math.max(5, Math.min(24, Math.round(minSide * 0.14f)));
+        int[] sdev = devMap(px, w, h, radius);
+        final int k = Math.max(9, Math.min(30, quantileDev(sdev, 0.80)));
+
         Glyph best = null;
         for (int pass = 0; pass < 2; pass++) {
             boolean bright = pass == 0;
@@ -112,10 +127,53 @@ final class GlyphShape {
                 best.inkRef = ink;
             }
         }
-        if (best == null) return null;
+        return best;
+    }
 
-        // 还原到 wide 坐标系
-        best.box.offset(ex.left, ex.top);
+    /**
+     * 6/9 专用结构证据（v2.38 双向加固）：亮度通道之外再加「最大色道 max(R,G,B)」。
+     * 黄色/红色数字在深色背景上亮度差很弱，亮度通道可能只切到边框残片（置信 0），
+     * 最大色道对彩色墨迹天然敏感，能独立切出真实字形。只在两条通道给出一致的
+     * 强 6/9 结构结论时采信；互相矛盾时返回 null（弃权交回 OCR），不硬猜。
+     */
+    static Glyph pick69(Bitmap wide, Rect exact) {
+        if (wide == null) return null;
+        Rect ex = exact == null ? new Rect(0, 0, wide.getWidth(), wide.getHeight()) : new Rect(exact);
+        if (!ex.intersect(0, 0, wide.getWidth(), wide.getHeight())) return null;
+        final int w = ex.width(), h = ex.height();
+        if (w < 8 || h < 8) return null;
+
+        int[] px = new int[w * h];
+        try {
+            wide.getPixels(px, 0, w, ex.left, ex.top, w, h);
+        } catch (Throwable t) {
+            return null;
+        }
+        int[] chroma = new int[px.length];
+        for (int i = 0; i < px.length; i++) {
+            int c = px[i];
+            int v = Math.max((c >> 16) & 0xFF, Math.max((c >> 8) & 0xFF, c & 0xFF));
+            chroma[i] = 0xFF000000 | (v << 16) | (v << 8) | v;
+        }
+
+        Glyph[] pool = new Glyph[]{
+                pickChannel(px, w, h),
+                pickChannel(chroma, w, h)
+        };
+        Glyph best = null;
+        int verdict = -1;
+        for (int i = 0; i < pool.length; i++) {
+            Glyph g = pool[i];
+            if (g == null || g.w < 8 || g.h < 8) continue;
+            double aspect = g.w / (double) Math.max(1, g.h);
+            if (aspect < 0.25 || aspect > 1.30) continue;
+            int rv = ringVerdict69(g);
+            if (rv < 0 || verdictStrength69(g, rv) < 2) continue;
+            if (best == null) { best = g; verdict = rv; continue; }
+            if (rv != verdict) return null;   // 通道结论冲突 → 弃权
+            if (verdictStrength69(g, rv) > verdictStrength69(best, verdict)) best = g;
+        }
+        if (best != null) best.box.offset(ex.left, ex.top);
         return best;
     }
 
@@ -195,6 +253,17 @@ final class GlyphShape {
             if (g.h < maxH * 0.70f) continue;
             if (best == null || g.box.left < best.box.left) best = g;
         }
+        // 优先选「结构判读有把握」的数字：左侧边框细条/色彩残片往往更高更靠左，
+        // 却给不出 digit（conf=0），按最左选会把真数字挤掉（证据：期 82104 红、
+        // 期 82105 蓝，黄 6 被读成 9）。在可信数字里仍保持「取最左」以兼容「3点」布局。
+        Glyph sure = null;
+        for (Glyph g : cands) {
+            double aspect = g.w / (double) Math.max(1, g.h);
+            if (aspect > 1.0 || g.fill > 0.86 || g.h < maxH * 0.70f) continue;
+            if (g.confidence < 60 || g.digit < 0) continue;
+            if (sure == null || g.box.left < sure.box.left) sure = g;
+        }
+        if (sure != null) return sure;
         if (best != null) return best;
 
         // 兜底：老规则（判读最自信的那批里取最左）

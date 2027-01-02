@@ -1,5 +1,5 @@
 /* ============ sw.js — Service Worker（离线缓存） ============ */
-var CACHE = 'datamonitor-v2.37';
+var CACHE = 'datamonitor-v2.38';
 var ASSETS = [
   './',
   './index.html',
