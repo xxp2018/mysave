@@ -953,6 +953,8 @@ html[data-theme="dark"] .acc-group { box-shadow: 0 2px 12px rgba(0,0,0,.28); }
 
 /* ============ 采集引擎诊断 ============ */
 .capture-panel .panel-head { margin-bottom: 12px; }
+/* v2.35：首页「采集引擎」标题旁的当前识别引擎名（PP-OCRv6 small / ML Kit / Tesseract / 演示识别） */
+.capture-panel .engine-name { font-size: 10px; font-weight: 700; padding: 2px 8px; margin-left: 6px; border-radius: 20px; background: var(--panel-2); color: var(--text-2); border: 1px solid var(--line); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 56vw; }
 .engine-badge { font-size: 10px; font-weight: 700; padding: 3px 9px; border-radius: 20px; background: var(--panel-2); color: var(--text-2); border: 1px solid var(--line); }
 .engine-badge.ready { background: var(--accent-soft); color: var(--accent); border-color: transparent; }
 #aiModelBadge { white-space: nowrap; flex: 0 0 auto; }

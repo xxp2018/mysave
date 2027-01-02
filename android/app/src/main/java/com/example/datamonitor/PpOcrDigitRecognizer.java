@@ -184,11 +184,26 @@ final class PpOcrDigitRecognizer {
         int w = bmp.getWidth(), h = bmp.getHeight();
         if (w < 2 || h < 4) return new Read(-1, 0f, "");
         Bitmap scaled = null;
+        Bitmap cropped = null;
         try {
-            int targetW = Math.round(w * (TARGET_H / (float) h));
+            // v2.35：先紧贴墨迹外接框裁切再缩放到高 48。官方 rec 要求「已裁好的单行文字」，
+            // 整块视图 A 的原图常常只有一半高度是数字（其余是面板背景），直接整图缩到 48
+            // 会让字形实际只剩 ~20px，PP-OCR small 会把 7 看成 8/1；紧贴字形后字形占满 48px。
+            Bitmap src = bmp;
+            try {
+                int[] srcPx = new int[w * h];
+                bmp.getPixels(srcPx, 0, w, 0, 0, w, h);
+                int[] box = tightCropBox(srcPx, w, h);
+                if (box != null) {
+                    cropped = Bitmap.createBitmap(bmp, box[0], box[1], box[2], box[3]);
+                    src = cropped;
+                }
+            } catch (Throwable ignored) {}
+            int sw = src.getWidth(), sh = src.getHeight();
+            int targetW = Math.round(sw * (TARGET_H / (float) sh));
             if (targetW < 2) targetW = 2;
             if (targetW > MAX_TARGET_W) targetW = MAX_TARGET_W;
-            scaled = Bitmap.createScaledBitmap(bmp, targetW, TARGET_H, true);
+            scaled = Bitmap.createScaledBitmap(src, targetW, TARGET_H, true);
             int[] px = new int[targetW * TARGET_H];
             scaled.getPixels(px, 0, targetW, 0, 0, targetW, TARGET_H);
 
@@ -246,7 +261,83 @@ final class PpOcrDigitRecognizer {
             if (scaled != null && scaled != bmp) {
                 try { scaled.recycle(); } catch (Throwable ignored) {}
             }
+            if (cropped != null && cropped != bmp) {
+                try { cropped.recycle(); } catch (Throwable ignored) {}
+            }
         }
+    }
+
+    /**
+     * 估计「墨迹外接框」：Otsu 二值化后按少数派判墨迹极性（白底黑字取暗、暗底亮字取亮），
+     * 返回 {x, y, w, h}（带 10% 留白）；不像单个字形时返回 null（调用方退回整图）。
+     * 保守约束：墨迹要够高（≥图高 22%）、不过宽（宽 ≤ 高×1.8）、不能几乎占满整图。
+     */
+    private static int[] tightCropBox(int[] px, int w, int h) {
+        int n = w * h;
+        if (n < 16) return null;
+        int[] lum = new int[n];
+        int[] hist = new int[256];
+        long sum = 0;
+        for (int i = 0; i < n; i++) {
+            int c = px[i];
+            int a = (c >>> 24) & 0xFF;
+            int r = (c >> 16) & 0xFF, g = (c >> 8) & 0xFF, b = c & 0xFF;
+            if (a != 255) {
+                r = (r * a + 255 * (255 - a)) / 255;
+                g = (g * a + 255 * (255 - a)) / 255;
+                b = (b * a + 255 * (255 - a)) / 255;
+            }
+            int v = (r * 299 + g * 587 + b * 114) / 1000;
+            lum[i] = v;
+            hist[v]++;
+            sum += v;
+        }
+        // Otsu 阈值
+        long sumB = 0;
+        int wB = 0;
+        double best = -1;
+        int th = 128;
+        for (int t = 0; t < 256; t++) {
+            wB += hist[t];
+            if (wB == 0) continue;
+            int wF = n - wB;
+            if (wF == 0) break;
+            sumB += (long) t * hist[t];
+            double mB = sumB / (double) wB;
+            double mF = (sum - sumB) / (double) wF;
+            double var = (double) wB * wF * (mB - mF) * (mB - mF);
+            if (var > best) { best = var; th = t; }
+        }
+        int dark = 0;
+        for (int i = 0; i < n; i++) if (lum[i] <= th) dark++;
+        double df = dark / (double) n;
+        boolean inkDark;
+        if (df >= 0.02 && df <= 0.60) inkDark = true;
+        else if (1 - df >= 0.02 && 1 - df <= 0.60) inkDark = false;
+        else return null;   // 几乎全黑/全白/对比度太低，不裁
+        int l = w, t = h, r = -1, b = -1;
+        for (int y = 0; y < h; y++) {
+            int row = y * w;
+            for (int x = 0; x < w; x++) {
+                boolean ink = inkDark ? (lum[row + x] <= th) : (lum[row + x] > th);
+                if (ink) {
+                    if (x < l) l = x;
+                    if (x > r) r = x;
+                    if (y < t) t = y;
+                    if (y > b) b = y;
+                }
+            }
+        }
+        if (r < 0) return null;
+        int bw = r - l + 1, bh = b - t + 1;
+        if (bw < 4 || bh < 4) return null;
+        if (bh < h * 0.22) return null;
+        if (bw > bh * 1.8 || bw < bh * 0.12) return null;
+        if ((long) bw * bh >= (long) n * 0.96) return null;
+        int pad = Math.max(2, Math.round(bh * 0.10f));
+        int x0 = Math.max(0, l - pad), y0 = Math.max(0, t - pad);
+        int x1 = Math.min(w - 1, r + pad), y1 = Math.min(h - 1, b + pad);
+        return new int[]{x0, y0, x1 - x0 + 1, y1 - y0 + 1};
     }
 
     /** 类别下标 → 字符：0 是 blank，1..dict.size 对应字典各行，之后是空格类 */

@@ -270,4 +270,5 @@ public class MainActivity extends BridgeActivity {
       }
     } catch (Throwable ignored) {}
   }
+
 }

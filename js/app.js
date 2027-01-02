@@ -2354,6 +2354,16 @@
     }
     Native.getDiag().then(function (d) {
       d = d || {};
+      // v2.35：诊断页取到的引擎状态同步给首页「采集引擎」旁的引擎名
+      nativeDiag.ppOcrReady = !!d.ppOcrReady;
+      nativeDiag.ppOcrError = d.ppOcrError || '';
+      nativeDiag.mlKitReady = !!d.mlKitReady;
+      var en0 = $('engineName');
+      if (en0) {
+        var nm0 = engineNameText();
+        en0.textContent = nm0;
+        en0.title = '当前离线数字识别引擎：' + nm0;
+      }
       // 诊断（v1.87）：后台期间页面被系统回收 → 悬浮窗改由原生兜底续读、回页面后补发队列数据。
       // 只在计数变化时记一条日志，方便确认「悬浮窗停更」到底是不是页面被回收导致的。
       try {
@@ -2427,6 +2437,29 @@
   onLogRefresh = renderLog;
 
   /* ---------------- 采集引擎诊断 ---------------- */
+  /** v2.35：首页「采集引擎」旁的当前离线识别引擎名称 */
+  function engineNameText() {
+    if (!isNativeMode) return '演示识别';
+    if (nativeDiag.ppOcrReady) return 'PP-OCRv6 small';
+    if (nativeDiag.ppOcrError) return nativeDiag.mlKitReady ? 'ML Kit（回退）' : 'Tesseract';
+    return '检测中…';
+  }
+  /** 拉一次原生诊断更新引擎就绪状态；启动预热未完成时短暂轮询几次 */
+  var engineProbeTries = 0;
+  function refreshEngineStatus() {
+    if (!isNativeMode || !Native || !Native.getDiag) return;
+    Native.getDiag().then(function (d) {
+      if (!d) return;
+      nativeDiag.ppOcrReady = !!d.ppOcrReady;
+      nativeDiag.ppOcrError = d.ppOcrError || '';
+      nativeDiag.mlKitReady = !!d.mlKitReady;
+      renderCapture(nativeDiag);
+      if (!nativeDiag.ppOcrReady && !nativeDiag.ppOcrError && engineProbeTries < 6) {
+        engineProbeTries++;
+        setTimeout(refreshEngineStatus, 1200);
+      }
+    }).catch(function () {});
+  }
   function renderCapture(d) {
     if (!d) d = currentDiag();
     if (!d) return;
@@ -2435,6 +2468,12 @@
     badge.textContent = d.running
       ? (d.countdownEnabled && d.capturePhase === 'countdown' ? '倒计时中' : '采集中')
       : (d.hasRegion ? '已就绪' : '未就绪');
+    var en = $('engineName');
+    if (en) {
+      var name = engineNameText();
+      en.textContent = name;
+      en.title = '当前离线数字识别引擎：' + name;
+    }
 
     // v1.82：「基准图」行已从界面隐藏（诊断信息不再展示），有该节点时才更新
     if ($('capBaseline')) $('capBaseline').textContent = d.baselineReady ? d.baselineHash : '未建立';
@@ -4916,10 +4955,11 @@
   }
 
   /* ---------------- 关于预测系统 ---------------- */
-  var APP_VERSION = '2.34';
+  var APP_VERSION = '2.35';
   /** 版本更新记录（最新的在最前）。date 用于展示，desc 为该版改动摘要。 */
   var CHANGELOG = [
-    { ver: '2.34', date: '2027-01-02', tag: '当前版本', desc: '修复打开应用后采集健康诊断误显示「离线 OCR 主引擎未加载」：PP-OCRv6 small 改为应用启动 / 采集服务启动即在后台预热（拷贝模型 + 加载 MNN，不阻塞启动），诊断行按状态显示「正在加载… / PP-OCRv6 small 就绪 / 未就绪：原因」。' },
+    { ver: '2.35', date: '2027-01-02', tag: '当前版本', desc: 'PP-OCR 识别前先紧贴墨迹外接框裁切再缩放到高 48，修复小字形被读错（证据图复测红 7 不再读成 8、红 9 不再读成 6，不像单字时自动退回整图缩放）；首页「采集引擎」标题旁新增当前使用的引擎名称（PP-OCRv6 small / ML Kit（回退）/ Tesseract / 演示识别）。' },
+    { ver: '2.34', date: '2027-01-02', desc: '修复打开应用后采集健康诊断误显示「离线 OCR 主引擎未加载」：PP-OCRv6 small 改为应用启动 / 采集服务启动即在后台预热（拷贝模型 + 加载 MNN，不阻塞启动），诊断行按状态显示「正在加载… / PP-OCRv6 small 就绪 / 未就绪：原因」。' },
     { ver: '2.33', date: '2027-01-02', desc: '本地离线 OCR 主引擎换成 PP-OCRv6 small（MNN）：只带识别模型约 10.6MB + 官方字典，自写 Java 预处理/CTC 解码 + 预编译 arm64 原生库，不引入 OpenCV；引擎优先级 PP-OCRv6 → ML Kit → Tesseract，主引擎 A/B 都无结论时互相回退，32 位设备自动回退 ML Kit；字形否决链与期号识别不变。' },
     { ver: '2.30', date: '2027-01-02', desc: '悬浮窗三个黑点去掉长按门槛：按住后只要有拖动动作（滑动超过 6dp）就立即移动悬浮窗，松手保存位置并夹紧在屏内；没有拖动动作的单击照常打开本应用。设置页说明与透明度提示同步更新。' },
     { ver: '2.29', date: '2027-01-02', desc: '悬浮窗左上角「算力预测 / AI预测 · 期号」由半透明灰字改为不透明黑色（与概率、三个黑点、右上角「×」一致）；「我的 → 悬浮窗透明度」默认值从 65% 改为 100%（原生 DesktopState、Store、设置页滑块与兜底值同步），仍可在 20%–100% 范围内调节并持久化，不影响单击回应用、长按拖动、关闭与触摸穿透。' },
@@ -5897,6 +5937,7 @@
     renderChangelog();
     renderStatus();
     renderCapture();
+    refreshEngineStatus();
     renderForecastTabs((Store.state.settings.forecastTab === 'ai') ? 'ai' : 'calc');
     restoreRegions();   // 重启 App 后把上次蓝/红选区装回诊断镜像，「开始」可直接用
     bindForecastSheen(); // 首页预测卡片：首次加载扫光一次，点击可再触发

@@ -125,6 +125,22 @@ check('v2.34 启动预热：MainActivity 与 CaptureService 启动即 warmupAsyn
   && /static void warmupAsync\(final Context ctx\)/.test(wrapper)
   && /warmupStarted\) return;/.test(wrapper)
   && /setDaemon\(true\)/.test(wrapper));
+check('v2.35 首页采集引擎标题旁显示当前引擎名（PP-OCRv6 small / ML Kit（回退）/ Tesseract / 演示识别）',
+  /<h2>采集引擎<\/h2>[\s\S]{0,200}id="engineName"/.test(html)
+  && /\.capture-panel \.engine-name\s*\{/.test(fs.readFileSync(path.join(ROOT, 'css/style.css'), 'utf8'))
+  && /function engineNameText\(\)/.test(appjs2)
+  && /if \(nativeDiag\.ppOcrReady\) return 'PP-OCRv6 small';/.test(appjs2)
+  && /if \(!isNativeMode\) return '演示识别';/.test(appjs2)
+  && /var en = \$\('engineName'\);\s*if \(en\) \{/.test(appjs2)
+  && /refreshEngineStatus\(\);/.test(appjs2)
+  && /nativeDiag\.ppOcrReady = !!d\.ppOcrReady;/.test(appjs2));
+check('v2.35 PP-OCR 识别前紧贴墨迹外接框裁切再缩放高 48（修 7→8 / 9→6 小字形误读）',
+  /int\[\] box = tightCropBox\(srcPx, w, h\);/.test(wrapper)
+  && /cropped = Bitmap\.createBitmap\(bmp, box\[0\], box\[1\], box\[2\], box\[3\]\);/.test(wrapper)
+  && /private static int\[\] tightCropBox\(int\[\] px, int w, int h\)/.test(wrapper)
+  && /if \(bh < h \* 0\.22\) return null;/.test(wrapper)
+  && /if \(bw > bh \* 1\.8 \|\| bw < bh \* 0\.12\) return null;/.test(wrapper)
+  && /if \(\(long\) bw \* bh >= \(long\) n \* 0\.96\) return null;/.test(wrapper));
 
 console.log('\n---- 4. Java harness：真实方法行为 ----');
 fs.mkdirSync(OUT, { recursive: true });
@@ -183,6 +199,21 @@ public class PpOcrHarness {
         Field digitF = r.getClass().getDeclaredField("digit");
         digitF.setAccessible(true);
         check("未就绪时 read(null).digit = -1", ((Integer) digitF.get(r)) == -1, "");
+
+        // v2.35 tightCropBox：白底黑块 -> 框住墨迹并带留白；全白 -> null
+        Method tcb = cls.getDeclaredMethod("tightCropBox", int[].class, int.class, int.class);
+        tcb.setAccessible(true);
+        int w = 24, h = 24;
+        int[] img = new int[w * h];
+        java.util.Arrays.fill(img, 0xFFFFFFFF);
+        for (int y = 5; y < 19; y++) for (int x = 7; x < 16; x++) img[y * w + x] = 0xFF000000;
+        int[] box = (int[]) tcb.invoke(null, img, w, h);
+        check("tightCropBox 框住白底黑字（带留白）",
+            box != null && box[0] <= 7 && box[1] <= 5 && box[0] + box[2] >= 16 && box[1] + box[3] >= 19
+            && box[0] >= 1 && box[1] >= 1, box == null ? "null" : java.util.Arrays.toString(box));
+        int[] white = new int[w * h];
+        java.util.Arrays.fill(white, 0xFFFFFFFF);
+        check("tightCropBox 全白图返回 null（退回整图缩放）", tcb.invoke(null, white, w, h) == null, "");
 
         System.out.println("HARNESS pass=" + pass + " fail=" + fail);
         if (fail > 0) System.exit(1);
