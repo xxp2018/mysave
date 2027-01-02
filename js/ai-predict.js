@@ -113,7 +113,13 @@
 
   /** 模型版本/验证信息（设置页展示） */
   function modelInfo() {
-    var out = { ready: ready, error: lastError, featureCount: meta ? meta.feature_cols.length : 0, items: [] };
+    var out = {
+      ready: ready,
+      error: lastError,
+      featureCount: meta ? meta.feature_cols.length : 0,
+      trainedAt: meta ? (meta.trainedAt || '') : '',
+      items: []
+    };
     if (!meta || !meta.models) return out;
     Object.keys(meta.models).forEach(function (k) {
       var m = meta.models[k] || {};

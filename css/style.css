@@ -955,6 +955,7 @@ html[data-theme="dark"] .acc-group { box-shadow: 0 2px 12px rgba(0,0,0,.28); }
 .capture-panel .panel-head { margin-bottom: 12px; }
 .engine-badge { font-size: 10px; font-weight: 700; padding: 3px 9px; border-radius: 20px; background: var(--panel-2); color: var(--text-2); border: 1px solid var(--line); }
 .engine-badge.ready { background: var(--accent-soft); color: var(--accent); border-color: transparent; }
+#aiModelBadge { white-space: nowrap; flex: 0 0 auto; }
 .engine-badge.running { background: rgba(47,174,106,.14); color: var(--green); border-color: transparent; }
 .capture-top { display: flex; gap: 12px; align-items: stretch; }
 .capture-meta { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: center; }
@@ -1840,9 +1841,11 @@ html[data-theme="comic-pop"] .nav-item.active { color:#ffe94a; font-weight:900; 
 .diag-line span { color:var(--text-2, #888); flex:0 0 auto; }
 .diag-line b { font-weight:600; text-align:right; word-break:break-all; max-width:70%; }
 .diag-line.bad b { color:#e5484d; }
-.backup-file-list { margin-top:10px; display:flex; flex-direction:column; gap:6px; }
+.backup-list-head { display:flex; justify-content:space-between; align-items:center; gap:8px; margin-top:12px; font-size:11px; color:var(--text-2, #888); }
+.backup-list-head .blh-toggle { background:none; border:none; padding:2px 4px; color:var(--accent, #4f8cff); font-size:11px; cursor:pointer; white-space:nowrap; }
+.backup-file-list { margin-top:6px; display:flex; flex-direction:column; gap:6px; }
 .backup-file { display:flex; justify-content:space-between; align-items:center; gap:8px; font-size:11px; padding:7px 9px; border:1px solid var(--line, rgba(0,0,0,.08)); border-radius:8px; }
-.backup-file .bf-name { flex:1 1 auto; word-break:break-all; }
+.backup-file .bf-name { flex:1 1 auto; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .backup-file .bf-meta { color:var(--text-2, #888); flex:0 0 auto; }
 .backup-file .bf-restore { flex:0 0 auto; }
 .backup-file .bf-restore.btn { font-size:10px; padding:4px 10px; height:auto; }
@@ -2070,6 +2073,9 @@ html[data-theme="cyber"] .undo-bar button { color: #04101f; }
 .correct-ev-grid-item .none { font-size: 10px; color: var(--text-2); }
 .correct-captions { margin-top: 10px; padding: 8px 10px; border-radius: 8px; background: rgba(0,0,0,.18); border: 1px solid var(--line); max-height: 110px; overflow-y: auto; font-size: 11px; line-height: 1.5; color: var(--text-2); }
 .correct-captions .cap-line { margin: 2px 0; word-break: break-word; }
+/* v2.21：实拍帧期号与识别结果不一致的警示行（琥珀色） */
+.correct-captions .cap-line.cap-warn,
+.cap-line.cap-warn { margin: 2px 0; word-break: break-word; color: #fbbf24; font-weight: 600; }
 .correct-captions b { color: var(--text); }
 .correct-recognized { margin-top: 8px; font-size: 11px; color: var(--text-2); }
 .correct-recognized b { color: var(--gold, #fbbf24); }
@@ -2106,4 +2112,17 @@ html[data-theme="cyber"] .undo-bar button { color: #04101f; }
 .evidence-detail-summary { font-size: 11px; line-height: 1.6; color: var(--text); white-space: pre-wrap; word-break: break-word; }
 .evidence-detail-actions { flex-wrap: wrap; }
 .evidence-detail-actions .btn { flex: 1 1 120px; }
-.evidence-del-btn { font-size: 11px; color: #e5484d; background: none; border: none; padding: 4px 6px; cursor: pointer; }
+
+/* ---- v2.23 历史页「导出记录」tab ---- */
+.hist-tabs { display: flex; gap: 8px; margin: 10px 0 12px; }
+.hist-tab { flex: 1 1 0; min-width: 0; padding: 9px 10px; font-size: 12px; font-weight: 600; color: var(--text-2);
+  background: var(--muted, rgba(0,0,0,.08)); border: 1px solid var(--line); border-radius: 10px; cursor: pointer; }
+.hist-tab.active { color: var(--text); border-color: var(--primary, var(--line)); background: var(--secondary, rgba(0,0,0,.14)); }
+.export-log-list { display: flex; flex-direction: column; gap: 8px; }
+.export-log-item { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--line);
+  border-radius: 10px; background: rgba(0,0,0,.06); }
+.export-log-item .xl-main { flex: 1 1 0; min-width: 0; }
+.export-log-item .xl-title { font-size: 13px; font-weight: 600; color: var(--text); }
+.export-log-item .xl-meta { font-size: 11px; color: var(--text-2); margin-top: 3px; }
+.export-log-item .btn { flex: 0 0 auto; }
+.export-log-empty { padding: 22px 12px; text-align: center; font-size: 12px; line-height: 1.7; color: var(--text-2); }

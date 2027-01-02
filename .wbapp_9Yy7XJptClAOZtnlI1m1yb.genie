@@ -1,0 +1,5 @@
+appId: wbapp_9Yy7XJptClAOZtnlI1m1yb
+name: 预测系统
+localDir: D:\program\data-monitor-dashboard\www
+appType: web
+entryHtml: index.html

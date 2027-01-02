@@ -44,6 +44,9 @@ final class DesktopState {
     static final int TREND_MAX = 60;
     /** 原生采集侧最后一次更新期号/比分的时间（防止迟到的 JS 推送把新一期顶回去） */
     static final String K_ISSUE_AT = "issue_at";
+    /** 算力预测的终极6 概率（0-100）。悬浮窗据此在概率过半（>50，与 App 内 ultimate.hot
+     *  同口径）时窗口四边发红光；0 表示未推送 / 概率未过半。 */
+    static final String K_U6 = "u6_prob";
 
     private DesktopState() {}
 
@@ -111,6 +114,18 @@ final class DesktopState {
                     .putString(K_TREND_ISSUE, lastIssue == null ? "" : lastIssue)
                     .apply();
         } catch (Throwable ignored) {}
+    }
+
+    /** 保存算力预测的终极6 概率（0-100，带一位小数）；悬浮窗过半时四边发红光 */
+    static void saveU6Prob(Context c, float prob) {
+        try {
+            if (!(prob >= 0f && prob <= 100f)) prob = 0f;   // NaN / 越界兜底（悬浮窗只认过半）
+            prefs(c).edit().putFloat(K_U6, prob).apply();
+        } catch (Throwable ignored) {}
+    }
+
+    static float getU6Prob(Context c) {
+        try { return prefs(c).getFloat(K_U6, 0f); } catch (Throwable t) { return 0f; }
     }
 
     /** 取最近结果序列（JSON 字符串数组），无数据返回空串 */

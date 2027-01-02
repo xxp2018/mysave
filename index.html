@@ -332,15 +332,25 @@
         </div>
       </div>
       <div class="history-summary" id="historySummary"></div>
-      <div class="table-wrap">
-        <table class="history-table">
-          <thead>
-            <tr><th>期号</th><th>时间</th><th>蓝</th><th>红</th><th>结果</th><th>来源</th><th>状态</th><th>操作</th></tr>
-          </thead>
-          <tbody id="historyBody"></tbody>
-        </table>
+      <div class="hist-tabs" role="tablist" aria-label="历史页视图切换">
+        <button class="hist-tab active" id="tabHistoryList" type="button" role="tab" aria-selected="true">历史明细</button>
+        <button class="hist-tab" id="tabExportLog" type="button" role="tab" aria-selected="false">导出记录</button>
       </div>
-      <div class="load-more-wrap"><button class="btn btn-ghost" id="btnLoadMore">加载更多</button></div>
+      <div id="historyListWrap">
+        <div class="table-wrap">
+          <table class="history-table">
+            <thead>
+              <tr><th>期号</th><th>时间</th><th>蓝</th><th>红</th><th>结果</th><th>来源</th><th>状态</th><th>操作</th></tr>
+            </thead>
+            <tbody id="historyBody"></tbody>
+          </table>
+        </div>
+        <div class="load-more-wrap"><button class="btn btn-ghost" id="btnLoadMore">加载更多</button></div>
+      </div>
+      <div id="exportLogWrap" hidden>
+        <div class="export-log-list" id="exportLogList"></div>
+        <div class="export-log-empty" id="exportLogEmpty" hidden>还没有导出过记录。用上方「导出备份 / 更多导出」导出后，这里会留一份清单（导出日期、数量、格式），随时可重新下载。</div>
+      </div>
     </section>
   </div>
 
@@ -585,6 +595,10 @@
       <div class="region-actions" style="margin-top:10px">
         <button class="btn btn-ghost" id="btnBackupNow" type="button">立即备份</button>
         <button class="btn btn-ghost" id="btnRefreshBackup" type="button">刷新</button>
+      </div>
+      <div class="backup-list-head" id="backupListHead" hidden>
+        <span class="blh-title" id="backupListTitle">自动备份文件</span>
+        <button class="blh-toggle" id="btnToggleBackupList" type="button">展开全部</button>
       </div>
       <div class="backup-file-list" id="backupFileList"></div>
     </section>
@@ -951,7 +965,7 @@
     <div class="select-sheet-actions evidence-detail-actions">
       <button class="btn btn-ghost" id="btnEvidenceImg" type="button">导出证据图</button>
       <button class="btn btn-ghost" id="btnEvidenceDownload" type="button">下载证据包</button>
-      <button class="btn btn-primary" id="btnEvidenceShare" type="button">转发证据包</button>
+      <button class="btn btn-danger-outline" id="btnEvidenceDelete" type="button">删除证据</button>
     </div>
   </div>
 </div>

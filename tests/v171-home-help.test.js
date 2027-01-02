@@ -77,15 +77,15 @@ function check(name, ok, detail) {
   check('「我的 → 关于预测系统」行已去掉问号按钮与 qDisclaimer 节点',
     !/class="about-row"/.test(html) && !/qDisclaimer/.test(html) && /id="btnAbout"/.test(html) && !/\.about-row/.test(css));
 
-  console.log('\n---- 3. 新模型（2026-12-28 数据重训） ----');
-  check('meta.trainedAt 为 2026-12-28', /^2026-12-28T/.test(meta.trainedAt || ''), meta.trainedAt);
-  check('meta.dataFile 为 2026-12-28 合计数据', meta.dataFile === '预测系统合计_2026-12-28.json', meta.dataFile);
-  check('训练记录数为 2190（1475 + 715 合并）', meta.dataRecords === 2190, String(meta.dataRecords));
+  console.log('\n---- 3. 新模型（2027-01-02 总量数据重训） ----');
+  check('meta.trainedAt 为 2027-01-02', /^2027-01-02T/.test(meta.trainedAt || ''), meta.trainedAt);
+  check('meta.dataFile 为 2027-01-02 总量数据', meta.dataFile === '预测系统合计_2027-01-02_all.json', meta.dataFile);
+  check('训练记录数为 2423（2190 旧 + 新增去重合并）', meta.dataRecords === 2423, String(meta.dataRecords));
   check('四个模型齐全且都有滚动回测指标', ['size', 'blueodd', 'redodd', 'u6'].every(k => {
     const m = meta.models[k];
-    return m && m.eval_method === 'walk-forward' && m.val_forward_n === 1539 && typeof m.val_acc === 'number';
+    return m && m.eval_method === 'walk-forward' && m.val_forward_n === 1720 && typeof m.val_acc === 'number';
   }));
-  check('模型样本 1839 / 39 折（过滤序列 1840）', ['size', 'blueodd', 'redodd', 'u6'].every(k => meta.models[k].samples === 1839 && meta.models[k].val_forward_folds === 39));
+  check('模型样本 2020 / 43 折（过滤序列 2021）', ['size', 'blueodd', 'redodd', 'u6'].every(k => meta.models[k].samples === 2020 && meta.models[k].val_forward_folds === 43));
   const oldMeta = JSON.parse(fs.readFileSync(path.join(ROOT, 'build-temp/backup-ai-models-v170/meta.json'), 'utf8'));
   check('新模型确实不同于旧模型（trainedAt / dataRecords 变化）',
     oldMeta.trainedAt !== meta.trainedAt && oldMeta.dataRecords !== meta.dataRecords);
@@ -255,7 +255,7 @@ function check(name, ok, detail) {
       };
     });
     check('新模型加载就绪（4 个都 loaded）', ai.ready && ai.items.length === 4 && ai.items.every(x => x.loaded), ai.items.map(x => x.key + ':' + x.loaded).join(','));
-    check('模型元数据样本数为 1839（新数据）', ai.items.every(x => x.samples === 1839), ai.items.map(x => x.samples).join(','));
+    check('模型元数据样本数为 2020（新数据）', ai.items.every(x => x.samples === 2020), ai.items.map(x => x.samples).join(','));
     check('新模型可推理出预测方向', ai.pick === 'red' || ai.pick === 'blue', ai.pick + ' ' + JSON.stringify(ai.sideProb));
 
     await p.click('#forecastTabs .ftab[data-ftab="ai"]');

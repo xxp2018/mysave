@@ -103,7 +103,9 @@ const IMG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJA
     });
     assert.ok(html.includes('js/correction.js') && sync.includes('js/correction.js') && sw.includes('./js/correction.js'));
     assert.ok(app.includes('function openCorrectDialog') && app.includes('function saveCorrection'));
-    assert.ok(app.includes('function downloadEvidenceJson') && app.includes('function shareEvidenceJson'));
+    assert.ok(app.includes('function downloadEvidenceJson') && app.includes('function deleteCurrentEvidence'));
+    assert.ok(!html.includes('id="btnEvidenceShare"') && !app.includes('function shareEvidenceJson'));
+    assert.ok(html.includes('id="btnEvidenceDelete"') && html.includes('>删除证据<'));
     assert.ok(app.includes('function downloadEvidenceImage'));
   });
 
@@ -203,7 +205,7 @@ const IMG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJA
     assert.strictEqual(after.correctHidden, true);
   });
 
-  // 捕获转发 / 下载 / 证据图
+  // 捕获下载 / 证据图 / 转发
   await page.evaluate(() => {
     window.__evCalls = { export: [], share: [] };
     window.__origExportFile = window.NativeCapture.exportFile;
@@ -217,8 +219,10 @@ const IMG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJA
       return Promise.resolve({ ok: true, name: fileName });
     };
   });
-  await page.click('#btnEvidenceShare');
-  await page.waitForTimeout(200);
+  const detailActions = await page.evaluate(() =>
+    Array.from(document.querySelectorAll('#evidenceDetailOverlay .select-sheet-actions .btn')).map(b => ({
+      id: b.id, text: b.textContent.trim(), cls: b.className
+    })));
   await page.click('#btnEvidenceDownload');
   await page.waitForTimeout(200);
   await page.click('#btnEvidenceImg');
@@ -227,23 +231,22 @@ const IMG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJA
     const c = window.__evCalls;
     return {
       shareCount: c.share.length,
-      shareMime: c.share[0] && c.share[0].mimeType,
-      shareJson: c.share[0] && JSON.parse(c.share[0].content),
-      shareName: c.share[0] && c.share[0].fileName,
-      shareText: c.share[0] && c.share[0].opts && c.share[0].opts.text,
       exports: c.export.map(e => ({ name: e.fileName, mime: e.mimeType, content: e.content, sig: e.content.slice(0, 12), b64: !!(e.opts && e.opts.base64), len: e.content.length }))
     };
   });
-  check('转发证据包：application/json 且含原图、识别依据与识别→纠正', () => {
-    assert.strictEqual(calls.shareCount, 1);
-    assert.strictEqual(calls.shareMime, 'application/json');
-    assert.ok(calls.shareName.endsWith('.json'));
-    assert.strictEqual(calls.shareJson.format, 'predict-ocr-correction-evidence');
-    assert.strictEqual(calls.shareJson.recognized.blue, 6);
-    assert.strictEqual(calls.shareJson.corrected.blue, 9);
-    assert.ok(calls.shareJson.images.blue.indexOf('data:image/') === 0);
-    assert.ok(calls.shareJson.captions.blue.includes('字形 6/9 裁决'));
-    assert.ok(calls.shareText.includes('9 被识别成 6'));
+  check('证据详情底部为「删除证据」而非「转发证据包」', () => {
+    assert.deepStrictEqual(detailActions.map(a => a.text), ['导出证据图', '下载证据包', '删除证据']);
+    assert.strictEqual(detailActions[2].id, 'btnEvidenceDelete');
+    assert.ok(detailActions[2].cls.includes('btn-danger-outline'));
+    assert.strictEqual(calls.shareCount, 0, '详情页仍有转发调用');
+  });
+  check('下载证据包：application/json 且含原图、识别依据与识别→纠正', () => {
+    const json = JSON.parse(calls.exports[0].content);
+    assert.strictEqual(json.format, 'predict-ocr-correction-evidence');
+    assert.strictEqual(json.recognized.blue, 6);
+    assert.strictEqual(json.corrected.blue, 9);
+    assert.ok(json.images.blue.indexOf('data:image/') === 0);
+    assert.ok(json.captions.blue.includes('字形 6/9 裁决'));
   });
   check('下载证据包与证据图：JSON 与 PNG 输出正确', () => {
     assert.strictEqual(calls.exports.length, 2);

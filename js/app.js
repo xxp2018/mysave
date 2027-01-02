@@ -927,6 +927,58 @@
     });
   }
 
+  /**
+   * v2.22：编辑历史记录时，把两套预测（算力 / AI）里同期的命中记录一并改对。
+   * 必须在修改 rec 本身之前调用（匹配依赖编辑前的期号 / 红蓝）。
+   *   - 命中条目的红蓝数字 / 期号 / 实际结果 / 实际标签同步为新值，命中按原预测方向重算；
+   *   - 计数回退旧的贡献、再加回新的贡献（和局条目只改展示、不计入准确率，与结算口径一致）；
+   *   - 改成「异常」的记录等同删除处理：移除命中条目并回退计数。
+   * 返回 { updated, removed } 供操作日志注明条数。
+   */
+  function syncHitRecordsForEdit(rec, next) {
+    var res = { updated: 0, removed: 0 };
+    ['prediction', 'aiPrediction'].forEach(function (k) {
+      var box = Store.state[k];
+      if (!box || !Array.isArray(box.history) || !box.history.length) return;
+      var recHasIssue = String(rec.issue == null ? '' : rec.issue).match(/\d+/);
+      for (var i = box.history.length - 1; i >= 0; i--) {
+        var h = box.history[i];
+        if (!hitEntryMatchesRecord(h, rec)) continue;
+        var wasTie = h.isTie === true || h.actual === 'tie' || h.actualLabel === 'tie';
+        if (!wasTie) {
+          box.total = Math.max(0, (box.total || 0) - 1);
+          if (h.hit) box.correct = Math.max(0, (box.correct || 0) - 1);
+        }
+        if (next.abnormal) {
+          box.history.splice(i, 1);
+          res.removed++;
+          if (!recHasIssue) break;
+          continue;
+        }
+        h.red = next.red;
+        h.blue = next.blue;
+        h.issue = next.issue || '';
+        if (next.result === 'tie') {
+          h.actual = 'tie';
+          h.actualLabel = 'tie';
+          h.isTie = true;
+          delete h.hit;
+        } else {
+          var side = next.result === 'redBig' || next.result === 'ultimate6' ? 'red' : 'blue';
+          h.actual = side;
+          h.actualLabel = next.result;
+          delete h.isTie;
+          h.hit = (side === h.pick);
+          box.total = (box.total || 0) + 1;
+          if (h.hit) box.correct = (box.correct || 0) + 1;
+        }
+        res.updated++;
+        if (!recHasIssue) break;
+      }
+    });
+    return res;
+  }
+
   function refreshRulesIfActive() {
     var rv = $('view-rules');
     if (rv && rv.classList.contains('active')) {
@@ -948,7 +1000,7 @@
     if (rec) {
       recEditState = { mode: 'edit', rid: rec.id || '' };
       $('recordEditTitle').textContent = '编辑记录';
-      $('recordEditSub').textContent = '保存后自动重算判定结果并刷新统计；已结算的历史命中不追溯';
+      $('recordEditSub').textContent = '保存后自动重算判定结果并刷新统计；同期命中记录与准确率一并改对';
       $('recEditIssue').value = rec.issue || '';
       $('recEditTime').value = toLocalInput(rec.time || Date.now());
       $('recEditBlue').value = String(rec.blue);
@@ -988,6 +1040,8 @@
         if (recs[i] && recs[i].id === recEditState.rid) { rec = recs[i]; idx = i; break; }
       }
       if (!rec) { toast('记录不存在，可能已被删除'); closeRecordEdit(); return; }
+      // v2.22：在改 rec 之前同步同期的命中记录（匹配依赖编辑前的期号 / 红蓝）
+      var synced = syncHitRecordsForEdit(rec, { issue: issue, red: red, blue: blue, result: result, abnormal: abnormal });
       rec.issue = issue;
       rec.time = ts;
       rec.red = red;
@@ -995,7 +1049,8 @@
       rec.result = result;
       rec.abnormal = abnormal;
       rec.note = note;
-      Store.log('编辑记录：' + (issue || '第 ' + (idx + 1) + ' 条') + ' → 红' + red + '·蓝' + blue + '（' + Stats.RESULT[result].label + '）');
+      Store.log('编辑记录：' + (issue || '第 ' + (idx + 1) + ' 条') + ' → 红' + red + '·蓝' + blue + '（' + Stats.RESULT[result].label + '）' +
+        (synced.updated || synced.removed ? '（同步命中记录 ' + (synced.updated + synced.removed) + ' 条）' : ''));
       Store.save();
       closeRecordEdit();
       renderAll(); renderHistory(); syncDesktopForecast(); refreshRulesIfActive();
@@ -2088,6 +2143,17 @@
         else if (res === 'tie') trendSeq.push('T');
       }
     })();
+    // 悬浮窗四边红光：取「算力预测」的终极6 概率（与首页 renderUltimate 同源同口径，
+    // hot = prob > 0.5）。无论悬浮窗当前显示哪个引擎，红光都跟算力预测的终极6 走。
+    var u6prob = 0;
+    (function () {
+      try {
+        var cf = (source === 'calc' && f && f.ultimate) ? f : Predict.currentForecast(Store.state);
+        if (cf && cf.ultimate && typeof cf.ultimate.prob === 'number') {
+          u6prob = clamp(cf.ultimate.prob);
+        }
+      } catch (eU6) { u6prob = 0; }
+    })();
     var payload = {
       pick: pick,
       pickLabel: pick === 'red' ? '红大' : '蓝大',
@@ -2102,12 +2168,13 @@
       lastIssue: latestIssue,
       recentHits: JSON.stringify(recentHits),
       trend: JSON.stringify(trendSeq),
+      u6prob: +(u6prob * 100).toFixed(1),
       time: Date.now()
     };
     // 同内容短时间内不重复跨桥（渲染里推一次、handleNewData 兜底再推一次，只发一次）
     var sig = [payload.pick, payload.pickProb, payload.sourceLabel, payload.lastResult,
       payload.lastBlue, payload.lastRed, payload.lastIssue, payload.recentHits,
-      trendSeq.join('')].join('|');
+      trendSeq.join(''), payload.u6prob].join('|');
     if (sig === lastDesktopSig && payload.time - lastDesktopSentAt < 20000 && !forceDesktopPush) return;
     lastDesktopSig = sig;
     lastDesktopSentAt = payload.time;
@@ -2428,6 +2495,12 @@
     lastBlue: null, lastRed: null,
     // v2.04：最近一帧「识别纠错证据」——原生实拍三图 + 识别依据 + 识别数字/记录 id
     frameEvidence: null,
+    // v2.21：抓帧证据帧缓存与「入库帧绑定」。
+    // 期 82866 事故：入库帧（蓝6）之后画面滚到了历史行（期号 82841 蓝4），最新帧的实拍/依据
+    // 与 fe.recognized（入库帧的识别值）错配，证据里「识别 蓝6 / 实拍 蓝4」互相矛盾。
+    // frameHistory 存最近 6 个非倒计时帧（含期号），pendingSave 由 onData 写入、由下一帧
+    // previewPair 绑定（原生同帧先 onData 后 previewPair），保证「识别值 ↔ 实拍」绝对同帧。
+    frameHistory: [], pendingSave: null,
     issueSaves: 0, issueReview: 0,
     // 倒计时选区：enabled 表示已框倒计时框，phase 由原生同步（countdown / recognize），
     // countdownSec 为当前读到的秒数，cdRetryStreak 为识别阶段 2 秒重试次数
@@ -2663,6 +2736,23 @@
       fe.savedIssue = (typeof savedIssue === 'number' && savedIssue > 0) ? savedIssue : null;
       fe.frameAt = frameAt;
       nativeDiag.frameEvidence = fe;
+      // v2.21：帧进历史缓存；若 onData 刚写入过 pendingSave（同帧先 onData 后 previewPair），
+      // 把入库信息绑到这一帧上，「识别值 ↔ 实拍/依据」从此配对，后续帧不再混淆。
+      var entry = {
+        frameAt: frameAt,
+        issueNumber: fe.issueNumber,
+        images: fe.images,
+        captions: fe.captions,
+        saved: null
+      };
+      if (nativeDiag.pendingSave && frameAt - nativeDiag.pendingSave.at < 8000) {
+        entry.saved = nativeDiag.pendingSave;
+        nativeDiag.pendingSave = null;
+      } else {
+        nativeDiag.pendingSave = null;
+      }
+      nativeDiag.frameHistory.push(entry);
+      if (nativeDiag.frameHistory.length > 6) nativeDiag.frameHistory.shift();
     }
     updateCorrectButton();
     nativeDiag.regionImage = blueUrl || redUrl || null;
@@ -2689,6 +2779,7 @@
     nativeDiag.dupIssue = null;
     nativeDiag.lastBlue = null; nativeDiag.lastRed = null;
     nativeDiag.frameEvidence = null;
+    nativeDiag.frameHistory = []; nativeDiag.pendingSave = null;
     updateCorrectButton();
     var numEl = $('frameIssueNum');
     if (numEl) { numEl.textContent = '等待抓帧'; numEl.classList.add('waiting'); }
@@ -2723,20 +2814,53 @@
   var correctState = { blue: null, red: null, issue: '', evidence: null };
   var currentEvidence = null;      // 证据详情弹层当前查看的证据
 
+  /** v2.21：挑证据帧 —— ① 与入库帧绑定的条目（识别值与实拍绝对同帧）→
+   *  ② 期号与识别结果一致的最近帧 → ③ 都没有时退回最新帧（并标记期号不一致） */
+  function pickEvidenceFrame(issueNo) {
+    var hist = nativeDiag.frameHistory || [];
+    for (var i = hist.length - 1; i >= 0; i--) {
+      if (hist[i] && hist[i].saved) return { entry: hist[i], matched: true };
+    }
+    if (issueNo > 0) {
+      for (var j = hist.length - 1; j >= 0; j--) {
+        if (hist[j] && hist[j].issueNumber === issueNo) return { entry: hist[j], matched: true };
+      }
+    }
+    return { entry: null, matched: false };
+  }
+
   function currentFrameEvidence() {
     var fe = nativeDiag.frameEvidence || {};
-    var rec = fe.recognized || null;
+    var pick = pickEvidenceFrame(0);
+    var entry = pick.entry;
+    // 识别值优先取「入库帧」条目里绑定的那份（onData 可能在首帧实拍之前到达，
+    // fe.recognized 会缺；pendingSave 一定带全），其次才是 fe.recognized / 表头缓存
+    var rec = (entry && entry.saved && entry.saved.recognized) || fe.recognized || null;
     var issueNum = (rec && rec.issue) || nativeDiag.recogIssue || nativeDiag.savedIssue || '';
-    var blue = (rec && rec.blue !== undefined) ? rec.blue : nativeDiag.lastBlue;
-    var red = (rec && rec.red !== undefined) ? rec.red : nativeDiag.lastRed;
+    var blue = (rec && rec.blue !== undefined && rec.blue !== null) ? rec.blue : nativeDiag.lastBlue;
+    var red = (rec && rec.red !== undefined && rec.red !== null) ? rec.red : nativeDiag.lastRed;
     blue = (blue === null || blue === undefined || blue === '') ? null : Number(blue);
     red = (red === null || red === undefined || red === '') ? null : Number(red);
+    var recIssueNo = parseInt(String(issueNum || '').replace(/[^\d]/g, ''), 10);
+    if (!(recIssueNo > 0)) recIssueNo = 0;
+    if (!entry || (!entry.saved && recIssueNo > 0 && entry.issueNumber !== recIssueNo)) {
+      // 绑定帧不存在或期号对不上时，按识别结果期号重新选帧（① saved → ② 期号一致 → ③ 最新）
+      var repick = pickEvidenceFrame(recIssueNo);
+      if (repick.entry) { entry = repick.entry; pick = repick; }
+    }
+    var frameIssue = entry ? entry.issueNumber : (fe.issueNumber || null);
+    // 实拍帧期号与识别结果期号都能读出来且不一致 → 明确标记，证据里要提示
+    var frameMatched = pick.matched ||
+      !!(frameIssue > 0 && recIssueNo > 0 && frameIssue === recIssueNo);
     return {
       recognized: { issue: String(issueNum || ''), blue: blue, red: red },
-      images: fe.images || { issue: '', blue: '', red: '' },
-      captions: fe.captions || { issue: '', blue: '', red: '' },
-      recordId: fe.recordId || '',
-      frameTime: fe.frameTime || (fe.frameAt || 0),
+      images: entry ? entry.images : (fe.images || { issue: '', blue: '', red: '' }),
+      captions: entry ? entry.captions : (fe.captions || { issue: '', blue: '', red: '' }),
+      recordId: (entry && entry.saved && entry.saved.recordId) || fe.recordId || '',
+      frameTime: (entry && entry.saved && entry.saved.frameTime) || fe.frameTime || (fe.frameAt || 0),
+      recordTime: (entry && entry.saved && entry.saved.recordTime) || fe.recordTime || 0,
+      frameIssue: frameIssue > 0 ? frameIssue : null,
+      frameIssueMatched: frameMatched,
       source: 'screen'
     };
   }
@@ -2765,7 +2889,21 @@
     });
   }
 
-  function renderEvidenceGrid(images, captions, recognized) {
+  /** v2.21：实拍帧期号与识别结果期号不一致时的警示文案（null = 一致或无法判断） */
+  function frameMismatchWarning(ev) {
+    if (!ev) return null;
+    var recNo = parseInt(String((ev.recognized && ev.recognized.issue) || '').replace(/[^\d]/g, ''), 10);
+    if (!(recNo > 0)) return null;
+    if (ev.frameIssueMatched) return null;
+    if (!(ev.frameIssue > 0)) return null;
+    if (ev.frameIssue === recNo) return null;
+    return '注意：抓帧实拍显示的是期号 ' + ev.frameIssue +
+      ' 的画面（可能已滚动到历史行），与本期记录期号 ' + recNo +
+      ' 不一致，实拍图与识别依据可能不是本期的。已自动改用与期号 ' + recNo +
+      ' 匹配的帧；若仍不一致，请以本期记录为准核对。';
+  }
+
+  function renderEvidenceGrid(images, captions, recognized, warn) {
     var grid = $('correctEvidenceGrid');
     if (grid) {
       var items = [
@@ -2782,12 +2920,15 @@
     }
     var capBox = $('correctCaptions');
     if (capBox) {
-      var lines = [
-        ['期号', captions.issue],
-        ['蓝', captions.blue],
-        ['红', captions.red]
-      ].filter(function (x) { return !!x[1]; }).map(function (x) {
-        return '<div class="cap-line"><b>' + x[0] + '依据：</b>' + escapeHtml(x[1]) + '</div>';
+      var lines = [];
+      if (warn) lines.push(['', '<div class="cap-line cap-warn">' + escapeHtml(warn) + '</div>']);
+      ['issue', 'blue', 'red'].forEach(function (k) {
+        if (captions[k]) lines.push([k, captions[k]]);
+      });
+      lines = lines.filter(function (x) { return !!x[1]; }).map(function (x) {
+        return x[0] === ''
+          ? x[1]
+          : '<div class="cap-line"><b>' + (x[0] === 'issue' ? '期号' : x[0] === 'blue' ? '蓝' : '红') + '依据：</b>' + escapeHtml(x[1]) + '</div>';
       });
       capBox.innerHTML = lines.length
         ? lines.join('')
@@ -2824,7 +2965,7 @@
     correctState.issue = ev.recognized.issue || '';
     correctState.blue = ev.recognized.blue === null || ev.recognized.blue === undefined ? 0 : Number(ev.recognized.blue);
     correctState.red = ev.recognized.red === null || ev.recognized.red === undefined ? 0 : Number(ev.recognized.red);
-    renderEvidenceGrid(ev.images, ev.captions, ev.recognized);
+    renderEvidenceGrid(ev.images, ev.captions, ev.recognized, frameMismatchWarning(ev));
     renderDigitPickers();
     if ($('correctIssue')) $('correctIssue').value = correctState.issue;
     if ($('correctNote')) $('correctNote').value = '';
@@ -2884,6 +3025,8 @@
       recordId: rec ? rec.id : '',
       frameTime: evIn.frameTime,
       recordTime: rec ? rec.time : 0,
+      frameIssue: evIn.frameIssue || null,
+      frameIssueMatched: !!evIn.frameIssueMatched,
       timeline: nativeDiag.timeline,
       region: nativeDiag.region || '',
       source: 'screen'
@@ -2901,13 +3044,13 @@
       // 先压入详情再摘掉纠错层，避免返回栈瞬间清空触发 history.back() 竞态
       openEvidenceDetail(evidence.id);
       BackNav.remove('correct');
-      // 收起提示，避免盖住详情底部的转发 / 下载按钮
+      // 收起提示，避免盖住详情底部的下载 / 删除按钮
       if ($('toast')) {
         clearTimeout(toastTimer);
         $('toast').classList.remove('show');
       }
       if (!rec && $('evidenceDetailSub')) {
-        $('evidenceDetailSub').textContent = '本机没有对应记录，仅留存证据；可转发 / 下载证据包发给开发者定位识别 bug';
+        $('evidenceDetailSub').textContent = '本机没有对应记录，仅留存证据；可下载证据包发给开发者定位识别 bug';
       }
     });
   }
@@ -2983,10 +3126,11 @@
         return '<div class="cap-line"><b>' + (k === 'issue' ? '期号' : k === 'blue' ? '蓝' : '红') + '依据：</b>' +
           escapeHtml(ev.captions[k]) + '</div>';
       }).join('');
+      var warn = frameMismatchWarning(ev);
       body.innerHTML = grid +
+        (warn ? '<div class="cap-line cap-warn" style="margin-top:8px">' + escapeHtml(warn) + '</div>' : '') +
         '<div class="correct-captions">' + (caps || '<div class="cap-line">无识别依据文本</div>') + '</div>' +
-        '<div class="evidence-detail-summary">' + escapeHtml(CE.buildEvidenceSummary(ev)) + '</div>' +
-        '<div style="margin-top:8px;text-align:right"><button class="evidence-del-btn" id="btnEvidenceDelete" type="button">删除这条证据</button></div>';
+        '<div class="evidence-detail-summary">' + escapeHtml(CE.buildEvidenceSummary(ev)) + '</div>';
     }
     var ov = $('evidenceDetailOverlay');
     if (ov) ov.hidden = false;
@@ -3002,20 +3146,6 @@
       toast('证据包已保存，把该文件发给我即可定位识别 bug', 3200);
     }).catch(function (e) {
       toast('保存证据包失败：' + ((e && e.message) || e), 3200);
-    });
-  }
-
-  function shareEvidenceJson() {
-    if (!currentEvidence || !CE) return;
-    var json = CE.buildEvidenceJson(currentEvidence);
-    var name = currentEvidence.fileName || ('识别证据_' + currentEvidence.id + '.json');
-    return Native.shareFile(json, name, 'application/json', {
-      title: '转发识别纠错证据', text: CE.buildEvidenceSummary(currentEvidence)
-    }).then(function () {
-      Store.log('转发识别纠错证据包：' + name);
-    }).catch(function (e) {
-      var msg = (e && e.message) || String(e);
-      if (msg.indexOf('取消') < 0) toast('转发证据包失败：' + msg, 3200);
     });
   }
 
@@ -3113,6 +3243,19 @@
           fe.frameTime = time || Date.now();
           fe.recordTime = savedRec ? savedRec.time : 0;
         }
+        // v2.21：入库信息先挂 pendingSave，由同一帧稍后到达的 previewPair 绑定成
+        // 「入库帧」条目（原生同帧回调顺序固定为 onData → previewPair）。
+        // 之后哪怕画面滚到别的行、期号变了，证据也会用入库帧自己的实拍与依据。
+        nativeDiag.pendingSave = {
+          at: Date.now(),
+          recognized: {
+            issue: num !== null ? num : (issueText ? issueText.replace(/[^0-9]/g, '') : ''),
+            blue: bv, red: rv
+          },
+          recordId: (savedRec && savedRec.id) || '',
+          frameTime: time || Date.now(),
+          recordTime: savedRec ? savedRec.time : 0
+        };
         updateCorrectButton();
         if (issueText) {
           if (savedRec) {
@@ -3908,12 +4051,8 @@
     });
     if ($('btnEvidenceDetailClose')) $('btnEvidenceDetailClose').addEventListener('click', closeEvidenceDetail);
     if ($('evidenceDetailOverlay')) $('evidenceDetailOverlay').addEventListener('click', function (e) { if (e.target === this) closeEvidenceDetail(); });
-    if ($('evidenceDetailBody')) $('evidenceDetailBody').addEventListener('click', function (e) {
-      var b = e.target && e.target.closest ? e.target.closest('#btnEvidenceDelete') : null;
-      if (b) deleteCurrentEvidence();
-    });
     if ($('btnEvidenceDownload')) $('btnEvidenceDownload').addEventListener('click', downloadEvidenceJson);
-    if ($('btnEvidenceShare')) $('btnEvidenceShare').addEventListener('click', shareEvidenceJson);
+    if ($('btnEvidenceDelete')) $('btnEvidenceDelete').addEventListener('click', deleteCurrentEvidence);
     if ($('btnEvidenceImg')) $('btnEvidenceImg').addEventListener('click', downloadEvidenceImage);
     if ($('cardPreviewOverlay')) {
       $('cardPreviewOverlay').addEventListener('click', function (e) {
@@ -3945,9 +4084,20 @@
     $('btnExportDates').addEventListener('click', exportDatesOpen);
     $('btnExportWeekly').addEventListener('click', function () { doExportReport(true); });
     $('btnExportMonthly').addEventListener('click', function () { doExportReport(false); });
+    // v2.23：历史页「导出记录」tab
+    if ($('tabHistoryList')) $('tabHistoryList').addEventListener('click', function () { switchHistoryTab('list'); });
+    if ($('tabExportLog')) $('tabExportLog').addEventListener('click', function () { switchHistoryTab('log'); });
+    if ($('exportLogList')) $('exportLogList').addEventListener('click', function (e) {
+      var b = e.target && e.target.closest ? e.target.closest('[data-rerun]') : null;
+      if (b) reExportLogEntry(b.getAttribute('data-rerun'));
+    });
     $('btnRefreshDiag').addEventListener('click', function () { renderCaptureDiag(true); });
     $('btnBackupNow').addEventListener('click', manualAutoBackup);
     $('btnRefreshBackup').addEventListener('click', renderBackupPanel);
+    if ($('btnToggleBackupList')) $('btnToggleBackupList').addEventListener('click', function () {
+      backupListExpanded = !backupListExpanded;
+      renderBackupPanel();
+    });
     $('backupFileList').addEventListener('click', function (e) {
       var b = e.target && e.target.closest ? e.target.closest('.bf-restore') : null;
       if (!b) return;
@@ -4117,6 +4267,7 @@
     toast('正在打开保存界面…', 2000);
     Native.exportFile(text, name, 'application/json').then(function (r) {
       Store.log('已导出备份 ' + state.records.length + ' 条记录');
+      addExportLog({ kind: 'backup', format: 'JSON（备份）', count: state.records.length, params: {} });
       toast('已导出 ' + state.records.length + ' 条记录', 2500);
     }).catch(function (err) {
       var msg = (err && err.message) || String(err);
@@ -4230,7 +4381,21 @@
     });
   }
 
-  /** 设置页「备份与恢复」面板：状态行 + 备份文件列表 */
+  /** 备份文件列表：超过 3 份默认折叠，避免「我的」页被长列表撑开 */
+  var BACKUP_LIST_COLLAPSE_MAX = 3;
+  var backupListExpanded = false;
+
+  function setBackupListHead(visible, title, toggleText) {
+    var head = $('backupListHead');
+    if (!head) return;
+    head.hidden = !visible;
+    if (visible) {
+      if ($('backupListTitle')) $('backupListTitle').textContent = title || '';
+      if ($('btnToggleBackupList')) $('btnToggleBackupList').textContent = toggleText || '';
+    }
+  }
+
+  /** 设置页「备份与恢复」面板：状态行 + 备份文件列表（默认仅展示最近 3 份） */
   function renderBackupPanel() {
     var body = $('backupStatusBody'), list = $('backupFileList'), badge = $('backupBadge');
     if (!body) return;
@@ -4238,11 +4403,13 @@
       if (badge) badge.textContent = '仅安装版';
       body.innerHTML = diagLine('状态', '浏览器预览没有本地备份能力', true);
       if (list) list.innerHTML = '';
+      setBackupListHead(false);
       return;
     }
     Native.listPrivateFiles().then(function (r) {
       var files = (r && r.files) || [];
-      var autos = files.filter(function (f) { return f.name.indexOf('自动备份_') === 0; });
+      var autos = files.filter(function (f) { return f.name.indexOf('自动备份_') === 0; })
+        .sort(function (a, b) { return (b.mtime || 0) - (a.mtime || 0); });
       var last = lastAutoBackupAt();
       var stale = Store.state.records.length > 0 && (!last || Date.now() - last > AUTO_BACKUP_STALE_MS);
       if (badge) {
@@ -4255,20 +4422,26 @@
         diagLine('数据量', Store.state.records.length + ' 条记录', false) +
         (stale ? diagLine('提醒', '已超过 3 天未备份', true) : '');
       if (!list) return;
-      list.innerHTML = autos.length
-        ? autos.map(function (f) {
+      var collapsible = autos.length > BACKUP_LIST_COLLAPSE_MAX;
+      var shown = backupListExpanded ? autos : autos.slice(0, BACKUP_LIST_COLLAPSE_MAX);
+      setBackupListHead(collapsible,
+        '自动备份文件 · ' + (backupListExpanded ? '共 ' + autos.length + ' 份' : '最近 ' + shown.length + ' / ' + autos.length + ' 份'),
+        backupListExpanded ? '收起' : '展开全部 ' + autos.length + ' 份');
+      list.innerHTML = shown.length
+        ? shown.map(function (f) {
             var d = new Date(f.mtime);
             var when2 = (d.getMonth() + 1) + '月' + d.getDate() + '日 ' +
               String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
-            return '<div class="backup-file"><span class="bf-name">' + escapeHtml(f.name) +
-              '</span><span class="bf-meta">' + when2 + ' · ' + (f.size / 1024).toFixed(0) + 'KB</span>' +
+            return '<div class="backup-file" title="' + escapeHtml(f.name) + '"><span class="bf-name">' + when2 +
+              '</span><span class="bf-meta">' + (f.size / 1024).toFixed(0) + 'KB</span>' +
               '<button class="btn btn-ghost bf-restore" type="button" data-name="' + escapeHtml(f.name) +
-              '">查看恢复</button></div>';
+              '">恢复</button></div>';
           }).join('')
         : '<div class="backup-empty">还没有自动备份文件；点「立即备份」生成第一份。</div>';
     }).catch(function (e) {
       if (badge) badge.textContent = '读取失败';
       body.innerHTML = diagLine('状态', '读取失败：' + ((e && e.message) || e), true);
+      setBackupListHead(false);
     });
   }
 
@@ -4374,37 +4547,29 @@
   function doExportDates() {
     var recs = filterExportDates();
     if (!recs.length) { toast('所选日期没有记录'); return; }
-    var stamp = dateKeyOf(Date.now());
-    var isCsv = exportDatesState.format === 'csv';
-    var text, name, mime;
-    if (isCsv) {
-      var lines = ['期号,时间戳,时间,蓝,红,结果,来源,异常,备注'];
-      recs.forEach(function (r) {
-        lines.push([r.issue || '', r.time, Engine.fmtTime(r.time), r.blue, r.red,
-          r.result || '', r.source || '', r.abnormal ? '是' : '否', r.note || '']
-          .map(csvCell).join(','));
-      });
-      text = '\uFEFF' + lines.join('\r\n');
-      name = '预测系统_指定日期_' + stamp + '.csv';
-      mime = 'text/csv';
-    } else {
-      var backup = {
-        app: '预测系统',
-        version: 1,
-        scope: exportDatesState.mode === 'multi' ? 'dates' : 'range',
-        dates: exportDatesState.mode === 'multi' ? exportDatesState.dates.slice() : undefined,
-        from: exportDatesState.mode === 'range' ? $('exportDateFrom').value : undefined,
-        to: exportDatesState.mode === 'range' ? $('exportDateTo').value : undefined,
-        exportedAt: new Date().toISOString(),
-        records: recs
-      };
-      text = JSON.stringify(backup, null, 2);
-      name = '预测系统_指定日期_' + stamp + '.json';
-      mime = 'application/json';
-    }
+    var payload = buildDatesPayload(recs, {
+      mode: exportDatesState.mode,
+      dates: exportDatesState.mode === 'multi' ? exportDatesState.dates.slice() : undefined,
+      from: exportDatesState.mode === 'range' ? ($('exportDateFrom') && $('exportDateFrom').value) : undefined,
+      to: exportDatesState.mode === 'range' ? ($('exportDateTo') && $('exportDateTo').value) : undefined,
+      fmt: exportDatesState.format
+    });
+    var text = payload.text, name = payload.name, mime = payload.mime;
     toast('正在打开保存界面…', 2000);
     Native.exportFile(text, name, mime).then(function () {
       Store.log('按日期导出 ' + recs.length + ' 条记录（' + exportDatesState.format + '）');
+      addExportLog({
+        kind: 'dates',
+        format: payload.isCsv ? 'CSV' : 'JSON',
+        count: recs.length,
+        params: {
+          mode: exportDatesState.mode,
+          dates: exportDatesState.mode === 'multi' ? exportDatesState.dates.slice() : undefined,
+          from: exportDatesState.mode === 'range' ? ($('exportDateFrom') && $('exportDateFrom').value) : undefined,
+          to: exportDatesState.mode === 'range' ? ($('exportDateTo') && $('exportDateTo').value) : undefined,
+          fmt: exportDatesState.format
+        }
+      });
       closeExportDates();
       toast('已导出 ' + recs.length + ' 条记录', 2500);
     }).catch(function (err) {
@@ -4539,6 +4704,12 @@
     toast('正在打开保存界面…', 2000);
     Native.exportFile(jsonText, nameBase + '.json', 'application/json').then(function () {
       Store.log('已导出' + label + ' ' + reportDigest(rep));
+      addExportLog({
+        kind: 'report',
+        format: 'JSON（' + label + '）',
+        count: rep.summary.total,
+        params: { isWeek: !!isWeek, windowStart: rep.windowStart, windowEnd: rep.windowEnd }
+      });
       toast('已导出' + label + '：' + reportDigest(rep), 4200);
     }).catch(function (err) {
       var msg = (err && err.message) || String(err);
@@ -4546,11 +4717,183 @@
     });
   }
 
+  /* ---------------- v2.23 历史页「导出记录」tab ----------------
+   * 每次导出成功（全量备份 / 按日期导出 / 周报月报）都留一条清单：
+   * 导出日期、导出数量、导出格式，并可按原口径「重新下载」（按当前数据重新生成）。
+   */
+  var EXPORT_LOG_MAX = 50;
+  var historyTab = 'list';
+
+  function exportLogArr() {
+    if (!Array.isArray(Store.state.exportLog)) Store.state.exportLog = [];
+    return Store.state.exportLog;
+  }
+
+  function addExportLog(e) {
+    var arr = exportLogArr();
+    arr.unshift({
+      id: 'xl' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5),
+      time: Date.now(),
+      kind: e.kind,
+      format: e.format,
+      count: e.count || 0,
+      params: e.params || {}
+    });
+    if (arr.length > EXPORT_LOG_MAX) arr.length = EXPORT_LOG_MAX;
+    Store.save();
+    if (historyTab === 'log') renderExportLog();
+  }
+
+  function exportKindLabel(e) {
+    if (e.kind === 'backup') return '全量备份';
+    if (e.kind === 'dates') {
+      var p = e.params || {};
+      if (p.mode === 'range') return '按日期导出（区间 ' + (p.from || '?') + ' ~ ' + (p.to || '?') + '）';
+      var ds = (p.dates || []).length;
+      return '按日期导出（' + ds + ' 个日期）';
+    }
+    return (e.params && e.params.isWeek) ? '周报' : '月报';
+  }
+
+  function exportDayTime(t) {
+    var d = new Date(t);
+    function p2(n) { return n < 10 ? '0' + n : '' + n; }
+    return d.getFullYear() + '-' + p2(d.getMonth() + 1) + '-' + p2(d.getDate()) + ' ' + p2(d.getHours()) + ':' + p2(d.getMinutes());
+  }
+
+  function renderExportLog() {
+    var arr = exportLogArr();
+    var list = $('exportLogList'), empty = $('exportLogEmpty');
+    if (!list) return;
+    if (!arr.length) {
+      list.innerHTML = '';
+      if (empty) empty.hidden = false;
+      return;
+    }
+    if (empty) empty.hidden = true;
+    list.innerHTML = arr.map(function (e) {
+      var extra = '';
+      if (e.kind === 'report' && e.params && e.params.windowStart) {
+        extra = ' · 窗口 ' + String(e.params.windowStart).slice(0, 10) + '~' + String(e.params.windowEnd || '').slice(0, 10);
+      }
+      return '<div class="export-log-item">' +
+        '<div class="xl-main">' +
+        '<div class="xl-title">' + escapeHtml(exportKindLabel(e)) + ' · ' + escapeHtml(e.format || '') + '</div>' +
+        '<div class="xl-meta">导出日期：' + exportDayTime(e.time) + ' · 导出数量：' + (e.count || 0) + ' 条' + escapeHtml(extra) + '</div>' +
+        '</div>' +
+        '<button class="btn btn-ghost" type="button" data-rerun="' + escapeHtml(e.id) + '">重新下载</button>' +
+        '</div>';
+    }).join('');
+  }
+
+  function switchHistoryTab(tab) {
+    historyTab = tab === 'log' ? 'log' : 'list';
+    var isLog = historyTab === 'log';
+    ['tabHistoryList', 'tabExportLog'].forEach(function (id) {
+      var b = $(id);
+      if (!b) return;
+      var on = (id === 'tabExportLog') === isLog;
+      b.classList.toggle('active', on);
+      b.setAttribute('aria-selected', String(on));
+    });
+    if ($('historyListWrap')) $('historyListWrap').hidden = isLog;
+    if ($('exportLogWrap')) $('exportLogWrap').hidden = !isLog;
+    if ($('historySummary')) $('historySummary').hidden = isLog;
+    if (isLog) renderExportLog();
+  }
+
+  /** 按导出记录里存的口径重新筛选记录（mode: multi 离散日期 / range 区间） */
+  function filterDatesByParams(p) {
+    var recs = (Store.state.records || []).filter(function (r) {
+      return r && typeof r.time === 'number' && isFinite(r.time);
+    });
+    p = p || {};
+    if (p.mode === 'multi') {
+      var set = {};
+      (p.dates || []).forEach(function (d) { set[d] = 1; });
+      return recs.filter(function (r) { return !!set[dateKeyOf(r.time)]; });
+    }
+    var a = p.from ? new Date(p.from + 'T00:00:00').getTime() : -Infinity;
+    var b = p.to ? new Date(p.to + 'T23:59:59.999').getTime() : Infinity;
+    return recs.filter(function (r) { return r.time >= a && r.time <= b; });
+  }
+
+  /** 组装「按日期导出」的文件内容（JSON / CSV），手动导出与重新下载共用 */
+  function buildDatesPayload(recs, p) {
+    var stamp = dateKeyOf(Date.now());
+    var fmt = (p && p.fmt) || 'json';
+    if (fmt === 'csv') {
+      var lines = ['期号,时间戳,时间,蓝,红,结果,来源,异常,备注'];
+      recs.forEach(function (r) {
+        lines.push([r.issue || '', r.time, Engine.fmtTime(r.time), r.blue, r.red,
+          r.result || '', r.source || '', r.abnormal ? '是' : '否', r.note || '']
+          .map(csvCell).join(','));
+      });
+      return { text: '\uFEFF' + lines.join('\r\n'), name: '预测系统_指定日期_' + stamp + '.csv', mime: 'text/csv', isCsv: true };
+    }
+    var backup = {
+      app: '预测系统',
+      version: 1,
+      scope: (p && p.mode) === 'range' ? 'range' : 'dates',
+      dates: (p && p.mode) === 'multi' ? (p.dates || []).slice() : undefined,
+      from: (p && p.mode) === 'range' ? p.from : undefined,
+      to: (p && p.mode) === 'range' ? p.to : undefined,
+      exportedAt: new Date().toISOString(),
+      records: recs
+    };
+    return { text: JSON.stringify(backup, null, 2), name: '预测系统_指定日期_' + stamp + '.json', mime: 'application/json', isCsv: false };
+  }
+
+  /** 「导出记录」tab 的重新下载：按原口径用当前数据重新生成并保存 */
+  function reExportLogEntry(id) {
+    var arr = exportLogArr();
+    var e = null;
+    for (var i = 0; i < arr.length; i++) if (arr[i] && arr[i].id === id) { e = arr[i]; break; }
+    if (!e) { toast('这条导出记录不存在，可能已被清理'); return; }
+    if (!Native || !Native.exportFile) { toast('当前环境不支持文件导出'); return; }
+    if (e.kind === 'backup') {
+      if (!Store.state.records.length) { toast('当前没有数据可导出'); return; }
+      var text = JSON.stringify(buildBackupObject(), null, 2);
+      var name = '预测系统备份_' + dateKeyOf(Date.now()) + '.json';
+      toast('正在重新生成备份…', 1600);
+      Native.exportFile(text, name, 'application/json').then(function () {
+        Store.log('重新下载备份（按当前数据生成）');
+        toast('备份已重新生成并保存', 2400);
+      }).catch(function (err) {
+        var msg = (err && err.message) || String(err);
+        if (msg.indexOf('取消') < 0) toast('重新下载失败：' + msg);
+      });
+      return;
+    }
+    if (e.kind === 'dates') {
+      var recs = filterDatesByParams(e.params);
+      if (!recs.length) { toast('按当前数据，这个日期范围已经没有记录了'); return; }
+      var payload = buildDatesPayload(recs, e.params);
+      toast('正在按原口径重新生成…', 1600);
+      Native.exportFile(payload.text, payload.name, payload.mime).then(function () {
+        Store.log('重新下载按日期导出 ' + recs.length + ' 条（' + payload.name + '）');
+        toast('已按原口径重新导出 ' + recs.length + ' 条记录', 2400);
+      }).catch(function (err) {
+        var msg = (err && err.message) || String(err);
+        if (msg.indexOf('取消') < 0) toast('重新下载失败：' + msg);
+      });
+      return;
+    }
+    // 周报 / 月报：按同一类型（周 / 月）的当前窗口重新生成（窗口会随时间前移）
+    toast('正在重新生成' + ((e.params && e.params.isWeek) ? '周报' : '月报') + '…', 1600);
+    doExportReport(!!(e.params && e.params.isWeek));
+  }
+
   /* ---------------- 关于预测系统 ---------------- */
-  var APP_VERSION = '2.20';
+  var APP_VERSION = '2.25';
   /** 版本更新记录（最新的在最前）。date 用于展示，desc 为该版改动摘要。 */
   var CHANGELOG = [
-    { ver: '2.20', date: '2027-01-01', tag: '当前版本', desc: '修复悬浮窗每期新纪录到来时高度突然变短再恢复、趋势图跟着动一下：原生采集兜底 DesktopState.appendNativeCapture 仍按旧的 5 条上限写命中记录（v2.14 只改了 JS 与悬浮窗的 6 条），新一期先由原生写成 5 条让窗口变矮，随后 JS 推送 6 条才恢复。现在原生与 JS/悬浮窗统一保留 6 条（RECENT_MAX=6），原生写入的 6 条与 JS 推送逐条一致，高度与趋势图始终稳定。' },
+    { ver: '2.25', date: '2027-01-02', tag: '当前版本', desc: '三项「我的」页与证据细节优化：① AI 模型已就绪标签前显示最新训练日期（如「2027-01-02 · 已就绪」，导入新模型包后随之更新，悬浮提示带完整训练时间）；② 证据详情页底部「转发证据包」改为「删除证据」，移除重复删除按钮与转发逻辑，点删除后证据与徽标归零并回到列表；③ 备份与恢复的备份文件列表超过 3 份自动折叠，默认只列最近 3 份（按时间降序）并可展开全部 / 收起，每行精简为日期时间 + 体积 + 恢复，完整文件名悬浮可见。' },
+    { ver: '2.24', date: '2027-01-02', desc: '悬浮窗终极6 四边红光：算力预测的终极6 概率过半（>50%，与 App 内 ultimate.hot 同口径）时，悬浮窗四条边出现向内渐隐的红色光带——同色 rgba(229,72,77)、同 0.7s 往返脉动（0.30~0.92）、按窗口圆角裁剪不溢出，概率回落到一半以下自动熄灭；系统开了「减少动态效果」时改为静态红光（0.72 档，同 App）。红光挂 ViewOverlay 叠加层实现，完全不参与布局，窗口尺寸、内容排布与拖动定位都不受影响；概率随预测推送一起下发并纳入去重签名，跨过阈值立即触发。' },
+    { ver: '2.23', date: '2027-01-02', desc: '历史页新增「导出记录」tab：每次导出成功（全量备份 / 按日期导出 / 周报月报）都自动留一条清单——导出日期、导出数量、导出格式（全量备份 JSON、按日期 JSON/CSV、周报/月报 JSON，按日期条目还注明区间或日期个数），最多保留 50 条；每条带「重新下载」按钮，按原口径用当前数据重新生成并保存（按日期导出按同日期范围重筛，周报/月报按同类型窗口重新汇总），保存文件不用再去翻历史目录找上次的导出。' },
+    { ver: '2.22', date: '2027-01-02', desc: '编辑历史记录时同步命中记录：以前编辑某条记录后，算力/AI 两套命中记录里同期的条目（实际结果、红蓝数字、期号、命中标记）与准确率计数都不跟随，统计出现「记录改对了、命中率没变」的错位；现在编辑保存时按编辑前的期号/红蓝找到关联命中条目一并改对——命中按原预测方向重算、计数先回退旧贡献再加回新贡献、改成和局只改展示不计数、改成「异常」等同删除并回退计数，操作日志注明同步条数。同时用合并后的总量数据（2190 期旧数据 + 新增期，共 2423 期）重训 4 个 XGBoost 内置模型，滚动回测指标随 meta 更新。' },
+    { ver: '2.21', date: '2027-01-02', desc: '期 82866「蓝 4 识别成 6」证据复盘修复：① 证据错帧 —— 入库帧之后画面滚到历史行（期号 82841 蓝4），旧版一键纠正把最新帧的实拍与入库帧的识别值混在一包，证据里「识别 蓝6 / 实拍 蓝4」互相矛盾；现在 onData 与同帧实拍绑定成「入库帧」条目并缓存最近 6 帧，证据优先用入库帧自己的实拍与依据，期号对不上时在弹层、详情与摘要里明确警示。② 识别守卫 —— closed-top 4 的三角孔（小环、偏上）被 OCR 读成 6 时，新增「小环否决 6/9」：6/9 的环面积占比 ≥10%，字形只检出远小于该门槛的环且环位与 6/9 特征相反时，模板又明确倾向非 6/9 数字才把 6/9 改判。' },
+    { ver: '2.20', date: '2027-01-01', desc: '修复悬浮窗每期新纪录到来时高度突然变短再恢复、趋势图跟着动一下：原生采集兜底 DesktopState.appendNativeCapture 仍按旧的 5 条上限写命中记录（v2.14 只改了 JS 与悬浮窗的 6 条），新一期先由原生写成 5 条让窗口变矮，随后 JS 推送 6 条才恢复。现在原生与 JS/悬浮窗统一保留 6 条（RECENT_MAX=6），原生写入的 6 条与 JS 推送逐条一致，高度与趋势图始终稳定。' },
     { ver: '2.19', date: '2027-01-01', desc: '修复悬浮窗命中记录刷新闪动：原先每秒定时刷新都新建 SpannableString 并无条件 lastView.setText()，即使内容未变也会触发 WRAP_CONTENT 窗口整块重排，新纪录到来时还会因「和/命中/未中」字数差异导致记录列宽跳动、连带趋势图左右晃。现在标题/概率/命中记录/描边全部加内容 diff，未变则一行不碰；新纪录到来才更新，并锁住记录列最小宽度防止宽度反复跳动。' },
     { ver: '2.18', date: '2027-01-01', desc: '修复拖动悬浮窗松手时窗口抖动：松手瞬间原先按屏宽预算放宽趋势图、又被系统窗口宽度上限钳制后自检收窄，来回一次形成可见抖动；现在拖动结束（ACTION_UP / ACTION_CANCEL）与首次定位都走封顶模式，不再放宽，松手后宽度恒定。' },
     { ver: '2.17', date: '2027-01-01', desc: '只改概率居中、不改变窗口高度与命中记录排布：沿用 v2.15 的紧凑顶行（标题 | 概率 | ×）与「6 条记录 + 16×6 趋势图」内容行（满 6 行底部对齐，记录下方无空白）；新增 centerProbOverTrend()，按趋势图实际位置动态计算顶行概率左边距，使其水平居中对齐趋势图中轴上方。' },
@@ -5266,7 +5609,10 @@
     if (!AIPredict) { if (badge) badge.textContent = '模块缺失'; return; }
     var info = AIPredict.modelInfo();
     if (badge) {
-      badge.textContent = info.ready ? '已就绪' : '未就绪';
+      // 已就绪标签前带最新训练日期（导入模型包后随之更新）
+      var trainDay = (info.trainedAt || '').slice(0, 10);
+      badge.textContent = info.ready ? (trainDay ? (trainDay + ' · 已就绪') : '已就绪') : '未就绪';
+      badge.title = info.trainedAt ? ('最新训练时间：' + info.trainedAt) : '';
       badge.className = 'engine-badge' + (info.ready ? ' ready' : '');
     }
     if (!info.items.length) {

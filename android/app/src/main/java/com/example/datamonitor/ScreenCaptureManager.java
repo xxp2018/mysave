@@ -853,6 +853,18 @@ public final class ScreenCaptureManager {
             how = "字形 6/9 裁决(" + picked + "→" + ring69 + "，环位/笔画/模板一致)";
             picked = ring69;
         }
+        // ①b 小环否决 6/9（v2.21，修复「蓝 4 被识别成 6」，证据：期 82866）：
+        //     6/9 的环面积占比 ≥0.10，字形只检出「远小于该门槛的环」且环位与 6/9 特征
+        //     相反（6 环在下、检出的小环偏上）时，OCR 读出的 6/9 必错。closed-top 4 的
+        //     三角孔正是这种形态。但结构否决不单独定案 —— 还需模板明确倾向某个非 6/9
+        //     数字（相似度 ≥0.66 且领先 picked ≥0.06）才动手，证据不足时保持原判。
+        if (picked >= 0 && glyph != null && GlyphShape.tinyRingOn69(glyph, picked)
+                && glyph.matchDigit >= 0 && glyph.matchDigit != 6 && glyph.matchDigit != 9
+                && glyph.per != null && glyph.matchScore >= 0.66f
+                && glyph.per[glyph.matchDigit] - glyph.per[picked] >= 0.06f) {
+            how = "字形小环否决6/9(" + picked + "→" + glyph.matchDigit + "，小环+环位+模板一致)";
+            picked = glyph.matchDigit;
+        }
         boolean pickedIs69 = picked == 6 || picked == 9;
         // 6↔9 互翻：几何环位已给结论（ring69 ≥ 0）时以几何为准（上面 ① 已处理），模板不得再翻；
         // 几何给不出结论（ring69 < 0：环没检出 / 环位与笔画量打平）时放行模板，但门槛更硬：

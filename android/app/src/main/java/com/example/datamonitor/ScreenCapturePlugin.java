@@ -594,9 +594,16 @@ public class ScreenCapturePlugin extends Plugin {
             // 最近结果序列（JS 手里有完整历史，整段覆盖原生兜底序列）
             String trend = d.optString("trend", "");
             if (trend == null) trend = "";
+            // 算力预测的终极6 概率（0-100）：悬浮窗概率过半时四边发红光（v2.24，与 App 内同口径）
+            float u6prob = 0f;
+            try {
+                double u6 = d.optDouble("u6prob", 0.0);
+                if (!Double.isNaN(u6)) u6prob = (float) u6;
+            } catch (Throwable ignored) {}
             DesktopState.saveForecast(ctx, pick, pickLabel, pickProb, otherLabel, otherProb, source, time,
                     lastResult, lastActual, lastBlue, lastRed, lastIssue, recentHits);
             if (!trend.isEmpty()) DesktopState.saveTrend(ctx, trend, lastIssue);
+            DesktopState.saveU6Prob(ctx, u6prob);
             PredictOverlay.refresh(ctx);
         } else {
             r.put("ok", false);

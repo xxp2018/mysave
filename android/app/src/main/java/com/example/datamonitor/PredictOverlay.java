@@ -1,16 +1,23 @@
 package com.example.datamonitor;
 
+import android.animation.ValueAnimator;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.LinearGradient;
 import android.graphics.Paint;
+import android.graphics.Path;
 import android.graphics.PixelFormat;
+import android.graphics.RectF;
+import android.graphics.Shader;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
+import android.provider.Settings;
 import android.text.TextUtils;
 import android.util.DisplayMetrics;
 import android.util.Log;
@@ -20,6 +27,7 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowManager;
+import android.view.animation.AccelerateDecelerateInterpolator;
 import android.widget.LinearLayout;
 import android.widget.RelativeLayout;
 import android.widget.TextView;
@@ -68,6 +76,10 @@ public final class PredictOverlay {
     private ViewGroup root;
     /** 右侧缩小版实时趋势图（16 列 × 6 行，宽度固定见 TREND_W_DP） */
     private TrendView trendView;
+    /** 终极6 概率过半时的四边红光（ViewOverlay 叠加，不参与布局，窗口大小与内容排布不受影响） */
+    private GlowView glowView;
+    private ValueAnimator glowAnim;
+    private boolean glowHot = false;
     /** 趋势图宽度（dp）：v2.09 160→200，v2.10 200→240，v2.11 240→270（窗口加长一格；窄屏由 fitTrendWidth 收窄保证 16 列完整） */
     private static final int TREND_W_DP = 270;
     /** 下方内容行（左侧记录列 + 右侧趋势图）：满 6 行底部对齐，高度自适应内容（v2.17 保持 v2.15 高度） */
@@ -208,6 +220,18 @@ public final class PredictOverlay {
             root.setBackground(bg);
             root.setPadding(dp(10), dp(6), dp(6), dp(8));
             root.setElevation(d * 6f);
+
+            // v2.24：终极6 概率过半时窗口四边发红光（与 App 内 u6EdgeGlow 同色、同 0.7s 脉动）。
+            // 挂在 ViewOverlay 上、完全不参与布局：窗口尺寸、内容排布、拖动定位都不受影响。
+            glowView = new GlowView(ctx, dp(20), d * 16f);
+            glowView.setAlpha(0f);
+            root.getOverlay().add(glowView);
+            root.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
+                @Override public void onLayoutChange(View v, int l, int t, int r, int b,
+                                                     int ol, int ot, int or2, int ob) {
+                    if (glowView != null) glowView.fit(v);
+                }
+            });
 
             // 关闭叉：贴窗口最右上角
             TextView close = new TextView(ctx);
@@ -398,6 +422,8 @@ public final class PredictOverlay {
                 attached = false;
                 root = null;
                 trendView = null;
+                stopU6Glow();
+                glowView = null;
                 contentRow = null;
                 titleView = null;
                 mainView = null;
@@ -442,6 +468,8 @@ public final class PredictOverlay {
         } catch (Throwable t) {
             attached = false;
             root = null;
+            stopU6Glow();
+            glowView = null;
             wm = null;
             lp = null;
         }
@@ -475,6 +503,7 @@ public final class PredictOverlay {
             cachedHits = "";
             if (contentRow != null) contentRow.setGravity(Gravity.TOP);
             if (trendView != null) trendView.setSeq(DesktopState.getTrend(ctx));
+            setU6Glow(DesktopState.getU6Prob(ctx) > 50f);
             setStrokeIfChanged(COLOR_GOLD);
             scheduleFitTrendWidth();
             return;
@@ -489,6 +518,7 @@ public final class PredictOverlay {
         mainView.setTextColor(color);
         applyRecentHits(sp.getString(DesktopState.K_RECENT, ""));
         if (trendView != null) trendView.setSeq(DesktopState.getTrend(ctx));
+        setU6Glow(DesktopState.getU6Prob(ctx) > 50f);
         setStrokeIfChanged(color);
         scheduleFitTrendWidth();
     }
@@ -694,6 +724,8 @@ public final class PredictOverlay {
             attached = false;
             root = null;
             trendView = null;
+            stopU6Glow();
+            glowView = null;
             contentRow = null;
             titleView = null;
             mainView = null;
@@ -709,6 +741,8 @@ public final class PredictOverlay {
         }
         root = null;
         trendView = null;
+        stopU6Glow();
+        glowView = null;
         contentRow = null;
         titleView = null;
         mainView = null;
@@ -764,6 +798,102 @@ public final class PredictOverlay {
      * 尺寸：固定 16 列 × 6 行（格边长由宽度反推，高度随宽度定死），整体在视图内垂直居中；
      *       宽度由 PredictOverlay.TREND_W_DP 给定（270dp，格边长约 15.4dp），高度约 106dp（与 5 行命中记录等高）。
      */
+    /** 终极6 红光开关：hot = 概率 > 50（与 App 内 ultimate.hot / u6EdgeGlow.on 同口径） */
+    private void setU6Glow(boolean hot) {
+        if (glowView == null || hot == glowHot) return;
+        glowHot = hot;
+        try {
+            if (hot) {
+                glowView.setVisibility(View.VISIBLE);
+                // 尊重系统「减少动态效果」：动画时长被关掉时改静态红光（同 App 0.72 档）
+                boolean reduced = false;
+                try {
+                    reduced = Settings.Global.getFloat(ctx.getContentResolver(),
+                            Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f;
+                } catch (Throwable ignored) {}
+                if (reduced) {
+                    if (glowAnim != null) { glowAnim.cancel(); glowAnim = null; }
+                    glowView.setAlpha(0.72f);
+                } else {
+                    if (glowAnim == null) {
+                        glowAnim = ValueAnimator.ofFloat(0.30f, 0.92f);
+                        glowAnim.setDuration(700);              // 与 App u6EdgePulse 同节奏
+                        glowAnim.setRepeatCount(ValueAnimator.INFINITE);
+                        glowAnim.setRepeatMode(ValueAnimator.REVERSE);
+                        glowAnim.setInterpolator(new AccelerateDecelerateInterpolator());
+                        glowAnim.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
+                            @Override public void onAnimationUpdate(ValueAnimator a) {
+                                if (glowView != null) glowView.setAlpha((Float) a.getAnimatedValue());
+                            }
+                        });
+                        glowAnim.start();
+                    } else if (!glowAnim.isRunning()) {
+                        glowAnim.start();
+                    }
+                }
+            } else {
+                if (glowAnim != null) { glowAnim.cancel(); glowAnim = null; }
+                glowView.setAlpha(0f);
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    private void stopU6Glow() {
+        try { if (glowAnim != null) { glowAnim.cancel(); } } catch (Throwable ignored) {}
+        glowAnim = null;
+        glowHot = false;
+    }
+
+    /**
+     * 四边红光视图：画在窗口最上层，四条向内渐隐的红色光带（同 App u6EdgeGlow 的
+     * rgba(229,72,77) 渐变），按窗口圆角裁剪避免红光溢出圆角外。显隐用 View.setAlpha
+     * 控制（0=关），不重绘内容。
+     */
+    static final class GlowView extends View {
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final float strip;
+        private final float radius;
+        private final Path clipPath = new Path();
+        private final RectF clipRect = new RectF();
+
+        GlowView(Context c, float stripDp, float radiusPx) {
+            super(c);
+            paint.setStyle(Paint.Style.FILL);
+            strip = stripDp;
+            radius = radiusPx;
+            setAlpha(0f);
+        }
+
+        void fit(View host) {
+            layout(0, 0, host.getWidth(), host.getHeight());
+        }
+
+        @Override protected void onDraw(Canvas canvas) {
+            super.onDraw(canvas);
+            int w = getWidth(), h = getHeight();
+            if (w <= 0 || h <= 0) return;
+            int color = 0xFFE5484D;   // 与 App 红光同色 rgba(229,72,77)
+            clipRect.set(0, 0, w, h);
+            clipPath.reset();
+            clipPath.addRoundRect(clipRect, radius, radius, Path.Direction.CW);
+            canvas.save();
+            canvas.clipPath(clipPath);
+            // 左：向内渐隐
+            paint.setShader(new LinearGradient(0, 0, strip, 0, color, Color.TRANSPARENT, Shader.TileMode.CLAMP));
+            canvas.drawRect(0, 0, strip, h, paint);
+            // 右
+            paint.setShader(new LinearGradient(w, 0, w - strip, 0, color, Color.TRANSPARENT, Shader.TileMode.CLAMP));
+            canvas.drawRect(w - strip, 0, w, h, paint);
+            // 上
+            paint.setShader(new LinearGradient(0, 0, 0, strip, color, Color.TRANSPARENT, Shader.TileMode.CLAMP));
+            canvas.drawRect(0, 0, w, strip, paint);
+            // 下
+            paint.setShader(new LinearGradient(0, h, 0, h - strip, color, Color.TRANSPARENT, Shader.TileMode.CLAMP));
+            canvas.drawRect(0, h - strip, w, h, paint);
+            canvas.restore();
+        }
+    }
+
     static final class TrendView extends View {
         private static final int RED = 0xFFFF5A5F;
         private static final int BLUE = 0xFF4F8CFF;

@@ -528,6 +528,27 @@ final class GlyphShape {
         return g.digit == 0 && g.confidence >= 80;
     }
 
+    /**
+     * 「小环否决 6/9」（v2.21，修复「蓝 4 被识别成 6」，证据：期 82866）。
+     *
+     * 结构事实：6 / 9 的环面积占比 ≥0.10（votes69 自己的参与门槛 —— 低于它的一律按
+     * 「4 的三角孔 / 噪点」处理）。因此当字形只有一个远小于该门槛的环、且环位与
+     * 6/9 的环位特征相反时，OCR 读出的 6/9 在结构上不可能成立：
+     *   - 6 的环在字框下部（外接框中心 ≥0.58）；
+     *   - 9 的环在字框上部（外接框中心 ≤0.42）；
+     *   - 4 的三角孔小且偏上（closed-top 4），正是「OCR 读 6 + 小环偏上」的典型来源。
+     * 叠加环位约束是为了保护真 6/9：环被裁边/粘连缩小但仍在原半区时（裁掉真 6 的环
+     * 通常整环消失 → holes=0，不会落到小环分支），本判据不动手。
+     */
+    static boolean tinyRingOn69(Glyph g, int picked) {
+        if (g == null || (picked != 6 && picked != 9)) return false;
+        if (g.holes != 1 || g.fill < 0.28) return false;
+        if (g.holeRatio >= 0.10) return false;   // 环大小够格，交回 ringVerdict69 / 模板裁决
+        double cy = g.holeCyBox >= 0 ? g.holeCyBox : g.holeCy;
+        if (picked == 6) return cy <= 0.45;      // 小环偏上 → 不是 6
+        return cy >= 0.55;                        // 小环偏下 → 不是 9
+    }
+
     private static void classify(Glyph g) {
         boolean sure = g.matchDigit >= 0 && g.matchScore >= 0.58f && g.matchMargin >= 0.05f;
         // 笔画占比太低 = 反极性得到的「数字外圈光晕」，不是字

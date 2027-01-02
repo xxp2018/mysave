@@ -145,6 +145,10 @@
         recordId: o.recordId || '',
         frameTime: o.frameTime || 0,
         recordTime: o.recordTime || 0,
+        // v2.21：实拍帧期号及其与识别结果的一致性 —— 期 82866 事故（画面滚到历史行，
+        // 证据里「识别 蓝6 / 实拍 蓝4」互相矛盾）后加的字段，方便直接判断证据是否错帧
+        frameIssue: o.frameIssue || null,
+        frameIssueMatched: !!o.frameIssueMatched,
         captions: {
           issue: (o.captions && o.captions.issue) || '',
           blue: (o.captions && o.captions.blue) || '',
@@ -185,6 +189,8 @@
       recordId: ev.recordId,
       frameTime: ev.frameTime,
       recordTime: ev.recordTime,
+      frameIssue: ev.frameIssue || null,
+      frameIssueMatched: !!ev.frameIssueMatched,
       captions: ev.captions,
       images: ev.images,
       timeline: ev.timeline,
@@ -205,6 +211,10 @@
       '差异：' + ((ev.diffs && ev.diffs.length) ? ev.diffs.join('；') : '无')
     ];
     if (ev.note) lines.push('说明：' + ev.note);
+    if (ev.frameIssue && !ev.frameIssueMatched) {
+      lines.push('注意：实拍帧期号 ' + ev.frameIssue + ' 与识别结果期号 ' +
+        (ev.recognized.issue || '?') + ' 不一致，实拍图可能不是本期画面');
+    }
     if (ev.captions) {
       ['issue', 'blue', 'red'].forEach(function (k) {
         if (ev.captions[k]) lines.push((k === 'issue' ? '期号' : k === 'blue' ? '蓝' : '红') + '依据：' + ev.captions[k]);
@@ -305,6 +315,15 @@
         fillText((k === 'issue' ? '期号' : k === 'blue' ? '蓝' : '红') + '：', 28, y, 14, '#9fb1cc', '700');
         y = wrapText(c, 84, y, W - 112, 22, 4, '#c9d6e8', 14) + 10;
       });
+      // v2.21：实拍帧期号与识别结果不一致时在证据图上也标出来（琥珀色）
+      if (ev.frameIssue && !ev.frameIssueMatched) {
+        var recNo = parseInt(String((ev.recognized && ev.recognized.issue) || '').replace(/[^\d]/g, ''), 10);
+        if (recNo > 0 && ev.frameIssue !== recNo) {
+          fillText('期号不一致', 28, y + 6, 14, '#fbbf24', '700');
+          y = wrapText('实拍帧显示的是期号 ' + ev.frameIssue + ' 的画面，与识别结果期号 ' + recNo +
+            ' 不一致，实拍图与识别依据可能不是本期画面', 112, y + 6, W - 140, 22, 3, '#fbbf24', 14) + 6;
+        }
+      }
       if (ev.note) {
         fillText('补充说明：', 28, y + 6, 14, '#fbbf24', '700');
         wrapText(ev.note, 112, y + 6, W - 140, 22, 3, '#fbbf24', 14);
