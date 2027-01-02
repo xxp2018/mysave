@@ -145,7 +145,11 @@ Web 环境**无法真实读取屏幕内容或绕过目标应用的 FLAG_SECURE �
 
 ## 四、Android APK（已打包）
 
-当前版本 **v2.36**（`versionCode 236 / versionName 2.36`）。逐版历史发布说明已迁到 **[CHANGELOG.md](CHANGELOG.md)**，下面只保留当前版本的要点。
+当前版本 **v2.37**（`versionCode 237 / versionName 2.37`）。逐版历史发布说明已迁到 **[CHANGELOG.md](CHANGELOG.md)**，下面只保留当前版本的要点。
+
+**v2.37 要点（2027-01-02）**
+
+- **点「开始」首帧直读期号/蓝/红**：不再先等倒计时结束；第一帧立即识别一次，写不出完整数据才进入「倒计时等待新一期」。回归测试 `tests/v237-first-shot.test.js`（7/7）。
 
 **v2.36 要点（2027-01-02）**
 

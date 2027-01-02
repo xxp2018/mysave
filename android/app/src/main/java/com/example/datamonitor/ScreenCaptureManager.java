@@ -94,6 +94,10 @@ public final class ScreenCaptureManager {
     private final IssueGate issueGate = new IssueGate();
     /** 倒计时选区阶段状态机：读秒 → 结束后识别期号/红蓝 → 识别出来后重新读秒 */
     private final CountdownGate countdownGate = new CountdownGate();
+    /** v2.37 首帧直读：点「开始」后的第一帧先直接识别期号/蓝/红一次（不再先等倒计时）；
+     *  这一帧写不出完整数据（蓝/红没读全）才退回「倒计时等待新一期」的常规流程。
+     *  每次 startCapture（resetDedupe）重置为 true；仅当启用倒计时选区时参与。 */
+    private volatile boolean countdownFirstShot = false;
     /** 两个选区最后一次成功识别出的数字；只有两边都有值才写入一条记录 */
     private final int[] lastValue = new int[]{-1, -1};
     private static final int DHASH_W = 9, DHASH_H = 8;
@@ -551,11 +555,12 @@ public final class ScreenCaptureManager {
         }
     }
 
-    /** 重新框选后清空期号判定，避免新目标第一帧被当成冲突 */
+    /** 每次开始采集 / 重新框选后清空期号判定，并重置「首帧直读」（见 tick 内 firstShot） */
     public void resetDedupe() {
         issueGate.reset();
         countdownGate.reset();
         resetBaseline();
+        countdownFirstShot = true;
     }
 
     /** 与指定选区（0=蓝, 1=红）的基准比较；只读，绝不修改基准。首帧无基准视为变化。 */
@@ -1192,6 +1197,8 @@ public final class ScreenCaptureManager {
      *          regions[3]=倒计时（可选，可为 null）。
      *
      * 启用倒计时选区时：
+     *   0) v2.37 首帧直读：点「开始」后的第一帧先直接识别期号/蓝/红一次，
+     *      写不出完整数据（蓝/红没读全）才进入 1) 的倒计时读秒等待新一期；
      *   1) COUNTDOWN 阶段每 1 秒抓帧读倒计时数字并同步给采集引擎；
      *   2) 倒计时结束（读到 0、连续两帧读不出、或读数回绕变大——该软件倒计时不出现 0，
      *      走完尾段直接跳回下一轮开头）→ 进入 RECOGNIZE 阶段，抓帧识别期号和红蓝数字；
@@ -1222,9 +1229,22 @@ public final class ScreenCaptureManager {
 
         boolean hasIssue = regions.length >= 3 && regions[2] != null && regions[2].length >= 4;
 
+        // v2.37 首帧直读：点「开始」后的第一帧不再先读倒计时，直接走识别链路抓期号/蓝/红；
+        // 这一帧写不出完整数据（蓝/红没读全、需复核）时才进入下面的倒计时等待新一期流程。
+        boolean firstShot = false;
+        if (hasCountdown && countdownFirstShot) {
+            countdownFirstShot = false;
+            firstShot = true;
+            if (cb != null) {
+                cb.onCountdown(-1, "recognize", 0);
+                cb.onEvent("info", "首帧直读 · 先识别期号/蓝/红",
+                        "点开始后立即抓帧识别一次；这一帧读不全才进入倒计时等待新一期");
+            }
+        }
+
         // 倒计时选区阶段：每 1 秒抓帧读倒计时数字并同步给采集引擎，不识别期号/红蓝也不写数据。
         // 倒计时结束（读到 0 / 连续两帧读不出 / 读数回绕变大）后，直接在当前帧继续走下面的识别链路。
-        if (hasCountdown && countdownGate.isCountdownPhase()) {
+        if (hasCountdown && countdownGate.isCountdownPhase() && !firstShot) {
             int sec = recognizeCountdown(frame, regions[3]);
             boolean ended = countdownGate.onCountdownRead(sec);
             if (cb != null) {
