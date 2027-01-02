@@ -2370,8 +2370,9 @@
       html += diagLine('采集服务', d.running ? '运行中' : (nativeDiag.running ? '界面在采集但服务未运行' : '未运行'),
         !d.running && nativeDiag.running);
       html += diagLine('离线 OCR 主引擎',
-        d.ppOcrReady ? 'PP-OCRv6 small 就绪' : (d.mlKitReady ? 'PP-OCRv6 未加载（自动回退 ML Kit）' : 'PP-OCRv6 未加载且 ML Kit 不可用'),
-        !d.ppOcrReady && !d.mlKitReady);
+        d.ppOcrReady ? 'PP-OCRv6 small 就绪'
+          : (d.ppOcrError ? '未就绪：' + String(d.ppOcrError).slice(0, 60) : '正在加载…（启动后自动预热，未就绪时回退 ML Kit）'),
+        !d.ppOcrReady && !!d.ppOcrError);
       html += diagLine('ML Kit 引擎（备用）', d.mlKitReady ? '就绪' : '不可用（Tesseract 兜底）', !d.mlKitReady);
       // 悬浮窗刷新链路（v1.88）：一眼看出「停更」卡在哪一环——
       // 推送次数不涨 = JS 没推/没到；推送在涨但视图刷新不涨 = 原生视图更新失败；原生续读在涨 = 兜底在跑
@@ -4915,10 +4916,11 @@
   }
 
   /* ---------------- 关于预测系统 ---------------- */
-  var APP_VERSION = '2.33';
+  var APP_VERSION = '2.34';
   /** 版本更新记录（最新的在最前）。date 用于展示，desc 为该版改动摘要。 */
   var CHANGELOG = [
-    { ver: '2.33', date: '2027-01-02', tag: '当前版本', desc: '本地离线 OCR 主引擎换成 PP-OCRv6 small（MNN）：只带识别模型约 10.6MB + 官方字典，自写 Java 预处理/CTC 解码 + 预编译 arm64 原生库，不引入 OpenCV；引擎优先级 PP-OCRv6 → ML Kit → Tesseract，主引擎 A/B 都无结论时互相回退，32 位设备自动回退 ML Kit；字形否决链与期号识别不变。' },
+    { ver: '2.34', date: '2027-01-02', tag: '当前版本', desc: '修复打开应用后采集健康诊断误显示「离线 OCR 主引擎未加载」：PP-OCRv6 small 改为应用启动 / 采集服务启动即在后台预热（拷贝模型 + 加载 MNN，不阻塞启动），诊断行按状态显示「正在加载… / PP-OCRv6 small 就绪 / 未就绪：原因」。' },
+    { ver: '2.33', date: '2027-01-02', desc: '本地离线 OCR 主引擎换成 PP-OCRv6 small（MNN）：只带识别模型约 10.6MB + 官方字典，自写 Java 预处理/CTC 解码 + 预编译 arm64 原生库，不引入 OpenCV；引擎优先级 PP-OCRv6 → ML Kit → Tesseract，主引擎 A/B 都无结论时互相回退，32 位设备自动回退 ML Kit；字形否决链与期号识别不变。' },
     { ver: '2.30', date: '2027-01-02', desc: '悬浮窗三个黑点去掉长按门槛：按住后只要有拖动动作（滑动超过 6dp）就立即移动悬浮窗，松手保存位置并夹紧在屏内；没有拖动动作的单击照常打开本应用。设置页说明与透明度提示同步更新。' },
     { ver: '2.29', date: '2027-01-02', desc: '悬浮窗左上角「算力预测 / AI预测 · 期号」由半透明灰字改为不透明黑色（与概率、三个黑点、右上角「×」一致）；「我的 → 悬浮窗透明度」默认值从 65% 改为 100%（原生 DesktopState、Store、设置页滑块与兜底值同步），仍可在 20%–100% 范围内调节并持久化，不影响单击回应用、长按拖动、关闭与触摸穿透。' },
     { ver: '2.28', date: '2027-01-02', desc: '悬浮窗三个黑点交互调整：三个黑点与右上角黑色「×」并入标题/期号与概率同一行，不再单独占 24dp 一整行，期号与概率贴回窗口顶部；单击三个黑点回到本应用，长按 350ms 才进入拖动（长按成立前先滑动视为误触，不打开也不拖动），拖动仍夹紧在屏幕内并保存位置；热区窗口随三个黑点实际位置动态对齐，其余区域仍全部触摸穿透，透明度滑块不受影响。' },

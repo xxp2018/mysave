@@ -7,6 +7,13 @@
 
 ---
 
+## v2.34（2027-01-02）
+
+- **修复「打开应用后采集健康诊断显示离线 OCR 主引擎未加载」**：PP-OCRv6 small 原来只在第一帧识别时懒加载，还没开始采集时 `isReady()` 恒为 false，诊断页于是显示「PP-OCRv6 未加载（自动回退 ML Kit）」。现在 `MainActivity.onCreate` 与 `CaptureService` 启动时都会在后台线程预热主引擎（拷贝模型 + 加载 MNN，不阻塞启动）；诊断行改为按状态显示：预热中「正在加载…（启动后自动预热，未就绪时回退 ML Kit）」→ 就绪「PP-OCRv6 small 就绪」→ 失败时显示具体原因（原生新增 `ppOcrError`）。
+- **测试**：`tests/v233-ppocr-small.test.js` 增加启动预热与 `ppOcrError` 断言。
+
+---
+
 ## v2.33（2027-01-02）
 
 - **本地离线 OCR 主引擎换成 PP-OCRv6 small（MNN）**：只带识别模型 `PP-OCRv6_small_rec.mnn`（约 10.6MB）与官方字典 `ppocr_keys_v6_small.txt`（18708 行），不跑 det 流水线、不引入 OpenCV（社区 AAR 解压后 112MB）与 Kotlin 运行时；原生库 `libMNN.so` + `libppocr_jni.so` 取自开源项目 `xxddccaa/ppocr-v6-mnn-android`（Apache-2.0，仅 arm64-v8a）。
@@ -16,7 +23,7 @@
 - **真机实测（RMX3820，arm64）**：模型加载成功（`available=true`）；视图 B 形态的单字裁剪（紧贴字框 + 34% 留白 + 高 110，四种字体 × 常规/粗体 × 三档字号共 240 个样本）识别 **240/240**；实拍红 9 掩码 `tests/fixtures/v209-red-nine-mask.png` 读出 9（置信 0.999）；单次读取约 10~45ms。字形在画面中占比过小时（整块图里的极小字）会偏保守，由多视图投票与字形否决链兜底。
 - **「我的」页恢复显示「采集健康」诊断面板**（v1.92 起隐藏）：面板节点与刷新逻辑一直保留，仅去掉 `hidden`；投影授权、采集服务、离线 OCR 主引擎 / ML Kit 状态、悬浮窗刷新、最近原生错误与本次抓帧心跳等重新可见，「刷新诊断」照常可用。
 - **「我的」页文案与诊断同步**：数字识别引擎提示词改为「主引擎 PP-OCRv6 small（MNN 推理，arm64），主引擎不可用时自动回退 ML Kit / Tesseract」；「关于预测系统 → 离线识别」与帮助页小提示同步更新；采集健康诊断新增「离线 OCR 主引擎」行（原生暴露 `ppOcrReady`，只查询不触发首次加载），原 ML Kit 行标注为备用引擎。
-- **测试**：新增 `tests/v233-ppocr-small.test.js`（40/40：模型/字典/原生库资产与 JNI 符号、预处理与 CTC 解码约束、引擎接入静态检查、Java harness 实测 `parseDigit` / `digitOf` / `charForCtc` / 未就绪安全返回）。
+- **测试**：新增 `tests/v233-ppocr-small.test.js`（41/41：模型/字典/原生库资产与 JNI 符号、预处理与 CTC 解码约束、引擎接入静态检查、Java harness 实测 `parseDigit` / `digitOf` / `charForCtc` / 未就绪安全返回）。
 
 ---
 

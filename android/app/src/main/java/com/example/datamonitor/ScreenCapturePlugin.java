@@ -449,8 +449,9 @@ public class ScreenCapturePlugin extends Plugin {
             r.put("lastError", mgr.getLastError() == null ? "" : mgr.getLastError());
             r.put("lastGrabBlack", mgr.wasLastGrabBlack());
             r.put("mlKitReady", MlKitDigitRecognizer.available());
-            // v2.33：PP-OCRv6 small（MNN）主引擎是否已加载（只查询不初始化，首帧识别后才会变 true）
+            // v2.33：PP-OCRv6 small（MNN）主引擎是否已加载（只查询不初始化，启动时后台预热）
             r.put("ppOcrReady", PpOcrDigitRecognizer.isReady());
+            r.put("ppOcrError", PpOcrDigitRecognizer.lastError() == null ? "" : PpOcrDigitRecognizer.lastError());
             r.put("region", lastRegion());
             // 诊断：后台期间页面被系统回收次数 / 重建后补发期数（悬浮窗停更时用来确认是不是页面被回收）
             try {
@@ -474,6 +475,7 @@ public class ScreenCapturePlugin extends Plugin {
             r.put("lastError", "诊断读取失败：" + (t.getMessage() == null ? t.getClass().getSimpleName() : t.getMessage()));
             r.put("mlKitReady", false);
             r.put("ppOcrReady", false);
+            r.put("ppOcrError", "");
             r.put("region", "");
         }
         call.resolve(r);

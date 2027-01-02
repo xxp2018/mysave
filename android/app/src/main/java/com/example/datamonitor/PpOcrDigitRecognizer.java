@@ -64,6 +64,26 @@ final class PpOcrDigitRecognizer {
     /** 不触发初始化的就绪状态查询（诊断面板用，避免在 UI 线程首次拷贝/加载模型） */
     static synchronized boolean isReady() { return ready; }
 
+    private static volatile boolean warmupStarted = false;
+
+    /**
+     * 应用启动时后台预热（拷贝模型 + 加载 MNN）：首次识别不再承担几百毫秒的加载开销，
+     * 也避免「还没开始采集时诊断面板显示主引擎未加载」的误解。
+     */
+    static void warmupAsync(final Context ctx) {
+        if (ctx == null || warmupStarted) return;
+        warmupStarted = true;
+        try {
+            Thread t = new Thread(new Runnable() {
+                @Override public void run() {
+                    try { available(ctx.getApplicationContext()); } catch (Throwable ignored) {}
+                }
+            }, "ppocr-warmup");
+            t.setDaemon(true);
+            t.start();
+        } catch (Throwable ignored) {}
+    }
+
     /** 引擎是否可用（首次调用会完成模型拷贝与加载，约几百毫秒，之后走缓存） */
     static synchronized boolean available(Context ctx) {
         if (tried) return ready;

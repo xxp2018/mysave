@@ -53,6 +53,8 @@ public class CaptureService extends Service {
     public int onStartCommand(Intent intent, int flags, int startId) {
         createChannel();
         Notification n = buildNotification();
+        // v2.34：采集服务启动时也预热主引擎（进程被杀后由服务重启、且没有打开界面的场景）
+        try { PpOcrDigitRecognizer.warmupAsync(getApplicationContext()); } catch (Throwable ignored) {}
         try {
             if (Build.VERSION.SDK_INT >= 29) {
                 startForeground(NOTIF_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION);

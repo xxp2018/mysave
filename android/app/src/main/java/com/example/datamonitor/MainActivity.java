@@ -98,6 +98,9 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(DataFilePlugin.class);
         registerPlugin(AppUpdaterPlugin.class);
         super.onCreate(savedInstanceState);
+        // v2.34：应用启动即在后台预热 PP-OCRv6 small 主引擎（拷贝模型 + 加载 MNN），
+        // 不阻塞启动，诊断页也能尽快显示「就绪」；失败时自动回退 ML Kit/Tesseract。
+        try { PpOcrDigitRecognizer.warmupAsync(getApplicationContext()); } catch (Throwable ignored) {}
 
         // 窗口 + WebView 底色对齐当前皮肤（优先本次重建保存的颜色，其次落盘的皮肤色）。
         // 放在 super.onCreate 之后：此时 BridgeActivity 已完成 setTheme/setContentView 与 WebView 创建。

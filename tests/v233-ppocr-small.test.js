@@ -112,10 +112,19 @@ check('「关于预测系统 → 离线识别」描述同步为主引擎 PP-OCRv
   /内置 PP-OCRv6 small（MNN）离线识别主引擎[^<]*ML Kit[^<]*Tesseract[^<]*回退/.test(html));
 check('帮助页小提示说明引擎回退链（PP-OCRv6 ↔ ML Kit，最后 Tesseract）',
   html.includes('PP-OCRv6 ↔ ML Kit，最后 Tesseract'));
-check('诊断面板显示离线 OCR 主引擎状态，原生暴露 ppOcrReady',
-  /ppOcrReady \? 'PP-OCRv6 small 就绪'/.test(appjs2)
+check('诊断面板显示离线 OCR 主引擎状态，原生暴露 ppOcrReady / ppOcrError',
+  /d\.ppOcrReady \? 'PP-OCRv6 small 就绪'/.test(appjs2)
   && /r\.put\("ppOcrReady", PpOcrDigitRecognizer\.isReady\(\)\)/.test(plugin)
+  && /r\.put\("ppOcrError", PpOcrDigitRecognizer\.lastError\(\)/.test(plugin)
   && /ppOcrReady: false/.test(nativeJs));
+const mainAct = fs.readFileSync(path.join(ROOT, SRC + 'com/example/datamonitor/MainActivity.java'), 'utf8');
+const capSvc = fs.readFileSync(path.join(ROOT, SRC + 'com/example/datamonitor/CaptureService.java'), 'utf8');
+check('v2.34 启动预热：MainActivity 与 CaptureService 启动即 warmupAsync 主引擎，且 warmupAsync 后台线程只跑一次',
+  /PpOcrDigitRecognizer\.warmupAsync\(getApplicationContext\(\)\)/.test(mainAct)
+  && /PpOcrDigitRecognizer\.warmupAsync\(getApplicationContext\(\)\)/.test(capSvc)
+  && /static void warmupAsync\(final Context ctx\)/.test(wrapper)
+  && /warmupStarted\) return;/.test(wrapper)
+  && /setDaemon\(true\)/.test(wrapper));
 
 console.log('\n---- 4. Java harness：真实方法行为 ----');
 fs.mkdirSync(OUT, { recursive: true });
