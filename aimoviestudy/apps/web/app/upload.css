@@ -215,6 +215,69 @@
     flex: 1;
   }
 }
+
+/* 参加命题条（v94）：从命题页「我也要交」跳进来时，最上面先说清「你正在参加哪一期、这期要什么」。
+   左缘一根竖线跟正文区分开 —— 它不是表单，是这一页的上下文。 */
+.joinbar {
+  margin: 18px 0 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  padding: 12px 14px 12px 16px;
+  border: 1px solid var(--line2);
+  border-left: 3px solid var(--accent);
+  border-radius: var(--radius-md);
+  background: rgba(var(--overlay), 0.03);
+  font-size: var(--text-sm);
+}
+.joinbar.is-closed {
+  border-left-color: var(--ink3);
+}
+.joinbar-t {
+  min-width: 0;
+  line-height: 1.7;
+}
+.joinbar-t b {
+  color: var(--ink);
+  font-weight: 700;
+}
+.joinbar-rules {
+  flex-wrap: wrap;
+}
+.joinbar-rules .chip {
+  font-size: var(--text-xs);
+  cursor: default;
+}
+.joinbar-note,
+.joinbar-warn {
+  flex: 1 0 100%;
+  margin: 2px 0 0;
+  line-height: 1.75;
+  font-size: var(--text-xs);
+  color: var(--ink2);
+}
+.joinbar-warn {
+  color: var(--accent);
+}
+.joinbar .row {
+  flex: 1 0 100%;
+}
+.joinbar .btn {
+  padding: 6px 14px;
+  font-size: var(--text-xs);
+}
+@media (max-width: 600px) {
+  .joinbar {
+    align-items: flex-start;
+  }
+  .joinbar .row {
+    gap: 8px;
+  }
+  .joinbar .btn {
+    flex: 1;
+  }
+}
 .stephead {
   display: flex;
   align-items: baseline;

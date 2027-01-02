@@ -29,6 +29,18 @@ interface ClipRow {
   outSec: string;
 }
 
+/** /api/topics/<id> 回来的命题（v94）：只带展示要用的字段 + 能不能交 */
+interface JoinTopic {
+  id: string;
+  title: string;
+  brief: string | null;
+  shots: string;
+  duration: string;
+  ratio: string;
+  deadlineLabel: string;
+  closed: boolean;
+}
+
 const MAX_ASSET_MB = 300;
 const MAX_TOTAL_SEC = 600;
 const MAX_CLIPS = 12;
@@ -133,6 +145,9 @@ export default function UploadPage() {
   const [fromPlan, setFromPlan] = useState<{ plan: ShotDraft[]; title: string; clips: number } | null>(null);
   // v89：从套餐墙「一键套用」跳过来的那份套餐 —— 交片时挂上它，套餐页就会出现这条实测样片
   const [fromPrompt, setFromPrompt] = useState<{ id: string; title: string; body: string; tool: string } | null>(null);
+  // v94：从命题页「我也要交」跳过来（/upload?topic=<id>），交片时挂到这一期
+  const [joinTopic, setJoinTopic] = useState<JoinTopic | null>(null);
+  const [joinError, setJoinError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [quota, setQuota] = useState<QuotaInfo | null>(null);
@@ -245,6 +260,39 @@ export default function UploadPage() {
       alive = false;
     };
   }, []);
+
+  // 参加命题（v94）：从命题页「我也要交」跳过来时带 ?topic=<id>，先把这一期的标题与三条约束取回来
+  useEffect(() => {
+    const topicId = new URLSearchParams(window.location.search).get("topic");
+    if (!topicId) return;
+    let alive = true;
+    fetch(`/api/topics/${encodeURIComponent(topicId)}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: { ok?: boolean; topic?: JoinTopic } | null) => {
+        if (!alive) return;
+        if (d?.ok && d.topic) setJoinTopic(d.topic);
+        else setJoinError("这一期命题没找到，可能是链接过期了 —— 这条会作为普通作品交");
+      })
+      .catch(() => {
+        if (alive) setJoinError("命题信息没取到，这条会作为普通作品交");
+      });
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  /** 不参加了：把条收起来，URL 里的 ?topic= 也去掉（刷新后不再进这一期） */
+  function leaveTopic() {
+    setJoinTopic(null);
+    setJoinError(null);
+    try {
+      const url = new URL(window.location.href);
+      url.searchParams.delete("topic");
+      window.history.replaceState(null, "", `${url.pathname}${url.search}`);
+    } catch {
+      // 改不动 URL 也不影响当前这页
+    }
+  }
 
   /** 接着写：把草稿填回表单，提示条收起；草稿本身留着，改动继续自动存 */
   function resumeDraft() {
@@ -532,6 +580,8 @@ export default function UploadPage() {
           coverTimeSec: coverAsset ? null : Number(coverTimeSec) || 1,
           // v89：这条片用了哪份提示词套餐（从套餐墙套用进来时带上）
           promptId: fromPrompt?.id ?? null,
+          // v94：参加哪一期命题。截止了、或选了私密，就不挂（服务端还会再校验一遍）
+          topicId: joinTopic && !joinTopic.closed && visibility === "public" ? joinTopic.id : null,
         }),
       });
       const data = (await res.json()) as { ok: boolean; videoId?: string; error?: string };
@@ -593,6 +643,51 @@ export default function UploadPage() {
               这条片不用它
             </button>
           </div>
+        </div>
+      ) : null}
+
+      {/* 参加命题（v94）：这条片会挂到这一期，所以约束得摆在最上面 —— 交完才发现「要 1～3 镜」就晚了 */}
+      {joinTopic ? (
+        <div className={`joinbar${joinTopic.closed ? " is-closed" : ""}`} data-join-topic={joinTopic.id}>
+          <span className="joinbar-t">
+            正在参加：
+            <b>{joinTopic.title}</b>
+            <span className="muted"> · {joinTopic.deadlineLabel}</span>
+          </span>
+          <span className="chiprow joinbar-rules">
+            <span className="chip">{joinTopic.shots}</span>
+            <span className="chip">{joinTopic.duration}</span>
+            <span className="chip">{joinTopic.ratio}</span>
+          </span>
+          {joinTopic.closed ? (
+            <p className="joinbar-warn">
+              这期已经截止了 —— 交上去不会进这一期，只作为普通作品发布。想参加当期，回{" "}
+              <a href="/topic" style={{ color: "inherit" }}>
+                专题页
+              </a>{" "}
+              看现在在收哪一期。
+            </p>
+          ) : visibility === "private" ? (
+            <p className="joinbar-warn">
+              你选了「仅自己可见」—— 私密作品不进专题墙，同题的人看不到。想让同题的人看到，交之前改成公开。
+            </p>
+          ) : (
+            <p className="joinbar-note">
+              交片后自动挂到这一期，同题墙里就能看到。标题请自拟（别照抄命题），说明里写清你这一镜怎么想的。
+            </p>
+          )}
+          <div className="row" style={{ gap: 8, marginTop: 8 }}>
+            <a href={`/topic?t=${encodeURIComponent(joinTopic.id)}`} className="btn btn-ghost btn-sm">
+              回看这一期
+            </a>
+            <button type="button" className="btn btn-ghost btn-sm" onClick={leaveTopic}>
+              不参加了
+            </button>
+          </div>
+        </div>
+      ) : joinError ? (
+        <div className="draftbar" data-join-error>
+          <span className="draftbar-t muted">{joinError}</span>
         </div>
       ) : null}
 

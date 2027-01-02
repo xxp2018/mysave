@@ -16,6 +16,7 @@ import { BadRequest, ok, readJson, toErrorResponse } from "@/lib/http";
 import { LIMITS } from "@/lib/storage";
 import { normalizeTagCodes, tagLabel } from "@/content/tag-dict";
 import { resolvePromptForVideo } from "@/lib/prompts";
+import { resolveTopicForSubmit } from "@/lib/topic-join";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -37,6 +38,8 @@ interface ComposeBody {
   coverAssetId?: string | null;
   /** 这条片用了哪份提示词套餐（v89）：只认存在且公开（或自己的）那份，别的一律当没传 */
   promptId?: string | null;
+  /** 参加哪一期命题（v94）：从 `/upload?topic=<id>` 进来时带上，服务端再校验一次 */
+  topicId?: string | null;
 }
 
 /**
@@ -179,6 +182,11 @@ export async function POST(req: Request) {
     // 提示词套餐（v89）：套用了哪份就挂哪份；传了不存在的 id 当没传（不因为一个可选字段拦交片）
     const promptId = await resolvePromptForVideo(body.promptId ?? null, user.id);
 
+    // 参加命题（v94）：从命题页「我也要交」跳进来时挂上那一期。
+    // 只认「真存在 + 在架 + 未截止」的命题，私密作品不挂（专题墙只列公开作品）；
+    // 挂不上就当没参加，**不拦交片** —— 一条片子不该因为选题过期就交不上去。
+    const topicId = await resolveTopicForSubmit(body.topicId ?? null, visibility);
+
     const videoId = await db.transaction(async (tx) => {
       const insertedVideo = await tx
         .insert(videos)
@@ -192,6 +200,7 @@ export async function POST(req: Request) {
           coverAssetId: coverImage?.id ?? prepared[0]!.asset.id,
           shotPlan: parseShotPlan(body.shotPlan),
           promptId,
+          topicId,
         })
         .returning({ id: videos.id });
 
@@ -250,13 +259,14 @@ export async function POST(req: Request) {
         name: "video_submit",
         targetType: "video",
         targetId: videoId,
-        meta: { clips: prepared.length, sec: Math.round(totalDuration), visibility, tags: tagCodes.length },
+        meta: { clips: prepared.length, sec: Math.round(totalDuration), visibility, tags: tagCodes.length, topic: topicId ? 1 : 0 },
       });
     } catch {
       // 埋点不参与业务成败
     }
 
-    return ok({ videoId, totalDurationSec: totalDuration });
+    // topicJoined 要让前端能确认「真挂上了」：深链带进来的命题有可能已经截止
+    return ok({ videoId, totalDurationSec: totalDuration, topicJoined: !!topicId });
   } catch (err) {
     return toErrorResponse(err);
   }

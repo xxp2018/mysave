@@ -4,6 +4,7 @@ import { db } from "@repo/db";
 import { topics, users, videos } from "@repo/db/schema";
 import { TopicViewTrack, TopicWorkLink } from "@/components/topic-track";
 import { SortMemory } from "@/components/sort-memory";
+import { deadlineOf, ruleOf } from "@/lib/topic-rules";
 
 export const dynamic = "force-dynamic";
 
@@ -13,25 +14,8 @@ function fmtDuration(sec?: number | null): string {
   return `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
 }
 
-/** rules 里没填的三段约束落回默认口径（F-7.2 由运营配，不配就用文档默认） */
-function ruleOf(rules: Record<string, unknown> | null | undefined, key: "shots" | "duration" | "ratio", fallback: string) {
-  const v = rules?.[key];
-  return typeof v === "string" && v ? v : fallback;
-}
-
-/** 一期待多久：返回 {label, closed} */
-function deadlineOf(deadlineAt: Date | null): { label: string; closed: boolean } {
-  if (!deadlineAt) return { label: "长期有效", closed: false };
-  const ms = deadlineAt.getTime() - Date.now();
-  const closed = ms <= 0;
-  const pad = (n: number) => String(n).padStart(2, "0");
-  const when = `${pad(deadlineAt.getMonth() + 1)}-${pad(deadlineAt.getDate())} ${pad(deadlineAt.getHours())}:${pad(deadlineAt.getMinutes())}`;
-  if (closed) return { label: `${when} 已截止`, closed: true };
-  const hours = ms / 3600 / 1000;
-  if (hours < 1) return { label: `还剩 ${Math.max(1, Math.round(ms / 60000))} 分钟`, closed: false };
-  if (hours < 24) return { label: `还剩 ${Math.round(hours)} 小时 · ${when} 截止`, closed: false };
-  return { label: `还剩 ${Math.floor(hours / 24)} 天 · ${when} 截止`, closed: false };
-}
+// rules 与截止口径在 lib/topic-rules（v94 抽出：专题页 / 创作台深链 / 投稿接口共用一份，
+// 免得「页面写着还剩 2 小时、接口却判已截止」）
 
 async function getTopic(id?: string) {
   const today = new Date().toISOString().slice(0, 10);
@@ -258,7 +242,7 @@ export default async function TopicPage({
               本期已截止
             </span>
           ) : (
-            <Link href="/upload" className="btn btn-primary">
+            <Link href={topic?.id ? `/upload?topic=${encodeURIComponent(topic.id)}` : "/upload"} className="btn btn-primary">
               我也要交
             </Link>
           )}
@@ -301,7 +285,10 @@ export default async function TopicPage({
             <div className="upload-state">单段 ≤300MB · 最多 12 段 · 总长 ≤10 分钟</div>
           </div>
           <div className="upload-actions">
-            <Link href="/upload" className="btn btn-primary btn-sm">
+            <Link
+              href={topic?.id ? `/upload?topic=${encodeURIComponent(topic.id)}` : "/upload"}
+              className="btn btn-primary btn-sm"
+            >
               选择素材开拍
             </Link>
             <Link href="/reels" className="btn btn-ghost btn-sm">

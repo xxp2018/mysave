@@ -945,6 +945,22 @@ v80 把「深度诊断」跑通了，但它只解决「现在这一版该怎么�
 - 踩坑：① 曝光是**匿名**的，库里只认 `meta.vid`；验收要先用 `Page.addScriptToEvaluateOnNewDocument` 把 `localStorage.qj_vid` 钉成固定值，否则分不清「这条是不是我这次打开页面记的」。② `element.click()` 在 headless 下不进 React 事件系统 —— 但这里恰好**要用 `dispatchEvent(new MouseEvent(..., {cancelable:true}))`**：`cancelable:false` 的话 `<Link>` 的 `preventDefault` 拦不住，页面会被原生导航整页刷掉，埋点请求跟着丢。③ 先点过知识卡之后，`querySelectorAll(".hook")` 在新页面上是空的 —— 要接着断言就得 `Page.navigate` 回推荐流。④ 看板整页截图 7477px 高，超过读图侧 6000px 上限，交付前要裁（这次裁的是「学习钩子卡」那块 1270×420；手机上同理，用卡片的 `getBoundingClientRect() + scrollY` 定位再裁）。⑤ 断言「数值对得上」要**从库里现算一遍**再比，不能写死 50% —— 事件数会随后续跑测试变。
 - 留白：① 只有「次数」口径，没有「多少人点了」（去重版 CTR），人级视角要看是否值得再加一张卡；② 曝光只在推荐流记，关注流里的钩子卡没埋（那两处量太小，先不铺）；③ 只回答「点没点」，不回答「点了之后有没有留下来学完」——钩子卡 → 课程页 → 完课的三段漏斗还没串起来；④ 埋点依赖客户端 JS，关掉 JS 或用阅读模式看的人不进分母（这类人本来就看不到卡，影响不大）。
 
+### 三·六十六、交片就挂上这一期：`/upload?topic=` 深链 + 投稿即挂命题（v94）
+
+- **为什么做**：v92 把「这道题你也能交」的命题卡插进了动态流，v93 给它装了埋点，但 **F-4.12 那一句「直接跳对应作业」一直是半截** —— 命题页的「我也要交」跳的是裸 `/upload`，交出去的片子跟这一期毫无关系，专题墙上永远看不到他。v94 把这条链补整：**带着命题进创作台 → 顶部有一条「正在参加」→ 交完自动挂到这一期**。
+- **新接口只吐该吐的**：`app/api/topics/[id]/route.ts`（`runtime="nodejs"`、`dynamic="force-dynamic"`）返回 `{ topic: { id, title, brief, shots, duration, ratio, deadlineLabel, closed, isFallback } }`，不存在就 `404` 带人话「这个命题不存在」。**不返回 `rules` 原始 JSON、不返回 `createdBy`** —— 创作台只需要那三条约束的展示值，把整包 JSON 泼给客户端等于把管理字段一起泼出去。
+- **截止 / 规则一套口径**：新建 `apps/web/lib/topic-rules.ts`，把 `ruleOf(rules,key,fallback)`、`deadlineOf(deadlineAt)`（吃 `Date | string | null`）、`isJoinable(status, deadlineAt)` 拎出来，**不 import db（客户端也能引）**。专题页 `app/topic/page.tsx` 原来自己写了一份 `ruleOf` / `deadlineOf`，改成从这里引 —— 目的是让「页面上写还剩多久」和「接口判不判截止」永远是同一段代码，不会出现页面说能交、接口说挂了。
+- **服务端把关三门槛，但不拦交片**：`apps/web/lib/topic-join.ts` 的 `resolveTopicForSubmit(raw, visibility)` —— ① 命题真存在；② `isJoinable` 为真（`status='open'` 且没过 `deadline_at`）；③ 作品必须是 `public`（专题墙只列公开作品）。任一不满足返回 `null`，**片子照交**，只是不挂。跟 `promptId` 同一套容错口径：用户点进来的那一刻页面已经告诉过他能不能挂，服务端不再二次弹能不能交。
+- **投稿接口**：`app/api/videos/route.ts` 的 `ComposeBody` 加 `topicId?: string | null`，在解析 `promptId` 之后调 `resolveTopicForSubmit`，`insert` 时写 `topicId`（**`topicRank` 不写**，保持 null —— 手排位是运营的事）。埋点 `video_submit` 的 `meta` 加 `topic: topicId ? 1 : 0`，响应加 `topicJoined: !!topicId`，前端能直接确认「真挂上了」而不是猜。
+- **创作台那条「正在参加」**：`app/upload/page.tsx` 新增 `JoinTopic` 类型与 `joinTopic` / `joinError` 两个 state；一个 `useEffect` 读 `?topic=` 后 `fetch(/api/topics/<id>)`。条内容是 **标题加粗 + `deadlineLabel` + 三个 chip（镜头数 / 时长 / 画幅）+ 一句该怎么做**，三态文案：正常「交片后自动挂到这一期，同题墙里就能看到。标题请自拟（别照抄命题）」、截止「这一期已截止 —— 片子照交，但不会挂进去」、私密「你选了「仅自己可见」—— 私密作品不进专题墙」。右侧「回看这一期」（跳 `/topic?t=`）和「不参加了」两个按钮，`leaveTopic()` 收起条并把 `?topic=` 从 URL 里 `history.replaceState` 抹掉（否则刷新又回来）。
+- **取不到命题就降级**：`/upload?topic=坏id` 不白屏、不报警 —— 条不渲染，改成一条 `.draftbar[data-join-error]`「这期命题找不到了，照常交片就行」。
+- **样式**：`app/upload.css`（`globals.css` 第 7 行 `@import` 进来）加 `.joinbar` 一组，左缘 3px `--accent` 竖线；截止态换 `--ink3`。600px 以下竖排，两个按钮 `flex:1` 各占一半。
+- **命题页两个入口都带上 id**：hero 的「我也要交」（截止时仍渲染「本期已截止」span）和下方上传卡片的「选择素材开拍」都改成 `href={topic?.id ? `/upload?topic=${encodeURIComponent(topic.id)}` : "/upload"}`，取不到 id 时退回裸 `/upload`。
+- **看完别人的片子能回访这一期**：`app/watch/[id]/page.tsx` 的 schema import 加 `topics`，`promptRef` 旁边加 `topicRef`，正文里插一段 `data-topic-ref`「这条片参加命题「<title>」—— 点开看这一期的同题墙，也能直接交一条自己的」。
+- **验收**：`scripts/check-topic-join.mjs`（**27 项**，约 2 分钟，**不需要 worker**，末尾自动清掉自己造的命题与作品）。四层：①–⑤ 详情接口 —— 能开现役那期、标题与库一致、三条约束对、`closed=false`、不存在回 404；⑥–⑦ 命题页 HTML 里 `href="/upload?topic=<id>"` 出现 ≥2 处；⑧–⑯ 真浏览器 —— 条出现且 id 对、写着标题、三个 chip 与接口一致、「不参加了」在、点了条收起且 URL 变回 `/upload`、切「仅自己可见」出现「私密作品不进专题墙」；⑮–⑯ 手机 390 不横溢、两个按钮都在；⑰–㉑ 投稿 —— `topicJoined:true`、库 `topic_id` 写上、`topic_rank` 仍空、播放页 `data-topic-ref` 含标题、`events.meta.topic='1'`；㉒–㉗ 容错 —— 不带 topicId 正常、私密不挂、截止的不挂、`status=closed` 的不挂、借一个不存在的 id 当没参加且片子照交。截图 `design\v94-join-desk.png`、`v94-join-private.png`（桌面 1270×980）、`v94-join-mobile.png`（390×1500）。
+- 踩坑：① **验收造的命题会污染专题目录** —— 「已截止的一期」`status='open'`、`deadline` 在过去，专题页 `getDirectory` 只筛 `status='open'`，于是它会一直挂在「热门专题」里（第一版截图右侧就多了一行假命题）。脚本末尾必须删，标题统一用 `v94 %（%` 前缀一次删净，测试作品跟着删（`clips` / `render_jobs` 都是 `onDelete: cascade`）。② 截图时机在造命题**之前**，所以「清库 + 重跑」就能得到干净图，不用改截图逻辑。③ `delete` 的 psql 输出是 `DELETE 4`，别拿它当条数打印。
+- 留白：① 命题期里的**手排位**（`featured_rank`）运营手动顶，v94 只写 `topic_id`；② `/upload/post`（图集 / 文字）**还没接命题**—— 规则里写了「1080×1920 竖屏」，倾向只收视频，但这条路要不要开还没拍板；③ 作者自挂专题在需求里原本是「管理员挂」（`/api/admin/topic-work`），v94 等于放开了作者自己挂 —— 是否给 admin 的挂载面板加一句「已在这一期」提示，待定；④ 钩子卡目前只把人送到命题页，没有「点卡片直接进创作台」的更快落点。
+
 ## 四、验证方式
 
 ```powershell
@@ -977,6 +993,7 @@ pnpm exec node scripts\check-heal-missing.mjs    # 在架缺件巡检：两档�
 pnpm exec node scripts\check-prompts.mjs        # 提示词套餐：发布/白名单/私密 404、套用计数、收藏 toggle、最有用排序、样片只认已发布公开、匿名可套用、一键套用真带 fromPrompt 进创作台、作者改/撤（真删 vs 只转私密）、按写法/画幅/关键词筛与搜索、我收藏的套餐页、手机单列（54 项，不造素材，约 3 分半）
 pnpm exec node scripts\check-term-diagrams.mjs  # 术语示意图：20 个词各一张内联 SVG、零位图请求、无硬编码色值（换皮肤跟着变）、词典卡左图右文（手机竖排）、正文浮层点得开且带图不出屏、Esc 收得起（26 项，不碰数据库、不造素材，约 1 分半）
 pnpm exec node scripts\check-hook-metrics.mjs # 学习钩子卡埋点 + 看板点击率：匿名能记曝光/点击、白名单挡脏名字、一半进视口才算曝光、同一张卡一屏只记一次、点卡不拦导航、看板三张卡数值 = 库里现算（按次数不按人数）、非管理员 404、手机 390 不断行（26 项，会造 2 账号，约 1 分半）
+pnpm exec node scripts\check-topic-join.mjs   # 带着命题进创作台 + 交片即挂：命题详情接口只吐展示值（不吐 rules/createdBy）、命题页两个入口都带 ?topic=、条上三 chip 与接口一致、能退出且 URL 干净、私密/截止/下线三态都不挂但片子照交、库里 topic_id 写上且 topic_rank 留空、播放页回显、埋点 meta.topic、手机 390 竖排（27 项，不造素材、不需 worker，约 2 分钟，末尾自清）
 pnpm exec node scripts\check-discover-hooks.mjs # 负反馈进排序 + 学习钩子卡：「不感兴趣」按作者 0.8 / 同类型 0.4 降权并重排（位次真的翻转、?ignoreMutes=1 能复原）、每 6 条插一张卡且学习/命题交替、点知识卡进 /learn、点命题卡进 /topic?t=、手机竖排（34 项，会造 4 账号 + 4 条文字作品，约 2 分钟）
 pnpm exec node scripts\check-upload-direct.mjs  # 创作台真·浏览器直传：塞文件进 input，等 ready，验 302（11 项）
 pnpm exec node scripts\check-theme.mjs  # 外观皮肤整站换色 + 会员锁 + 封面版式 8 种 + 手机底部 Tab「我的」+ 创作台草稿 + 一键开拍 + 草稿角标 + 术语浮层（110 项，出 design\v47-*.png … v55-*.png）

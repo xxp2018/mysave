@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import { db } from "@repo/db";
-import { clips as clipsTable, comments, diagnoses, favorites, follows, likes, prompts as promptsTable, renderJobs, tags as tagsTable, users, videoAssets, videoTags, videos } from "@repo/db/schema";
+import { clips as clipsTable, comments, diagnoses, favorites, follows, likes, prompts as promptsTable, renderJobs, tags as tagsTable, topics, users, videoAssets, videoTags, videos } from "@repo/db/schema";
 import type { DeepDiagnosisResult, DiagnosisResult } from "@repo/shared";
 import { limitOf } from "@repo/shared";
 import { STYLES } from "@/content/styles";
@@ -56,6 +56,16 @@ export default async function WatchPage({ params }: { params: Promise<{ id: stri
           .select({ id: promptsTable.id, title: promptsTable.title })
           .from(promptsTable)
           .where(eq(promptsTable.id, video.promptId))
+          .limit(1)
+      )[0] ?? null
+    : null;
+  // v94：这条片参加了哪一期命题（只取标题，点进去看那一期的同题墙）
+  const topicRef = video.topicId
+    ? (
+        await db
+          .select({ id: topics.id, title: topics.title })
+          .from(topics)
+          .where(eq(topics.id, video.topicId))
           .limit(1)
       )[0] ?? null
     : null;
@@ -347,6 +357,16 @@ export default async function WatchPage({ params }: { params: Promise<{ id: stri
       {video.description ? (
         <p className="muted" style={{ marginTop: 16, lineHeight: 1.8, whiteSpace: "pre-wrap", fontSize: 13.5 }}>
           {video.description}
+        </p>
+      ) : null}
+
+      {topicRef ? (
+        <p className="muted" data-topic-ref style={{ marginTop: 10, fontSize: 13, lineHeight: 1.8 }}>
+          这条片参加命题{" "}
+          <Link href={`/topic?t=${encodeURIComponent(topicRef.id)}`} style={{ color: "inherit" }}>
+            「{topicRef.title}」
+          </Link>
+          —— 点开看这一期的同题墙，也能直接交一条自己的。
         </p>
       ) : null}
 
