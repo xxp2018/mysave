@@ -332,9 +332,9 @@
         </div>
       </div>
       <div class="history-summary" id="historySummary"></div>
-      <div class="hist-tabs" role="tablist" aria-label="历史页视图切换">
-        <button class="hist-tab active" id="tabHistoryList" type="button" role="tab" aria-selected="true">历史明细</button>
-        <button class="hist-tab" id="tabExportLog" type="button" role="tab" aria-selected="false">导出记录</button>
+      <div class="forecast-tabs hist-tabs" role="tablist" aria-label="历史页视图切换">
+        <button class="ftab active" id="tabHistoryList" type="button" role="tab" aria-selected="true">历史明细</button>
+        <button class="ftab" id="tabExportLog" type="button" role="tab" aria-selected="false">导出记录</button>
       </div>
       <div id="historyListWrap">
         <div class="table-wrap">
@@ -423,10 +423,18 @@
       <div class="setting-row">
         <div class="setting-label">实时悬浮窗<button class="help-q" type="button" data-q-for="overlayFloatNote" aria-label="实时悬浮窗说明">?</button></div>
         <div>
-          <span class="q-text" id="overlayFloatNote">开启后切到其他应用或桌面时，悬浮显示当前倾向与概率及前五期命中记录，随采集实时刷新；可拖动，点一下回到本应用。</span>
+          <span class="q-text" id="overlayFloatNote">开启后切到其他应用或桌面时，悬浮显示当前倾向与概率及前五期命中记录，随采集实时刷新；仅顶部中间三个黑点可长按拖动，右上角黑色「×」关闭悬浮窗，其余区域触摸穿透下层应用。</span>
           <div class="region-actions">
             <button class="btn btn-ghost" id="btnFloatOverlay" type="button">开启悬浮窗</button>
           </div>
+        </div>
+      </div>
+      <div class="setting-row" id="overlayOpacityRow">
+        <div class="setting-label">悬浮窗透明度</div>
+        <div class="opacity-control">
+          <input type="range" id="overlayOpacityRange" min="20" max="100" step="1" value="65" aria-label="悬浮窗整体透明度">
+          <span class="opacity-val" id="overlayOpacityVal">65%</span>
+          <span class="q-text opacity-hint">仅调整整体视觉透明度（默认 65%），不影响拖动、关闭与触摸穿透；20%–100% 实时生效并自动保存。</span>
         </div>
       </div>
     </section>

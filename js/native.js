@@ -60,6 +60,7 @@
         openOverlaySettings: function () { return call('openOverlaySettings', {}); },
         getDesktopStatus: function () { return call('getDesktopStatus', {}); },
         setOverlayEnabled: function (o) { return call('setOverlayEnabled', o || {}); },
+        setOverlayOpacity: function (o) { return call('setOverlayOpacity', o || {}); },
         updateDesktopForecast: function (o) { return call('updateDesktopForecast', o || {}); },
         setUiBackground: function (o) { return call('setUiBackground', o || {}); },
         addListener: function (eventName, cb) {
@@ -615,17 +616,19 @@
 
   // ---- 桌面能力：实时悬浮窗 ----
 
-  var DESKTOP_DEFAULT = { overlayGranted: false, overlayEnabled: false, overlayShowing: false };
+  var DESKTOP_DEFAULT = { overlayGranted: false, overlayEnabled: false, overlayShowing: false, overlayOpacity: 65 };
 
   /** 桌面显示状态；非原生环境返回全 false */
   function getDesktopStatus() {
     var p = getPlugin();
     if (!p) return Promise.resolve(DESKTOP_DEFAULT);
     return p.getDesktopStatus().then(function (r) {
+      var op = Number(r && r.overlayOpacity);
       return {
         overlayGranted: !!(r && r.overlayGranted),
         overlayEnabled: !!(r && r.overlayEnabled),
-        overlayShowing: !!(r && r.overlayShowing)
+        overlayShowing: !!(r && r.overlayShowing),
+        overlayOpacity: (isFinite(op) && op >= 20 && op <= 100) ? op : 65
       };
     }).catch(function () { return DESKTOP_DEFAULT; });
   }
@@ -637,6 +640,15 @@
     return p.setOverlayEnabled({ enabled: !!enabled }).catch(function (e) {
       return { ok: false, needPermission: false, error: (e && e.message) || String(e) };
     });
+  }
+
+  /** 设置悬浮窗整体视觉透明度（20–100）：持久化并实时生效，不影响热区与穿透 */
+  function setOverlayOpacity(opacity) {
+    var p = getPlugin();
+    if (!p || !p.setOverlayOpacity) return Promise.resolve({ ok: false });
+    var v = Number(opacity);
+    v = (isFinite(v) && v >= 20 && v <= 100) ? Math.round(v) : 65;
+    return p.setOverlayOpacity({ opacity: v }).catch(function () { return { ok: false }; });
   }
 
   /** 把最新倾向与概率推给原生（悬浮窗实时刷新） */
@@ -657,6 +669,7 @@
     isNative: isNative,
     getDesktopStatus: getDesktopStatus,
     setOverlayEnabled: setOverlayEnabled,
+    setOverlayOpacity: setOverlayOpacity,
     updateDesktopForecast: updateDesktopForecast,
     setUiBackground: setUiBackground,
     exportFile: exportFile,

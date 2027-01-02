@@ -2220,14 +2220,14 @@
   }
 
   /* ---------------- 桌面显示（实时悬浮窗） ---------------- */
-  var desktopState = { overlayGranted: false, overlayEnabled: false, overlayShowing: false };
+  var desktopState = { overlayGranted: false, overlayEnabled: false, overlayShowing: false, overlayOpacity: 65 };
 
   function renderDesktop() {
     var badge = $('desktopBadge');
     var note = $('overlayFloatNote'), btn = $('btnFloatOverlay');
     if (!note || !btn) return;
     if (!isNativeMode || !Native || !Native.getDesktopStatus) {
-      note.textContent = '仅安装 Android 版可用：开启后在其他应用上层实时显示当前倾向和概率，可拖动、点一下回到本应用。';
+      note.textContent = '仅安装 Android 版可用：开启后在其他应用上层实时显示当前倾向和概率，白色半透明背景、单击顶部三个黑点回到本应用（长按拖动）、右上角「×」关闭，其余区域触摸穿透。';
       btn.hidden = true;
       if (badge) badge.textContent = '仅安装版';
       return;
@@ -2235,15 +2235,39 @@
     btn.hidden = false;
     if (badge) badge.textContent = desktopState.overlayEnabled ? '悬浮窗已开启' : '未开启';
     if (desktopState.overlayEnabled && desktopState.overlayGranted) {
-      note.textContent = '已开启：切到其他应用或桌面时，悬浮显示当前倾向与概率（如 红大 62.3%），第一行是「算力预测 / AI预测 · 最新一期期号」，第二行只显示概率大的一侧，底部显示前五期命中记录（期号 · 比分 · 是否命中，命中红色、未中绿色），随采集实时刷新；可拖动，点一下回到本应用。通知栏会有一条最低优先级的「悬浮窗运行中」，用来让系统不把本应用当普通后台清掉，关掉悬浮窗即消失。';
+      note.textContent = '已开启：切到其他应用或桌面时，白色半透明悬浮显示当前倾向与概率（如 红大 62.3%），第一行是「算力预测 / AI预测 · 最新一期期号」，第二行只显示概率大的一侧，底部显示前五期命中记录（期号 · 比分 · 是否命中，命中红色、未中绿色），随采集实时刷新；单击顶部三个黑点可回到本应用，长按这三个黑点才拖动，右上角黑色「×」只关闭悬浮窗（不退出本应用），其余区域全部触摸穿透下层应用。通知栏会有一条最低优先级的「悬浮窗运行中」，关掉悬浮窗即消失。';
       btn.textContent = '关闭悬浮窗';
     } else if (!desktopState.overlayGranted) {
-      note.textContent = '开启后切到其他应用（或桌面）会悬浮显示当前倾向与概率及前五期命中记录，随采集实时刷新。需先允许系统「显示在其他应用上层」权限。';
+      note.textContent = '开启后切到其他应用（或桌面）会白色半透明悬浮显示当前倾向与概率及前五期命中记录，随采集实时刷新；单击顶部三个黑点回到本应用、长按拖动，右上角「×」关闭、其余区域穿透。需先允许系统「显示在其他应用上层」权限。';
       btn.textContent = '开启悬浮窗（需授权）';
     } else {
-      note.textContent = '开启后切到其他应用（或桌面）会悬浮显示当前倾向与概率及前五期命中记录，随采集实时刷新；可拖动，点一下回到本应用。';
+      note.textContent = '开启后切到其他应用（或桌面）会白色半透明悬浮显示当前倾向与概率及前五期命中记录，随采集实时刷新；单击顶部三个黑点回到本应用、长按才拖动，右上角黑色「×」关闭悬浮窗，其余区域全部触摸穿透下层应用。';
       btn.textContent = '开启悬浮窗';
     }
+  }
+
+  /** 设置页滑块显示（原生持久化值优先） */
+  function renderOpacityControl(v) {
+    var range = $('overlayOpacityRange'), label = $('overlayOpacityVal');
+    var n = Number(v);
+    n = (isFinite(n) && n >= 20 && n <= 100) ? Math.round(n) : 65;
+    if (range && Number(range.value) !== n) range.value = String(n);
+    if (label) label.textContent = n + '%';
+  }
+
+  /** 悬浮窗整体透明度滑块：20–100%，默认 65%，实时生效并持久化 */
+  function bindOpacityControl() {
+    var range = $('overlayOpacityRange');
+    if (!range) return;
+    renderOpacityControl(Store.state.settings.overlayOpacity);
+    range.addEventListener('input', function () {
+      var n = Number(range.value);
+      n = (isFinite(n) && n >= 20 && n <= 100) ? Math.round(n) : 65;
+      renderOpacityControl(n);
+      Store.state.settings.overlayOpacity = n;
+      Store.save();
+      if (isNativeMode && Native && Native.setOverlayOpacity) Native.setOverlayOpacity(n);
+    });
   }
 
   /** 向原生查询悬浮窗权限/开关，刷新设置页显示 */
@@ -2253,8 +2277,11 @@
       desktopState = {
         overlayGranted: !!(r && r.overlayGranted),
         overlayEnabled: !!(r && r.overlayEnabled),
-        overlayShowing: !!(r && r.overlayShowing)
+        overlayShowing: !!(r && r.overlayShowing),
+        overlayOpacity: (r && isFinite(Number(r.overlayOpacity))) ? Number(r.overlayOpacity) : Store.state.settings.overlayOpacity
       };
+      Store.state.settings.overlayOpacity = desktopState.overlayOpacity;
+      renderOpacityControl(desktopState.overlayOpacity);
       renderDesktop();
     }).catch(function () { renderDesktop(); });
   }
@@ -4885,10 +4912,13 @@
   }
 
   /* ---------------- 关于预测系统 ---------------- */
-  var APP_VERSION = '2.25';
+  var APP_VERSION = '2.28';
   /** 版本更新记录（最新的在最前）。date 用于展示，desc 为该版改动摘要。 */
   var CHANGELOG = [
-    { ver: '2.25', date: '2027-01-02', tag: '当前版本', desc: '三项「我的」页与证据细节优化：① AI 模型已就绪标签前显示最新训练日期（如「2027-01-02 · 已就绪」，导入新模型包后随之更新，悬浮提示带完整训练时间）；② 证据详情页底部「转发证据包」改为「删除证据」，移除重复删除按钮与转发逻辑，点删除后证据与徽标归零并回到列表；③ 备份与恢复的备份文件列表超过 3 份自动折叠，默认只列最近 3 份（按时间降序）并可展开全部 / 收起，每行精简为日期时间 + 体积 + 恢复，完整文件名悬浮可见。' },
+    { ver: '2.28', date: '2027-01-02', tag: '当前版本', desc: '悬浮窗三个黑点交互调整：三个黑点与右上角黑色「×」并入标题/期号与概率同一行，不再单独占 24dp 一整行，期号与概率贴回窗口顶部；单击三个黑点回到本应用，长按 350ms 才进入拖动（长按成立前先滑动视为误触，不打开也不拖动），拖动仍夹紧在屏幕内并保存位置；热区窗口随三个黑点实际位置动态对齐，其余区域仍全部触摸穿透，透明度滑块不受影响。' },
+    { ver: '2.27', date: '2027-01-02', desc: '悬浮窗改白色半透明背景 + 触摸穿透：内容窗口设 FLAG_NOT_TOUCHABLE，除顶部中间「三个黑点」把手与右上角黑色「×」两个独立透明热区窗口外，点击或滑动任意位置都透传给下层应用；按住三个黑点可拖动并自动夹紧在屏内、松手记住位置，点「×」只关闭悬浮窗不退出主应用，重新开启可恢复。设置页「桌面显示」新增整体透明度滑块（20%–100%，默认 65%），实时生效并持久化，仅改内容窗口 alpha，不影响拖动、关闭与穿透。' },
+    { ver: '2.26', date: '2027-01-02', desc: '历史页「历史明细 / 导出记录」切换效果改为与首页「算力预测 / AI 预测」完全同款的分段页签，并随浅色 / 深色 / 赛博 / 液态玻璃 / 蜡笔小新 / 漫画波点 6 套皮肤自动变化（含霓虹发光、玻璃阴影、蓝红渐变、漫画倾斜等皮肤效果）；原来自定义样式的选中态仅灰底灰边，替换后选中对比更清晰，触控区也统一为 ≥44px。' },
+    { ver: '2.25', date: '2027-01-02', desc: '三项「我的」页与证据细节优化：① AI 模型已就绪标签前显示最新训练日期（如「2027-01-02 · 已就绪」，导入新模型包后随之更新，悬浮提示带完整训练时间）；② 证据详情页底部「转发证据包」改为「删除证据」，移除重复删除按钮与转发逻辑，点删除后证据与徽标归零并回到列表；③ 备份与恢复的备份文件列表超过 3 份自动折叠，默认只列最近 3 份（按时间降序）并可展开全部 / 收起，每行精简为日期时间 + 体积 + 恢复，完整文件名悬浮可见。' },
     { ver: '2.24', date: '2027-01-02', desc: '悬浮窗终极6 四边红光：算力预测的终极6 概率过半（>50%，与 App 内 ultimate.hot 同口径）时，悬浮窗四条边出现向内渐隐的红色光带——同色 rgba(229,72,77)、同 0.7s 往返脉动（0.30~0.92）、按窗口圆角裁剪不溢出，概率回落到一半以下自动熄灭；系统开了「减少动态效果」时改为静态红光（0.72 档，同 App）。红光挂 ViewOverlay 叠加层实现，完全不参与布局，窗口尺寸、内容排布与拖动定位都不受影响；概率随预测推送一起下发并纳入去重签名，跨过阈值立即触发。' },
     { ver: '2.23', date: '2027-01-02', desc: '历史页新增「导出记录」tab：每次导出成功（全量备份 / 按日期导出 / 周报月报）都自动留一条清单——导出日期、导出数量、导出格式（全量备份 JSON、按日期 JSON/CSV、周报/月报 JSON，按日期条目还注明区间或日期个数），最多保留 50 条；每条带「重新下载」按钮，按原口径用当前数据重新生成并保存（按日期导出按同日期范围重筛，周报/月报按同类型窗口重新汇总），保存文件不用再去翻历史目录找上次的导出。' },
     { ver: '2.22', date: '2027-01-02', desc: '编辑历史记录时同步命中记录：以前编辑某条记录后，算力/AI 两套命中记录里同期的条目（实际结果、红蓝数字、期号、命中标记）与准确率计数都不跟随，统计出现「记录改对了、命中率没变」的错位；现在编辑保存时按编辑前的期号/红蓝找到关联命中条目一并改对——命中按原预测方向重算、计数先回退旧贡献再加回新贡献、改成和局只改展示不计数、改成「异常」等同删除并回退计数，操作日志注明同步条数。同时用合并后的总量数据（2190 期旧数据 + 新增期，共 2423 期）重训 4 个 XGBoost 内置模型，滚动回测指标随 meta 更新。' },
@@ -5880,6 +5910,11 @@
       setInterval(function () {
         try { syncDesktopForecast(); } catch (e) {}
       }, 5000);
+    }
+    bindOpacityControl();
+    // 启动时把持久化的透明度同步给原生（原生 prefs 为准，退出重进保持上次设置）
+    if (isNativeMode && Native && Native.setOverlayOpacity) {
+      Native.setOverlayOpacity(Store.state.settings.overlayOpacity);
     }
     refreshDesktopStatus();
     // 每天首次打开自动备份到应用私有目录（超过 3 天没备份首页挂提醒条）

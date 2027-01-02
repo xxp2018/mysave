@@ -47,6 +47,11 @@ final class DesktopState {
     /** 算力预测的终极6 概率（0-100）。悬浮窗据此在概率过半（>50，与 App 内 ultimate.hot
      *  同口径）时窗口四边发红光；0 表示未推送 / 概率未过半。 */
     static final String K_U6 = "u6_prob";
+    /** v2.27：悬浮窗整体视觉透明度（20–100 百分比，默认 65）。仅影响窗口 alpha，不影响热区与触摸穿透。 */
+    static final String K_OPACITY = "overlay_opacity";
+    static final float DEFAULT_OPACITY = 65f;
+    static final float MIN_OPACITY = 20f;
+    static final float MAX_OPACITY = 100f;
 
     private DesktopState() {}
 
@@ -126,6 +131,22 @@ final class DesktopState {
 
     static float getU6Prob(Context c) {
         try { return prefs(c).getFloat(K_U6, 0f); } catch (Throwable t) { return 0f; }
+    }
+
+    /** 保存悬浮窗整体透明度（百分比），越界 / NaN 兜底为默认值 65 */
+    static void saveOpacity(Context c, float pct) {
+        try {
+            if (!(pct >= MIN_OPACITY && pct <= MAX_OPACITY)) pct = DEFAULT_OPACITY;
+            prefs(c).edit().putFloat(K_OPACITY, pct).apply();
+        } catch (Throwable ignored) {}
+    }
+
+    /** 读取悬浮窗整体透明度（百分比），返回 20–100 */
+    static float getOpacity(Context c) {
+        try {
+            float v = prefs(c).getFloat(K_OPACITY, DEFAULT_OPACITY);
+            return (v >= MIN_OPACITY && v <= MAX_OPACITY) ? v : DEFAULT_OPACITY;
+        } catch (Throwable t) { return DEFAULT_OPACITY; }
     }
 
     /** 取最近结果序列（JSON 字符串数组），无数据返回空串 */

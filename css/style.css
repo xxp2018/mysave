@@ -2113,11 +2113,7 @@ html[data-theme="cyber"] .undo-bar button { color: #04101f; }
 .evidence-detail-actions { flex-wrap: wrap; }
 .evidence-detail-actions .btn { flex: 1 1 120px; }
 
-/* ---- v2.23 历史页「导出记录」tab ---- */
-.hist-tabs { display: flex; gap: 8px; margin: 10px 0 12px; }
-.hist-tab { flex: 1 1 0; min-width: 0; padding: 9px 10px; font-size: 12px; font-weight: 600; color: var(--text-2);
-  background: var(--muted, rgba(0,0,0,.08)); border: 1px solid var(--line); border-radius: 10px; cursor: pointer; }
-.hist-tab.active { color: var(--text); border-color: var(--primary, var(--line)); background: var(--secondary, rgba(0,0,0,.14)); }
+/* ---- v2.23 历史页「导出记录」tab：直接复用首页 .forecast-tabs / .ftab，自动跟随 6 套皮肤 ---- */
 .export-log-list { display: flex; flex-direction: column; gap: 8px; }
 .export-log-item { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--line);
   border-radius: 10px; background: rgba(0,0,0,.06); }
@@ -2126,3 +2122,15 @@ html[data-theme="cyber"] .undo-bar button { color: #04101f; }
 .export-log-item .xl-meta { font-size: 11px; color: var(--text-2); margin-top: 3px; }
 .export-log-item .btn { flex: 0 0 auto; }
 .export-log-empty { padding: 22px 12px; text-align: center; font-size: 12px; line-height: 1.7; color: var(--text-2); }
+
+/* ---- v2.27 悬浮窗整体透明度滑块 ---- */
+.opacity-control { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; width: 100%; }
+.opacity-control input[type="range"] {
+  flex: 1 1 160px; min-width: 120px; height: 28px; cursor: pointer;
+  accent-color: var(--accent);
+}
+.opacity-val {
+  flex: 0 0 auto; min-width: 44px; text-align: right; font-size: 13px; font-weight: 800;
+  color: var(--accent); font-variant-numeric: tabular-nums;
+}
+.opacity-hint { flex: 1 1 100%; display: block; line-height: 1.6; }

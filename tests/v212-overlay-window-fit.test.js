@@ -57,7 +57,7 @@ check('首次定位先落定坐标，再按实际 x 拟合趋势图宽度', () =
 
 check('拖动结束（UP / CANCEL 且 moved）以封顶模式重新拟合（不再放宽以免抖动）', () => {
   const up = overlay.slice(overlay.indexOf('case MotionEvent.ACTION_UP'), overlay.indexOf('case MotionEvent.ACTION_CANCEL'));
-  assert.ok(/if \(moved\)/.test(up) && /scheduleFitTrendWidth\(\);/.test(up),
+  assert.ok(/if \((moved|longPressed)\)/.test(up) && /scheduleFitTrendWidth\(\);/.test(up),
     'ACTION_UP 拖动结束后未重新拟合');
   const cancel = overlay.slice(overlay.indexOf('case MotionEvent.ACTION_CANCEL'), overlay.indexOf('private void openApp'));
   assert.ok(/scheduleFitTrendWidth\(\);/.test(cancel), 'ACTION_CANCEL 拖动结束后未重新拟合');

@@ -25,6 +25,7 @@
       captureInterval: '10',// 选区采集轮询秒数
       hashAlgo: 'dhash',    // dhash | pixel
       forecastTab: 'calc',  // calc | ai：首页预测区当前展示哪套预测
+      overlayOpacity: 65,   // 悬浮窗整体视觉透明度（20–100%，默认 65%，仅影响视觉不影响热区与穿透）
       wifiOnlyUpdate: true, // 仅 Wi-Fi 下载更新包
       ocrMode: 'mock',      // mock | service
       ocrEndpoint: '',
@@ -55,6 +56,9 @@
           merged[k] = parsed[k];
         }
       });
+      // 透明度越界 / 非数字兜底 65
+      var op = Number(merged.settings.overlayOpacity);
+      merged.settings.overlayOpacity = (isFinite(op) && op >= 20 && op <= 100) ? Math.round(op) : 65;
       return merged;
     } catch (e) {
       console.warn('load state failed', e);

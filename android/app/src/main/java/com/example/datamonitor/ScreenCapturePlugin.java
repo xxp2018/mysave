@@ -509,7 +509,7 @@ public class ScreenCapturePlugin extends Plugin {
         call.resolve();
     }
 
-    /** 桌面显示状态：{ overlayGranted, overlayEnabled, overlayShowing } */
+    /** 桌面显示状态：{ overlayGranted, overlayEnabled, overlayShowing, overlayOpacity } */
     @PluginMethod
     public void getDesktopStatus(PluginCall call) {
         Context ctx = getBridge().getContext();
@@ -517,6 +517,7 @@ public class ScreenCapturePlugin extends Plugin {
         r.put("overlayGranted", CountdownOverlay.canShow(ctx));
         r.put("overlayEnabled", DesktopState.isOverlayEnabled(ctx));
         r.put("overlayShowing", PredictOverlay.isShowing());
+        r.put("overlayOpacity", DesktopState.getOpacity(ctx));
         call.resolve(r);
     }
 
@@ -546,6 +547,20 @@ public class ScreenCapturePlugin extends Plugin {
         OverlayKeepAliveService.sync(ctx);
         r.put("ok", true);
         r.put("needPermission", false);
+        call.resolve(r);
+    }
+
+    /** 设置悬浮窗整体视觉透明度（20–100，默认 65）：持久化并实时刷新，不影响热区与穿透 */
+    @PluginMethod
+    public void setOverlayOpacity(PluginCall call) {
+        Context ctx = getBridge().getContext();
+        JSObject d = call.getData();
+        float pct = d != null ? (float) d.optDouble("opacity", DesktopState.DEFAULT_OPACITY) : DesktopState.DEFAULT_OPACITY;
+        DesktopState.saveOpacity(ctx, pct);
+        PredictOverlay.refresh(ctx);
+        JSObject r = new JSObject();
+        r.put("ok", true);
+        r.put("opacity", DesktopState.getOpacity(ctx));
         call.resolve(r);
     }
 

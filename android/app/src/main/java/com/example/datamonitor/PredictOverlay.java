@@ -41,10 +41,13 @@ import java.util.Locale;
  * 数据由 JS 侧每次算出预测后经 ScreenCapturePlugin.updateDesktopForecast 写入
  * DesktopState，再调用 refresh() 即时刷新界面。
  *
- * 交互：
- *  - 拖动：移动位置（松手后记住坐标，下次沿用）；
- *  - 轻点：回到预测系统；
- *  - 右上角 ×：关闭悬浮窗（同时把开关置为关闭）。
+ * 交互（v2.27 触摸穿透 / v2.28 把手交互改造）：
+ *  - 内容窗口为 FLAG_NOT_TOUCHABLE，整块白色半透明且全部触摸穿透，下层应用正常响应；
+ *  - 三个黑点与右上角「×」叠在标题/概率同一行内，不额外占一行，期号和概率不被挤下来；
+ *  - 仅顶部中间「三个黑点」把手窗口响应：单击打开本应用，长按（350ms）才拖动
+ *    （松手记住坐标，窗口不越屏；长按前先滑动视为误触，既不打开也不拖动）；
+ *  - 仅右上角黑色「×」窗口可点击关闭悬浮窗（同步开关，不退出主应用）；
+ *  - 整体透明度 20–100%（默认 65%）只改内容窗口 alpha，不影响把手/关闭热区与穿透。
  *
  * 显隐规则：
  *  - 仅当 开关打开 && 有悬浮窗权限 && 本应用不在前台 时显示；
@@ -56,13 +59,28 @@ import java.util.Locale;
 public final class PredictOverlay {
 
     private static final String TAG = "PredictOverlay";
-    private static final int COLOR_BG = 0xF2161A22;
-    private static final int COLOR_RED = 0xFFFF5A5F;
-    private static final int COLOR_BLUE = 0xFF4F8CFF;
+    /** v2.27：白色半透明背景 + 深色文字，浅底上清晰可读 */
+    private static final int COLOR_BG = 0xEBFFFFFF;
+    private static final int COLOR_BORDER = 0x331C2130;
+    private static final int COLOR_TEXT = 0xFF1C2130;
+    private static final int COLOR_TEXT_2 = 0x991C2130;
+    private static final int COLOR_RED = 0xFFD92B30;
+    private static final int COLOR_BLUE = 0xFF1E64D8;
     private static final int COLOR_GOLD = 0xFFD4A017;
-    /** 上期命中用红色、未中用绿色（与命中记录/国内红涨绿跌习惯一致） */
-    private static final int COLOR_HIT = 0xFFFF3B30;
-    private static final int COLOR_MISS = 0xFF2EE66B;
+    /** 上期命中用红色、未中用绿色（与命中记录/国内红涨绿跌习惯一致，白底加深保证对比） */
+    private static final int COLOR_HIT = 0xFFE5484D;
+    private static final int COLOR_MISS = 0xFF159957;
+    /** 三个拖动黑点与右上角关闭叉 */
+    private static final int COLOR_DOT = 0xFF1C2130;
+    /** 热区窗口尺寸（dp）：三个黑点居中 60dp、右上角叉 36dp、把手条高 28dp */
+    private static final int DRAG_W_DP = 60;
+    private static final int CLOSE_W_DP = 36;
+    private static final int BAR_H_DP = 28;
+    /** 三个黑点视觉尺寸（dp）：并入标题/概率同一行，不占独立行 */
+    private static final int DOTS_W_DP = 26;
+    private static final int DOTS_H_DP = 16;
+    /** 长按拖动门槛（ms）：短按=打开应用，按住超过此值才开始拖动 */
+    private static final long LONG_PRESS_MS = 350L;
 
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static PredictOverlay instance;
@@ -74,6 +92,19 @@ public final class PredictOverlay {
 
     private WindowManager wm;
     private ViewGroup root;
+    /** 内容窗口参数：FLAG_NOT_TOUCHABLE 全穿透，alpha = 整体透明度（20–100%） */
+    private WindowManager.LayoutParams lp;
+    /** 顶部中间「三个黑点」拖动热区窗口（透明、仅该区域可触摸） */
+    private View dragView;
+    private WindowManager.LayoutParams dragLp;
+    /** 右上角「×」关闭热区窗口（透明、仅该区域可触摸） */
+    private View closeView;
+    private WindowManager.LayoutParams closeLp;
+    /** 内容窗口顶部的三个黑点视觉指示（不参与触摸） */
+    private DragDotsView dotsView;
+    /** 右上角黑色「×」视觉指示（不参与触摸） */
+    private TextView closeMark;
+    private float opacity = DesktopState.DEFAULT_OPACITY;
     /** 右侧缩小版实时趋势图（16 列 × 6 行，宽度固定见 TREND_W_DP） */
     private TrendView trendView;
     /** 终极6 概率过半时的四边红光（ViewOverlay 叠加，不参与布局，窗口大小与内容排布不受影响） */
@@ -88,6 +119,7 @@ public final class PredictOverlay {
     private static final int ID_TITLE = 0x7f0d0001;
     private static final int ID_CLOSE = 0x7f0d0002;
     private static final int ID_MAIN = 0x7f0d0003;
+    private static final int ID_TOP = 0x7f0d0004;
     private TextView titleView;
     private TextView mainView;
     private TextView lastView;
@@ -98,7 +130,6 @@ public final class PredictOverlay {
     private int cachedStrokeColor = 0;
     private int maxHitsWidth = 0;
     private GradientDrawable bg;
-    private WindowManager.LayoutParams lp;
     private boolean attached;
     private boolean positioned;   // 首次挂载后按宽度/记忆坐标校正过位置
 
@@ -216,9 +247,9 @@ public final class PredictOverlay {
             bg = new GradientDrawable();
             bg.setColor(COLOR_BG);
             bg.setCornerRadius(d * 16f);
-            bg.setStroke(Math.max(1, Math.round(d)), COLOR_GOLD);
+            bg.setStroke(Math.max(1, Math.round(d)), COLOR_BORDER);
             root.setBackground(bg);
-            root.setPadding(dp(10), dp(6), dp(6), dp(8));
+            root.setPadding(dp(10), dp(4), dp(6), dp(8));
             root.setElevation(d * 6f);
 
             // v2.24：终极6 概率过半时窗口四边发红光（与 App 内 u6EdgeGlow 同色、同 0.7s 脉动）。
@@ -230,40 +261,20 @@ public final class PredictOverlay {
                 @Override public void onLayoutChange(View v, int l, int t, int r, int b,
                                                      int ol, int ot, int or2, int ob) {
                     if (glowView != null) glowView.fit(v);
+                    syncHotspotLayout();
                 }
             });
 
-            // 关闭叉：贴窗口最右上角
-            TextView close = new TextView(ctx);
-            close.setId(ID_CLOSE);
-            close.setText("×");
-            close.setTextColor(0xCCFFFFFF);
-            close.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
-            close.setPadding(dp(12), dp(1), dp(4), dp(3));
-            close.setClickable(true);
-            close.setOnClickListener(new View.OnClickListener() {
-                @Override public void onClick(View v) {
-                    try {
-                        DesktopState.setOverlayEnabled(ctx, false);
-                        detach();
-                        // 关掉悬浮窗就意味着不再需要保活，同步结束前台服务
-                        OverlayKeepAliveService.sync(ctx);
-                        runJs("window.dispatchEvent(new Event('dm-desktop-overlay-closed'))");
-                    } catch (Throwable ignored) {}
-                }
-            });
-            RelativeLayout.LayoutParams clp = new RelativeLayout.LayoutParams(
-                    RelativeLayout.LayoutParams.WRAP_CONTENT,
-                    RelativeLayout.LayoutParams.WRAP_CONTENT);
-            clp.addRule(RelativeLayout.ALIGN_PARENT_TOP);
-            clp.addRule(RelativeLayout.ALIGN_PARENT_RIGHT);
-            root.addView(close, clp);
+            // v2.28 顶部行：标题、概率（居中对齐趋势图中轴）、三个黑点、右上角黑色「×」
+            // 全部叠在同一行，三个黑点不再单独占 24dp 一整行，期号与概率贴回窗口顶部。
+            // 这一行只是视觉，不接收触摸；真实热区由两个独立的透明小窗口承接，
+            // 其余全部区域（含本内容窗口）都 FLAG_NOT_TOUCHABLE 完全穿透。
+            RelativeLayout topRow = new RelativeLayout(ctx);
+            topRow.setId(ID_TOP);
 
-            // 顶行：左侧标题、右侧概率（水平居中对齐趋势图中轴）、最右关闭叉
-            // v2.17：保留 v2.15 的紧凑高度与内容行结构，仅按趋势图位置动态居中概率
             titleView = new TextView(ctx);
             titleView.setId(ID_TITLE);
-            titleView.setTextColor(0xB3FFFFFF);
+            titleView.setTextColor(COLOR_TEXT_2);
             titleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
             titleView.setText("算力预测");
             titleView.setSingleLine(true);
@@ -273,14 +284,12 @@ public final class PredictOverlay {
                     RelativeLayout.LayoutParams.WRAP_CONTENT,
                     RelativeLayout.LayoutParams.WRAP_CONTENT);
             tlp.addRule(RelativeLayout.ALIGN_PARENT_LEFT);
-            // v2.17：不设 LEFT_OF ID_MAIN——概率左边距是动态计算的，相对规则会把标题宽度算成 0
-            tlp.addRule(RelativeLayout.ALIGN_TOP, ID_CLOSE);
-            tlp.addRule(RelativeLayout.ALIGN_BOTTOM, ID_CLOSE);
-            root.addView(titleView, tlp);
+            tlp.addRule(RelativeLayout.CENTER_VERTICAL);
+            topRow.addView(titleView, tlp);
 
             mainView = new TextView(ctx);
             mainView.setId(ID_MAIN);
-            mainView.setTextColor(0xFFFFFFFF);
+            mainView.setTextColor(COLOR_TEXT);
             mainView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
             mainView.setTypeface(Typeface.DEFAULT_BOLD);
             mainView.setSingleLine(true);
@@ -291,13 +300,38 @@ public final class PredictOverlay {
                     RelativeLayout.LayoutParams.WRAP_CONTENT,
                     RelativeLayout.LayoutParams.WRAP_CONTENT);
             mlp.addRule(RelativeLayout.ALIGN_PARENT_LEFT);
-            mlp.addRule(RelativeLayout.ALIGN_TOP, ID_CLOSE);
-            mlp.addRule(RelativeLayout.ALIGN_BOTTOM, ID_CLOSE);
-            root.addView(mainView, mlp);
+            mlp.addRule(RelativeLayout.CENTER_VERTICAL);
+            topRow.addView(mainView, mlp);
+
+            dotsView = new DragDotsView(ctx);
+            RelativeLayout.LayoutParams dvLp = new RelativeLayout.LayoutParams(dp(DOTS_W_DP), dp(DOTS_H_DP));
+            dvLp.addRule(RelativeLayout.ALIGN_PARENT_LEFT);
+            dvLp.addRule(RelativeLayout.CENTER_VERTICAL);
+            topRow.addView(dotsView, dvLp);
+
+            closeMark = new TextView(ctx);
+            closeMark.setId(ID_CLOSE);
+            closeMark.setText("×");
+            closeMark.setTextColor(COLOR_DOT);
+            closeMark.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
+            closeMark.setGravity(Gravity.CENTER);
+            closeMark.setPadding(dp(8), 0, dp(4), 0);
+            RelativeLayout.LayoutParams cmLp = new RelativeLayout.LayoutParams(
+                    RelativeLayout.LayoutParams.WRAP_CONTENT,
+                    RelativeLayout.LayoutParams.WRAP_CONTENT);
+            cmLp.addRule(RelativeLayout.ALIGN_PARENT_RIGHT);
+            cmLp.addRule(RelativeLayout.CENTER_VERTICAL);
+            topRow.addView(closeMark, cmLp);
+
+            RelativeLayout.LayoutParams barLp = new RelativeLayout.LayoutParams(
+                    RelativeLayout.LayoutParams.MATCH_PARENT,
+                    RelativeLayout.LayoutParams.WRAP_CONTENT);
+            barLp.addRule(RelativeLayout.ALIGN_PARENT_TOP);
+            root.addView(topRow, barLp);
 
             // 前六期命中记录：每行「期号 · 比分 · 是否命中」，命中红色 / 未中绿色；无记录时隐藏
             lastView = new TextView(ctx);
-            lastView.setTextColor(0xCCFFFFFF);
+            lastView.setTextColor(COLOR_TEXT);
             lastView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
             lastView.setTypeface(Typeface.DEFAULT_BOLD);
             lastView.setSingleLine(false);
@@ -326,12 +360,12 @@ public final class PredictOverlay {
                     LinearLayout.LayoutParams.WRAP_CONTENT));
             contentRow.addView(trendView, trlp);
             LinearLayout row = contentRow;
-            // 顶行（标题 + 概率 + 叉）在上，下面一行才是「命中记录 + 趋势图」
+            // 顶行（标题 + 概率 + 三个黑点 + 叉）在上，下面一行才是「命中记录 + 趋势图」
             RelativeLayout.LayoutParams rlp = new RelativeLayout.LayoutParams(
                     RelativeLayout.LayoutParams.WRAP_CONTENT,
                     RelativeLayout.LayoutParams.WRAP_CONTENT);
             rlp.addRule(RelativeLayout.ALIGN_PARENT_LEFT);
-            rlp.addRule(RelativeLayout.BELOW, ID_TITLE);
+            rlp.addRule(RelativeLayout.BELOW, ID_TOP);
             root.addView(row, rlp);
             // 高度说明：趋势图网格固定 16 列 × 6 行，自身高度随宽度定死（270dp 宽约 106dp）；
             // 高度说明：趋势图网格固定 16 列 × 6 行，自身高度随宽度定死（270dp 宽约 106dp）；
@@ -342,13 +376,17 @@ public final class PredictOverlay {
                     ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
                     : WindowManager.LayoutParams.TYPE_PHONE;
 
+            // 内容窗口：整体触摸穿透（FLAG_NOT_TOUCHABLE），alpha 由设置页透明度控制
             lp = new WindowManager.LayoutParams(
                     WindowManager.LayoutParams.WRAP_CONTENT,
                     WindowManager.LayoutParams.WRAP_CONTENT,
                     type,
-                    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+                    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                            | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
                     PixelFormat.TRANSLUCENT);
             lp.gravity = Gravity.TOP | Gravity.START;
+            opacity = DesktopState.getOpacity(ctx);
+            lp.alpha = opacity / 100f;
             positioned = false;
             // v2.19：重建视图时清空内容/描边/列宽缓存，避免新视图沿用旧缓存导致不刷新
             cachedTitle = "";
@@ -357,10 +395,23 @@ public final class PredictOverlay {
             cachedStrokeColor = 0;
             maxHitsWidth = 0;
 
-            root.setOnTouchListener(new View.OnTouchListener() {
+            // 顶部中间三个黑点热区窗口（透明、无可见内容；单击打开本应用，长按 350ms 才拖动）
+            dragLp = new WindowManager.LayoutParams(dp(DRAG_W_DP), dp(BAR_H_DP), type,
+                    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT);
+            dragLp.gravity = Gravity.TOP | Gravity.START;
+            dragView = new View(ctx);
+            dragView.setBackgroundColor(Color.TRANSPARENT);
+            dragView.setClickable(true);
+            dragView.setOnTouchListener(new View.OnTouchListener() {
+                private final Runnable longPress = new Runnable() {
+                    @Override public void run() {
+                        longPressed = true;
+                        try { dragView.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS); } catch (Throwable ignored) {}
+                    }
+                };
                 private float downRawX, downRawY;
                 private int startX, startY;
-                private boolean moved;
+                private boolean longPressed, aborted;
 
                 @Override public boolean onTouch(View v, MotionEvent e) {
                     try {
@@ -370,14 +421,28 @@ public final class PredictOverlay {
                                 downRawY = e.getRawY();
                                 startX = lp.x;
                                 startY = lp.y;
-                                moved = false;
+                                longPressed = false;
+                                aborted = false;
+                                handler.removeCallbacks(longPress);
+                                handler.postDelayed(longPress, LONG_PRESS_MS);
+                                v.setPressed(true);
+                                if (dotsView != null) dotsView.setPressed(true);
                                 return true;
                             case MotionEvent.ACTION_MOVE: {
                                 float dx = e.getRawX() - downRawX;
                                 float dy = e.getRawY() - downRawY;
                                 float slop = dp(6);
-                                if (!moved && (Math.abs(dx) > slop || Math.abs(dy) > slop)) moved = true;
-                                if (moved && root != null) {
+                                if (!longPressed) {
+                                    // 长按成立前先滑动：视为误触，既不打开应用也不拖动
+                                    if (Math.abs(dx) > slop || Math.abs(dy) > slop) {
+                                        aborted = true;
+                                        handler.removeCallbacks(longPress);
+                                        v.setPressed(false);
+                                        if (dotsView != null) dotsView.setPressed(false);
+                                    }
+                                    return true;
+                                }
+                                if (root != null) {
                                     DisplayMetrics dm = ctx.getResources().getDisplayMetrics();
                                     int maxX = Math.max(0, dm.widthPixels - root.getWidth());
                                     int minY = statusBarHeight(ctx);
@@ -387,21 +452,28 @@ public final class PredictOverlay {
                                     lp.x = nx;
                                     lp.y = ny;
                                     try { wm.updateViewLayout(root, lp); } catch (Throwable ignored) {}
+                                    syncHotspotLayout();
                                 }
                                 return true;
                             }
                             case MotionEvent.ACTION_UP:
-                                if (moved) {
+                                handler.removeCallbacks(longPress);
+                                v.setPressed(false);
+                                if (dotsView != null) dotsView.setPressed(false);
+                                if (longPressed) {
                                     DesktopState.savePos(ctx, lp.x, lp.y);
                                     // v2.18：拖动结束走封顶模式（allowExpand=false），不再按屏宽预算放宽
                                     // 再被自检收窄——那一轮「放宽→收窄」就是松手时肉眼看到的抖动。
                                     scheduleFitTrendWidth();
-                                } else {
+                                } else if (!aborted) {
                                     openApp();
                                 }
                                 return true;
                             case MotionEvent.ACTION_CANCEL:
-                                if (moved) {
+                                handler.removeCallbacks(longPress);
+                                v.setPressed(false);
+                                if (dotsView != null) dotsView.setPressed(false);
+                                if (longPressed) {
                                     DesktopState.savePos(ctx, lp.x, lp.y);
                                     scheduleFitTrendWidth();
                                 }
@@ -412,9 +484,30 @@ public final class PredictOverlay {
                 }
             });
 
+            // 右上角「×」关闭热区窗口（透明、无可见内容；点它只关悬浮窗，不退出主应用）
+            closeLp = new WindowManager.LayoutParams(dp(CLOSE_W_DP), dp(BAR_H_DP), type,
+                    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT);
+            closeLp.gravity = Gravity.TOP | Gravity.START;
+            closeView = new View(ctx);
+            closeView.setBackgroundColor(Color.TRANSPARENT);
+            closeView.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    try {
+                        DesktopState.setOverlayEnabled(ctx, false);
+                        detach();
+                        // 关掉悬浮窗就意味着不再需要保活，同步结束前台服务
+                        OverlayKeepAliveService.sync(ctx);
+                        runJs("window.dispatchEvent(new Event('dm-desktop-overlay-closed'))");
+                    } catch (Throwable ignored) {}
+                }
+            });
+
             applyFromPrefs();
             try {
                 wm.addView(root, lp);
+                wm.addView(dragView, dragLp);
+                wm.addView(closeView, closeLp);
+                syncHotspotLayout();
             } catch (Throwable t) {
                 // 权限刚被回收 / 窗口 token 已失效（如用户从系统设置关掉了悬浮窗权限）
                 // 时 addView 会抛 BadTokenException。这里必须吞掉并清理干净，
@@ -428,6 +521,12 @@ public final class PredictOverlay {
                 titleView = null;
                 mainView = null;
                 lastView = null;
+                dotsView = null;
+                closeMark = null;
+                dragView = null;
+                dragLp = null;
+                closeView = null;
+                closeLp = null;
                 bg = null;
                 wm = null;
                 lp = null;
@@ -462,6 +561,7 @@ public final class PredictOverlay {
                         Log.d(TAG, "pos: sx=" + sx + " sy=" + sy + " maxX=" + maxX
                                 + " -> x=" + lp.x + " y=" + lp.y + " rootW=" + root.getWidth());
                         fitTrendWidth(false);
+                        syncHotspotLayout();
                     } catch (Throwable ignored) {}
                 }
             });
@@ -473,6 +573,77 @@ public final class PredictOverlay {
             wm = null;
             lp = null;
         }
+    }
+
+    /**
+     * v2.28：把三个黑点放在「标题右侧 ~ 概率左侧」的空隙里、尽量靠近窗口水平中线，
+     * 与标题/概率共用同一行，既不新增行高，也不压住期号或概率。
+     */
+    private void positionDots() {
+        if (dotsView == null || titleView == null || mainView == null) return;
+        try {
+            int dotsW = dotsView.getWidth();
+            int rowW = titleView.getParent() instanceof View
+                    ? ((View) titleView.getParent()).getWidth() : 0;
+            if (dotsW <= 0 || rowW <= 0) return;
+            int titleRight = titleView.getRight() + dp(6);
+            int mainLeft = mainView.getLeft() - dp(6);
+            int left = (rowW - dotsW) / 2;                 // 先取水平中线
+            if (left + dotsW > mainLeft) left = mainLeft - dotsW; // 不压概率
+            if (left < titleRight) left = titleRight;             // 不压期号/标题
+            int maxLeft = rowW - dp(28) - dotsW;                  // 给右上角 × 留位
+            if (left > maxLeft) left = maxLeft;
+            if (left < dp(2)) left = dp(2);
+            ViewGroup.LayoutParams p = dotsView.getLayoutParams();
+            if (p instanceof RelativeLayout.LayoutParams) {
+                RelativeLayout.LayoutParams rp = (RelativeLayout.LayoutParams) p;
+                if (Math.abs(rp.leftMargin - left) > 1) {
+                    rp.leftMargin = left;
+                    dotsView.setLayoutParams(rp);
+                }
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    /** 把「三个黑点」与「×」两个透明热区窗口对齐到内容窗口内对应视觉元素的位置 */
+    private void syncHotspotLayout() {
+        if (wm == null || root == null || lp == null || dragView == null || dragLp == null
+                || closeView == null || closeLp == null) return;
+        try {
+            positionDots();
+            int dw = dp(DRAG_W_DP), cw = dp(CLOSE_W_DP), h = dp(BAR_H_DP);
+            int padL = root.getPaddingLeft(), padT = root.getPaddingTop();
+            int w = root.getWidth() > 0 ? root.getWidth() : dp(300);
+            int dragCx = dotsView != null && dotsView.getWidth() > 0
+                    ? padL + dotsView.getLeft() + dotsView.getWidth() / 2 : w / 2;
+            int dragCy = dotsView != null && dotsView.getHeight() > 0
+                    ? padT + dotsView.getTop() + dotsView.getHeight() / 2 : dp(12);
+            int closeCx = closeMark != null && closeMark.getWidth() > 0
+                    ? padL + closeMark.getLeft() + closeMark.getWidth() / 2 : w - dp(16);
+            int closeCy = closeMark != null && closeMark.getHeight() > 0
+                    ? padT + closeMark.getTop() + closeMark.getHeight() / 2 : dp(12);
+            int closeX = lp.x + Math.max(0, closeCx - cw / 2);
+            int dragX = lp.x + Math.max(0, dragCx - dw / 2);
+            if (dragX + dw > closeX - dp(2)) dragX = Math.max(0, closeX - dw - dp(2));
+            int minY = statusBarHeight(ctx);
+            dragLp.x = dragX; dragLp.y = Math.max(minY, lp.y + dragCy - h / 2);
+            closeLp.x = closeX; closeLp.y = Math.max(minY, lp.y + closeCy - h / 2);
+            wm.updateViewLayout(dragView, dragLp);
+            wm.updateViewLayout(closeView, closeLp);
+        } catch (Throwable ignored) {}
+    }
+
+    /** 实时应用设置页整体透明度（20–100%），只改内容窗口 alpha，不影响热区与穿透 */
+    private void applyOpacity() {
+        if (wm == null || root == null || lp == null || !attached) return;
+        try {
+            float next = DesktopState.getOpacity(ctx);
+            float a = next / 100f;
+            if (Math.abs(next - opacity) < 0.01f && Math.abs(lp.alpha - a) < 0.001f) return;
+            opacity = next;
+            lp.alpha = a;
+            wm.updateViewLayout(root, lp);
+        } catch (Throwable ignored) {}
     }
 
     private void applyFromPrefs() {
@@ -498,13 +669,14 @@ public final class PredictOverlay {
         if (pick == null || pick.isEmpty()) {
             setTextIfChanged(titleView, source + " · 等待数据", true);
             setTextIfChanged(mainView, "尚未预测", false);
-            mainView.setTextColor(0xFFFFFFFF);
+            mainView.setTextColor(COLOR_TEXT);
             if (lastView != null) lastView.setVisibility(View.GONE);
             cachedHits = "";
             if (contentRow != null) contentRow.setGravity(Gravity.TOP);
             if (trendView != null) trendView.setSeq(DesktopState.getTrend(ctx));
             setU6Glow(DesktopState.getU6Prob(ctx) > 50f);
-            setStrokeIfChanged(COLOR_GOLD);
+            setStrokeIfChanged(COLOR_BORDER);
+            applyOpacity();
             scheduleFitTrendWidth();
             return;
         }
@@ -520,6 +692,7 @@ public final class PredictOverlay {
         if (trendView != null) trendView.setSeq(DesktopState.getTrend(ctx));
         setU6Glow(DesktopState.getU6Prob(ctx) > 50f);
         setStrokeIfChanged(color);
+        applyOpacity();
         scheduleFitTrendWidth();
     }
 
@@ -615,6 +788,7 @@ public final class PredictOverlay {
                         lp.x = maxX;
                         wm.updateViewLayout(r, lp);
                     }
+                    syncHotspotLayout();
                     // v2.17：宽度稳定后把顶行概率水平居中到趋势图中轴上方（不改变窗口高度）
                     centerProbOverTrend(colF);
                 } catch (Throwable ignored) {}
@@ -729,27 +903,46 @@ public final class PredictOverlay {
             contentRow = null;
             titleView = null;
             mainView = null;
-            lastView = null;
-            bg = null;
-            wm = null;
-            lp = null;
-            return;
-        }
-        attached = false;
-        try { wm.removeViewImmediate(root); } catch (Throwable ignored) {
-            try { wm.removeView(root); } catch (Throwable ignored2) {}
-        }
-        root = null;
-        trendView = null;
-        stopU6Glow();
-        glowView = null;
-        contentRow = null;
-        titleView = null;
-        mainView = null;
         lastView = null;
+        dotsView = null;
+        closeMark = null;
+        clearHotspots();
         bg = null;
         wm = null;
         lp = null;
+        return;
+    }
+    attached = false;
+    removeWindow(root);
+    if (dragView != null) removeWindow(dragView);
+    if (closeView != null) removeWindow(closeView);
+    root = null;
+    trendView = null;
+    stopU6Glow();
+    glowView = null;
+    contentRow = null;
+    titleView = null;
+    mainView = null;
+    lastView = null;
+    dotsView = null;
+    closeMark = null;
+    clearHotspots();
+        bg = null;
+        wm = null;
+        lp = null;
+    }
+
+    private void removeWindow(View v) {
+        try { wm.removeViewImmediate(v); } catch (Throwable ignored) {
+            try { wm.removeView(v); } catch (Throwable ignored2) {}
+        }
+    }
+
+    private void clearHotspots() {
+        dragView = null;
+        dragLp = null;
+        closeView = null;
+        closeLp = null;
     }
 
     private void openApp() {
@@ -844,6 +1037,28 @@ public final class PredictOverlay {
         glowHot = false;
     }
 
+    /** 顶部中间「三个黑点」视觉指示（纯绘制，不接收触摸；真实拖动热区在独立窗口上） */
+    static final class DragDotsView extends View {
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+        DragDotsView(Context c) {
+            super(c);
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(COLOR_DOT);
+        }
+
+        @Override protected void onDraw(Canvas canvas) {
+            super.onDraw(canvas);
+            float d = getResources().getDisplayMetrics().density;
+            float r = 2.2f * d, step = 6.5f * d;
+            float cx = getWidth() / 2f, cy = getHeight() / 2f;
+            paint.setAlpha(isPressed() ? 120 : 255);
+            for (int i = -1; i <= 1; i++) {
+                canvas.drawCircle(cx + i * step, cy, r, paint);
+            }
+        }
+    }
+
     /**
      * 四边红光视图：画在窗口最上层，四条向内渐隐的红色光带（同 App u6EdgeGlow 的
      * rgba(229,72,77) 渐变），按窗口圆角裁剪避免红光溢出圆角外。显隐用 View.setAlpha
@@ -895,12 +1110,12 @@ public final class PredictOverlay {
     }
 
     static final class TrendView extends View {
-        private static final int RED = 0xFFFF5A5F;
-        private static final int BLUE = 0xFF4F8CFF;
-        private static final int GREEN = 0xFF2EE66B;
-        /** 白色半透明格子：填充 + 描边 */
-        private static final int CELL_FILL = 0x24FFFFFF;
-        private static final int CELL_EDGE = 0x40FFFFFF;
+        private static final int RED = 0xFFD92B30;
+        private static final int BLUE = 0xFF1E64D8;
+        private static final int GREEN = 0xFF159957;
+        /** 白色半透明格子 + 深色细描边：白底上也能看清 16 列 × 6 行网格 */
+        private static final int CELL_FILL = 0x66FFFFFF;
+        private static final int CELL_EDGE = 0x281C2130;
         /** 固定 16 列 × 6 行网格 */
         private static final int MAX_COLS = 16;
         private static final int MAX_ROWS = 6;
@@ -1024,7 +1239,7 @@ public final class PredictOverlay {
                 float r = cell * 0.34f;
 
                 paint.setStyle(Paint.Style.FILL);
-                paint.setColor(c[2] == BLUE ? 0x2A4F8CFF : 0x38FF5A5F);
+                paint.setColor(c[2] == BLUE ? 0x2A1E64D8 : 0x2AD92B30);
                 cv.drawCircle(cx, cy, r, paint);
                 paint.setStyle(Paint.Style.STROKE);
                 paint.setColor(c[2]);
