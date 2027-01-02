@@ -115,6 +115,7 @@ export function AdminDashboard({ data }: { data: Dashboard }) {
       </div>
       <Group title="成长漏斗" note="需求 13 章" items={data.funnel} />
       <Group title="产品健康度" note="需求 13 章" items={data.product} />
+      <Group title="学习钩子卡（动态流）" note="被看到 ÷ 被点 · 次数口径 · v93" items={data.hook} />
     </section>
   );
 }

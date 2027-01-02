@@ -32,6 +32,9 @@ const NAMES = [
   "feed_comment",
   "feed_share",
   "feed_mute",
+  // v93 学习钩子卡：曝光（一半进视口，一屏一次）/ 点击
+  "hook_impression",
+  "hook_click",
 ] as const;
 const MAX_BATCH = 20;
 

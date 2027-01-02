@@ -38,7 +38,10 @@ export type TrackName =
   | "feed_comment"
   | "feed_share"
   // v79 不感兴趣
-  | "feed_mute";
+  | "feed_mute"
+  // v93 动态流里的学习钩子卡（曝光 / 点击）—— 回答「插了到底有没有人点」
+  | "hook_impression"
+  | "hook_click";
 
 interface TrackOpts {
   targetType?: string;

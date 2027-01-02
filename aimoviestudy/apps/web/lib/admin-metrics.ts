@@ -46,6 +46,20 @@ export interface Dashboard {
   topicRows: TopicRow[];
   /** v69：明细里「改挂」下拉的可选期（近 9 期，按命题日期倒序） */
   topicOptions: TopicOption[];
+  /** v93：动态流里的学习钩子卡 —— 被看到 ÷ 被点（两型合计 + 分型） */
+  hook: Metric[];
+  /** v93：分型明细，页面与验收共用同一份数 */
+  hookRows: HookRow[];
+}
+
+/** 单型钩子卡的曝光 / 点击（v93）。次数口径，与「精选曝光 → 点击」一致 */
+export interface HookRow {
+  /** learn = 知识卡，topic = 今日命题卡，other = 没带 kind 的老打点 */
+  kind: string;
+  label: string;
+  impression: number;
+  click: number;
+  ctr: number | null;
 }
 
 /** 「改挂到哪一期」的候选项（v69 建，v70 放开到所有期并带状态） */
@@ -210,6 +224,7 @@ export async function getDashboard(): Promise<Dashboard> {
     firstViewRows,
     firstOpenRows,
     firstCommentRows,
+    hookRawRows,
   ] =
     await Promise.all([
       peopleOf("home_view", since),
@@ -409,6 +424,17 @@ export async function getDashboard(): Promise<Dashboard> {
           ),
         )
         .groupBy(sql`coalesce(${videos.topicId}, '')`, comments.userId),
+      // v93 学习钩子卡：按型（meta.kind）与事件名分组数次数。
+      // 用次数不用人数：分母是「这张卡被看到了几次」，一个人看两张卡就是两次
+      db
+        .select({
+          kind: sql<string>`coalesce(${events.meta} ->> 'kind', '')`,
+          name: sql<string>`${events.name}`,
+          n: sql<number>`count(*)::int`,
+        })
+        .from(events)
+        .where(and(inArray(events.name, ["hook_impression", "hook_click"]), gte(events.createdAt, since)))
+        .groupBy(sql`coalesce(${events.meta} ->> 'kind', '')`, sql`${events.name}`),
     ]);
 
   const watchOpen = watchOpenRows[0]?.n ?? 0;
@@ -654,6 +680,35 @@ export async function getDashboard(): Promise<Dashboard> {
     status: r.status,
   }));
 
+  // ---- v93 学习钩子卡：按型算「被看到 → 被点」。次数口径（一张卡被看到算一次），
+  //      与「精选曝光 → 点击」一致；人（UV）口径在这件事上没意义（同一人刷几次就是几张卡）
+  const hookAcc = new Map<string, { impression: number; click: number }>();
+  for (const r of hookRawRows) {
+    const box = hookAcc.get(r.kind) ?? { impression: 0, click: 0 };
+    if (r.name === "hook_impression") box.impression += r.n;
+    else if (r.name === "hook_click") box.click += r.n;
+    hookAcc.set(r.kind, box);
+  }
+  const hookRows: HookRow[] = (
+    [
+      { kind: "learn", label: "知识卡" },
+      { kind: "topic", label: "今日命题卡" },
+      { kind: "other", label: "未标型（历史打点）" },
+    ] as { kind: string; label: string }[]
+  )
+    .map(({ kind, label }) => {
+      const box = hookAcc.get(kind) ?? { impression: 0, click: 0 };
+      return { kind, label, impression: box.impression, click: box.click, ctr: pct(box.click, box.impression) };
+    })
+    .filter((r) => r.impression + r.click > 0);
+  const hookAll = [...hookAcc.values()].reduce(
+    (a, b) => ({ impression: a.impression + b.impression, click: a.click + b.click }),
+    { impression: 0, click: 0 },
+  );
+  const hookCtr = pct(hookAll.click, hookAll.impression);
+  const learnHook = hookRows.find((r) => r.kind === "learn");
+  const topicHook = hookRows.find((r) => r.kind === "topic");
+
   return {
     since,
     days: DAYS,
@@ -815,6 +870,36 @@ export async function getDashboard(): Promise<Dashboard> {
     ],
     topicRows,
     topicOptions,
+    hook: [
+      {
+        key: "hook-ctr",
+        label: "钩子卡点击率（两型合计）",
+        value: fmtPct(hookCtr),
+        target: "≥ 6%",
+        ratio: hookCtr === null ? null : Math.min(1, hookCtr / 6),
+        verdict: upVerdict(hookCtr, 6),
+        hint: `${hookAll.click} 次点击 ÷ ${hookAll.impression} 次被看到（学习卡 ${learnHook?.click ?? 0} ÷ ${learnHook?.impression ?? 0}、命题卡 ${topicHook?.click ?? 0} ÷ ${topicHook?.impression ?? 0}）`,
+      },
+      {
+        key: "hook-learn",
+        label: "知识卡 曝光 → 点击",
+        value: fmtPct(learnHook?.ctr ?? null),
+        target: "≥ 5%",
+        ratio: learnHook?.ctr == null ? null : Math.min(1, learnHook.ctr / 5),
+        verdict: upVerdict(learnHook?.ctr ?? null, 5),
+        hint: `${learnHook?.click ?? 0} 次点击 ÷ ${learnHook?.impression ?? 0} 次被看到（卡片一半进视口才算看到，同一张卡一屏只记一次）`,
+      },
+      {
+        key: "hook-topic",
+        label: "命题卡 曝光 → 点击",
+        value: fmtPct(topicHook?.ctr ?? null),
+        target: "≥ 8%",
+        ratio: topicHook?.ctr == null ? null : Math.min(1, topicHook.ctr / 8),
+        verdict: upVerdict(topicHook?.ctr ?? null, 8),
+        hint: `${topicHook?.click ?? 0} 次点击 ÷ ${topicHook?.impression ?? 0} 次被看到 —— 「这道题你也能交」比读知识卡更直接，目标线高一档`,
+      },
+    ],
+    hookRows,
   };
 }
 
