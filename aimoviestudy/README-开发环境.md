@@ -921,6 +921,18 @@ v80 把「深度诊断」跑通了，但它只解决「现在这一版该怎么�
 - 踩坑：① `element.click()` 在 headless Chrome 里**不进 React 的事件系统**（`.term` 毫无反应，但 `__reactProps.onClick` 明明在），要 `dispatchEvent(new MouseEvent("click", {bubbles:true, cancelable:true}))` 才走委托；② `/learn` 首屏配图多，水合比词典页慢，没接管完就点只会被当成一次空点击 —— 验收里先轮询 `__reactProps.onClick` 再点；③ 浮层是 `position:fixed`，整页截图（`captureBeyondViewport`）会把卡片画到错的位置，而且截图前顺手 `scrollTo(0,0)` 会触发「一滚就收」把卡自己收掉 —— 浮层截图改成只截首屏、不动任何布局；④ JSX 文本里写 `\uXXXX` 不会转义，会原样输出；⑤ `noUncheckedIndexedAccess` 下 `[[84,84],[140,46]].map(([x,y])=>)` 报 possibly undefined，坐标数组要显式标 `as [number, number][]`。
 - 留白：① 20 张图是**手写的坐标**，不随术语文案变（改词义要先看图对不对得上）；② 图里没有文字标注（只有图形 + `aria-label`），手机上看小图靠标题理解；③ 浮层里图与「看的时候」两行的排布在 320 宽以下会偏挤。
 
+### 三·六十四、「不感兴趣」开始管排序，刷片流里插上学习钩子（v92）
+
+- **为什么做**：v79 把「不感兴趣」做成了**只排除、不打分**——划过的那条不再出现，但同作者的其他片子照旧按热度顶着；v60/6.4 一直欠着的两件事（「负反馈进排序」「每 5–8 条插学习钩子卡」）也就一直挂着。v92 一次收掉：**负反馈从一个 `not exists` 过滤，变成参与排序的信号；动态流里按固定间隔插两种卡。**
+- **降权怎么做（这个公式别随手改）**：`final = base ÷ (1 + 0.8 × 你划过这个作者的条数) ÷ (1 + 0.4 × 你划过同类型的条数)`，`base = (点赞×3 + 互评×5 + 1) ÷ (发布小时数 + 2)^0.7`。作者级 0.8 罚得重（你不喜欢这个人）、类型级 0.4 罚得轻（你不喜欢这类东西）；**只降权、不隐藏**（被划的那条仍在库里、作品页还能开）。`lib/discover.ts` 里 `MUTE_AUTHOR_WEIGHT` / `MUTE_KIND_WEIGHT` 两个常量是唯一出口。
+- **为什么要多取三倍候选**（`POOL_FACTOR=3`）：降权后的名次必须**重排**，而 SQL 只能按 `base` 排——只取 `limit` 条再重排，等于「在已经错了的 20 条里换个顺序」，会把真正该顶上来的东西挡在外面。所以 SQL 取 `limit×3` 条，在 JS 里按 `final` 复排后切回 `limit`。**`mutes.total === 0` 时完全不重排**，保持 SQL 原序（没划过的人拿到的就是原来的推荐）。
+- **接口要说清自己怎么算的**：`GET /api/discover` 每条多返回 `kind / baseScore / score / authorMutes / kindMutes`，顶层多返回 `mutes:{total,authors,kinds}`；带 `?ignoreMutes=1` 就关掉降权（给验收做「同数据前后位次翻转」的对照，也方便调算法）。页面上把公式原文摊开写，并给 `/me/mutes` 的恢复入口 —— 用户看得见自己为什么被降权、也知道怎么撤销。
+- **钩子卡两型轮流**：`content/feed-hooks.ts` 的 `HOOK_EVERY=6`，`interleaveHooks(items, every, topic)` 每 6 条插一张，**条目不足 6 条一张都不插**（一屏三条片子配一张课卡像广告）。有今日命题时按 `学习卡 / 命题卡 / 学习卡 / 命题卡…` 交替：① `learn` 卡按 `ALL_CARDS` 顺序轮、指向 `/learn/<slug>`；② `topic` 卡就是 F-4.12 那句「这道题你也能交」，取首页同口径的今日命题（当天命题优先、否则兜底常驻题）指向 `/topic?t=<id>`，那页上有「我也要交」直接进创作台 —— **不另造 `/topic/[id]` 路由**。两型的引子/动作/左缘色都不一样，一眼分得开（命题卡左缘走正文色、动作加粗，学习卡左缘走主色）。
+- **位置是确定的，不随机**：同一批数据每次都在第 6/12/18 条之后，验收数得出来 `ceil(n/6)-1` 张。
+- **验收**：`scripts/check-discover-hooks.mjs`（**34 项**，约 2 分钟，会造 4 个账号 + 4 条文字作品，末尾自动恢复）。降权半边：候选剔除、`mutes.total`、`authorMutes`、分数能复算、位次真的翻转（`B1` 从 #4 到 #3、`A1` 从 #0 掉到 #7）、`?ignoreMutes=1` 复原、不隐藏、页面三处文案、恢复后回到原状。钩子半边：数量 `ceil(n/6)-1`、两型交替、知识卡不重复、两型 href 各归各、卡高 127/148 不与作品行混淆、点知识卡进 `/learn/l1-1`、点命题卡进 `/topic?t=<id>` 且页面上有「我也要交」、`390` 竖排不横溢、关注流只有 1 条时不插卡。截图 `design\v92-hooks-desk.png`、`v92-hooks-mobile.png`。
+- 踩坑：① 客户端**不能自己重算 `base`** 去和服务端的 `baseScore` 比 —— 两条请求之间时间在走，`(小时数+2)^0.7` 的分母变了，误差必然超过 `1e-6`；断言要用接口返回的 `baseScore` 复算 `final`。② 同类型降权是**设计如此**：viewer 划掉的是文字作品，另一个作者的**文字**作品也吃到那 0.4（`8.35 = 11.70/1.4`），断言别写成「别的作者丝毫不变」。③ `DELETE /api/mutes` 只认 **query 参数**（`?videoId=` / `?all=1`），发 JSON body 会 400。④ 验收里先点过知识卡、页面已经跳到 `/learn/...`，再想点命题卡得先 `Page.navigate` 回推荐流，否则 `querySelectorAll(".hook")` 是空的（返回 `{ok:false}`，报出来只有两个 `undefined`）。⑤ `.next-v9x` 一旦被「后台任务」写过，文件会挂上沙箱 ACL，之后前台再 `next build` 直接 `EPERM: .next-v91\trace`；`icacls /reset` 也救不回那一个文件，**换一个 distDir 目录最省事**（这次起 `.next-v92`，已进 `.gitignore`）。
+- 留白：① 钩子卡是**固定间隔**插，不看内容相关性（不知道你在看什么，也就不会给你推「刚好对上」的那张）；② F-4.12 还有一句「直接跳对应作业」，当前落点是命题页 + 「我也要交」，没有「一键带着命题标题进创作台」的深链（`/upload?topic=…` 未做）；③ 同类型降权对「文字作品」偏重 —— 划掉一条文字心得，会让所有文字作品都吃 0.4，是否收窄到「只按文字/视频大类」还要产品拍；④ 钩子卡没有曝光/点击埋点，暂时无法回答「插了到底有没有人点」。
+
 ## 四、验证方式
 
 ```powershell
@@ -952,6 +964,7 @@ pnpm exec node scripts\check-missing-push.mjs    # 一键补推：四道闸、�
 pnpm exec node scripts\check-heal-missing.mjs    # 在架缺件巡检：两档判据、dry 不动库、--push 救回仍 public、--unpublish 转私密+通知作者+审计、重复跑幂等、消息页渲染成「作品已转为私密」（18 项，造 1 个本地文件 + 1 个彻底丢的，约 2–3 分钟）
 pnpm exec node scripts\check-prompts.mjs        # 提示词套餐：发布/白名单/私密 404、套用计数、收藏 toggle、最有用排序、样片只认已发布公开、匿名可套用、一键套用真带 fromPrompt 进创作台、作者改/撤（真删 vs 只转私密）、按写法/画幅/关键词筛与搜索、我收藏的套餐页、手机单列（54 项，不造素材，约 3 分半）
 pnpm exec node scripts\check-term-diagrams.mjs  # 术语示意图：20 个词各一张内联 SVG、零位图请求、无硬编码色值（换皮肤跟着变）、词典卡左图右文（手机竖排）、正文浮层点得开且带图不出屏、Esc 收得起（26 项，不碰数据库、不造素材，约 1 分半）
+pnpm exec node scripts\check-discover-hooks.mjs # 负反馈进排序 + 学习钩子卡：「不感兴趣」按作者 0.8 / 同类型 0.4 降权并重排（位次真的翻转、?ignoreMutes=1 能复原）、每 6 条插一张卡且学习/命题交替、点知识卡进 /learn、点命题卡进 /topic?t=、手机竖排（34 项，会造 4 账号 + 4 条文字作品，约 2 分钟）
 pnpm exec node scripts\check-upload-direct.mjs  # 创作台真·浏览器直传：塞文件进 input，等 ready，验 302（11 项）
 pnpm exec node scripts\check-theme.mjs  # 外观皮肤整站换色 + 会员锁 + 封面版式 8 种 + 手机底部 Tab「我的」+ 创作台草稿 + 一键开拍 + 草稿角标 + 术语浮层（110 项，出 design\v47-*.png … v55-*.png）
 pwsh -File scripts\rebuild.ps1 # 停 web → next build → 重启（构建日志 logs\build.log）

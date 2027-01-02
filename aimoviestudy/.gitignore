@@ -11,3 +11,5 @@ tmp/
 *.tsbuildinfo
 
 .next-v89/
+.next-v91/
+.next-v92/

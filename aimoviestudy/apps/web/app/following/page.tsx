@@ -1,14 +1,32 @@
 import Link from "next/link";
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, or, sql } from "drizzle-orm";
 import { db } from "@repo/db";
-import { follows, users, videos } from "@repo/db/schema";
+import { follows, topics, users, videos } from "@repo/db/schema";
 import { getCurrentUser } from "@/lib/auth";
 import { Avatar } from "@/components/avatar";
+import { FeedHookCard } from "@/components/feed-hook";
 import { FollowButton } from "@/components/follow-button";
 import { PageViewTrack } from "@/components/page-view-track";
-import { fetchRecommendAuthors, fetchRecommendFeed, scoreNote } from "@/lib/discover";
+import { hookCountFor, interleaveHooks } from "@/content/feed-hooks";
+import { fetchMuteSignals, fetchRecommendAuthors, fetchRecommendFeed, scoreNote } from "@/lib/discover";
 
 export const dynamic = "force-dynamic";
+
+/** 今日命题（F-2.9 口径，与首页一致：当天命题优先，没有就落兜底常驻题） */
+async function getTodayTopic(): Promise<{ id: string; title: string } | null> {
+  const today = new Date().toISOString().slice(0, 10);
+  try {
+    const rows = await db
+      .select({ id: topics.id, title: topics.title })
+      .from(topics)
+      .where(or(and(eq(topics.activeDate, today), eq(topics.isFallback, false)), eq(topics.isFallback, true)))
+      .orderBy(desc(topics.activeDate))
+      .limit(1);
+    return rows[0] ?? null;
+  } catch {
+    return null;
+  }
+}
 
 function fmtDuration(sec?: number | null): string {
   if (!sec) return "--:--";
@@ -76,10 +94,16 @@ export default async function FollowingPage({
       ])
     : [[], []];
 
-  const [recAuthors, recFeed] =
+  const [recAuthors, recFeed, muteSignals] =
     tab === "recommend"
-      ? await Promise.all([fetchRecommendAuthors(me?.id ?? null), fetchRecommendFeed(me?.id ?? null)])
-      : [[], []];
+      ? await Promise.all([fetchRecommendAuthors(me?.id ?? null), fetchRecommendFeed(me?.id ?? null), fetchMuteSignals(me?.id ?? null)])
+      : [[], [], { total: 0, byAuthor: new Map(), byKind: new Map() }];
+
+  const todayTopic = await getTodayTopic();
+  const recRows = interleaveHooks(recFeed, undefined, todayTopic);
+  const followRows = interleaveHooks(feed, undefined, todayTopic);
+  const recHooks = hookCountFor(recFeed.length);
+  const followHooks = hookCountFor(feed.length);
 
   return (
     <>
@@ -117,6 +141,15 @@ export default async function FollowingPage({
             <span>
               排序口径写死可复算：<b>(点赞×3 + 互评×5 + 1) ÷ (发布小时数 + 2)^0.7</b>
               —— 互动多、刚交的排前面，老片再热也会沉；没有画像，也没有「猜你喜欢」。
+              {muteSignals.total > 0 ? (
+                <>
+                  {" "}
+                  你划过 <b>{muteSignals.total}</b> 条「不感兴趣」，这些不只不再出现，还会让<b>同一作者</b>与<b>同一类型</b>
+                  往后沉（除 <b>1 + 0.8×作者划过数</b>，再除 <b>1 + 0.4×同类型划过数</b>）——
+                  只影响排序，不隐藏、不改作品，恢复在{" "}
+                  <Link href="/me/mutes">我的 → 不感兴趣的</Link>。
+                </>
+              ) : null}
             </span>
           </div>
 
@@ -145,7 +178,9 @@ export default async function FollowingPage({
 
           <div className="sec-head">
             <h2 className="sec-title">值得点开</h2>
-            <span className="sec-sub">{recFeed.length} 条 · 每条都写了它为什么排在这</span>
+            <span className="sec-sub">
+              {recFeed.length} 条{recHooks > 0 ? ` · 每 6 条插一张学习卡（共 ${recHooks} 张）` : ""} · 每条都写了它为什么排在这
+            </span>
           </div>
 
           {recFeed.length === 0 ? (
@@ -164,32 +199,36 @@ export default async function FollowingPage({
             </div>
           ) : (
             <ul className="fwlist">
-              {recFeed.map((v) => (
-                <li key={v.id}>
-                  <Link href={`/watch/${v.id}`} className="fwrow">
-                    <span className="fwthumb">
-                      {v.coverAssetId ? (
-                        // eslint-disable-next-line @next/next/no-img-element
-                        <img src={`/api/media/${v.coverAssetId}`} alt="" loading="lazy" />
-                      ) : (
-                        <span className="fwthumb-none">无封面</span>
-                      )}
-                    </span>
-                    <span className="fwmain">
-                      <span className="fwtitle">{v.title}</span>
-                      <span className="fwmeta">
-                        <span className="fwauthor">
-                          <Avatar nickname={v.authorName} avatarUrl={v.authorAvatar} size={16} />
-                          {v.authorName}
-                        </span>
-                        <span>{fmtDuration(v.durationSec)}</span>
-                        <span>{scoreNote(v)}</span>
-                        {v.topicTitle ? <span className="fwtag">{v.topicTitle}</span> : null}
+              {recRows.map((row) =>
+                row.type === "hook" ? (
+                  <FeedHookCard key={row.hook.key} hook={row.hook} />
+                ) : (
+                  <li key={row.item.id}>
+                    <Link href={`/watch/${row.item.id}`} className="fwrow">
+                      <span className="fwthumb">
+                        {row.item.coverAssetId ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img src={`/api/media/${row.item.coverAssetId}`} alt="" loading="lazy" />
+                        ) : (
+                          <span className="fwthumb-none">无封面</span>
+                        )}
                       </span>
-                    </span>
-                  </Link>
-                </li>
-              ))}
+                      <span className="fwmain">
+                        <span className="fwtitle">{row.item.title}</span>
+                        <span className="fwmeta">
+                          <span className="fwauthor">
+                            <Avatar nickname={row.item.authorName} avatarUrl={row.item.authorAvatar} size={16} />
+                            {row.item.authorName}
+                          </span>
+                          <span>{fmtDuration(row.item.durationSec)}</span>
+                          <span>{scoreNote(row.item)}</span>
+                          {row.item.topicTitle ? <span className="fwtag">{row.item.topicTitle}</span> : null}
+                        </span>
+                      </span>
+                    </Link>
+                  </li>
+                ),
+              )}
             </ul>
           )}
         </>
@@ -251,7 +290,10 @@ export default async function FollowingPage({
 
               <div className="sec-head">
                 <h2 className="sec-title">他们的新片</h2>
-                <span className="sec-sub">按发布时间倒序 · 只算公开作品</span>
+                <span className="sec-sub">
+                  按发布时间倒序 · 只算公开作品
+                  {followHooks > 0 ? ` · 每 6 条插一张学习卡` : ""}
+                </span>
               </div>
 
               {feed.length === 0 ? (
@@ -262,32 +304,36 @@ export default async function FollowingPage({
                 </div>
               ) : (
                 <ul className="fwlist">
-                  {feed.map((v) => (
-                    <li key={v.id}>
-                      <Link href={`/watch/${v.id}`} className="fwrow">
-                        <span className="fwthumb">
-                          {v.coverAssetId ? (
-                            // eslint-disable-next-line @next/next/no-img-element
-                            <img src={`/api/media/${v.coverAssetId}`} alt="" loading="lazy" />
-                          ) : (
-                            <span className="fwthumb-none">无封面</span>
-                          )}
-                        </span>
-                        <span className="fwmain">
-                          <span className="fwtitle">{v.title}</span>
-                          <span className="fwmeta">
-                            <span className="fwauthor">
-                              <Avatar nickname={v.authorName} avatarUrl={v.authorAvatar} size={16} />
-                              {v.authorName}
-                            </span>
-                            <span>{fmtDuration(v.durationSec)}</span>
-                            <span>{v.commentCount} 条互评</span>
-                            <span>{fmtDate(v.publishedAt ?? v.createdAt)}</span>
+                  {followRows.map((row) =>
+                    row.type === "hook" ? (
+                      <FeedHookCard key={row.hook.key} hook={row.hook} />
+                    ) : (
+                      <li key={row.item.id}>
+                        <Link href={`/watch/${row.item.id}`} className="fwrow">
+                          <span className="fwthumb">
+                            {row.item.coverAssetId ? (
+                              // eslint-disable-next-line @next/next/no-img-element
+                              <img src={`/api/media/${row.item.coverAssetId}`} alt="" loading="lazy" />
+                            ) : (
+                              <span className="fwthumb-none">无封面</span>
+                            )}
                           </span>
-                        </span>
-                      </Link>
-                    </li>
-                  ))}
+                          <span className="fwmain">
+                            <span className="fwtitle">{row.item.title}</span>
+                            <span className="fwmeta">
+                              <span className="fwauthor">
+                                <Avatar nickname={row.item.authorName} avatarUrl={row.item.authorAvatar} size={16} />
+                                {row.item.authorName}
+                              </span>
+                              <span>{fmtDuration(row.item.durationSec)}</span>
+                              <span>{row.item.commentCount} 条互评</span>
+                              <span>{fmtDate(row.item.publishedAt ?? row.item.createdAt)}</span>
+                            </span>
+                          </span>
+                        </Link>
+                      </li>
+                    ),
+                  )}
                 </ul>
               )}
             </>

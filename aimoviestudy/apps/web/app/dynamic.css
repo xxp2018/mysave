@@ -78,4 +78,97 @@
   .dtab-feed {
     margin-left: 0;
   }
+
+  .hook {
+    padding: 12px 13px 12px 15px;
+  }
+
+  .hook-title {
+    font-size: 14.5px;
+  }
+
+  .hook-line {
+    font-size: 12px;
+  }
+}
+
+/* ---------------- 学习钩子卡（v92）：插在两条作品之间的「这不是一条片」 ---------------- */
+.fwli-hook {
+  list-style: none;
+  margin: 10px 0;
+}
+
+.hook {
+  display: block;
+  padding: 14px 16px 13px 18px;
+  border-radius: 12px;
+  background: var(--s1);
+  border: 1px solid var(--line2);
+  border-left: 3px solid var(--accent);
+  color: inherit;
+  text-decoration: none;
+  transition: border-color 0.16s, background 0.16s;
+}
+
+.hook:hover {
+  background: rgba(var(--overlay), 0.06);
+  border-color: var(--line1);
+  border-left-color: var(--accent);
+}
+
+.hook-kicker {
+  display: block;
+  font-family: var(--mono);
+  font-size: 10.5px;
+  letter-spacing: 0.06em;
+  color: var(--accent);
+  margin-bottom: 5px;
+}
+
+.hook-title {
+  display: block;
+  font-family: var(--serif);
+  font-size: 16px;
+  line-height: 1.4;
+  margin-bottom: 4px;
+}
+
+.hook-line {
+  display: block;
+  font-size: 12.5px;
+  line-height: 1.7;
+  color: var(--ink2);
+}
+
+.hook-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-top: 8px;
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--ink3);
+}
+
+.hook-tag {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgba(var(--overlay), 0.14);
+  color: var(--ink2);
+}
+
+.hook-go {
+  margin-left: auto;
+  color: var(--accent);
+}
+
+/* 命题卡（F-4.12「这道题你也能交」）：左缘换成正文色、动作加粗 —— 与知识卡一眼分开 */
+.hook-topic {
+  background: linear-gradient(180deg, rgba(var(--overlay), 0.05), rgba(var(--overlay), 0)), var(--s1);
+  border-left-color: var(--ink);
+}
+
+.hook-topic .hook-go {
+  font-weight: 700;
 }
