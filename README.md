@@ -145,7 +145,12 @@ Web 环境**无法真实读取屏幕内容或绕过目标应用的 FLAG_SECURE �
 
 ## 四、Android APK（已打包）
 
-当前版本 **v2.30**（`versionCode 230 / versionName 2.30`）。逐版历史发布说明已迁到 **[CHANGELOG.md](CHANGELOG.md)**，下面只保留当前版本的要点。
+当前版本 **v2.33**（`versionCode 233 / versionName 2.33`）。逐版历史发布说明已迁到 **[CHANGELOG.md](CHANGELOG.md)**，下面只保留当前版本的要点。
+
+**v2.33 要点（2027-01-02）**
+
+- **本地离线 OCR 主引擎改用 PP-OCRv6 small（MNN）**：只带 rec 模型（约 10.6MB）+ 官方字典，自写 Java 预处理/CTC 解码 + 预编译 `libMNN.so`/`libppocr_jni.so`（arm64-v8a）；引擎优先级 PP-OCRv6 → ML Kit → Tesseract，前两个都无结论时互相回退，32 位设备自动回退 ML Kit。字形否决链与期号识别不变。详见 [CHANGELOG.md](CHANGELOG.md)。
+- **回归保护**：`tests/v233-ppocr-small.test.js`（40/40：模型/字典/原生库资产、JNI 符号对应、预处理与解码约束、Java harness 实测）。
 
 **v2.30 要点（2027-01-02）**
 

@@ -546,7 +546,7 @@
       </div>
       <div class="setting-row">
         <div class="setting-label">数字识别引擎<button class="help-q" type="button" data-q-for="qOcrNote" aria-label="数字识别引擎说明">?</button></div>
-        <span class="q-text" id="qOcrNote">真机 App 已内置离线 OCR（Tesseract）：识别选区内两个数字，左=蓝、右=红，完全离线、无需联网或电脑。浏览器预览用演示识别。</span>
+        <span class="q-text" id="qOcrNote">真机 App 已内置离线 OCR：主引擎为 PP-OCRv6 small（MNN 推理，arm64），识别选区内两个数字，左=蓝、右=红，完全离线、无需联网或电脑；主引擎不可用时自动回退 ML Kit / Tesseract（32 位设备直接走 ML Kit）。浏览器预览用演示识别。</span>
       </div>
       <div class="setting-row">
         <div class="setting-label">屏幕常亮<button class="help-q" type="button" data-q-for="qKeepAwake" aria-label="屏幕常亮说明">?</button></div>
@@ -573,8 +573,8 @@
       </div>
     </section>
 
-    <!-- 采集健康诊断：已按需求隐藏，不在页面显示（保留节点避免脚本与测试失效） -->
-    <section class="panel" id="captureDiagPanel" hidden>
+    <!-- 采集健康诊断：在「我的」页显示（v2.33 起恢复显示；此前 v1.92 曾隐藏） -->
+    <section class="panel" id="captureDiagPanel">
       <div class="panel-head">
         <div class="panel-head-title">
           <h2>采集健康</h2>
@@ -694,7 +694,7 @@
         <h3>屏幕采集</h3>
         <p>框选目标数字区域后，App 按设定周期自动抓帧；画面无变化则跳过，检测到变化才触发识别，识别成功后带时间戳保存。</p>
         <h3>离线识别</h3>
-        <p>内置 ML Kit 与 Tesseract 双引擎，本机离线运行，不联网、不产生云端费用；多次识别交叉校验，结果不确定时判「需复核」且不写入数据。</p>
+        <p>内置 PP-OCRv6 small（MNN）离线识别主引擎，并保留 ML Kit 与 Tesseract 作回退，本机离线运行，不联网、不产生云端费用；多次识别交叉校验，结果不确定时判「需复核」且不写入数据。</p>
         <h3>统计与趋势</h3>
         <p>对已采集的历史数据做大小、单双、和局等结果判定与概率统计，并绘制实时趋势图。</p>
         <h3>预测</h3>
@@ -858,7 +858,7 @@
 
     <div class="help-note">
       <b>小提示</b>
-      <p>同一帧会做三次不同预处理各读一次，两次读到同一个数字才采纳；只有一次成功就直接用那一次，三次都失败会自动补采第四次。若还判不出来，会换第二个识别引擎（带数字白名单）再读两路一起投票——「0」这种空心数字最容易认错，靠这一步兜住。若目标过程为公平独立随机，历史规律无法提高未来命中率，本工具仅用于复盘观察。</p>
+      <p>同一帧会做三次不同预处理各读一次，两次读到同一个数字才采纳；只有一次成功就直接用那一次，三次都失败会自动补采第四次。若还判不出来，会自动换另一个识别引擎（PP-OCRv6 ↔ ML Kit，最后 Tesseract 带数字白名单）再读两路一起投票——「0」这种空心数字最容易认错，靠这一步兜住。若目标过程为公平独立随机，历史规律无法提高未来命中率，本工具仅用于复盘观察。</p>
     </div>
 
     <div class="select-sheet-actions">

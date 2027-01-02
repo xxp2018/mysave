@@ -24,6 +24,8 @@
 # ---- Tesseract 兜底引擎（JNI 绑定方法名不能被混淆）----
 -keep class com.googlecode.tesseract.android.** { *; }
 -keep class com.googlecode.leptonica.android.** { *; }
+# ---- PP-OCRv6（MNN）原生库（JNI 符号按类名/方法名绑定，不能被混淆或裁剪）----
+-keep class com.ppocr.mnn.** { *; }
 -keepclasseswithmembernames class * {
     native <methods>;
 }

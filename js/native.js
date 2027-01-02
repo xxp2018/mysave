@@ -517,10 +517,10 @@
     return dataCall('deletePrivateFile', { name: name });
   }
 
-  /** 采集诊断信息：{ready,running,lastError,lastGrabBlack,mlKitReady,region}；浏览器降级全 false，原生桥异常如实抛出 */
+  /** 采集诊断信息：{ready,running,lastError,lastGrabBlack,mlKitReady,ppOcrReady,region}；浏览器降级全 false，原生桥异常如实抛出 */
   function getDiag() {
     if (!isNative) {
-      return Promise.resolve({ ready: false, running: false, lastError: '', lastGrabBlack: false, mlKitReady: false, region: '' });
+      return Promise.resolve({ ready: false, running: false, lastError: '', lastGrabBlack: false, mlKitReady: false, ppOcrReady: false, region: '' });
     }
     return call('getDiag', {});
   }

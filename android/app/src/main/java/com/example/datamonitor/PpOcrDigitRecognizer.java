@@ -1,0 +1,276 @@
+package com.example.datamonitor;
+
+import android.content.Context;
+import android.content.res.AssetManager;
+import android.graphics.Bitmap;
+import android.os.Build;
+
+import com.ppocr.mnn.PaddleOcrRecognizer;
+
+import java.io.BufferedReader;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * 本地离线 OCR：PP-OCRv6 small（识别模型 rec）+ MNN 推理引擎（纯 CPU，离线）。
+ *
+ * 用途：替代/补充原先的 ML Kit / Tesseract 单字识别。本应用只需要对「已裁好的
+ * 数字小图」做识别（检测/切字由 GlyphShape 与本类调用方完成），所以只带 rec 模型
+ * （PP-OCRv6_small_rec.mnn，约 10.6MB），不跑 det 流水线、不带 OpenCV：
+ *   1) 位图缩放到高 48、宽按比例（与官方 rec 预处理一致，不做定宽补黑）；
+ *   2) RGB 三通道归一化 (v/255 - 0.5) / 0.5，按 [1,3,48,W] NCHW 喂给 MNN；
+ *   3) 输出 [1,T,C] 做贪心 CTC 解码（blank=0，字典下标 = 类别-1，末尾多一个空格类）；
+ *   4) 与 ML Kit 读数同样的口径：文本里「恰好一个数字、无其它拉丁字母」才采信。
+ *
+ * 原生库 libMNN.so / libppocr_jni.so 来自开源项目 ppocr-v6-mnn-android（Apache-2.0），
+ * 仅提供 arm64-v8a 版本；32 位设备或加载失败时 available() 返回 false，调用方回退原引擎。
+ * 模型与字典放在 assets/ppocr/ 下，首次使用时拷贝到 filesDir/ppocr/ 再交给 MNN 按路径加载。
+ */
+final class PpOcrDigitRecognizer {
+
+    private static final String MODEL_ASSET = "ppocr/PP-OCRv6_small_rec.mnn";
+    private static final String DICT_ASSET = "ppocr/ppocr_keys_v6_small.txt";
+    private static final long MODEL_EXPECT_BYTES = 10646760L;   // 官方 v1.0.0 包大小，用于校验拷贝完整性
+    private static final int TARGET_H = 48;
+    private static final int MAX_TARGET_W = 384;
+    private static final float CTC_MIN_SCORE = 0.3f;
+
+    static final class Read {
+        final int digit;     // -1 = 读不出或有歧义
+        final float score;   // CTC 保留字的平均置信度
+        final String text;   // 原始识别文本（可能含非数字字符）
+        Read(int digit, float score, String text) {
+            this.digit = digit;
+            this.score = score;
+            this.text = text == null ? "" : text;
+        }
+    }
+
+    private static boolean tried = false;
+    private static boolean ready = false;
+    private static long handle = 0L;
+    private static List<String> dict = new ArrayList<>();
+    private static String lastError = "";
+
+    private PpOcrDigitRecognizer() {}
+
+    static synchronized String lastError() { return lastError; }
+
+    /** 不触发初始化的就绪状态查询（诊断面板用，避免在 UI 线程首次拷贝/加载模型） */
+    static synchronized boolean isReady() { return ready; }
+
+    /** 引擎是否可用（首次调用会完成模型拷贝与加载，约几百毫秒，之后走缓存） */
+    static synchronized boolean available(Context ctx) {
+        if (tried) return ready;
+        tried = true;
+        ready = init(ctx);
+        return ready;
+    }
+
+    private static boolean init(Context ctx) {
+        if (ctx == null) { lastError = "no-context"; return false; }
+        if (!isArm64()) { lastError = "abi:" + Build.SUPPORTED_ABIS[0]; return false; }
+        try {
+            File dir = new File(ctx.getFilesDir(), "ppocr");
+            if (!dir.exists() && !dir.mkdirs()) { lastError = "mkdir"; return false; }
+            File model = new File(dir, "PP-OCRv6_small_rec.mnn");
+            File dictFile = new File(dir, "ppocr_keys_v6_small.txt");
+            if (!model.isFile() || model.length() != MODEL_EXPECT_BYTES) {
+                copyAsset(ctx, MODEL_ASSET, model);
+            }
+            if (!dictFile.isFile() || dictFile.length() == 0) {
+                copyAsset(ctx, DICT_ASSET, dictFile);
+            }
+            List<String> lines = readLines(dictFile);
+            if (lines.isEmpty()) { lastError = "dict-empty"; return false; }
+
+            PaddleOcrRecognizer.loadLibraries();
+            long h = PaddleOcrRecognizer.nativeInit();
+            if (h == 0L) { lastError = "native-init"; return false; }
+            PaddleOcrRecognizer.nativeLoadRec(h, model.getAbsolutePath());
+            handle = h;
+            dict = lines;
+            lastError = "";
+            return true;
+        } catch (Throwable t) {
+            lastError = t.getClass().getSimpleName() + ":" + t.getMessage();
+            return false;
+        }
+    }
+
+    private static boolean isArm64() {
+        String[] abis = Build.SUPPORTED_64_BIT_ABIS;
+        if (abis == null) return false;
+        for (String a : abis) if ("arm64-v8a".equals(a)) return true;
+        return false;
+    }
+
+    private static void copyAsset(Context ctx, String asset, File dst) throws Exception {
+        AssetManager am = ctx.getAssets();
+        File tmp = new File(dst.getParentFile(), dst.getName() + ".tmp");
+        InputStream in = am.open(asset);
+        FileOutputStream out = new FileOutputStream(tmp);
+        try {
+            byte[] buf = new byte[64 * 1024];
+            int n;
+            while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+            out.flush();
+        } finally {
+            try { out.close(); } catch (Throwable ignored) {}
+            try { in.close(); } catch (Throwable ignored) {}
+        }
+        if (dst.exists() && !dst.delete()) { /* 覆盖旧文件，删不掉时下面 rename 会失败并抛出 */ }
+        if (!tmp.renameTo(dst)) {
+            // 个别文件系统 rename 不能覆盖：再试一次直接写目标
+            InputStream in2 = am.open(asset);
+            FileOutputStream out2 = new FileOutputStream(dst);
+            try {
+                byte[] buf = new byte[64 * 1024];
+                int n;
+                while ((n = in2.read(buf)) > 0) out2.write(buf, 0, n);
+                out2.flush();
+            } finally {
+                try { out2.close(); } catch (Throwable ignored) {}
+                try { in2.close(); } catch (Throwable ignored) {}
+            }
+            //noinspection ResultOfMethodCallIgnored
+            tmp.delete();
+        }
+    }
+
+    private static List<String> readLines(File f) throws Exception {
+        List<String> out = new ArrayList<>();
+        BufferedReader br = new BufferedReader(new InputStreamReader(new FileInputStream(f), "UTF-8"));
+        try {
+            String line;
+            while ((line = br.readLine()) != null) out.add(line);
+        } finally {
+            try { br.close(); } catch (Throwable ignored) {}
+        }
+        return out;
+    }
+
+    /**
+     * 识别一张数字小图。返回的 Read.digit >= 0 表示唯一无歧义的数字；
+     * 读不出/有多个候选时 digit = -1（调用方按「这一路没结论」处理，不会写错数据）。
+     */
+    static synchronized Read read(Bitmap bmp) {
+        if (!ready || bmp == null || bmp.isRecycled() || handle == 0L) return new Read(-1, 0f, "");
+        int w = bmp.getWidth(), h = bmp.getHeight();
+        if (w < 2 || h < 4) return new Read(-1, 0f, "");
+        Bitmap scaled = null;
+        try {
+            int targetW = Math.round(w * (TARGET_H / (float) h));
+            if (targetW < 2) targetW = 2;
+            if (targetW > MAX_TARGET_W) targetW = MAX_TARGET_W;
+            scaled = Bitmap.createScaledBitmap(bmp, targetW, TARGET_H, true);
+            int[] px = new int[targetW * TARGET_H];
+            scaled.getPixels(px, 0, targetW, 0, 0, targetW, TARGET_H);
+
+            // [1,3,48,W] NCHW：先 R 面、再 G 面、再 B 面；归一化 (v/255 - 0.5)/0.5
+            int plane = targetW * TARGET_H;
+            float[] data = new float[3 * plane];
+            for (int i = 0; i < plane; i++) {
+                int c = px[i];
+                int a = (c >>> 24) & 0xFF;
+                int r = (c >> 16) & 0xFF, g = (c >> 8) & 0xFF, b = c & 0xFF;
+                if (a != 255) {
+                    // 半透明像素先合成到白底（字形图多数不透明，这里只是防御）
+                    r = (r * a + 255 * (255 - a)) / 255;
+                    g = (g * a + 255 * (255 - a)) / 255;
+                    b = (b * a + 255 * (255 - a)) / 255;
+                }
+                data[i] = r / 127.5f - 1f;
+                data[plane + i] = g / 127.5f - 1f;
+                data[2 * plane + i] = b / 127.5f - 1f;
+            }
+
+            float[] raw = PaddleOcrRecognizer.nativeRunRec(handle, data, targetW);
+            if (raw == null || raw.length < 2) return new Read(-1, 0f, "");
+            int seqLen = (int) raw[raw.length - 1];
+            int flatLen = raw.length - 1;
+            if (seqLen <= 0 || flatLen <= 0 || flatLen % seqLen != 0) return new Read(-1, 0f, "");
+            int classes = flatLen / seqLen;
+
+            StringBuilder sb = new StringBuilder();
+            float scoreSum = 0f;
+            int kept = 0;
+            int prev = -1;
+            for (int t = 0; t < seqLen; t++) {
+                int off = t * classes;
+                int best = 0;
+                float bestVal = raw[off];
+                for (int c = 1; c < classes; c++) {
+                    float v = raw[off + c];
+                    if (v > bestVal) { bestVal = v; best = c; }
+                }
+                if (best != 0 && best != prev && bestVal >= CTC_MIN_SCORE) {
+                    sb.append(charForCtc(best));
+                    scoreSum += bestVal;
+                    kept++;
+                }
+                prev = best;
+            }
+            float avg = kept > 0 ? scoreSum / kept : 0f;
+            String text = sb.toString();
+            return new Read(parseDigit(text), avg, text);
+        } catch (Throwable t) {
+            lastError = t.getClass().getSimpleName() + ":" + t.getMessage();
+            return new Read(-1, 0f, "");
+        } finally {
+            if (scaled != null && scaled != bmp) {
+                try { scaled.recycle(); } catch (Throwable ignored) {}
+            }
+        }
+    }
+
+    /** 类别下标 → 字符：0 是 blank，1..dict.size 对应字典各行，之后是空格类 */
+    private static String charForCtc(int idx) {
+        int d = idx - 1;
+        if (d >= 0 && d < dict.size()) {
+            String s = dict.get(d);
+            return s == null ? "" : s;
+        }
+        return " ";
+    }
+
+    /** 与 ML Kit 读数一致的口径：整段文本里恰好一个数字、且没有别的拉丁字母/数字 */
+    private static int parseDigit(String text) {
+        if (text == null) return -1;
+        int digit = -1, n = 0, others = 0;
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            int v = digitOf(c);
+            if (v >= 0) { digit = v; n++; }
+            else if (c < 128 && Character.isLetterOrDigit(c)) others++;
+        }
+        return (n == 1 && others == 0) ? digit : -1;
+    }
+
+    private static int digitOf(char c) {
+        if (c >= '0' && c <= '9') return c - '0';
+        if (c >= '０' && c <= '９') return c - '０';
+        switch (c) {
+            case 'O': case 'o': case 'Q':
+            case 'Ø': case 'ø': case 'Θ': case 'θ': case 'Ф': case 'ф':
+                return 0;
+            case 'I': case 'l': case 'i': case '|':
+                return 1;
+            case 'Z': case 'z':
+                return 2;
+            case 'S': case 's':
+                return 5;
+            case 'B':
+                return 8;
+            case 'g': case 'q':
+                return 9;
+            default:
+                return -1;
+        }
+    }
+}

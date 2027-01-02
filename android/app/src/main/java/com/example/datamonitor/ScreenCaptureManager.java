@@ -36,7 +36,8 @@ import java.util.concurrent.TimeUnit;
  *  1) 持有 MediaProjection 与 ImageReader/VirtualDisplay，抓取当前整屏真实帧；
  *  2) 按归一化选区裁剪；
  *  3) 抓帧裁剪后每帧都进入识别，识别失败保留基准；
- *  4) OCR：POST 裁剪帧到本机 PP-OCRv8 服务（OpenCV + PaddleOCR，本地免费）；
+ *  4) OCR：完全离线的数字识别——主引擎为 PP-OCRv6 small（MNN，v2.31 起），
+ *     回退 Google ML Kit / Tesseract；三路视图投票 + GlyphShape 字形结构否决；
  *  5) 识别成功时把结果交给上层（插件）回传 JS。
  *
  * 不绕过任何系统安全机制：依赖用户显式授权 MediaProjection，
@@ -65,6 +66,11 @@ public final class ScreenCaptureManager {
     private int failStreak = 0;
     private static final int NO_FRAME_ALERT = 6;
     private static final int FAIL_ALERT = 8;
+
+    /** OCR 引擎编号：Tesseract 兜底 / Google ML Kit / PP-OCRv6 small（MNN，v2.31 起为主引擎） */
+    private static final int ENGINE_TESS = 0;
+    private static final int ENGINE_MLKIT = 1;
+    private static final int ENGINE_PP = 2;
 
     private int screenW, screenH, densityDpi;
     private String lastError = "";
@@ -717,10 +723,14 @@ public final class ScreenCaptureManager {
         if (crop == null) { detectNote[idx] = name + "：裁剪失败"; return -1; }
         final Rect ex = exact == null ? new Rect(0, 0, crop.getWidth(), crop.getHeight()) : exact;
 
+        // 离线 OCR 引擎选择（v2.31）：优先 PP-OCRv6 small（MNN），不可用（32 位设备/库加载失败）时
+        // 回退 ML Kit，再不行回退 Tesseract。三个引擎共用后面同一套多视图投票 + 字形否决链。
+        boolean pp = PpOcrDigitRecognizer.available(appCtx);
         boolean mlKit = MlKitDigitRecognizer.available();
-        // Tesseract 只在 ML Kit 判不出来时才初始化：初始化要读 4MB 语言包，不能拖慢正常帧
-        TessBaseAPI api = mlKit ? null : (appCtx == null ? null : getTess(appCtx));
-        if (!mlKit && api == null) { detectNote[idx] = "OCR 引擎未就绪"; return -1; }
+        int primary = pp ? ENGINE_PP : (mlKit ? ENGINE_MLKIT : ENGINE_TESS);
+        // Tesseract 只在没有前两个引擎时才初始化：初始化要读 4MB 语言包，不能拖慢正常帧
+        TessBaseAPI api = primary != ENGINE_TESS ? null : (appCtx == null ? null : getTess(appCtx));
+        if (primary == ENGINE_TESS && api == null) { detectNote[idx] = "OCR 引擎未就绪"; return -1; }
 
         int[] vals = new int[]{-1, -1, -1, -1, -1, -1, -1, -1};
         int attempts = 0;
@@ -729,39 +739,57 @@ public final class ScreenCaptureManager {
         GlyphShape.Glyph glyph = null;
         try {
             // 视图 A
-            if (mlKit) {
-                for (int i = 0; i < 3; i++) vals[attempts++] = runAttempt(crop, ex, i, true, api, null);
+            if (primary != ENGINE_TESS) {
+                for (int i = 0; i < 3; i++) vals[attempts++] = runAttempt(crop, ex, i, primary, api, null);
                 whole = decide(vals, attempts);
                 if (whole < 0 && attempts < vals.length) {
-                    vals[attempts++] = runAttempt(crop, ex, 3, true, api, null);   // 原始彩色补采
+                    vals[attempts++] = runAttempt(crop, ex, 3, primary, api, null);   // 原始彩色补采
                     whole = decide(vals, attempts);
                 }
             } else {
-                for (int i = 0; i < 2; i++) vals[attempts++] = runAttempt(crop, ex, i, false, api, null);
+                for (int i = 0; i < 2; i++) vals[attempts++] = runAttempt(crop, ex, i, ENGINE_TESS, api, null);
                 whole = decide(vals, attempts);
             }
 
             // 视图 B：单字直读（每帧都做，不再等 A 失败）
             glyph = GlyphShape.pick(crop, ex);
             if (plausibleGlyph(glyph, ex)) {
-                single = runAttempt(crop, ex, 4, mlKit, api, glyph);
+                single = runAttempt(crop, ex, 4, primary, api, glyph);
                 if (single >= 0 && attempts < vals.length) vals[attempts++] = single;
             } else {
                 glyph = null;
             }
 
-            // 换引擎兜底：A、B 都没结论时再上 Tesseract（初始化贵，别每帧都上）
+            // 换引擎兜底：A、B 都没结论时换另一 OCR 引擎（PP-OCR ↔ ML Kit），都不行再上 Tesseract
+            // （Tesseract 初始化贵，别每帧都上）
             if (whole < 0 && single < 0 && appCtx != null) {
-                if (api == null) api = getTess(appCtx);
-                if (api != null) {
+                int[] alts;
+                if (primary == ENGINE_PP) {
+                    alts = new int[]{mlKit ? ENGINE_MLKIT : ENGINE_TESS, ENGINE_TESS};
+                } else if (primary == ENGINE_MLKIT) {
+                    alts = new int[]{pp ? ENGINE_PP : ENGINE_TESS, ENGINE_TESS};
+                } else {
+                    alts = new int[]{pp ? ENGINE_PP : (mlKit ? ENGINE_MLKIT : -1)};
+                }
+                for (int eng : alts) {
+                    if (eng < 0 || eng == primary) continue;
+                    if (eng == ENGINE_TESS) {
+                        if (api == null) api = getTess(appCtx);
+                        if (api == null) continue;
+                    } else if (eng == ENGINE_MLKIT && !mlKit) {
+                        continue;
+                    } else if (eng == ENGINE_PP && !pp) {
+                        continue;
+                    }
                     if (glyph != null && attempts < vals.length) {
-                        int t = runAttempt(crop, ex, 4, false, api, glyph);
+                        int t = runAttempt(crop, ex, 4, eng, api, glyph);
                         if (t >= 0) { single = t; vals[attempts++] = t; }
                     }
                     if (attempts < vals.length) {
-                        int t = runAttempt(crop, ex, 0, false, api, null);
+                        int t = runAttempt(crop, ex, 0, eng, api, null);
                         if (t >= 0) { vals[attempts++] = t; if (whole < 0) whole = t; }
                     }
+                    if (whole >= 0 || single >= 0) break;
                 }
             }
         } catch (Throwable t) {
@@ -935,11 +963,15 @@ public final class ScreenCaptureManager {
      *   0 整块二值化 / 1 整块灰度拉伸 / 2 整块二值化+放大 2.2 倍 / 3 整块原始彩色 /
      *   4 单字直读（把「数字那个字」切出来、留白、放大）
      */
-    private int runAttempt(Bitmap crop, Rect ex, int i, boolean useMlKit, TessBaseAPI api, GlyphShape.Glyph glyph) {
+    private int runAttempt(Bitmap crop, Rect ex, int i, int engine, TessBaseAPI api, GlyphShape.Glyph glyph) {
         MlKitDigitRecognizer.Variant v = buildVariant(crop, ex, i, glyph);
         try {
             if (v == null || v.bmp == null) return -1;
-            if (useMlKit) return MlKitDigitRecognizer.read(v);
+            if (engine == ENGINE_PP) {
+                PpOcrDigitRecognizer.Read r = PpOcrDigitRecognizer.read(v.bmp);
+                return r == null ? -1 : r.digit;
+            }
+            if (engine == ENGINE_MLKIT) return MlKitDigitRecognizer.read(v);
             if (api == null) return -1;
             DigitRecognizer.SingleResult r = DigitRecognizer.recognizeDigit(api, v.bmp);
             return r == null ? -1 : r.digit;
