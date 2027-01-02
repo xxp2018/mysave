@@ -44,3 +44,6 @@ searched-images/
 AI模型包-*.json
 install-git.bat
 tests/glass-app.png
+
+# WorkBuddy 会话文件
+.wbapp_*.genie
