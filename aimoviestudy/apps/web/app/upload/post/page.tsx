@@ -11,9 +11,26 @@ import { useRouter } from "next/navigation";
  *  - 选完立刻出缩略图（带「上传中」遮罩），不等服务器回包，几张一起以 3 并发传；
  *  - 单张失败只标那一张「重传」，不用把别的重选一遍；
  *  - accept 放宽成 image/*：手机上系统相册的多选器只认 image/*，写死 MIME 会被降级成单选。
+ *
+ * v95：图集 / 文字也能参加命题 —— `?topic=` 进来会在表单上方挂一条「正在参加」，
+ * 交完写 videos.topic_id 进同一期同题墙。**镜头数 / 时长 / 画幅这三条约束对图文不适用**
+ * （命题是按镜头出的，图集是一组定格、文字是一段字），所以条里不摆那三 chip，只说明这一条。
  */
 
 type Kind = "gallery" | "text";
+
+/** 命题（与视频创作台同一个接口口径） */
+interface JoinTopic {
+  id: string;
+  title: string;
+  brief: string | null;
+  shots: string;
+  duration: string;
+  ratio: string;
+  deadlineLabel: string;
+  closed: boolean;
+  isFallback: boolean;
+}
 
 interface Img {
   key: string;
@@ -78,6 +95,9 @@ export default function PostUploadPage() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [dragOver, setDragOver] = useState(false);
+  // v95：从命题页带着 ?topic= 进来时，这一期挂在这条作品上
+  const [joinTopic, setJoinTopic] = useState<JoinTopic | null>(null);
+  const [joinError, setJoinError] = useState<string | null>(null);
 
   const uploading = images.filter((it) => it.status === "uploading").length;
   const failed = images.filter((it) => it.status === "failed").length;
@@ -98,6 +118,35 @@ export default function PostUploadPage() {
     const k = new URLSearchParams(window.location.search).get("kind");
     if (k === "text" || k === "gallery") setKind(k);
   }, []);
+
+  // v95：?topic=<id> 进来就先取这一期的标题 / 截止 / 约束；取不到不白屏，只留一条提示
+  useEffect(() => {
+    const topicId = new URLSearchParams(window.location.search).get("topic");
+    if (!topicId) return;
+    let alive = true;
+    fetch(`/api/topics/${encodeURIComponent(topicId)}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: { ok?: boolean; topic?: JoinTopic } | null) => {
+        if (!alive) return;
+        if (d?.ok && d.topic) setJoinTopic(d.topic);
+        else setJoinError("这期命题找不到了，照常发作品就行。");
+      })
+      .catch(() => {
+        if (alive) setJoinError("这期命题没取到（网络不给力），照常发作品就行。");
+      });
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  /** 退出这一期：条收起来，同时把 ?topic= 从地址里抹掉，免得刷新又回来 */
+  function leaveTopic(): void {
+    setJoinTopic(null);
+    setJoinError(null);
+    const url = new URL(window.location.href);
+    url.searchParams.delete("topic");
+    window.history.replaceState(null, "", url.pathname + url.search);
+  }
 
   // 预览用的 objectURL 是页面自己建的，卸载时还回去，免得越堆越多
   useEffect(() => {
@@ -287,9 +336,11 @@ export default function PostUploadPage() {
           bodyText: kind === "text" ? bodyText.trim() : undefined,
           assetIds,
           visibility,
+          // v95：挂着命题且没过截止才写；私密作品专题墙看不见，服务端也会拒，这里先按同一口径不发
+          topicId: joinTopic && !joinTopic.closed && visibility === "public" ? joinTopic.id : null,
         }),
       });
-      const data = (await res.json()) as { ok?: boolean; videoId?: string; error?: string };
+      const data = (await res.json()) as { ok?: boolean; videoId?: string; topicJoined?: boolean; error?: string };
       if (!res.ok || !data.ok || !data.videoId) {
         if (res.status === 401) throw new Error("请先登录再发作品");
         throw new Error(data.error ?? "发布失败");
@@ -319,7 +370,8 @@ export default function PostUploadPage() {
       </p>
 
       <nav className="posttabs">
-        <a href="/upload">视频</a>
+        {/* v95：带着命题进来时，点「视频」也要把这一期带过去，别中途丢掉 */}
+        <a href={joinTopic ? `/upload?topic=${encodeURIComponent(joinTopic.id)}` : "/upload"}>视频</a>
         <a href="/upload/post" className={kind === "gallery" ? "on" : ""} onClick={(e) => { e.preventDefault(); switchKind("gallery"); }}>
           图集
         </a>
@@ -327,6 +379,48 @@ export default function PostUploadPage() {
           文字
         </a>
       </nav>
+
+      {/* 参加命题（v95）：图文也能进同一期同题墙 —— 但「1～3 个镜头 / 3～15 秒 / 竖屏」只对视频成立，
+          所以这条不摆那三个 chip，改成一句说清「不参与那几条、但同题的人能看到」 */}
+      {joinTopic ? (
+        <div className={`joinbar${joinTopic.closed ? " is-closed" : ""}`} data-join-topic={joinTopic.id} data-join-kind="post">
+          <span className="joinbar-t">
+            正在参加：
+            <b>{joinTopic.title}</b>
+            <span className="muted"> · {joinTopic.deadlineLabel}</span>
+          </span>
+          {joinTopic.closed ? (
+            <p className="joinbar-warn">
+              这期已经截止了 —— 发上去不会进这一期，只作为普通作品发布。想参加当期，回{" "}
+              <a href="/topic" style={{ color: "inherit" }}>
+                专题页
+              </a>{" "}
+              看现在在收哪一期。
+            </p>
+          ) : visibility === "private" ? (
+            <p className="joinbar-warn">
+              你选了「仅自己可见」—— 私密作品不进专题墙，同题的人看不到。想让同题的人看到，发之前改成公开。
+            </p>
+          ) : (
+            <p className="joinbar-note">
+              发完自动挂到这一期，同题墙里就能看到。{kind === "gallery" ? "图集" : "这篇字"}不参与镜头数、时长、画幅那几条约束
+              —— 这一期问的是「怎么用一镜讲犹豫」，你这一组 / 这一段怎么理解它，同题的人看得到。标题请自拟（别照抄命题）。
+            </p>
+          )}
+          <div className="row" style={{ gap: 8, marginTop: 8 }}>
+            <a href={`/topic?t=${encodeURIComponent(joinTopic.id)}`} className="btn btn-ghost btn-sm">
+              回看这一期
+            </a>
+            <button type="button" className="btn btn-ghost btn-sm" onClick={leaveTopic}>
+              不参加了
+            </button>
+          </div>
+        </div>
+      ) : joinError ? (
+        <div className="draftbar" data-join-error>
+          <span className="draftbar-t muted">{joinError}</span>
+        </div>
+      ) : null}
 
       <div className="postform">
         <label>

@@ -961,6 +961,18 @@ v80 把「深度诊断」跑通了，但它只解决「现在这一版该怎么�
 - 踩坑：① **验收造的命题会污染专题目录** —— 「已截止的一期」`status='open'`、`deadline` 在过去，专题页 `getDirectory` 只筛 `status='open'`，于是它会一直挂在「热门专题」里（第一版截图右侧就多了一行假命题）。脚本末尾必须删，标题统一用 `v94 %（%` 前缀一次删净，测试作品跟着删（`clips` / `render_jobs` 都是 `onDelete: cascade`）。② 截图时机在造命题**之前**，所以「清库 + 重跑」就能得到干净图，不用改截图逻辑。③ `delete` 的 psql 输出是 `DELETE 4`，别拿它当条数打印。
 - 留白：① 命题期里的**手排位**（`featured_rank`）运营手动顶，v94 只写 `topic_id`；② `/upload/post`（图集 / 文字）**还没接命题**—— 规则里写了「1080×1920 竖屏」，倾向只收视频，但这条路要不要开还没拍板；③ 作者自挂专题在需求里原本是「管理员挂」（`/api/admin/topic-work`），v94 等于放开了作者自己挂 —— 是否给 admin 的挂载面板加一句「已在这一期」提示，待定；④ 钩子卡目前只把人送到命题页，没有「点卡片直接进创作台」的更快落点。
 
+### 三·六十七、图文也能交命题，顺手补掉「存在即挂」的洞（v95）
+
+- **为什么做**：v94 把视频那条链接通了，但 `/upload/post`（图集 / 文字）还是断的 —— 交上去的图集和这一期毫无关系。查接口时又撞出一个**真 bug**：`POST /api/posts` 的 `topicId` 从 v62 起只查「库里有没有这个 id」，于是 **能挂到已截止 / 已下线的期上，私密作品也照挂**（专题墙只列公开作品，挂上去等于挂了个空名字）。
+- **口径定死（这条别再改回去）**：命题是按**镜头**出的（「一个镜头讲清一次犹豫」），图集是一组定格、文字是一段字 —— **能参加，但不参与镜头数 / 时长 / 画幅这三条约束**。所以图文那条「正在参加」里**不摆三个 chip**，改成一句话：「图集不参与镜头数、时长、画幅那几条约束 —— 这一期问的是「怎么用一镜讲犹豫」，你这一组 / 这一段怎么理解它，同题的人看得到」。
+- **服务端统一到一套门槛**：`app/api/posts/route.ts` 把那段手写的「查一下 id 在不在」换成 `resolveTopicForSubmit(body.topicId, visibility)`（就是 v94 给视频写的那只）—— 命题真存在 + 未截止未下线 + 作品公开，任一不满足返回 `null`，**不拦发布**。埋点 `video_submit` 的 `meta` 加 `topic`，响应加 `topicJoined`，与视频接口完全同口径。
+- **图文创作台**：`app/upload/post/page.tsx` 加 `JoinTopic` 类型 + `joinTopic` / `joinError` 两个 state，`useEffect` 读 `?topic=` 取命题（取不到降级成 `.draftbar[data-join-error]`「这期命题找不到了，照常发作品就行」），条挂在 fieldset 之前的 `[data-join-topic][data-join-kind="post"]`；`leaveTopic()` 收起条并把 `?topic=` 从 URL 抹掉。**「视频」tab 也带着这一期**（`/upload?topic=<id>`）—— 不然从命题页进来点一下 tab，参加就断了。
+- **专题页给了图文入口**：上传卡片多两颗按钮 `data-post-join="gallery"`「交一组图」/ `data-post-join="text"`「交一段字」，都带 `?kind=…&topic=<id>`（手机 390 四个按钮换行，不横溢）；上面那句 small 也补了「没有成片也能交：一组图、一段字同样算参加这一期」。
+- **同题墙认得图文**：`getWall` 的 select 加 `kind`，卡片右侧那一格按 kind 换（视频仍写时长，图集写「图集」、文字写「文字」，**不再给图文写 `0:00`**）；没有封面的文字作品占位从「渲染中」改成「文字作品」（走进 `ph` 分支的只可能是没配封面的文字，图集必有首图当封面）。`components/topic-track.tsx` 的 `TopicWorkLink` 多一个 `kind?` prop，透传 `data-kind` 并把 `kind` 一起写进 `topic_open_video` 的 `meta`（看板按 kind 拆得开）。
+- **验收**：`scripts/check-topic-join-post.mjs`（**26 项**，约 1 分半，不造视频、不需 worker，末尾自清）。五段：① 真浏览器 8 项 —— 条在且 id 对、写着标题、**三 chip 为 0**、文案含「不参与镜头数」、「回看这一期 / 不参加了」都在、「视频」tab 仍带 `?topic=`、点了收起且 URL 只剩 `?kind=gallery`；② 手机 390 两项（不横溢、两按钮在）；③ 交图集 / 交文字各 2 项（`topicJoined:true`、库里 `topic_id` 写上、`topic_rank` 留空）+ 埋点 `meta.topic=1`；④ 四种挂不上（私密 / 已截止 / 已下线 / 不存在的 id）都照发不挂；⑤ 墙与入口 7 项（图集能在墙上、`data-kind="gallery"`、右侧写「图集」不写 `0:00`、文字 `data-kind="text"`、无封面不显示「渲染中」、专题页两颗图文按钮且都带这一期）。截图 `design\v95-join-post-desk.png`（1270×1256）、`v95-join-post-mobile.png`（390×1318）。
+- 踩坑：① **`data-kind` 写成了 JSX 属性而组件 prop 名是 `kind`** —— `<TopicWorkLink data-kind={v.kind}>` 时值根本不进组件，HTML 里也就没有这个属性，断言只能看到空字符串；组件 prop 必须叫 `kind`，由它自己 `data-kind={kind}` 透传。② 断言「这张卡是什么」**不能用固定宽度窗口截** —— 上一张卡的 media 会混进来（`渲染中` 就是这么假失败的），要从最近的 `class="wcard"` 切到标题后 900 字符，只看这一张自己的 HTML。
+- 留白：① 墙上的「只看三镜以内」筛选按 `videos.shot_plan` 的镜数算，图文没有分镜稿 → **开这个筛选时图文会全部消失**（合理，但页面上没解释）；② 图文不跑 AI 结构诊断（诊断只看成片，本来就只针对视频）；③ 文字作品仍只能配 1 张封面（v62 口径），想一组图 + 一段字得发两条；④ 命题期里的「手排位 / 批量改挂」运营面板仍只列视频（`/api/admin/topic-work` 用同一张表，能挂上但面板没按 kind 标出来）。
+
 ## 四、验证方式
 
 ```powershell
@@ -994,6 +1006,7 @@ pnpm exec node scripts\check-prompts.mjs        # 提示词套餐：发布/白�
 pnpm exec node scripts\check-term-diagrams.mjs  # 术语示意图：20 个词各一张内联 SVG、零位图请求、无硬编码色值（换皮肤跟着变）、词典卡左图右文（手机竖排）、正文浮层点得开且带图不出屏、Esc 收得起（26 项，不碰数据库、不造素材，约 1 分半）
 pnpm exec node scripts\check-hook-metrics.mjs # 学习钩子卡埋点 + 看板点击率：匿名能记曝光/点击、白名单挡脏名字、一半进视口才算曝光、同一张卡一屏只记一次、点卡不拦导航、看板三张卡数值 = 库里现算（按次数不按人数）、非管理员 404、手机 390 不断行（26 项，会造 2 账号，约 1 分半）
 pnpm exec node scripts\check-topic-join.mjs   # 带着命题进创作台 + 交片即挂：命题详情接口只吐展示值（不吐 rules/createdBy）、命题页两个入口都带 ?topic=、条上三 chip 与接口一致、能退出且 URL 干净、私密/截止/下线三态都不挂但片子照交、库里 topic_id 写上且 topic_rank 留空、播放页回显、埋点 meta.topic、手机 390 竖排（27 项，不造素材、不需 worker，约 2 分钟，末尾自清）
+pnpm exec node scripts\check-topic-join-post.mjs # 图文也能交命题：图文创作台的条不摆视频那三 chip（改一句话说清）、视频 tab 不丢命题、退出后 URL 只剩 kind、图集与文字都写 topic_id 且 topic_rank 留空、私密/截止/下线/不存在四种都照发不挂、同题墙按 kind 标「图集 / 文字」且不给图文写 0:00、无封面文字不再显示「渲染中」、专题页两颗图文入口（26 项，不造视频、不需 worker，约 1 分半，末尾自清）
 pnpm exec node scripts\check-discover-hooks.mjs # 负反馈进排序 + 学习钩子卡：「不感兴趣」按作者 0.8 / 同类型 0.4 降权并重排（位次真的翻转、?ignoreMutes=1 能复原）、每 6 条插一张卡且学习/命题交替、点知识卡进 /learn、点命题卡进 /topic?t=、手机竖排（34 项，会造 4 账号 + 4 条文字作品，约 2 分钟）
 pnpm exec node scripts\check-upload-direct.mjs  # 创作台真·浏览器直传：塞文件进 input，等 ready，验 302（11 项）
 pnpm exec node scripts\check-theme.mjs  # 外观皮肤整站换色 + 会员锁 + 封面版式 8 种 + 手机底部 Tab「我的」+ 创作台草稿 + 一键开拍 + 草稿角标 + 术语浮层（110 项，出 design\v47-*.png … v55-*.png）

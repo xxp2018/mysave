@@ -33,23 +33,27 @@ export function TopicWorkLink({
   topicId,
   videoId,
   className,
+  kind,
   children,
 }: {
   href: string;
   topicId: string | null;
   videoId: string;
   className?: string;
+  /** v95：图集 / 文字也上墙了，卡片上标出来，验收也靠它数得出哪条是哪种 */
+  kind?: string;
   children: ReactNode;
 }) {
   return (
     <Link
       href={href}
       className={className}
+      data-kind={kind}
       onClick={() =>
         track("topic_open_video", {
           targetType: "video",
           targetId: videoId,
-          meta: topicId ? { topic: topicId } : {},
+          meta: topicId ? { topic: topicId, kind: kind ?? "video" } : { kind: kind ?? "video" },
         })
       }
     >

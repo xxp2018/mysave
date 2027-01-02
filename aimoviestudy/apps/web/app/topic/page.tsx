@@ -90,6 +90,8 @@ async function getWall(limit = PAGE_SIZE + 1, offset = 0, topicId?: string | nul
         id: videos.id,
         title: videos.title,
         topicId: videos.topicId,
+        // v95：图集 / 文字也能挂命题，卡片要按 kind 换右侧那一格（时长 / 图集 / 文字）
+        kind: videos.kind,
         durationSec: videos.durationSec,
         coverAssetId: videos.coverAssetId,
         commentCount: videos.commentCount,
@@ -281,6 +283,8 @@ export default async function TopicPage({
             <b>交片：三段以内，手机拍的也行</b>
             <small>
               多段素材按顺序拼成一条 1080×1920 成片，自动统一帧率与音量。交完会有一条基础结构反馈。
+              {/* v95：命题不只有视频能参加，图集 / 文字也进这一期的同题墙 */}
+              {topic?.id ? "没有成片也能交：一组图、一段字同样算参加这一期（不参与镜头数那几条约束）。" : null}
             </small>
             <div className="upload-state">单段 ≤300MB · 最多 12 段 · 总长 ≤10 分钟</div>
           </div>
@@ -290,6 +294,24 @@ export default async function TopicPage({
               className="btn btn-primary btn-sm"
             >
               选择素材开拍
+            </Link>
+            <Link
+              href={
+                topic?.id
+                  ? `/upload/post?kind=gallery&topic=${encodeURIComponent(topic.id)}`
+                  : "/upload/post?kind=gallery"
+              }
+              className="btn btn-ghost btn-sm"
+              data-post-join="gallery"
+            >
+              交一组图
+            </Link>
+            <Link
+              href={topic?.id ? `/upload/post?kind=text&topic=${encodeURIComponent(topic.id)}` : "/upload/post?kind=text"}
+              className="btn btn-ghost btn-sm"
+              data-post-join="text"
+            >
+              交一段字
             </Link>
             <Link href="/reels" className="btn btn-ghost btn-sm">
               先看同题
@@ -357,14 +379,15 @@ export default async function TopicPage({
             {wall.map((v) => {
               const boosted = v.boostUntil && v.boostUntil.getTime() > Date.now();
               return (
-                <TopicWorkLink key={v.id} href={`/watch/${v.id}`} topicId={v.topicId ?? pickedId} videoId={v.id} className="wcard">
+                <TopicWorkLink key={v.id} href={`/watch/${v.id}`} topicId={v.topicId ?? pickedId} videoId={v.id} kind={v.kind} className="wcard">
                   <div className="wcard-media">
                     {v.coverAssetId ? (
                       // eslint-disable-next-line @next/next/no-img-element
                       <img src={`/api/media/${v.coverAssetId}`} alt={v.title} />
                     ) : (
+                      // 图集一定有首图当封面，所以走到这里只可能是没配封面的文字作品
                       <div className="wcard-media ph">
-                        <span>渲染中</span>
+                        <span>{v.kind === "text" ? "文字作品" : "渲染中"}</span>
                       </div>
                     )}
                     {boosted ? <span className="wcard-fb">★ 推荐位</span> : null}
@@ -377,7 +400,8 @@ export default async function TopicPage({
                       {v.authorNickname}
                       <span className="num">
                         <span>{v.commentCount} 评</span>
-                        <span>{fmtDuration(v.durationSec)}</span>
+                        {/* v95：图文没有时长，写 0:00 是假信息 */}
+                        <span>{v.kind === "gallery" ? "图集" : v.kind === "text" ? "文字" : fmtDuration(v.durationSec)}</span>
                       </span>
                     </div>
                   </div>

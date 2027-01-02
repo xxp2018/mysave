@@ -1,10 +1,11 @@
 import { and, eq, inArray } from "drizzle-orm";
 import { db } from "@repo/db";
-import { events, tags as tagsTable, topics, videoAssets, videoImages, videoTags, videos } from "@repo/db/schema";
+import { events, tags as tagsTable, videoAssets, videoImages, videoTags, videos } from "@repo/db/schema";
 import { requireUser } from "@/lib/auth";
 import { assertNotBanned } from "@/lib/dispose";
 import { BadRequest, ok, readJson, toErrorResponse } from "@/lib/http";
 import { POST_LIMITS, isPostKind } from "@/lib/posts";
+import { resolveTopicForSubmit } from "@/lib/topic-join";
 import { normalizeTagCodes, tagLabel } from "@/content/tag-dict";
 
 export const runtime = "nodejs";
@@ -92,16 +93,10 @@ export async function POST(req: Request) {
       }
     }
 
-    // 专题：传了但不存在就当没传（不因为挂错专题把人拦下来）
-    let topicId: string | null = null;
-    if (typeof body.topicId === "string" && body.topicId.trim()) {
-      const [t] = await db
-        .select({ id: topics.id })
-        .from(topics)
-        .where(eq(topics.id, body.topicId.trim()))
-        .limit(1);
-      topicId = t?.id ?? null;
-    }
+    // 命题（v95）：图集 / 文字也能参加，门槛与视频共用一套 ——
+    // 命题真存在 + 还在架没过截止 + 作品公开，任一不满足就当没参加，**不拦发布**。
+    // （v62 那版只查「库里有没有这个 id」，结果是能挂到已下线 / 已截止的期，私密作品也照挂。）
+    const topicId = await resolveTopicForSubmit(body.topicId, visibility);
 
     const tagCodes = normalizeTagCodes([
       ...(Array.isArray(body.tagCodes) ? body.tagCodes : []),
@@ -167,13 +162,24 @@ export async function POST(req: Request) {
         name: "video_submit",
         targetType: "video",
         targetId: videoId,
-        meta: { kind: kindRaw, images: kindRaw === "gallery" ? assetIds.length : 0, chars: bodyText.length, visibility },
+        meta: {
+          kind: kindRaw,
+          images: kindRaw === "gallery" ? assetIds.length : 0,
+          chars: bodyText.length,
+          visibility,
+          topic: topicId ? 1 : 0,
+        },
       });
     } catch {
       // 埋点不参与业务成败
     }
 
-    return ok({ videoId, kind: kindRaw, images: kindRaw === "gallery" ? assetIds.length : 0 });
+    return ok({
+      videoId,
+      kind: kindRaw,
+      images: kindRaw === "gallery" ? assetIds.length : 0,
+      topicJoined: !!topicId,
+    });
   } catch (err) {
     return toErrorResponse(err);
   }
