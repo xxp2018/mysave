@@ -500,6 +500,18 @@ public final class ScreenCaptureManager {
         return rel;
     }
 
+    /** 从识别宽裁剪里按用户框选位置裁出精确小图（给 PP-OCR 整行识别用，避免带一圈背景缩小字号） */
+    private Bitmap exactCrop(Bitmap wide, Rect ex) {
+        if (wide == null || ex == null) return null;
+        int x = Math.max(0, ex.left);
+        int y = Math.max(0, ex.top);
+        int w = Math.min(ex.width(), wide.getWidth() - x);
+        int h = Math.min(ex.height(), wide.getHeight() - y);
+        if (w < 4 || h < 4) return null;
+        try { return Bitmap.createBitmap(wide, x, y, w, h); }
+        catch (Throwable t) { return null; }
+    }
+
     private Bitmap cropWith(Bitmap frame, double[] region, float padXf, float padYf) {
         if (frame == null) return null;
         Rect r = cropRect(frame.getWidth(), frame.getHeight(), region, padXf, padYf);
@@ -630,7 +642,27 @@ public final class ScreenCaptureManager {
         int n = 0;
         String via = "";
         try {
-            if (MlKitDigitRecognizer.available()) {
+            // v2.36：期号先走 PP-OCRv6 主引擎（与红/蓝同一引擎，快且完全离线）；
+            // 读不出/不可用时再回退 ML Kit 多变异投票，最后 Tesseract。
+            if (appCtx != null && PpOcrDigitRecognizer.available(appCtx)) {
+                Bitmap exactBmp = null;
+                try {
+                    exactBmp = exactCrop(wide, ex);
+                    if (exactBmp != null) {
+                        PpOcrDigitRecognizer.Read r = PpOcrDigitRecognizer.readText(exactBmp);
+                        if (r != null && r.text != null && !r.text.trim().isEmpty()) {
+                            int v = IssueGate.parseIssueNumber(r.text);
+                            if (v > 0) { nums[n++] = v; via = "PP " + r.text.trim(); }
+                        }
+                    }
+                } catch (Throwable ignored) {
+                } finally {
+                    if (exactBmp != null && exactBmp != wide) {
+                        try { exactBmp.recycle(); } catch (Throwable ignored) {}
+                    }
+                }
+            }
+            if (n == 0 && MlKitDigitRecognizer.available()) {
                 // 0 原始 / 1 灰度拉伸 / 2 二值化放大 / 3 原始放大
                 MlKitDigitRecognizer.Variant[] vs = new MlKitDigitRecognizer.Variant[]{
                         MlKitDigitRecognizer.original(wide, ex),
@@ -1063,7 +1095,26 @@ public final class ScreenCaptureManager {
             if (wide == null) return -1;
             int[] nums = new int[]{-1, -1, -1, -1};
             int n = 0;
-            if (MlKitDigitRecognizer.available()) {
+            // v2.36：倒计时也先走 PP-OCRv6 主引擎，读不出再回退 ML Kit 多变异投票 / Tesseract
+            if (appCtx != null && PpOcrDigitRecognizer.available(appCtx)) {
+                Bitmap exactBmp = null;
+                try {
+                    exactBmp = exactCrop(wide, exact);
+                    if (exactBmp != null) {
+                        PpOcrDigitRecognizer.Read r = PpOcrDigitRecognizer.readText(exactBmp);
+                        if (r != null && r.text != null && !r.text.trim().isEmpty()) {
+                            int v = CountdownGate.parseSeconds(r.text);
+                            if (v >= 0) nums[n++] = v;
+                        }
+                    }
+                } catch (Throwable ignored) {
+                } finally {
+                    if (exactBmp != null && exactBmp != wide) {
+                        try { exactBmp.recycle(); } catch (Throwable ignored) {}
+                    }
+                }
+            }
+            if (n == 0 && MlKitDigitRecognizer.available()) {
                 MlKitDigitRecognizer.Variant[] vs = new MlKitDigitRecognizer.Variant[]{
                         MlKitDigitRecognizer.original(wide, exact),
                         MlKitDigitRecognizer.contrast(wide, exact),
@@ -1238,7 +1289,10 @@ public final class ScreenCaptureManager {
             Rect exactI = exactRectInWide(regions[2], frame.getWidth(), frame.getHeight());
             issueNumber = recognizeIssue(wideI, exactI, 2);
             if (wideI != null) try { wideI.recycle(); } catch (Throwable ignored) {}
-            captions[2] = issueNumber > 0 ? detectNote[2] : "期号：未读出";
+            // 失败时也回传具体原因（未读出/矛盾/裁剪失败/识别异常），界面不再一律显示「等待抓帧」
+            captions[2] = issueNumber > 0
+                    ? detectNote[2]
+                    : ((detectNote[2] != null && !detectNote[2].isEmpty()) ? detectNote[2] : "期号：未读出");
         } else if (hasIssue) {
             captions[2] = "期号：裁剪失败";
         }

@@ -145,7 +145,12 @@ Web 环境**无法真实读取屏幕内容或绕过目标应用的 FLAG_SECURE �
 
 ## 四、Android APK（已打包）
 
-当前版本 **v2.35**（`versionCode 235 / versionName 2.35`）。逐版历史发布说明已迁到 **[CHANGELOG.md](CHANGELOG.md)**，下面只保留当前版本的要点。
+当前版本 **v2.36**（`versionCode 236 / versionName 2.36`）。逐版历史发布说明已迁到 **[CHANGELOG.md](CHANGELOG.md)**，下面只保留当前版本的要点。
+
+**v2.36 要点（2027-01-02）**
+
+- **期号/倒计时也走 PP-OCRv6 主引擎**：与红蓝一致，先跑 PP-OCRv6 整行识别（`readText`），失败再回退 ML Kit/Tesseract；证据图期号 82001、81979 均正确读出。
+- **期号不再误显示「等待抓帧」**：已抓帧但未读出显示「未读出 · 本帧需复核」，倒计时等待新一期显示「等待新一期」，有上一期数字仍保留。回归测试 `tests/v236-issue-ocr.test.js`（12/12）。
 
 **v2.35 要点（2027-01-02）**
 

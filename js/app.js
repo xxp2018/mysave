@@ -2504,6 +2504,8 @@
         var saved = d.savedIssue !== null && d.savedIssue !== undefined ? d.savedIssue : null;
         issueMain = '期 ' + d.recogIssue + (d.dupIssue === d.recogIssue ? ' · 已存在，未新增'
           : (saved === d.recogIssue ? ' · 已写入' : ' · 判定中'));
+      } else if (d.issueUnread) {
+        issueMain = '本帧未读出 · 需复核';
       } else {
         issueMain = (d.lastIssue || '等待读出') + ' · 期号未读出';
       }
@@ -2560,6 +2562,7 @@
     // lastIssue 记「已写入」期号；recogIssue 记「本帧抓帧识别」期号，
     // 两者分开存，保证「期号判定」与抓帧格数字同步。
     issueEnabled: false, lastIssue: null, recogIssue: null, savedIssue: null, dupIssue: null, lastIssueFrame: null,
+    issueUnread: false,
     // 最近一次识别/写入的蓝、红数字：倒计时读秒阶段抓帧实拍表头直接显示这两个数字，
     // 不再显示「倒计时中」（v1.82）
     lastBlue: null, lastRed: null,
@@ -2761,10 +2764,18 @@
     var saved = (typeof savedIssue === 'number' && savedIssue > 0) ? savedIssue : null;
     if (num !== null) nativeDiag.recogIssue = num;
     if (saved !== null) nativeDiag.savedIssue = saved;
+    // v2.36：期号已经抓帧识别但没读出时，不能再显示成「等待抓帧」——
+    // 区分三种无数字状态：本帧未读出（明确失败）/ 倒计时等待新一期 / 从未采集
+    var issueUnread = !!(issueEnabled && /未读出|矛盾|裁剪失败|识别异常/.test(String(issueCaption || '')));
+    var issueWaitingNew = !!(issueCaption && issueCaption.indexOf('等待新一期') >= 0);
+    if (num !== null) nativeDiag.issueUnread = false;
+    else if (issueUnread) nativeDiag.issueUnread = true;
+    else if (issueWaitingNew) nativeDiag.issueUnread = false;
     var numEl = $('frameIssueNum');
     if (numEl) {
       var shown = num || nativeDiag.recogIssue || saved;
-      numEl.textContent = shown ? String(shown) : '等待抓帧';
+      var emptyText = issueUnread ? '未读出' : (issueWaitingNew ? '等待新一期' : '等待抓帧');
+      numEl.textContent = shown ? String(shown) : emptyText;
       numEl.classList.toggle('waiting', !shown);
     }
     var noteEl = $('frameIssueNote');
@@ -2783,9 +2794,13 @@
           else if (saved === prevIssue || nativeDiag.lastIssue === '期 ' + prevIssue) noteText = '已写入';
           else if (nativeDiag.recogIssue === prevIssue) noteText = '识别中';
           else noteText = '上一期 ' + prevIssue;
-        } else noteText = '等待抓帧…';
+        } else noteText = '等待新一期…';
       } else if (nativeDiag.recogIssue || saved) {
         noteText = '上一期 ' + (nativeDiag.recogIssue || saved);
+      } else if (issueUnread) {
+        noteText = '本帧未读出 · 需复核';
+      } else if (issueWaitingNew) {
+        noteText = '等待新一期…';
       } else {
         noteText = '等待抓帧…';
       }
@@ -2847,6 +2862,7 @@
     });
     nativeDiag.recogIssue = null;
     nativeDiag.dupIssue = null;
+    nativeDiag.issueUnread = false;
     nativeDiag.lastBlue = null; nativeDiag.lastRed = null;
     nativeDiag.frameEvidence = null;
     nativeDiag.frameHistory = []; nativeDiag.pendingSave = null;
@@ -3774,6 +3790,7 @@
     nativeDiag.dupIssue = null;
     nativeDiag.lastIssueFrame = null;
     nativeDiag.lastBlue = null; nativeDiag.lastRed = null;
+    nativeDiag.issueUnread = false;
     nativeDiag.issueSaves = 0;
     nativeDiag.issueReview = 0;
     nativeDiag.countdownSec = null;
@@ -4955,10 +4972,11 @@
   }
 
   /* ---------------- 关于预测系统 ---------------- */
-  var APP_VERSION = '2.35';
+  var APP_VERSION = '2.36';
   /** 版本更新记录（最新的在最前）。date 用于展示，desc 为该版改动摘要。 */
   var CHANGELOG = [
-    { ver: '2.35', date: '2027-01-02', tag: '当前版本', desc: 'PP-OCR 识别前先紧贴墨迹外接框裁切再缩放到高 48，修复小字形被读错（证据图复测红 7 不再读成 8、红 9 不再读成 6，不像单字时自动退回整图缩放）；首页「采集引擎」标题旁新增当前使用的引擎名称（PP-OCRv6 small / ML Kit（回退）/ Tesseract / 演示识别）。' },
+    { ver: '2.36', date: '2027-01-02', tag: '当前版本', desc: '期号与倒计时识别接入 PP-OCRv6 small 主引擎（新增整行 readText，失败才回退 ML Kit/Tesseract），与红蓝同一引擎；抓帧实拍期号已抓帧但未读出时显示「未读出 · 本帧需复核」，倒计时等待新一期显示「等待新一期」，不再误显示成「等待抓帧」；已有上一期数字仍保留上一期。' },
+    { ver: '2.35', date: '2027-01-02', desc: 'PP-OCR 识别前先紧贴墨迹外接框裁切再缩放到高 48，修复小字形被读错（证据图复测红 7 不再读成 8、红 9 不再读成 6，不像单字时自动退回整图缩放）；首页「采集引擎」标题旁新增当前使用的引擎名称（PP-OCRv6 small / ML Kit（回退）/ Tesseract / 演示识别）。' },
     { ver: '2.34', date: '2027-01-02', desc: '修复打开应用后采集健康诊断误显示「离线 OCR 主引擎未加载」：PP-OCRv6 small 改为应用启动 / 采集服务启动即在后台预热（拷贝模型 + 加载 MNN，不阻塞启动），诊断行按状态显示「正在加载… / PP-OCRv6 small 就绪 / 未就绪：原因」。' },
     { ver: '2.33', date: '2027-01-02', desc: '本地离线 OCR 主引擎换成 PP-OCRv6 small（MNN）：只带识别模型约 10.6MB + 官方字典，自写 Java 预处理/CTC 解码 + 预编译 arm64 原生库，不引入 OpenCV；引擎优先级 PP-OCRv6 → ML Kit → Tesseract，主引擎 A/B 都无结论时互相回退，32 位设备自动回退 ML Kit；字形否决链与期号识别不变。' },
     { ver: '2.30', date: '2027-01-02', desc: '悬浮窗三个黑点去掉长按门槛：按住后只要有拖动动作（滑动超过 6dp）就立即移动悬浮窗，松手保存位置并夹紧在屏内；没有拖动动作的单击照常打开本应用。设置页说明与透明度提示同步更新。' },
