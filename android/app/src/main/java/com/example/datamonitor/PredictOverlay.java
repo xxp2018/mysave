@@ -44,8 +44,8 @@ import java.util.Locale;
  * 交互（v2.27 触摸穿透 / v2.28 把手交互改造）：
  *  - 内容窗口为 FLAG_NOT_TOUCHABLE，整块白色半透明且全部触摸穿透，下层应用正常响应；
  *  - 三个黑点与右上角「×」叠在标题/概率同一行内，不额外占一行，期号和概率不被挤下来；
- *  - 仅顶部中间「三个黑点」把手窗口响应：单击打开本应用，长按（350ms）才拖动
- *    （松手记住坐标，窗口不越屏；长按前先滑动视为误触，既不打开也不拖动）；
+ *  - 仅顶部中间「三个黑点」把手窗口响应：有拖动动作（超过 6dp 滑动阈值）即进入拖动，
+ *    松手记住坐标、窗口不越屏；无拖动动作的单击打开本应用；
  *  - 仅右上角黑色「×」窗口可点击关闭悬浮窗（同步开关，不退出主应用）；
  *  - 整体透明度 20–100%（默认 100%）只改内容窗口 alpha，不影响把手/关闭热区与穿透。
  *
@@ -78,8 +78,8 @@ public final class PredictOverlay {
     /** 三个黑点视觉尺寸（dp）：并入标题/概率同一行，不占独立行 */
     private static final int DOTS_W_DP = 26;
     private static final int DOTS_H_DP = 16;
-    /** 长按拖动门槛（ms）：短按=打开应用，按住超过此值才开始拖动 */
-    private static final long LONG_PRESS_MS = 350L;
+    /** 拖动判定阈值（dp）：在三个黑点上有超过此位移即进入拖动，未达阈值抬手视为单击 */
+    private static final float DRAG_SLOP_DP = 6f;
 
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static PredictOverlay instance;
@@ -394,7 +394,7 @@ public final class PredictOverlay {
             cachedStrokeColor = 0;
             maxHitsWidth = 0;
 
-            // 顶部中间三个黑点热区窗口（透明、无可见内容；单击打开本应用，长按 350ms 才拖动）
+            // 顶部中间三个黑点热区窗口（透明、无可见内容；有拖动动作即拖动，单击打开本应用）
             dragLp = new WindowManager.LayoutParams(dp(DRAG_W_DP), dp(BAR_H_DP), type,
                     WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT);
             dragLp.gravity = Gravity.TOP | Gravity.START;
@@ -402,15 +402,9 @@ public final class PredictOverlay {
             dragView.setBackgroundColor(Color.TRANSPARENT);
             dragView.setClickable(true);
             dragView.setOnTouchListener(new View.OnTouchListener() {
-                private final Runnable longPress = new Runnable() {
-                    @Override public void run() {
-                        longPressed = true;
-                        try { dragView.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS); } catch (Throwable ignored) {}
-                    }
-                };
                 private float downRawX, downRawY;
                 private int startX, startY;
-                private boolean longPressed, aborted;
+                private boolean moved;
 
                 @Override public boolean onTouch(View v, MotionEvent e) {
                     try {
@@ -420,28 +414,16 @@ public final class PredictOverlay {
                                 downRawY = e.getRawY();
                                 startX = lp.x;
                                 startY = lp.y;
-                                longPressed = false;
-                                aborted = false;
-                                handler.removeCallbacks(longPress);
-                                handler.postDelayed(longPress, LONG_PRESS_MS);
+                                moved = false;
                                 v.setPressed(true);
                                 if (dotsView != null) dotsView.setPressed(true);
                                 return true;
                             case MotionEvent.ACTION_MOVE: {
                                 float dx = e.getRawX() - downRawX;
                                 float dy = e.getRawY() - downRawY;
-                                float slop = dp(6);
-                                if (!longPressed) {
-                                    // 长按成立前先滑动：视为误触，既不打开应用也不拖动
-                                    if (Math.abs(dx) > slop || Math.abs(dy) > slop) {
-                                        aborted = true;
-                                        handler.removeCallbacks(longPress);
-                                        v.setPressed(false);
-                                        if (dotsView != null) dotsView.setPressed(false);
-                                    }
-                                    return true;
-                                }
-                                if (root != null) {
+                                float slop = dp(DRAG_SLOP_DP);
+                                if (!moved && (Math.abs(dx) > slop || Math.abs(dy) > slop)) moved = true;
+                                if (moved && root != null) {
                                     DisplayMetrics dm = ctx.getResources().getDisplayMetrics();
                                     int maxX = Math.max(0, dm.widthPixels - root.getWidth());
                                     int minY = statusBarHeight(ctx);
@@ -456,23 +438,21 @@ public final class PredictOverlay {
                                 return true;
                             }
                             case MotionEvent.ACTION_UP:
-                                handler.removeCallbacks(longPress);
                                 v.setPressed(false);
                                 if (dotsView != null) dotsView.setPressed(false);
-                                if (longPressed) {
+                                if (moved) {
                                     DesktopState.savePos(ctx, lp.x, lp.y);
                                     // v2.18：拖动结束走封顶模式（allowExpand=false），不再按屏宽预算放宽
                                     // 再被自检收窄——那一轮「放宽→收窄」就是松手时肉眼看到的抖动。
                                     scheduleFitTrendWidth();
-                                } else if (!aborted) {
+                                } else {
                                     openApp();
                                 }
                                 return true;
                             case MotionEvent.ACTION_CANCEL:
-                                handler.removeCallbacks(longPress);
                                 v.setPressed(false);
                                 if (dotsView != null) dotsView.setPressed(false);
-                                if (longPressed) {
+                                if (moved) {
                                     DesktopState.savePos(ctx, lp.x, lp.y);
                                     scheduleFitTrendWidth();
                                 }
