@@ -47,9 +47,9 @@ final class DesktopState {
     /** 算力预测的终极6 概率（0-100）。悬浮窗据此在概率过半（>50，与 App 内 ultimate.hot
      *  同口径）时窗口四边发红光；0 表示未推送 / 概率未过半。 */
     static final String K_U6 = "u6_prob";
-    /** v2.27：悬浮窗整体视觉透明度（20–100 百分比，默认 65）。仅影响窗口 alpha，不影响热区与触摸穿透。 */
+    /** v2.27：悬浮窗整体视觉透明度（20–100 百分比，默认 100）。仅影响窗口 alpha，不影响热区与触摸穿透。 */
     static final String K_OPACITY = "overlay_opacity";
-    static final float DEFAULT_OPACITY = 65f;
+    static final float DEFAULT_OPACITY = 100f;
     static final float MIN_OPACITY = 20f;
     static final float MAX_OPACITY = 100f;
 

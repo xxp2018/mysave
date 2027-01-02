@@ -2220,7 +2220,7 @@
   }
 
   /* ---------------- 桌面显示（实时悬浮窗） ---------------- */
-  var desktopState = { overlayGranted: false, overlayEnabled: false, overlayShowing: false, overlayOpacity: 65 };
+  var desktopState = { overlayGranted: false, overlayEnabled: false, overlayShowing: false, overlayOpacity: 100 };
 
   function renderDesktop() {
     var badge = $('desktopBadge');
@@ -2250,19 +2250,19 @@
   function renderOpacityControl(v) {
     var range = $('overlayOpacityRange'), label = $('overlayOpacityVal');
     var n = Number(v);
-    n = (isFinite(n) && n >= 20 && n <= 100) ? Math.round(n) : 65;
+    n = (isFinite(n) && n >= 20 && n <= 100) ? Math.round(n) : 100;
     if (range && Number(range.value) !== n) range.value = String(n);
     if (label) label.textContent = n + '%';
   }
 
-  /** 悬浮窗整体透明度滑块：20–100%，默认 65%，实时生效并持久化 */
+  /** 悬浮窗整体透明度滑块：20–100%，默认 100%，实时生效并持久化 */
   function bindOpacityControl() {
     var range = $('overlayOpacityRange');
     if (!range) return;
     renderOpacityControl(Store.state.settings.overlayOpacity);
     range.addEventListener('input', function () {
       var n = Number(range.value);
-      n = (isFinite(n) && n >= 20 && n <= 100) ? Math.round(n) : 65;
+      n = (isFinite(n) && n >= 20 && n <= 100) ? Math.round(n) : 100;
       renderOpacityControl(n);
       Store.state.settings.overlayOpacity = n;
       Store.save();
@@ -4912,10 +4912,11 @@
   }
 
   /* ---------------- 关于预测系统 ---------------- */
-  var APP_VERSION = '2.28';
+  var APP_VERSION = '2.29';
   /** 版本更新记录（最新的在最前）。date 用于展示，desc 为该版改动摘要。 */
   var CHANGELOG = [
-    { ver: '2.28', date: '2027-01-02', tag: '当前版本', desc: '悬浮窗三个黑点交互调整：三个黑点与右上角黑色「×」并入标题/期号与概率同一行，不再单独占 24dp 一整行，期号与概率贴回窗口顶部；单击三个黑点回到本应用，长按 350ms 才进入拖动（长按成立前先滑动视为误触，不打开也不拖动），拖动仍夹紧在屏幕内并保存位置；热区窗口随三个黑点实际位置动态对齐，其余区域仍全部触摸穿透，透明度滑块不受影响。' },
+    { ver: '2.29', date: '2027-01-02', tag: '当前版本', desc: '悬浮窗左上角「算力预测 / AI预测 · 期号」由半透明灰字改为不透明黑色（与概率、三个黑点、右上角「×」一致）；「我的 → 悬浮窗透明度」默认值从 65% 改为 100%（原生 DesktopState、Store、设置页滑块与兜底值同步），仍可在 20%–100% 范围内调节并持久化，不影响单击回应用、长按拖动、关闭与触摸穿透。' },
+    { ver: '2.28', date: '2027-01-02', desc: '悬浮窗三个黑点交互调整：三个黑点与右上角黑色「×」并入标题/期号与概率同一行，不再单独占 24dp 一整行，期号与概率贴回窗口顶部；单击三个黑点回到本应用，长按 350ms 才进入拖动（长按成立前先滑动视为误触，不打开也不拖动），拖动仍夹紧在屏幕内并保存位置；热区窗口随三个黑点实际位置动态对齐，其余区域仍全部触摸穿透，透明度滑块不受影响。' },
     { ver: '2.27', date: '2027-01-02', desc: '悬浮窗改白色半透明背景 + 触摸穿透：内容窗口设 FLAG_NOT_TOUCHABLE，除顶部中间「三个黑点」把手与右上角黑色「×」两个独立透明热区窗口外，点击或滑动任意位置都透传给下层应用；按住三个黑点可拖动并自动夹紧在屏内、松手记住位置，点「×」只关闭悬浮窗不退出主应用，重新开启可恢复。设置页「桌面显示」新增整体透明度滑块（20%–100%，默认 65%），实时生效并持久化，仅改内容窗口 alpha，不影响拖动、关闭与穿透。' },
     { ver: '2.26', date: '2027-01-02', desc: '历史页「历史明细 / 导出记录」切换效果改为与首页「算力预测 / AI 预测」完全同款的分段页签，并随浅色 / 深色 / 赛博 / 液态玻璃 / 蜡笔小新 / 漫画波点 6 套皮肤自动变化（含霓虹发光、玻璃阴影、蓝红渐变、漫画倾斜等皮肤效果）；原来自定义样式的选中态仅灰底灰边，替换后选中对比更清晰，触控区也统一为 ≥44px。' },
     { ver: '2.25', date: '2027-01-02', desc: '三项「我的」页与证据细节优化：① AI 模型已就绪标签前显示最新训练日期（如「2027-01-02 · 已就绪」，导入新模型包后随之更新，悬浮提示带完整训练时间）；② 证据详情页底部「转发证据包」改为「删除证据」，移除重复删除按钮与转发逻辑，点删除后证据与徽标归零并回到列表；③ 备份与恢复的备份文件列表超过 3 份自动折叠，默认只列最近 3 份（按时间降序）并可展开全部 / 收起，每行精简为日期时间 + 体积 + 恢复，完整文件名悬浮可见。' },

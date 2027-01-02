@@ -550,7 +550,7 @@ public class ScreenCapturePlugin extends Plugin {
         call.resolve(r);
     }
 
-    /** 设置悬浮窗整体视觉透明度（20–100，默认 65）：持久化并实时刷新，不影响热区与穿透 */
+    /** 设置悬浮窗整体视觉透明度（20–100，默认 100）：持久化并实时刷新，不影响热区与穿透 */
     @PluginMethod
     public void setOverlayOpacity(PluginCall call) {
         Context ctx = getBridge().getContext();

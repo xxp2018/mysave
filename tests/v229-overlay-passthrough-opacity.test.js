@@ -1,7 +1,7 @@
 /* v2.27 悬浮窗白色透明背景 + 仅顶部把手/关闭可触摸 + 其余全穿透 + 整体透明度滑块回归
  *  1. 静态：内容窗口 FLAG_NOT_TOUCHABLE、白色半透明底与深色文字；三个黑点/黑色 × 视觉；
  *     独立透明把手/关闭窗口；拖动夹紧屏内；关闭不启动主应用；透明度仅改内容窗口 alpha；
- *  2. 端到端：设置页滑块 20–100%、默认 65%、实时调用原生并持久化，重载后保持。
+ *  2. 端到端：设置页滑块 20–100%、默认 100%、实时调用原生并持久化，重载后保持。
  */
 const { chromium } = require('playwright');
 const fs = require('fs');
@@ -67,19 +67,19 @@ const server = http.createServer((rq, rp) => {
     assert.ok(!closeBody.includes('openApp()') && !closeBody.includes('startActivity'), '× 仍会拉起/退出主应用');
   });
 
-  check('静态：透明度 20–100% 默认 65%，仅改内容窗口 alpha，不影响热区与穿透', () => {
-    assert.ok(ds.includes('K_OPACITY = "overlay_opacity"') && ds.includes('DEFAULT_OPACITY = 65f')
+  check('静态：透明度 20–100% 默认 100%，仅改内容窗口 alpha，不影响热区与穿透', () => {
+    assert.ok(ds.includes('K_OPACITY = "overlay_opacity"') && ds.includes('DEFAULT_OPACITY = 100f')
       && ds.includes('MIN_OPACITY = 20f') && ds.includes('MAX_OPACITY = 100f'), 'DesktopState 缺透明度常量');
     assert.ok(ds.includes('saveOpacity') && ds.includes('getOpacity'), '缺透明度存取');
     assert.ok(ov.includes('lp.alpha = opacity / 100f;') && ov.includes('lp.alpha = a;'), '内容窗口 alpha 未联动');
     assert.ok(!/dragLp\.alpha|closeLp\.alpha/.test(ov), '热区窗口不应设 alpha');
     assert.ok(pl.includes('public void setOverlayOpacity(PluginCall call)') && pl.includes('r.put("overlayOpacity", DesktopState.getOpacity(ctx));'), '插件缺透明度方法/状态');
     assert.ok(nat.includes('setOverlayOpacity: function (o)') && nat.includes('function setOverlayOpacity(opacity)'), 'JS 桥缺方法');
-    assert.ok(store.includes('overlayOpacity: 65'), 'Store 默认透明度不是 65');
+    assert.ok(store.includes('overlayOpacity: 100'), 'Store 默认透明度不是 100');
   });
 
   check('静态：设置页滑块范围 20–100 且实时生效并持久化', () => {
-    assert.ok(/id="overlayOpacityRange"[^>]*min="20"[^>]*max="100"[^>]*value="65"/.test(html), '滑块范围/默认值不对');
+    assert.ok(/id="overlayOpacityRange"[^>]*min="20"[^>]*max="100"[^>]*value="100"/.test(html), '滑块范围/默认值不对');
     assert.ok(app.includes("range.addEventListener('input'"), '滑块未绑定实时 input');
     assert.ok(app.includes('Store.state.settings.overlayOpacity = n;') && app.includes('Store.save();'), '未持久化到 Store');
     assert.ok(app.includes('Native.setOverlayOpacity(n)'), '未实时推给原生');
@@ -97,7 +97,7 @@ const server = http.createServer((rq, rp) => {
   await page.addInitScript(() => {
     window.__capEvents = {};
     window.__opacityCalls = [];
-    window.__desktopOpacity = 65;
+    window.__desktopOpacity = 100;
     window.Capacitor = {
       isNativePlatform: () => true,
       nativePromise: (p, method, options) => {
@@ -128,10 +128,10 @@ const server = http.createServer((rq, rp) => {
   }));
 
   const init = await snap();
-  check('默认透明度 65%，滑块与标签一致', () => {
-    assert.strictEqual(init.value, '65');
-    assert.strictEqual(init.label, '65%');
-    assert.strictEqual(init.store, 65);
+  check('默认透明度 100%，滑块与标签一致', () => {
+    assert.strictEqual(init.value, '100');
+    assert.strictEqual(init.label, '100%');
+    assert.strictEqual(init.store, 100);
   });
 
   await page.evaluate(() => {

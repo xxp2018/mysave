@@ -616,7 +616,7 @@
 
   // ---- 桌面能力：实时悬浮窗 ----
 
-  var DESKTOP_DEFAULT = { overlayGranted: false, overlayEnabled: false, overlayShowing: false, overlayOpacity: 65 };
+  var DESKTOP_DEFAULT = { overlayGranted: false, overlayEnabled: false, overlayShowing: false, overlayOpacity: 100 };
 
   /** 桌面显示状态；非原生环境返回全 false */
   function getDesktopStatus() {

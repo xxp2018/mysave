@@ -70,6 +70,14 @@ check('静态：设置页说明已同步「单击回应用 / 长按拖动」', (
   assert.ok(app.includes('单击顶部三个黑点回到本应用、长按才拖动'), '未开启说明未同步');
 });
 
+check('静态：左上角期号/标题为不透明黑色，与三个黑点同色', () => {
+  assert.ok(/COLOR_TEXT = 0xFF1C2130;/.test(ov) && !/COLOR_TEXT_2/.test(ov), '标题仍使用半透明灰字常量');
+  assert.ok(ov.includes('titleView.setTextColor(COLOR_TEXT);'), '左上角期号未设为黑色');
+  assert.ok(ov.includes('COLOR_DOT = 0xFF1C2130;'), '三个黑点颜色不同');
+  assert.ok(/DEFAULT_OPACITY = 100f;/.test(read('android/app/src/main/java/com/example/datamonitor/DesktopState.java')),
+    '原生默认透明度不是 100%');
+});
+
 const failed = results.filter(r => !r.ok);
 console.log('\n' + (results.length - failed.length) + '/' + results.length + ' passed');
 process.exit(failed.length ? 1 : 0);

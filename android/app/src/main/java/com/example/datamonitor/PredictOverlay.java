@@ -47,7 +47,7 @@ import java.util.Locale;
  *  - 仅顶部中间「三个黑点」把手窗口响应：单击打开本应用，长按（350ms）才拖动
  *    （松手记住坐标，窗口不越屏；长按前先滑动视为误触，既不打开也不拖动）；
  *  - 仅右上角黑色「×」窗口可点击关闭悬浮窗（同步开关，不退出主应用）；
- *  - 整体透明度 20–100%（默认 65%）只改内容窗口 alpha，不影响把手/关闭热区与穿透。
+ *  - 整体透明度 20–100%（默认 100%）只改内容窗口 alpha，不影响把手/关闭热区与穿透。
  *
  * 显隐规则：
  *  - 仅当 开关打开 && 有悬浮窗权限 && 本应用不在前台 时显示；
@@ -63,7 +63,6 @@ public final class PredictOverlay {
     private static final int COLOR_BG = 0xEBFFFFFF;
     private static final int COLOR_BORDER = 0x331C2130;
     private static final int COLOR_TEXT = 0xFF1C2130;
-    private static final int COLOR_TEXT_2 = 0x991C2130;
     private static final int COLOR_RED = 0xFFD92B30;
     private static final int COLOR_BLUE = 0xFF1E64D8;
     private static final int COLOR_GOLD = 0xFFD4A017;
@@ -274,7 +273,7 @@ public final class PredictOverlay {
 
             titleView = new TextView(ctx);
             titleView.setId(ID_TITLE);
-            titleView.setTextColor(COLOR_TEXT_2);
+            titleView.setTextColor(COLOR_TEXT);
             titleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
             titleView.setText("算力预测");
             titleView.setSingleLine(true);
